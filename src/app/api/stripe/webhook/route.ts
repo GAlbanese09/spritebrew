@@ -7,6 +7,7 @@ import { debitTokensForRefund } from '@/lib/tokenDebit';
 import { setAccountStatus } from '@/lib/accountLock';
 import { recordEvidenceSnapshot, loadConsentSnapshot } from '@/lib/disputeEvidence';
 import { admitMoney } from '@/lib/moneyAdmission';
+import { registerPipeline } from '@/lib/continuation';
 import { devDelay } from '@/lib/moneyPause';
 import { recordStripeRefusal } from '@/lib/stripeHeld';
 
@@ -37,7 +38,12 @@ interface PurchaseRecord {
 
 // ── POST /api/stripe/webhook ──
 
-export async function POST(request: Request) {
+// The whole request, registered with waitUntil and still awaited (wait-until 001).
+export function POST(request: Request): Promise<Response> {
+  return registerPipeline('stripe_webhook', () => handlePost(request));
+}
+
+async function handlePost(request: Request) {
   // Read raw body FIRST — before any JSON parsing
   const body = await request.text();
   const sig = request.headers.get('stripe-signature');

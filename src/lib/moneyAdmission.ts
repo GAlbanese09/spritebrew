@@ -23,6 +23,7 @@
 
 import { devFaultScope, withTimeout } from '@/lib/moneyPause';
 import { recordLateCompletionAlarm } from '@/lib/lateCompletionAlarm';
+import { pipelineRegistered } from '@/lib/continuation';
 
 interface D1Like {
   prepare(sql: string): {
@@ -111,7 +112,11 @@ export async function admitMoney(args: {
   }
   // A statement that failed after it was sent may have landed: completed below.
   const uncertain = attempted && error !== undefined;
-  const admissionLine = { ...line, event: 'admission', outcome: admitted ? 'admitted' : uncertain ? 'uncertain' : 'paused' };
+  const admissionLine = {
+    ...line, event: 'admission', outcome: admitted ? 'admitted' : uncertain ? 'uncertain' : 'paused',
+    // Log only: the row and its meta_json do not carry it (wait-until 001).
+    continuation: pipelineRegistered() ? 'registered' : 'none',
+  };
   if (error) console.error(JSON.stringify({ ...admissionLine, error }));
   else console.log(JSON.stringify(admissionLine));
 

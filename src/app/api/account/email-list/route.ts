@@ -20,6 +20,7 @@ import {
 import { EMAIL_LIST_BONUS_TOKENS } from '@/lib/constants';
 import { UPDATING_MESSAGE } from '@/lib/moneyPause';
 import { admitMoney } from '@/lib/moneyAdmission';
+import { registerPipeline } from '@/lib/continuation';
 
 interface ClerkUser {
   primary_email_address_id?: string;
@@ -44,7 +45,12 @@ async function fetchClerkPrimaryEmail(userId: string): Promise<string | null> {
   }
 }
 
-export async function POST(request: Request): Promise<Response> {
+// The whole request, registered with waitUntil and still awaited (wait-until 001).
+export function POST(request: Request): Promise<Response> {
+  return registerPipeline('email_list', () => handlePost(request));
+}
+
+async function handlePost(request: Request): Promise<Response> {
   const auth = await getAuthedUserId(request);
   if ('error' in auth) {
     return Response.json({ success: false, error: auth.error }, { status: auth.status });

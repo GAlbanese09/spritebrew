@@ -141,6 +141,7 @@ import { askCreateWords, CREATE_SPEC_MESSAGES, parseCreateSpecIds, type CreateSp
 import { buildRdCreateBody, buildRdAnimateBody } from '@/lib/rdBodyBuilder';
 import { devDelay, devFault, MoneyPausedError, PAUSED_MESSAGE } from '@/lib/moneyPause';
 import { admitMoney } from '@/lib/moneyAdmission';
+import { registerPipeline } from '@/lib/continuation';
 import { recordUnrefundedAlarm } from '@/lib/unrefundedAlarm';
 import {
   FREE_TIER_LIFETIME_PRO_CAP,
@@ -155,7 +156,12 @@ const FREE_TIER_CAP: Record<FreeTierBucket, number> = {
 };
 
 
-export async function POST(request: Request) {
+// The whole request, registered with waitUntil and still awaited (wait-until 001).
+export function POST(request: Request): Promise<Response> {
+  return registerPipeline('generate', () => handlePost(request));
+}
+
+async function handlePost(request: Request) {
   const authResult = await getAuthedUserId(request, AUTH_MESSAGES);
   if ('error' in authResult) {
     return Response.json({ success: false, error: authResult.error }, { status: 401 });

@@ -466,7 +466,57 @@ check('N2: the constants as set', OUTLINE_MATCH === 8 && OUTLINE_EDGE_SHARE === 
   const g10 = scanOutline(ghost(10), 48, 48);
   let body10 = 0;
   for (let y = 10; y < 39; y++) for (let x = 22; x < 26; x++) if (g10.kinds[y * 48 + x]) body10++;
-  check('M3b (the known limit): at 10 px wide its body is as narrow as a sticker 2 px thick fills, and goes', g10.thickness === 2 && body10 > 0, { t: g10.thickness, n: g10.count, body10 });
+  // The ticket's known limit pins it: the 10 px ghost goes whole, 274 px
+  // (check 2(h); AUDIT outline clean r4 L1).
+  check('M3b (the known limit): at 10 px wide its body is as narrow as a sticker 2 px thick fills, and goes whole (274)', g10.thickness === 2 && body10 > 0 && g10.count === 274, { t: g10.thickness, n: g10.count, body10 });
+}
+{
+  // The ticket's known limit, check 2(i) (AUDIT outline clean r4 L1): a
+  // pocket whose mouth is narrower than the sticker (6 px sticker, 2 px
+  // mouth, under an arm) is left after Clean, and one Erase area click at the
+  // default Tolerance on it takes the whole pocket and no art. AUDIT's
+  // made-up figure (own-scan5, own-pocket-erase).
+  const SKIN = [230, 180, 140], CLOTH = [60, 90, 160];
+  const W = 72, H = 72, t = 6, o = 2;
+  const mk = (paint) => {
+    const px = new Uint8ClampedArray(W * H * 4);
+    const set = (x, y, c) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return;
+      const i = (y * W + x) * 4; px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = 255;
+    };
+    paint(set);
+    return px;
+  };
+  const fill = (s, a, b, c, d, col) => { for (let y = b; y <= d; y++) for (let x = a; x <= c; x++) s(x, y, col); };
+  const base = mk((s) => {
+    fill(s, 30, 10, 41, 21, SKIN); fill(s, 28, 22, 43, 50, CLOTH); fill(s, 14, 22, 27, 25, SKIN);
+    fill(s, 14, 26, 17, 40 - o, SKIN); fill(s, 18, 41, 27, 41, CLOTH); fill(s, 28, 51, 33, 62, CLOTH); fill(s, 38, 51, 43, 62, CLOTH);
+  });
+  const art = mk((s) => {
+    for (let p = 0; p < W * H; p++) if (base[p * 4 + 3]) s(p % W, (p / W) | 0, [base[p * 4], base[p * 4 + 1], base[p * 4 + 2]]);
+    fill(s, 14, 41, 27 - o, 42, SKIN);
+  });
+  const px = new Uint8ClampedArray(art);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    if (art[i + 3]) continue;
+    let near = false;
+    for (let dy = -t; dy <= t && !near; dy++) for (let dx = -t; dx <= t && !near; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < W && yy < H && art[(yy * W + xx) * 4 + 3]) near = true;
+    }
+    if (near) px.set([255, 255, 255, 255], i);
+  }
+  const sc = scanOutline(px, W, H);
+  const cleaned = new Uint8ClampedArray(px);
+  for (let p = 0; p < W * H; p++) if (sc.kinds[p]) cleaned.set([0, 0, 0, 0], p * 4);
+  const left = [];
+  for (let p = 0; p < W * H; p++) if (!art[p * 4 + 3] && px[p * 4 + 3] && !sc.kinds[p]) left.push(p);
+  check('M3c (the known limit): a pocket with a 2 px mouth under a 6 px sticker is left after Clean (158)', left.length === 158, { left: left.length, cleaned: sc.count });
+  const f = floodRegion(cleaned, W, H, left[0] % W, (left[0] / W) | 0, ERASE_AREA_DEFAULT);
+  let takesLeft = 0, takesArt = 0;
+  for (let p = 0; p < W * H; p++) if (f.mask[p]) { if (art[p * 4 + 3]) takesArt++; else takesLeft++; }
+  check('M3d: one Erase area click at the default Tolerance on it takes the whole pocket and no art', f.count === 158 && takesLeft === 158 && takesArt === 0, { count: f.count, takesLeft, takesArt });
 }
 {
   // The backstop: a small white sprite with one dark eye. The ring test and
@@ -531,13 +581,35 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 outlin
     && has(card, 'setOutlineSaid(outlineCleanedLine(outlineFound.n));') && has(card, 'setOutlineSaid(OUTLINE_RESTORED);'));
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
   check('W4: the editor\'s buttons and tool are named', has(ed, 'aria-label="Show outline"') && has(ed, 'aria-label="Clean outline"')
-    && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }") && has(ed, 'title={outlineAvailable ? \'Clean outline\' : NO_OUTLINE_TITLE}'));
+    && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }") && (has(ed, 'title={outlineAvailable ? \'Clean outline\' : NO_OUTLINE_TITLE}') || has(ed, 'title={cleanOutlineOn ? \'Clean outline\' : NO_OUTLINE_TITLE}')));
   check('W5: the editor\'s status lines come from the module', has(ed, 'editorOutlineCleaned(n)') && has(ed, 'erasedLine(n)'));
   check('W6: on a touch screen, a first tap with Erase area marks the run and says how many; a tap inside the mark erases it',
     has(ed, "pendingEraseRef.current = { ...coords, touch: e.pointerType !== 'mouse' };") && has(ed, 'if (mark && inMark) {')
     && has(ed, 'setBrushToast(run > 0 ? tapAgainLine(run) : null);') && has(ed, "if (tool !== 'erasearea') areaHoverRef.current = null;"));
   check('W8: the Tolerance slider is 44 px tall wherever the pointer is coarse (a tablet too)', has(ed, 'className="w-28 pointer-coarse:min-h-11 accent-[var(--accent-amber)] cursor-pointer"'));
   check('W7: the card\'s Show where, pressed, has amber text as well as its border', has(card, 'aria-pressed:border-accent-amber aria-pressed:text-accent-amber aria-pressed:hover:text-accent-amber'));
+  // REV-L1 (REV's outline clean review, build/outline-clean-rev.md): the
+  // editor scanned the whole picture in the frame of every Undo, Redo and
+  // shape move, Show outline off too (168 ms at 1,024 by 1,024).
+  const subAt = ed.indexOf('const unsub = useEditorStore.subscribe(');
+  const sub = subAt < 0 ? '' : ed.slice(subAt, ed.indexOf('\n    );\n', subAt));
+  check('W9: the pixel listener never scans the outline in its own frame; it schedules a scan',
+    sub.length > 0 && /\n\s*scheduleOutline\(\);\n/.test(sub) && !/\brefreshOutline\(\)/.test(sub));
+  check('W10: the scan waits for the edits to pause, and with Show outline off for idle time too (within a second)',
+    has(ed, 'outlineTimerRef.current = setTimeout(() => {')
+    && has(ed, "if (showOutlineRef.current || typeof window.requestIdleCallback !== 'function') {")
+    && has(ed, 'outlineIdleRef.current = window.requestIdleCallback(() => {') && has(ed, '}, { timeout: 1000 });'));
+  check('W11: Clean outline runs a scan still waiting first, so it goes by the picture as it is; closing the editor drops a waiting scan',
+    has(ed, 'if (pending ? refreshOutline() === 0 : !outlineAvailable) return;')
+    && (ed.match(/window\.cancelIdleCallback\?\.\(outlineIdleRef\.current\);/g) ?? []).length === 2);
+  // AUDIT ED-17 r1 L2: the lag showed as stale marks and a dimmed button.
+  check('W12: a whole new picture clears the old marks at once; the scan draws the new ones',
+    /if \(rect === null\) \{\s*const oc = outlineCanvasRef\.current;\s*oc\?\.getContext\('2d'\)\?\.clearRect\(0, 0, oc\.width, oc\.height\);\s*\}\s*scheduleOutline\(\);/.test(sub));
+  check('W13: while a scan waits, both Clean outline buttons stay on (and a press runs it first)',
+    has(ed, 'const cleanOutlineOn = outlineAvailable || outlinePending;')
+    && (ed.match(/aria-disabled=\{!cleanOutlineOn \|\| undefined\}/g) ?? []).length === 2
+    && has(ed, "onClick={() => { if (cleanOutlineOn) fromMore(handleCleanOutline)(); }}")
+    && /cancelOutlineScan\(\);\s*setOutlinePending\(true\);/.test(ed) && /cancelOutlineScan\(\);\s*setOutlinePending\(false\);/.test(ed));
 }
 
 console.log(failed === 0 ? '\nall pass' : `\n${failed} failed`);

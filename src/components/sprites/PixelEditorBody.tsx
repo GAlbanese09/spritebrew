@@ -61,6 +61,7 @@ import {
   snapLine,
   snapSquare,
 } from '@/lib/editorTools';
+import { PIXEL_PERFECT_HELP, PIXEL_PERFECT_HELP_WIDE, PIXEL_PERFECT_LABEL, PIXEL_PERFECT_TITLE } from '@/lib/pixelPerfect';
 import {
   TOOL_DEFS,
   KEYS_LINK_LABEL,
@@ -161,6 +162,8 @@ const FILL_TOLERANCE_KEY = 'spritebrew_fill_tolerance';
 const FILL_DIAGONALS_KEY = 'spritebrew_fill_diagonals';
 const MIRROR_NOTE_KEY = 'spritebrew_mirror_note_seen';
 const OPTIONS_HINT_KEY = 'spritebrew_tool_options_hint_';
+/** The Pencil's Pixel-perfect (ED-17), kept per browser as Fill's options are. */
+const PIXEL_PERFECT_KEY = 'spritebrew_pixel_perfect';
 
 // Wave 2a continuous-zoom range. Buttons remain as preset shortcuts inside
 // [4, 16], but pinch/wheel can land anywhere from the smallest zoom to
@@ -463,7 +466,12 @@ export default function PixelEditorBody({
   const showOutlineRef = useRef(false);
   const outlineCanvasRef = useRef<HTMLCanvasElement>(null);
   const outlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const outlineIdleRef = useRef<number | null>(null);
   const [outlineAvailable, setOutlineAvailable] = useState(false);
+  // A scan is waiting (REV-L1): "Clean outline" stays on meanwhile, and a
+  // press runs the scan first (AUDIT ED-17 r1 L2).
+  const [outlinePending, setOutlinePending] = useState(false);
+  const cleanOutlineOn = outlineAvailable || outlinePending;
 
   // "Erase area": its tolerance, the cell under the mouse (its run is marked
   // before a click) or the cell a first tap marked on a touch screen, and a
@@ -503,6 +511,25 @@ export default function PixelEditorBody({
     try { localStorage.setItem(FILL_DIAGONALS_KEY, on ? '1' : '0'); } catch { /* not kept */ }
   }, []);
   const fillToleranceId = useId();
+
+  // The Pencil's Pixel-perfect (ED-17; DESIGN 2026-11-30-131): off by
+  // default, kept per browser, and kept as it is while the brush is larger
+  // than 1 px (the store draws today's stroke then).
+  const [pixelPerfect, setPixelPerfect] = useState(false); // ED-17
+  const pixelPerfectRef = useRef(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(PIXEL_PERFECT_KEY) === '1') setPixelPerfect(true);
+    } catch { /* storage off: off */ }
+  }, []);
+  useEffect(() => {
+    pixelPerfectRef.current = pixelPerfect;
+  }, [pixelPerfect]);
+  const changePixelPerfect = useCallback((on: boolean) => {
+    setPixelPerfect(on);
+    try { localStorage.setItem(PIXEL_PERFECT_KEY, on ? '1' : '0'); } catch { /* not kept */ }
+  }, []);
+  const pixelPerfectId = useId();
   const pendingFillRef = useRef<{ x: number; y: number } | null>(null);
   // Line and Rectangle: the drag's start and end, the Filled option, and the
   // readout by the pointer (length, or width by height).
@@ -923,36 +950,62 @@ export default function PixelEditorBody({
     setShowResidue(next);
   }, [drawResidueOverlay]);
 
-  // The white outline: scan the pixels as they are now, keep whether there
-  // is one, and mark it when "Show outline" is on. Reads the store at call
-  // time, as the residue scan does.
-  const refreshOutline = useCallback(() => {
+  // A scan waiting to run is dropped.
+  const cancelOutlineScan = useCallback(() => {
     if (outlineTimerRef.current !== null) {
       clearTimeout(outlineTimerRef.current);
       outlineTimerRef.current = null;
     }
+    if (outlineIdleRef.current !== null) {
+      window.cancelIdleCallback?.(outlineIdleRef.current);
+      outlineIdleRef.current = null;
+    }
+  }, []);
+
+  // The white outline: scan the pixels as they are now, keep whether there
+  // is one, and mark it when "Show outline" is on. Reads the store at call
+  // time, as the residue scan does. Returns how many pixels it marks.
+  const refreshOutline = useCallback((): number => {
+    cancelOutlineScan();
+    setOutlinePending(false);
     const oc = outlineCanvasRef.current;
     const { pixels, width, height } = useEditorStore.getState();
     if (!pixels || width === 0 || height === 0) {
       setOutlineAvailable(false);
       oc?.getContext('2d')?.clearRect(0, 0, oc.width, oc.height);
-      return;
+      return 0;
     }
     const { kinds, count } = scanOutline(pixels, width, height);
     setOutlineAvailable(count > 0);
-    if (!oc || !showOutlineRef.current) return;
+    if (!oc || !showOutlineRef.current) return count;
     if (oc.width !== width || oc.height !== height) {
       oc.width = width;
       oc.height = height;
     }
     oc.getContext('2d')!.putImageData(new ImageData(residueOverlay(kinds, width, height), width, height), 0, 0);
-  }, []);
+    return count;
+  }, [cancelOutlineScan]);
 
-  // After a stroke's pixels change, scan once the edits pause.
+  // After the pixels change, scan once the edits pause: never in the frame
+  // of a stroke, an Undo or Redo, or a shape's move, which a whole-picture
+  // scan would hold up (REV-L1, the outline clean review: 168 ms at 1,024
+  // by 1,024). With "Show outline" off the scan only keeps "Clean outline"
+  // on or off, so it waits for idle time as well.
   const scheduleOutline = useCallback(() => {
-    if (outlineTimerRef.current !== null) clearTimeout(outlineTimerRef.current);
-    outlineTimerRef.current = setTimeout(refreshOutline, RESIDUE_RESCAN_MS);
-  }, [refreshOutline]);
+    cancelOutlineScan();
+    setOutlinePending(true);
+    outlineTimerRef.current = setTimeout(() => {
+      outlineTimerRef.current = null;
+      if (showOutlineRef.current || typeof window.requestIdleCallback !== 'function') {
+        refreshOutline();
+        return;
+      }
+      outlineIdleRef.current = window.requestIdleCallback(() => {
+        outlineIdleRef.current = null;
+        refreshOutline();
+      }, { timeout: 1000 });
+    }, RESIDUE_RESCAN_MS);
+  }, [cancelOutlineScan, refreshOutline]);
 
   const toggleShowOutline = useCallback(() => {
     const next = !showOutlineRef.current;
@@ -1056,8 +1109,14 @@ export default function PixelEditorBody({
         }
         if (rect === null) redrawResidueOverlayNow();
         else scheduleResidueOverlay();
-        if (rect === null) refreshOutline();
-        else scheduleOutline();
+        // A whole new picture (Undo, Redo, a flip): the old marks go at once
+        // and the new ones come with the scan, so wrong marks never show
+        // (AUDIT ED-17 r1 L2).
+        if (rect === null) {
+          const oc = outlineCanvasRef.current;
+          oc?.getContext('2d')?.clearRect(0, 0, oc.width, oc.height);
+        }
+        scheduleOutline();
         if (areaHoverRef.current) scheduleAreaPreview();
       }
     );
@@ -1796,7 +1855,7 @@ export default function PixelEditorBody({
   const applyLine = useCallback(
     (x0: number, y0: number, x1: number, y1: number) => {
       if (tool === 'pencil') {
-        paintLine(x0, y0, x1, y1, color);
+        paintLine(x0, y0, x1, y1, color, { pixelPerfect: pixelPerfectRef.current });
       } else if (tool === 'eraser') {
         eraseLine(x0, y0, x1, y1);
       }
@@ -2590,13 +2649,15 @@ export default function PixelEditorBody({
   // "Clean outline": one undo step, then say how many pixels went. Off
   // (aria-disabled, so it keeps focus and its title) when none is found.
   const handleCleanOutline = useCallback(() => {
-    if (!outlineAvailable) return;
+    // A scan still waiting runs now, so the press goes by the picture as it is.
+    const pending = outlineTimerRef.current !== null || outlineIdleRef.current !== null;
+    if (pending ? refreshOutline() === 0 : !outlineAvailable) return;
     const n = cleanOutline();
     if (n === 0) return;
     if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
     setBrushToast(editorOutlineCleaned(n));
     brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 2000);
-  }, [cleanOutline, outlineAvailable]);
+  }, [cleanOutline, outlineAvailable, refreshOutline]);
 
   // Fix #3: scope every editor hotkey to the 'editor' scope so they don't
   // fire while a text input (e.g., the future project-name prompt or a
@@ -2846,6 +2907,10 @@ export default function PixelEditorBody({
         clearTimeout(outlineTimerRef.current);
         outlineTimerRef.current = null;
       }
+      if (outlineIdleRef.current !== null) {
+        window.cancelIdleCallback?.(outlineIdleRef.current);
+        outlineIdleRef.current = null;
+      }
       if (areaRafRef.current !== null) {
         cancelAnimationFrame(areaRafRef.current);
         areaRafRef.current = null;
@@ -2903,6 +2968,29 @@ export default function PixelEditorBody({
               </button>
             ))}
           </div>
+        </div>,
+      );
+    }
+    if (tool === 'pencil') {
+      rows.push(
+        <div key="pixelperfect" className="flex flex-col">
+          <label
+            title={PIXEL_PERFECT_TITLE}
+            className={`flex items-center gap-2 min-h-8 pointer-coarse:min-h-11 text-[11px] font-mono text-text-secondary ${brushSize === 1 ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
+          >
+            <input
+              type="checkbox"
+              checked={pixelPerfect}
+              onChange={(e) => { if (brushSize === 1) changePixelPerfect(e.target.checked); }}
+              aria-disabled={brushSize !== 1 || undefined}
+              aria-describedby={`${pixelPerfectId}-${where}`}
+              className="accent-[var(--accent-amber)] w-4 h-4 cursor-pointer"
+            />
+            {PIXEL_PERFECT_LABEL}
+          </label>
+          <p id={`${pixelPerfectId}-${where}`} className="text-xs font-mono text-text-muted">
+            {brushSize === 1 ? PIXEL_PERFECT_HELP : PIXEL_PERFECT_HELP_WIDE}
+          </p>
         </div>,
       );
     }
@@ -3835,10 +3923,10 @@ export default function PixelEditorBody({
             type="button"
             onClick={handleCleanOutline}
             aria-label="Clean outline"
-            aria-disabled={!outlineAvailable || undefined}
-            aria-describedby={outlineAvailable ? undefined : noOutlineId}
-            title={outlineAvailable ? 'Clean outline' : NO_OUTLINE_TITLE}
-            className={`${PANEL_BUTTON} ${outlineAvailable ? '' : 'opacity-30 cursor-not-allowed hover:bg-transparent'}`}
+            aria-disabled={!cleanOutlineOn || undefined}
+            aria-describedby={cleanOutlineOn ? undefined : noOutlineId}
+            title={cleanOutlineOn ? 'Clean outline' : NO_OUTLINE_TITLE}
+            className={`${PANEL_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed hover:bg-transparent'}`}
           >
             <WandSparkles size={14} /> Clean outline
           </button>
@@ -4082,12 +4170,12 @@ export default function PixelEditorBody({
         </button>
         <button
           type="button"
-          onClick={() => { if (outlineAvailable) fromMore(handleCleanOutline)(); }}
+          onClick={() => { if (cleanOutlineOn) fromMore(handleCleanOutline)(); }}
           aria-label="Clean outline"
-          aria-disabled={!outlineAvailable || undefined}
-          aria-describedby={outlineAvailable ? undefined : noOutlineId}
-          title={outlineAvailable ? 'Clean outline' : NO_OUTLINE_TITLE}
-          className={`${SHEET_BUTTON} ${outlineAvailable ? '' : 'opacity-30 cursor-not-allowed'}`}
+          aria-disabled={!cleanOutlineOn || undefined}
+          aria-describedby={cleanOutlineOn ? undefined : noOutlineId}
+          title={cleanOutlineOn ? 'Clean outline' : NO_OUTLINE_TITLE}
+          className={`${SHEET_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed'}`}
         >
           <WandSparkles size={18} /><span>Clean outline</span>
         </button>

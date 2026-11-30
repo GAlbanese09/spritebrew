@@ -17,9 +17,12 @@ import {
   joinBoxes,
   linePoints,
   mirrorChanges,
+  mirrorPartners,
   rectPoints,
+  type Cell,
   type FillOptions,
 } from '@/lib/editorTools';
+import { perfectKeeps, perfectStep, startPerfectStroke, type PerfectStroke } from '@/lib/pixelPerfect';
 import {
   clampOffset,
   clearMasked,
@@ -302,8 +305,10 @@ export interface PixelEditorState {
   erasePixel: (x: number, y: number) => void;
   /** Stamp the brush at every cell from (x0,y0) to (x1,y1) via Bresenham, in
    *  a single store mutation (one subscription fire instead of N). Used by
-   *  Body for mid-stroke interpolation to close the per-event gap. */
-  paintLine: (x0: number, y0: number, x1: number, y1: number, color: string) => void;
+   *  Body for mid-stroke interpolation to close the per-event gap. With
+   *  `pixelPerfect` and a 1 px brush the Pencil's stroke takes out its
+   *  doubled corners as it goes (ED-17). */
+  paintLine: (x0: number, y0: number, x1: number, y1: number, color: string, opts?: PencilOptions) => void;
   eraseLine: (x0: number, y0: number, x1: number, y1: number) => void;
   eyedrop: (x: number, y: number) => string | null;
   undo: () => void;
@@ -519,6 +524,73 @@ function relayPiece(
   return { next, dirty: unionBox(old, floatingBox(after, W, H)) };
 }
 
+/** The Pencil's options (ED-17). Off by default: today's pencil. */
+export interface PencilOptions {
+  pixelPerfect?: boolean;
+}
+
+// The Pencil's stroke while Pixel-perfect is on with a 1 px brush (ED-17):
+// the picture as the stroke found it, the cells it keeps, and the picture
+// it last wrote. A stroke's bookkeeping, not part of the document. It holds
+// only while the picture is the one it last wrote: when anything else has
+// written pixels since (the pointer down's stamp, Undo, Redo, Flip image, a
+// wider brush, any whole-picture action), the next move begins it afresh
+// from the picture as it is then (AUDIT ED-17 r1 L1). Dropped when the
+// stroke ends.
+let perfect: { base: Uint8ClampedArray; stroke: PerfectStroke; wrote: Uint8ClampedArray } | null = null;
+
+// paintLine's way with Pixel-perfect on and a 1 px brush (ED-17).
+function perfectLine(
+  st: Pick<PixelEditorState, 'mirror' | 'mirrorHorizontal' | 'width' | 'height'>,
+  pixels: Uint8ClampedArray,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  rgba: [number, number, number, number],
+  bbox: DirtyRect,
+): { pixels: Uint8ClampedArray; lastDirtyRect: DirtyRect | null } {
+  const { width, height } = st;
+  if (!perfect || perfect.wrote !== pixels) {
+    perfect = { base: new Uint8ClampedArray(pixels), stroke: startPerfectStroke(x0, y0), wrote: pixels };
+  }
+  const { base, stroke } = perfect;
+  const next = new Uint8ClampedArray(pixels);
+  const out: Cell[] = [];
+  let box: DirtyRect | null = bbox;
+  // Each cell is painted as it comes; a corner put back is painted again
+  // (it may have gone back to the picture on an earlier move).
+  for (const [cx, cy] of linePoints(x0, y0, x1, y1)) {
+    applyBrushSquare(next, width, height, cx, cy, 1, rgba);
+    const r = perfectStep(stroke, cx, cy);
+    if (r.out) out.push(r.out);
+    if (r.back) {
+      applyBrushSquare(next, width, height, r.back[0], r.back[1], 1, rgba);
+      box = joinBoxes(box, { x: r.back[0], y: r.back[1], w: 1, h: 1 });
+    }
+  }
+  const m = mirrored(st, pixels, next, box);
+  box = m.box ?? box;
+  // A corner taken out goes back to what the stroke found there, and so do
+  // its mirror partners, each to its own pixel. Not a cell the stroke still
+  // keeps, nor a partner of one: those stay painted.
+  const partners = (x: number, y: number): Cell[] =>
+    st.mirror ? mirrorPartners(x, y, width, height, st.mirrorHorizontal) : [[x, y]];
+  for (const [ox, oy] of out) {
+    for (const [px, py] of partners(ox, oy)) {
+      if (partners(px, py).some(([kx, ky]) => perfectKeeps(stroke, kx, ky))) continue;
+      const i = (py * width + px) * 4;
+      m.next[i] = base[i];
+      m.next[i + 1] = base[i + 1];
+      m.next[i + 2] = base[i + 2];
+      m.next[i + 3] = base[i + 3];
+      box = joinBoxes(box, { x: px, y: py, w: 1, h: 1 });
+    }
+  }
+  perfect.wrote = m.next;
+  return { pixels: m.next, lastDirtyRect: box };
+}
+
 export const useEditorStore = create<PixelEditorState>()(
   subscribeWithSelector((set, get) => ({
     // Document fields (Wave 1b)
@@ -707,6 +779,7 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     endStroke: () => {
+      perfect = null;
       const { pixels, historyStack, historyIndex } = get();
       if (!pixels) return;
       // A stroke that left the pixels as they were adds no step and keeps
@@ -743,13 +816,17 @@ export const useEditorStore = create<PixelEditorState>()(
       set({ pixels: m.next, lastDirtyRect: m.box });
     },
 
-    paintLine: (x0, y0, x1, y1, color) => {
+    paintLine: (x0, y0, x1, y1, color, opts) => {
       const { pixels, width, height, brushSize } = get();
       if (!pixels) return;
       const bbox = computeLineBbox(x0, y0, x1, y1, brushSize, width, height);
       if (!bbox) return;
       const rgba = hexToRgb(color);
       if (!rgba) return; // malformed color — no-op
+      if (opts?.pixelPerfect && brushSize === 1) {
+        set(perfectLine(get(), pixels, x0, y0, x1, y1, rgba, bbox));
+        return;
+      }
       const next = new Uint8ClampedArray(pixels);
       // Bresenham. Both endpoints stamped (idempotent w.r.t. last event's prev).
       const dx = Math.abs(x1 - x0);

@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
 import {
@@ -22,6 +22,29 @@ import type { SpriteProjectSource, SpriteProjectV1 } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
 import { scanResidue, residueOverlay } from '@/lib/residueCleanup';
 import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
+import {
+  CANCEL_LABEL,
+  CROP_WARNING,
+  DELETE_LABEL,
+  DONE_LABEL,
+  FLIP_H_LABEL,
+  FLIP_V_LABEL,
+  NUDGE,
+  NUDGE_SHIFT,
+  SELECT_LABEL,
+  SELECT_MODES,
+  TURN_LEFT_LABEL,
+  TURN_RIGHT_LABEL,
+  cellsOutside,
+  combineMasks,
+  movedLine,
+  outlinePath,
+  placedMask,
+  polygonMask,
+  rectMask,
+  snapPoint,
+  type CombineMode,
+} from '@/lib/editorSelection';
 import {
   fitZoom,
   fitPanY,
@@ -284,6 +307,19 @@ export default function PixelEditorBody({
   const hasPixels = useEditorStore((s) => s.pixels != null);
   const revertToOriginal = useEditorStore((s) => s.revertToOriginal);
   const reset = useEditorStore((s) => s.reset);
+  // The Select tool (DESIGN's scope design/editor-select/scope.md, phase 1).
+  const selectMode = useEditorStore((s) => s.selectMode);
+  const setSelectMode = useEditorStore((s) => s.setSelectMode);
+  const selection = useEditorStore((s) => s.selection);
+  const floating = useEditorStore((s) => s.floating);
+  const setSelection = useEditorStore((s) => s.setSelection);
+  const liftSelection = useEditorStore((s) => s.liftSelection);
+  const moveFloatingTo = useEditorStore((s) => s.moveFloatingTo);
+  const moveFloatingBy = useEditorStore((s) => s.moveFloatingBy);
+  const transformSelection = useEditorStore((s) => s.transformSelection);
+  const putDownSelection = useEditorStore((s) => s.putDownSelection);
+  const cancelSelection = useEditorStore((s) => s.cancelSelection);
+  const deleteSelection = useEditorStore((s) => s.deleteSelection);
 
   // Wave 2a refs for pointer-events arbitration + transform-based pan/zoom.
   // containerRef hosts the pointer/wheel handlers (so a finger landing on
@@ -376,6 +412,44 @@ export default function PixelEditorBody({
   const areaRafRef = useRef<number | null>(null);
   const pendingEraseRef = useRef<{ x: number; y: number; touch: boolean } | null>(null);
   const toolRef = useRef(tool);
+
+  // The Select tool's press: where it began, whether it began on the
+  // selection, the keys held, and what it became once it moved far enough
+  // to be a drag ('move' the piece, draw a 'rect' or a 'free' shape, or
+  // 'none'). A second finger or a cancel undoes a move it made.
+  const selPressRef = useRef<{
+    pointerId: number;
+    client: { x: number; y: number };
+    cell: { x: number; y: number };
+    inside: boolean;
+    shift: boolean;
+    alt: boolean;
+    touch: boolean;
+    kind: null | 'move' | 'rect' | 'free' | 'none';
+    combine: CombineMode;
+    lifted: boolean;
+    from: { x: number; y: number } | null;
+    points: Array<[number, number]>;
+  } | null>(null);
+  // The shape being drawn, shown until the press ends.
+  const [selDraft, setSelDraft] = useState<
+    null | { kind: 'rect'; x0: number; y0: number; x1: number; y1: number } | { kind: 'free'; points: Array<[number, number]> }
+  >(null);
+  // The mouse is over the selection (the cursor shows it can be moved).
+  const [selHover, setSelHover] = useState(false);
+  const selHoverRef = useRef(false);
+  const selTintRef = useRef<HTMLCanvasElement>(null);
+  // The Select tool's bars, and how far down the canvas view starts below
+  // them (their bottom plus 8 px, from the top of the canvas area).
+  const selBarsRef = useRef<HTMLDivElement>(null);
+  const [selInset, setSelInset] = useState(0);
+  // Set when the bars push the canvas view down: a picture shown whole
+  // before stays whole below them (the fit below follows it).
+  const keepWholeRef = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Mirrors for the window key handler.
+  const sheetOpenRef = useRef(false);
+  const leaveAskOpenRef = useRef(false);
 
   // Onion skin (W2): off until the person turns it on; available only when
   // the caller passed neighbours. The decoded neighbours belong to the
@@ -583,8 +657,9 @@ export default function PixelEditorBody({
       rc.style.width = `${width * zoom}px`;
       rc.style.height = `${height * zoom}px`;
     }
-    // The outline marks and the "Erase area" preview sit there too.
-    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current]) {
+    // The outline marks, the "Erase area" preview and the selection's tint
+    // sit there too.
+    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current, selTintRef.current]) {
       if (!layer) continue;
       layer.style.width = `${width * zoom}px`;
       layer.style.height = `${height * zoom}px`;
@@ -1322,7 +1397,12 @@ export default function PixelEditorBody({
       const atFit =
         (prev > 0 && Math.abs(z - Math.min(prev, MAX_ZOOM)) < 1e-6) ||
         (openedAt > 0 && Math.abs(z - openedAt) < 1e-6);
-      if (atFit || z < minZoomRef.current - 1e-9) {
+      // The Select tool's bars just pushed the view down: a picture that was
+      // shown whole and no longer fits is fitted below them (DESIGN -013).
+      const keepWhole = keepWholeRef.current;
+      keepWholeRef.current = false;
+      const wasWhole = keepWhole && prev > 0 && z <= Math.min(prev, MAX_ZOOM) + 1e-6 && z > Math.min(f, MAX_ZOOM) + 1e-9;
+      if (atFit || wasWhole || z < minZoomRef.current - 1e-9) {
         openedUnfittedRef.current = false;
         commitRef.current(Math.min(f, MAX_ZOOM), { x: 0, y: fitPanY() });
       } else if (openedUnfittedRef.current) {
@@ -1411,6 +1491,63 @@ export default function PixelEditorBody({
     },
     []
   );
+
+  // The same point in picture pixels, not rounded down: a free shape's
+  // corners snap to the nearest pixel corner.
+  const getImagePoint = useCallback(
+    (e: { clientX: number; clientY: number }) => {
+      const canvas = editorCanvasRef.current;
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      const scale = rect.width / Math.max(1, canvas.width);
+      if (scale <= 0) return null;
+      return { x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale };
+    },
+    []
+  );
+
+  // Whether a cell is on the selection: the lifted piece where it now sits,
+  // or the selected cells. A cell off the picture can be on a lifted piece.
+  const onSelectionAt = useCallback((x: number, y: number) => {
+    const { floating: f, selection: sel, width, height } = useEditorStore.getState();
+    if (f) {
+      const px = x - f.x;
+      const py = y - f.y;
+      return px >= 0 && py >= 0 && px < f.w && py < f.h && f.mask[py * f.w + px] === 1;
+    }
+    if (!sel || x < 0 || y < 0 || x >= width || y >= height) return false;
+    return sel[y * width + x] === 1;
+  }, []);
+
+  // A short line in the editor's status toast (role="status").
+  const say = useCallback((text: string, ms = 2000) => {
+    if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+    setBrushToast(text);
+    brushToastTimerRef.current = setTimeout(() => setBrushToast(null), ms);
+  }, []);
+
+  // Done: the piece goes down as one undo step, and the status says how
+  // many pixels moved. A selection that was never lifted just ends.
+  const doneSelection = useCallback(() => {
+    const r = putDownSelection();
+    if (r.changed && r.moved > 0) say(movedLine(r.moved));
+  }, [putDownSelection, say]);
+
+  const deleteSelected = useCallback(() => {
+    const n = deleteSelection();
+    if (n > 0) say(erasedLine(n));
+  }, [deleteSelection, say]);
+
+  // A second finger, or the OS taking the pointer, ends a Select press
+  // without changing anything: a move it made goes back.
+  const abortSelPress = useCallback(() => {
+    const press = selPressRef.current;
+    selPressRef.current = null;
+    setSelDraft(null);
+    if (!press || press.kind !== 'move') return;
+    if (press.lifted) cancelSelection();
+    else if (press.from) moveFloatingTo(press.from.x, press.from.y);
+  }, [cancelSelection, moveFloatingTo]);
 
   const applyAt = useCallback(
     (x: number, y: number) => {
@@ -1505,6 +1642,30 @@ export default function PixelEditorBody({
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const size = pointersRef.current.size;
 
+      if (size === 1 && !gestureSessionRef.current && tool === 'select') {
+        // Select: nothing changes on the press itself, so a pinch that
+        // follows changes nothing either. A press off the picture counts (a
+        // shape may start there, and a click there is a click outside).
+        const cell = getPixelCoords(e);
+        if (!cell) return;
+        // The keys (arrows, Enter, Escape, Delete) then reach the editor.
+        container.focus({ preventScroll: true });
+        selPressRef.current = {
+          pointerId: e.pointerId,
+          client: { x: e.clientX, y: e.clientY },
+          cell,
+          inside: onSelectionAt(cell.x, cell.y),
+          shift: e.shiftKey,
+          alt: e.altKey,
+          touch: e.pointerType !== 'mouse',
+          kind: null,
+          combine: e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace',
+          lifted: false,
+          from: null,
+          points: [],
+        };
+        return;
+      }
       if (size === 1 && !gestureSessionRef.current) {
         // Drawing branch — but only if the press landed on the canvas.
         const coords = getPixelCoords(e);
@@ -1532,6 +1693,8 @@ export default function PixelEditorBody({
       } else if (size === 2) {
         // A second finger starts a pinch: a pending "Erase area" press is dropped.
         pendingEraseRef.current = null;
+        // And a Select press changes nothing.
+        if (selPressRef.current) abortSelPress();
         // Second pointer landed — kill any drawing in progress, start gesture.
         // cancelStroke restores the pre-stroke snapshot from history so the
         // partial stroke is invisible (spec AD-4).
@@ -1565,7 +1728,7 @@ export default function PixelEditorBody({
       }
       // size > 2: ignore extra pointers (still captured/tracked, but no behavior).
     },
-    [tool, beginStroke, isDrawing, applyAt, cancelStroke, getPixelCoords, zoom, cancelZoomAnimation]
+    [tool, beginStroke, isDrawing, applyAt, cancelStroke, getPixelCoords, zoom, cancelZoomAnimation, onSelectionAt, abortSelPress]
   );
 
   const handlePointerMove = useCallback(
@@ -1591,9 +1754,73 @@ export default function PixelEditorBody({
             scheduleAreaPreview();
           }
         }
+        if (tool === 'select' && !selPressRef.current) {
+          const at = getPixelCoords(e);
+          const over = at !== null && onSelectionAt(at.x, at.y);
+          if (over !== selHoverRef.current) {
+            selHoverRef.current = over;
+            setSelHover(over);
+          }
+        }
       }
       if (!pointersRef.current.has(e.pointerId)) return;
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const press = selPressRef.current;
+      if (press && press.pointerId === e.pointerId && !gestureRef.current && pointersRef.current.size === 1) {
+        // A press becomes a drag once it has moved a little (more for a
+        // finger), so a click stays a click.
+        if (press.kind === null) {
+          const far = Math.hypot(e.clientX - press.client.x, e.clientY - press.client.y);
+          if (far < (press.touch ? 8 : 3)) return;
+          const st = useEditorStore.getState();
+          if (press.inside && !press.shift) {
+            // Drag the selection: lift it (Alt leaves a copy) and move it.
+            if (!st.floating) {
+              if (!liftSelection(press.alt)) return;
+              press.lifted = true;
+            }
+            const f = useEditorStore.getState().floating;
+            press.from = f ? { x: f.x, y: f.y } : null;
+            press.kind = 'move';
+          } else {
+            // A drag off a lifted piece puts it down first (a click outside).
+            if (st.floating) doneSelection();
+            if (st.selectMode === 'color') {
+              press.kind = 'none';
+            } else {
+              press.kind = st.selectMode;
+              const start = getImagePoint({ clientX: press.client.x, clientY: press.client.y });
+              if (start) press.points = [snapPoint(start.x, start.y)];
+            }
+          }
+        }
+        const cell = getPixelCoords(e);
+        if (!cell) return;
+        if (press.kind === 'move' && press.from) {
+          moveFloatingTo(press.from.x + cell.x - press.cell.x, press.from.y + cell.y - press.cell.y);
+        } else if (press.kind === 'rect') {
+          setSelDraft({ kind: 'rect', x0: press.cell.x, y0: press.cell.y, x1: cell.x, y1: cell.y });
+        } else if (press.kind === 'free') {
+          // Every point the pointer passed through: a quick finger's moves
+          // arrive coalesced, one event a frame, and the shape would cut
+          // its corners.
+          const native = e.nativeEvent;
+          const passed = typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : [];
+          let added = false;
+          for (const ev of passed.length > 0 ? passed : [native]) {
+            const pt = getImagePoint(ev);
+            if (!pt) continue;
+            const p = snapPoint(pt.x, pt.y);
+            const last = press.points[press.points.length - 1];
+            if (!last || last[0] !== p[0] || last[1] !== p[1]) {
+              press.points.push(p);
+              added = true;
+            }
+          }
+          if (added) setSelDraft({ kind: 'free', points: press.points.slice() });
+        }
+        return;
+      }
       const size = pointersRef.current.size;
       const g = gestureRef.current;
 
@@ -1639,7 +1866,7 @@ export default function PixelEditorBody({
         prevCellRef.current = coords;
       }
     },
-    [isDrawing, tool, getPixelCoords, applyAt, applyLine, updateCursorForMouse, scheduleAreaPreview]
+    [isDrawing, tool, getPixelCoords, applyAt, applyLine, updateCursorForMouse, scheduleAreaPreview, onSelectionAt, liftSelection, doneSelection, getImagePoint, moveFloatingTo]
   );
 
   const handlePointerUp = useCallback(
@@ -1708,6 +1935,40 @@ export default function PixelEditorBody({
         prevCellRef.current = null;
       }
 
+      // Select: the press ends with no pinch in between.
+      const press = selPressRef.current;
+      if (press && press.pointerId === e.pointerId) {
+        selPressRef.current = null;
+        setSelDraft(null);
+        const st = useEditorStore.getState();
+        const { width, height } = st;
+        if (gestureSessionRef.current) {
+          // A pinch took over; abortSelPress already undid what it did.
+        } else if (press.kind === null) {
+          // A click. On a lifted piece: nothing. Off it: Done. With no
+          // lifted piece, Same color picks the run under the click (Shift
+          // adds, Alt takes away); the other modes end the selection,
+          // unless the click is on it.
+          if (st.floating) {
+            if (!press.inside) doneSelection();
+          } else if (st.selectMode === 'color') {
+            const { cell } = press;
+            const pick = st.pixels && cell.x >= 0 && cell.y >= 0 && cell.x < width && cell.y < height
+              ? floodRegion(st.pixels, width, height, cell.x, cell.y, eraseToleranceRef.current)
+              : null;
+            if (pick && pick.count > 0) setSelection(combineMasks(st.selection, pick.mask, press.combine));
+            else if (press.combine === 'replace') setSelection(null);
+          } else if (!press.inside) {
+            setSelection(null);
+          }
+        } else if (press.kind === 'rect') {
+          const end = getPixelCoords(e) ?? press.cell;
+          setSelection(combineMasks(st.selection, rectMask(width, height, press.cell.x, press.cell.y, end.x, end.y), press.combine));
+        } else if (press.kind === 'free') {
+          setSelection(combineMasks(st.selection, polygonMask(width, height, press.points), press.combine));
+        }
+      }
+
       // "Erase area": the press is released with no pinch in between.
       if (size === 0 && pendingEraseRef.current) {
         const at = pendingEraseRef.current;
@@ -1754,7 +2015,7 @@ export default function PixelEditorBody({
         updateCursorForMouse(e.clientX, e.clientY);
       }
     },
-    [isDrawing, tool, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview]
+    [isDrawing, tool, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords]
   );
 
   const handlePointerCancel = useCallback(
@@ -1766,8 +2027,10 @@ export default function PixelEditorBody({
       try {
         containerRef.current?.releasePointerCapture(e.pointerId);
       } catch { /* ignore */ }
-      // OS stole the gesture: don't commit a half-stroke, nor a pending erase.
+      // OS stole the gesture: don't commit a half-stroke, nor a pending erase,
+      // nor a Select press.
       pendingEraseRef.current = null;
+      if (selPressRef.current?.pointerId === e.pointerId) abortSelPress();
       if (isDrawing) {
         cancelStroke();
         setIsDrawing(false);
@@ -1791,7 +2054,7 @@ export default function PixelEditorBody({
         gestureSessionRef.current = false;
       }
     },
-    [isDrawing, cancelStroke]
+    [isDrawing, cancelStroke, abortSelPress]
   );
 
   // The modal header's download button: its tooltip and description.
@@ -2069,6 +2332,129 @@ export default function PixelEditorBody({
     if (onionAvailable) toggleOnion();
   }, { useKey: true, scopes: [EDITOR_HOTKEY_SCOPE] }, [onionAvailable, toggleOnion]);
 
+  // The Select tool's keys, while there is a selection: the arrows move it
+  // 1 px (4 with Shift), lifting it first; Enter is Done; Escape is Cancel;
+  // Delete and Backspace delete it. In the capture phase, so Escape cancels
+  // the selection rather than closing the modal editor. Only for keys aimed
+  // at the editor (or at nothing), never while the zoom menu, the Colors
+  // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
+  useLayoutEffect(() => {
+    sheetOpenRef.current = sheetOpen;
+    leaveAskOpenRef.current = leaveAsk !== null;
+  }, [sheetOpen, leaveAsk]);
+  useEffect(() => {
+    if (tool !== 'select') return;
+    const onKey = (e: KeyboardEvent) => {
+      const st = useEditorStore.getState();
+      if (!st.selection && !st.floating) return;
+      if (sheetOpenRef.current || leaveAskOpenRef.current || zoomMenuOpenRef.current) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      const root = rootRef.current;
+      if (t && t !== document.body && !(root && root.contains(t))) return;
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      const stop = () => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      if (e.key === 'Escape') {
+        stop();
+        cancelSelection();
+        return;
+      }
+      if (typing) return;
+      const step = e.shiftKey ? NUDGE_SHIFT : NUDGE;
+      const d =
+        e.key === 'ArrowLeft' ? [-step, 0]
+        : e.key === 'ArrowRight' ? [step, 0]
+        : e.key === 'ArrowUp' ? [0, -step]
+        : e.key === 'ArrowDown' ? [0, step]
+        : null;
+      if (d) {
+        stop();
+        if (!st.floating && !liftSelection(false)) return;
+        moveFloatingBy(d[0], d[1]);
+      } else if (e.key === 'Enter') {
+        // Enter on a focused button presses that button instead.
+        if (t?.closest('button, a, [role="button"], [role^="menuitem"]')) return;
+        stop();
+        doneSelection();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        stop();
+        deleteSelected();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [tool, cancelSelection, liftSelection, moveFloatingBy, doneSelection, deleteSelected]);
+
+  // The canvas view starts below the Select tool's bars (DESIGN -013): their
+  // bottom plus 8 px. Measured, and measured again when they wrap (a phone,
+  // or Same color's Tolerance) or the canvas area changes size. Fit and
+  // centring then work below them.
+  useLayoutEffect(() => {
+    if (tool !== 'select') {
+      setSelInset(0);
+      return;
+    }
+    const bars = selBarsRef.current;
+    const area = canvasAreaRef.current;
+    if (!bars || !area) return;
+    const measure = () => {
+      const v = Math.ceil(bars.getBoundingClientRect().bottom - area.getBoundingClientRect().top + 8);
+      setSelInset((old) => {
+        if (v > old) keepWholeRef.current = true;
+        return old === v ? old : v;
+      });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(bars);
+    ro.observe(area);
+    return () => ro.disconnect();
+  }, [tool]);
+
+  // Leaving the Select tool ends a press and its shape (the store puts a
+  // lifted piece down).
+  useEffect(() => {
+    if (tool === 'select') return;
+    selPressRef.current = null;
+    setSelDraft(null);
+    selHoverRef.current = false;
+    setSelHover(false);
+  }, [tool]);
+
+  // What the selection shows: the lifted piece where it sits, or the
+  // selected cells. Its outline is drawn in CSS px, so it is redrawn at
+  // each zoom; a lifted piece's outline is drawn once per flip or turn and
+  // moved with it (and shows the part that would be cut off).
+  const selOutline = useMemo(() => {
+    if (floating) return outlinePath(floating.mask, floating.w, floating.h, zoom);
+    if (selection) return outlinePath(selection, editorWidth, editorHeight, zoom);
+    return '';
+  }, [floating?.mask, floating?.w, floating?.h, selection, editorWidth, editorHeight, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selShift = floating ? { x: floating.x * zoom, y: floating.y * zoom } : { x: 0, y: 0 };
+  const cutOff = floating ? cellsOutside(editorWidth, editorHeight, floating, floating.x, floating.y) : 0;
+  const hasSelection = selection !== null || floating !== null;
+  // Below 4x a thin piece's outline is hard to see: the selected cells are
+  // tinted cyan as well.
+  const showTint = tool === 'select' && hasSelection && zoom < 4;
+  useEffect(() => {
+    const c = selTintRef.current;
+    if (!c) return;
+    if (!showTint || editorWidth <= 0 || editorHeight <= 0) {
+      c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+      return;
+    }
+    if (c.width !== editorWidth || c.height !== editorHeight) {
+      c.width = editorWidth;
+      c.height = editorHeight;
+    }
+    const mask = floating ? placedMask(editorWidth, editorHeight, floating, floating.x, floating.y) : selection;
+    if (!mask) return;
+    c.getContext('2d')!.putImageData(new ImageData(residueOverlay(mask, editorWidth, editorHeight), editorWidth, editorHeight), 0, 0);
+  }, [showTint, floating, selection, editorWidth, editorHeight]);
+
   // Fix #4: cancel pending RAF + brush-toast timer on unmount. They're
   // otherwise no-ops if the component is gone (React 19 swallows setState),
   // but explicit cleanup prevents any post-unmount callbacks from firing.
@@ -2124,7 +2510,30 @@ export default function PixelEditorBody({
     { id: 'eraser', icon: Eraser, label: 'Eraser' },
     { id: 'erasearea', icon: PaintBucket, label: 'Erase area' },
     { id: 'eyedropper', icon: Pipette, label: 'Eyedropper' },
+    { id: 'select', icon: SquareDashed, label: SELECT_LABEL },
   ];
+
+  // The Tolerance control: "Erase area" and the Select tool's Same color
+  // share one value.
+  const toleranceControl = (
+    <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-bg-primary/90 backdrop-blur-sm border border-border-subtle">
+      <label htmlFor={toleranceId} className="text-xs font-mono text-text-secondary">
+        Tolerance
+      </label>
+      <input
+        id={toleranceId}
+        type="range"
+        min={0}
+        max={ERASE_AREA_MAX}
+        value={eraseTolerance}
+        onChange={(e) => setEraseTolerance(Number(e.target.value))}
+        className="w-28 pointer-coarse:min-h-11 accent-[var(--accent-amber)] cursor-pointer"
+      />
+      <output htmlFor={toleranceId} className="w-6 text-right text-xs font-mono text-text-primary tabular-nums">
+        {eraseTolerance}
+      </output>
+    </div>
+  );
 
   // Below one device pixel per image pixel, nearest-neighbour drops whole
   // rows and columns of 1 px art; the layers draw smoothed there (W2 audit).
@@ -2133,6 +2542,7 @@ export default function PixelEditorBody({
   return (
     <>
     <div
+      ref={rootRef}
       // The whole editor takes every touch: no page scroll or pinch-zoom
       // from anywhere in it (BUILD 2026-10-29). The toolbar and the side
       // panel scroll, so they allow panning (and still no pinch-zoom).
@@ -2441,22 +2851,87 @@ export default function PixelEditorBody({
             for a slider, and the bottom bar scrolls on a phone. Outside the
             pointer-capturing container, as the zoom pill is. */}
         {tool === 'erasearea' && (
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-1 rounded-xl bg-bg-primary/90 backdrop-blur-sm border border-border-subtle">
-            <label htmlFor={toleranceId} className="text-xs font-mono text-text-secondary">
-              Tolerance
-            </label>
-            <input
-              id={toleranceId}
-              type="range"
-              min={0}
-              max={ERASE_AREA_MAX}
-              value={eraseTolerance}
-              onChange={(e) => setEraseTolerance(Number(e.target.value))}
-              className="w-28 pointer-coarse:min-h-11 accent-[var(--accent-amber)] cursor-pointer"
-            />
-            <output htmlFor={toleranceId} className="w-6 text-right text-xs font-mono text-text-primary tabular-nums">
-              {eraseTolerance}
-            </output>
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10">
+            {toleranceControl}
+          </div>
+        )}
+        {/* The Select tool's options (DESIGN's scope, 2), in the same place
+            for the same reason: how to pick, with the Tolerance beside the
+            modes for Same color (one value with "Erase area"), and the
+            selection's bar. The bar sits here, not beside the piece, so it
+            never moves under a finger or covers the piece's new place; the
+            canvas view starts below the bars (DESIGN -013), and the bar's
+            row is kept (unseen, untouchable) while nothing is selected, so
+            the picture never jumps when a selection starts or ends. */}
+        {tool === 'select' && (
+          <div ref={selBarsRef} data-select-bars="" className="absolute top-2 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1 w-max max-w-[calc(100%-1rem)]">
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              <div role="group" aria-label="Select by" className="flex items-center gap-0.5 p-0.5 rounded-xl bg-bg-primary/90 backdrop-blur-sm border border-border-subtle">
+                {SELECT_MODES.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={selectMode === id}
+                    onClick={() => setSelectMode(id)}
+                    className={`h-7 pointer-coarse:h-11 px-2.5 rounded-lg text-xs font-mono whitespace-nowrap cursor-pointer transition-colors
+                      ${selectMode === id
+                        ? 'bg-accent-amber text-bg-primary'
+                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'
+                      }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {selectMode === 'color' && toleranceControl}
+            </div>
+            <div
+              role="toolbar"
+              aria-label="Selection"
+              aria-hidden={!hasSelection || undefined}
+              className={`flex flex-wrap items-center justify-center gap-0.5 p-0.5 rounded-xl bg-bg-primary/90 backdrop-blur-sm border border-border-subtle ${hasSelection ? '' : 'invisible'}`}
+            >
+              {([
+                { kind: 'flipH', label: FLIP_H_LABEL, Icon: FlipHorizontal },
+                { kind: 'flipV', label: FLIP_V_LABEL, Icon: FlipVertical },
+                { kind: 'left', label: TURN_LEFT_LABEL, Icon: RotateCcw },
+                { kind: 'right', label: TURN_RIGHT_LABEL, Icon: RotateCw },
+              ] as const).map(({ kind, label, Icon }) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => transformSelection(kind)}
+                  title={label}
+                  aria-label={label}
+                  className="h-7 w-8 pointer-coarse:h-11 pointer-coarse:w-11 rounded-lg flex items-center justify-center text-text-primary hover:bg-bg-hover cursor-pointer"
+                >
+                  <Icon size={14} />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={deleteSelected}
+                title={DELETE_LABEL}
+                aria-label={DELETE_LABEL}
+                className="h-7 w-8 pointer-coarse:h-11 pointer-coarse:w-11 rounded-lg flex items-center justify-center text-text-primary hover:bg-bg-hover cursor-pointer"
+              >
+                <Trash2 size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={cancelSelection}
+                className="h-7 pointer-coarse:h-11 px-2.5 rounded-lg text-xs font-mono text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer"
+              >
+                {CANCEL_LABEL}
+              </button>
+              <button
+                type="button"
+                onClick={doneSelection}
+                className="h-7 pointer-coarse:h-11 px-2.5 rounded-lg text-xs font-mono bg-accent-amber text-bg-primary hover:bg-accent-amber-strong cursor-pointer"
+              >
+                {DONE_LABEL}
+              </button>
+            </div>
           </div>
         )}
         <div ref={zoomPillRef} className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-0.5 p-0.5 rounded-xl bg-bg-primary/90 backdrop-blur-sm border border-border-subtle">
@@ -2560,8 +3035,13 @@ export default function PixelEditorBody({
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerCancel}
           onLostPointerCapture={handlePointerUp}
-          className="absolute inset-0 flex items-center justify-center"
+          // Focusable by script only: a Select press focuses it, so the
+          // selection's keys reach the editor.
+          tabIndex={-1}
+          className="absolute inset-0 flex items-center justify-center outline-none"
           style={{
+            // Below the Select tool's bars, so they never cover the picture.
+            ...(tool === 'select' && selInset > 0 ? { top: selInset } : {}),
             // Wave 2a touch CSS: kill browser's default touch behaviors so
             // one-finger drags hit our pointer handlers instead of scrolling
             // the page, two-finger gestures don't trigger pinch-zoom of the
@@ -2599,7 +3079,10 @@ export default function PixelEditorBody({
                 // Eyedropper tool gets its own cursor (lucide pipette SVG,
                 // hotspot at the tip 2,22). Pencil/eraser keep cursor:none
                 // so the brush-footprint overlay below is the only indicator.
-                cursor: tool === 'eyedropper' ? "url('/cursors/eyedropper.svg') 2 22, crosshair" : tool === 'erasearea' ? 'crosshair' : 'none',
+                cursor: tool === 'eyedropper' ? "url('/cursors/eyedropper.svg') 2 22, crosshair"
+                  : tool === 'erasearea' ? 'crosshair'
+                  : tool === 'select' ? (selHover ? 'move' : 'crosshair')
+                  : 'none',
                 // Wave 1c CSS checkerboard. Fixed 16px screen tile (8px
                 // squares) — intentional look change from the prior zoom-
                 // scaled in-canvas fill.
@@ -2632,11 +3115,61 @@ export default function PixelEditorBody({
               className="absolute top-0 left-0 pointer-events-none"
               style={{ imageRendering: layerRendering, display: tool === 'erasearea' ? 'block' : 'none' }}
             />
+            {/* The selection's cyan tint, below 4x. */}
+            <canvas
+              ref={selTintRef}
+              aria-hidden="true"
+              data-selection-tint=""
+              className="absolute top-0 left-0 pointer-events-none"
+              style={{ imageRendering: layerRendering, display: showTint ? 'block' : 'none', opacity: 0.45 }}
+            />
             <div
               ref={overlayRef}
               aria-hidden="true"
               className="absolute top-0 left-0 pointer-events-none"
             />
+            {/* The selection's dashed edge (and a shape being drawn), above
+                the grid, in CSS px so its line stays 1 px at any zoom. */}
+            {tool === 'select' && (hasSelection || selDraft) && (
+              <svg
+                aria-hidden="true"
+                data-selection-outline=""
+                className="absolute top-0 left-0 pointer-events-none"
+                width={editorWidth * zoom}
+                height={editorHeight * zoom}
+                style={{ overflow: 'visible' }}
+                shapeRendering="crispEdges"
+              >
+                <style>{'@keyframes sb-ants{to{stroke-dashoffset:-8}}.sb-ants{animation:sb-ants .6s linear infinite}@media (prefers-reduced-motion: reduce){.sb-ants{animation:none}}'}</style>
+                {selOutline && (
+                  <g transform={`translate(${selShift.x} ${selShift.y})`}>
+                    <path d={selOutline} fill="none" stroke="#ffffff" strokeWidth={1} />
+                    <path d={selOutline} fill="none" stroke="#000000" strokeWidth={1} strokeDasharray="4 4" className="sb-ants" />
+                  </g>
+                )}
+                {selDraft?.kind === 'rect' && (() => {
+                  const x = Math.min(selDraft.x0, selDraft.x1) * zoom;
+                  const y = Math.min(selDraft.y0, selDraft.y1) * zoom;
+                  const w = (Math.abs(selDraft.x1 - selDraft.x0) + 1) * zoom;
+                  const h = (Math.abs(selDraft.y1 - selDraft.y0) + 1) * zoom;
+                  return (
+                    <>
+                      <rect x={x} y={y} width={w} height={h} fill="none" stroke="#ffffff" strokeWidth={1} />
+                      <rect x={x} y={y} width={w} height={h} fill="none" stroke="#000000" strokeWidth={1} strokeDasharray="4 4" />
+                    </>
+                  );
+                })()}
+                {selDraft?.kind === 'free' && (() => {
+                  const pts = selDraft.points.map(([px, py]) => `${px * zoom},${py * zoom}`).join(' ');
+                  return (
+                    <>
+                      <polyline points={pts} fill="none" stroke="#ffffff" strokeWidth={1} />
+                      <polyline points={pts} fill="none" stroke="#000000" strokeWidth={1} strokeDasharray="4 4" />
+                    </>
+                  );
+                })()}
+              </svg>
+            )}
             <div
               aria-hidden="true"
               className="absolute pointer-events-none border border-white"
@@ -2647,11 +3180,19 @@ export default function PixelEditorBody({
                 width: brushSize * zoom,
                 height: brushSize * zoom,
                 transform: `translate(${cursorX}px, ${cursorY}px)`,
-                display: cursorVisible && tool !== 'eyedropper' && tool !== 'erasearea' ? 'block' : 'none',
+                display: cursorVisible && tool !== 'eyedropper' && tool !== 'erasearea' && tool !== 'select' ? 'block' : 'none',
               }}
             />
           </div>
 
+          {/* The crop warning, while part of a lifted piece is past the edge:
+              at the bottom, with the status line, so the bars above never
+              change height mid-drag. */}
+          {cutOff > 0 && (
+            <p role="status" className="absolute bottom-24 left-1/2 -translate-x-1/2 z-10 px-2 py-1 rounded-lg bg-bg-primary/90 backdrop-blur-sm border border-border-subtle text-xs font-mono text-text-primary pointer-events-none whitespace-nowrap">
+              {CROP_WARNING}
+            </p>
+          )}
           {/* Brush-size toast */}
           {brushToast && (
             <div

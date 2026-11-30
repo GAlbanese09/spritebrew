@@ -531,7 +531,7 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 outlin
     && has(card, 'setOutlineSaid(outlineCleanedLine(outlineFound.n));') && has(card, 'setOutlineSaid(OUTLINE_RESTORED);'));
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
   check('W4: the editor\'s buttons and tool are named', has(ed, 'aria-label="Show outline"') && has(ed, 'aria-label="Clean outline"')
-    && has(ed, "{ id: 'erasearea', icon: PaintBucket, label: 'Erase area' }") && has(ed, 'title={outlineAvailable ? \'Clean outline\' : NO_OUTLINE_TITLE}'));
+    && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }") && has(ed, 'title={outlineAvailable ? \'Clean outline\' : NO_OUTLINE_TITLE}'));
   check('W5: the editor\'s status lines come from the module', has(ed, 'editorOutlineCleaned(n)') && has(ed, 'erasedLine(n)'));
   check('W6: on a touch screen, a first tap with Erase area marks the run and says how many; a tap inside the mark erases it',
     has(ed, "pendingEraseRef.current = { ...coords, touch: e.pointerType !== 'mouse' };") && has(ed, 'if (mark && inMark) {')

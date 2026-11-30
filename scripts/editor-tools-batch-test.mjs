@@ -402,6 +402,12 @@ attempt('ED-05 m: ? opens the list; its link sits at the foot of the Tool group 
   && /const back = returnFocusTo;\s*return \(\) => \{\s*back\.current\?\.focus\(\);/.test(keysSrc) && /role="dialog"/.test(keysSrc) && /aria-modal="true"/.test(keysSrc)
   && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen;/.test(body));
 attempt('ED-05 n: More tools\' Flip reads "Flip image" (it flips the whole picture)', () => /aria-label="Flip image" className=\{SHEET_BUTTON\}>\s*<FlipHorizontal size=\{18\} \/><span>Flip image<\/span>/.test(body));
+// AUDIT 2026-11-30-100 L1, DESIGN's word: the side panel's flip of the whole
+// picture is "Flip image" too, so the selection bar's "Flip horizontally" is
+// the only button by that name.
+attempt('ED-05 n2: the side panel\'s Flip reads "Flip image"; no other button is named "Flip horizontally"', () =>
+  /aria-label="Flip image" className=\{PANEL_BUTTON\}>\s*<FlipHorizontal size=\{14\} \/> Flip image/.test(body)
+  && !/aria-label="Flip horizontally"/.test(body) && !/> Flip horizontally\s*</.test(body));
 attempt('ED-05 o: a sheet that opens takes the one-line hint away, so it never sits behind one', () =>
   /if \(sheetOpen \|\| moreOpen \|\| optionsOpen\) setBrushToast\(null\);/.test(body));
 attempt('ED-05 p: a sheet\'s body scrolls within 90% of the screen, padded for the home indicator', () =>

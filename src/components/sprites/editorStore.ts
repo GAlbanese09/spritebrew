@@ -369,9 +369,10 @@ export interface PixelEditorState {
    *  put down first. No history entry: a selection changes no pixel. */
   setSelection: (mask: Uint8Array | null) => void;
   /** Lift the selection off the picture: the place it leaves becomes
-   *  see-through, or stays as it was for a copy. Opens a stroke (redo is
-   *  dropped); nothing reaches history until Done. False when there is no
-   *  selection. True when a piece is already lifted. */
+   *  see-through, or stays as it was for a copy. Opens a stroke; nothing
+   *  reaches history until Done, and the redo branch goes only when Done or
+   *  Delete changed pixels (REV-M1). False when there is no selection. True
+   *  when a piece is already lifted. */
   liftSelection: (copy: boolean) => boolean;
   /** Move the lifted piece by whole pixels, or to a top-left. At least one
    *  column and one row of its box stay over the picture. */
@@ -835,8 +836,9 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     redo: () => {
-      // Nothing to redo while a piece is lifted (the lift dropped the redo
-      // branch, as a stroke does).
+      // Nothing to redo while a piece is lifted: the lift is an edit in
+      // progress, as a stroke is. The redo branch stays until a change is
+      // put down (REV-M1).
       if (get().floating) return;
       if (get().selection) set({ selection: null });
       const { historyStack, historyIndex, originalPixels } = get();
@@ -1031,13 +1033,17 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     liftSelection: (copy) => {
-      const { floating, selection, pixels, width, height, historyStack, historyIndex, hasAttemptedEdit } = get();
+      const { floating, selection, pixels, width, height, hasAttemptedEdit } = get();
       if (floating) return true;
       if (!selection || !pixels) return false;
       const cut = extractPiece(pixels, width, height, selection);
       if (!cut) return false;
-      // The lift opens a stroke, as beginStroke does: the redo branch goes,
-      // and the session counts as edited even if it is cancelled.
+      // The lift opens a stroke, as beginStroke does: the session counts as
+      // edited even if it is cancelled, and history is left alone. A lift
+      // that ends with the picture as it was (Cancel, Undo while lifted, a
+      // turn and turn back) keeps Redo; Done or Delete that changed pixels
+      // ends the redo branch through endStroke (SB-27; REV-M1, REV
+      // 2026-11-30-091).
       const piece: FloatingPiece = {
         pixels: cut.pixels,
         mask: cut.mask,
@@ -1053,7 +1059,6 @@ export const useEditorStore = create<PixelEditorState>()(
       };
       const { next, dirty } = relayPiece(piece.base, width, height, null, piece);
       set({
-        ...(historyIndex < historyStack.length - 1 ? { historyStack: historyStack.slice(0, historyIndex + 1) } : {}),
         ...(hasAttemptedEdit ? {} : { hasAttemptedEdit: true }),
         floating: piece,
         selection: null,

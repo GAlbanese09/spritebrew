@@ -326,6 +326,69 @@ const blade = () => S.rectMask(W, H, 1, 1, 1, 3);
   const stand = s().floating;
   check('E37: two turns in a row at an edge: the second follows where the first was kept', stand.w === 1 && stand.h === 5 && stand.x === 2 && stand.y === -2, { x: stand.x, y: stand.y, w: stand.w, h: stand.h });
 }
+{
+  // REV-M1 (REV 2026-11-30-091): a lift that ends with the picture as it was
+  // keeps Redo, as a stroke that changes nothing does (SB-27). Each case
+  // starts from one stroke made and undone, so Redo is on.
+  const undone = () => {
+    fresh();
+    s().beginStroke();
+    s().paintPixel(4, 4, '#ff0000');
+    s().endStroke();
+    const painted = new Uint8ClampedArray(s().pixels);
+    s().undo();
+    s().setSelection(blade());
+    return painted;
+  };
+  const kept = (painted) => {
+    const on = selectCanRedo(s()) && s().historyIndex === 0 && s().historyStack.length === 2;
+    s().redo();
+    return on && eq(s().pixels, painted) && s().historyIndex === 1;
+  };
+  let painted = undone();
+  s().liftSelection(false);
+  s().moveFloatingBy(1, 0);
+  s().cancelSelection();
+  check('E38: a lift, a move, then Cancel keeps Redo', kept(painted), { i: s().historyIndex, n: s().historyStack.length });
+
+  painted = undone();
+  s().liftSelection(false);
+  s().moveFloatingBy(1, 0);
+  s().undo();
+  check('E39: Undo while lifted puts the piece back and keeps Redo', kept(painted), { i: s().historyIndex, n: s().historyStack.length });
+
+  painted = undone();
+  s().transformSelection('left');
+  s().transformSelection('right');
+  const r = s().putDownSelection();
+  check('E40: Turn left, Turn right, Done changes nothing and keeps Redo', r.changed === false && kept(painted), { i: s().historyIndex, n: s().historyStack.length });
+
+  painted = undone();
+  s().liftSelection(true);
+  s().putDownSelection();
+  check('E41: a copy put down where it was lifted changes nothing and keeps Redo', kept(painted), { i: s().historyIndex, n: s().historyStack.length });
+
+  undone();
+  s().liftSelection(false);
+  s().moveFloatingBy(1, 0);
+  s().putDownSelection();
+  check('E42: a real move then Done is one step and ends the redo branch', s().historyIndex === 1 && s().historyStack.length === 2 && !selectCanRedo(s()));
+
+  undone();
+  s().liftSelection(false);
+  s().deleteSelection();
+  check('E43: deleting a lifted piece is one step and ends the redo branch', s().historyIndex === 1 && s().historyStack.length === 2 && !selectCanRedo(s()));
+
+  // With the redo branch kept through a lift, Redo must still wait until the
+  // piece is put down: the keys call redo() even while the button is off.
+  undone();
+  s().liftSelection(false);
+  s().moveFloatingBy(1, 0);
+  const lifted = new Uint8ClampedArray(s().pixels);
+  check('E44: while lifted, Redo is off though a step waits to be redone', !selectCanRedo(s()) && s().historyStack.length === 2);
+  s().redo();
+  check('E45: Redo pressed while lifted does nothing: the piece stays lifted where it was', s().floating !== null && s().historyIndex === 0 && eq(s().pixels, lifted));
+}
 
 // ---- F. The editor body ----
 {

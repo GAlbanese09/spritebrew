@@ -330,7 +330,9 @@ const blade = () => S.rectMask(W, H, 1, 1, 1, 3);
 // ---- F. The editor body ----
 {
   const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
-  check('F1: Select is the tool after Eyedropper', /\{ id: 'eyedropper', icon: Pipette, label: 'Eyedropper' \},\s*\{ id: 'select', icon: SquareDashed, label: SELECT_LABEL \},/.test(body));
+  // The tools batch (DESIGN's spec, A5) put Fill between them; the order now lives in editorToolbar.ts.
+  const bar = fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8');
+  check('F1: Select is a tool, after Fill, named by the Select module, with its icon', /\{ id: 'fill', label: FILL_LABEL, key: 'G', phone: 'bar' \},\s*\{ id: 'select', label: SELECT_LABEL, key: 'M', phone: 'bar360' \},/.test(bar) && /select: SquareDashed,/.test(body));
   check('F2: a second finger ends a Select press and undoes its move', /if \(selPressRef\.current\) abortSelPress\(\);/.test(body) && /if \(press\.lifted\) cancelSelection\(\);\s*else if \(press\.from\) moveFloatingTo\(press\.from\.x, press\.from\.y\);/.test(body));
   check('F3: a cancelled pointer ends a Select press too', /if \(selPressRef\.current\?\.pointerId === e\.pointerId\) abortSelPress\(\);/.test(body));
   // Anchored to the Select keys' own listener: since #91 the Colors sheet listens in the capture phase too.
@@ -344,7 +346,7 @@ const blade = () => S.rectMask(W, H, 1, 1, 1, 3);
   check('F16: Same color\'s Tolerance sits in the modes\' row', /<\/button>\s+\)\)\}\s+<\/div>\s+\{selectMode === 'color' && toleranceControl\}\s+<\/div>/.test(body));
   check('F7: the crop warning shows only while part of the piece is off the picture', /\{cutOff > 0 && \(/.test(body) && /\{CROP_WARNING\}/.test(body));
   check('F8: the tint shows only below 4x', /const showTint = tool === 'select' && hasSelection && zoom < 4;/.test(body));
-  check('F9: the brush footprint is hidden for Select', /tool !== 'erasearea' && tool !== 'select' \? 'block' : 'none'/.test(body));
+  check('F9: the brush footprint is hidden for Select', /tool !== 'erasearea' && tool !== 'select' && tool !== 'fill' \? 'block' : 'none'/.test(body));
   check('F10: the marching edge stops when motion is reduced', /prefers-reduced-motion: reduce\)\{\.sb-ants\{animation:none\}\}/.test(body));
   check('F12: the bars\' buttons are 44 px wherever the pointer is coarse (a tablet too), 28 px otherwise',
     (body.match(/h-7 pointer-coarse:h-11 px-2\.5/g) ?? []).length === 3 && (body.match(/h-7 w-8 pointer-coarse:h-11 pointer-coarse:w-11/g) ?? []).length === 2);

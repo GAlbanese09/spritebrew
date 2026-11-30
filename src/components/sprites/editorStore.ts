@@ -13,6 +13,14 @@ import { hexToRgb } from '@/lib/colorUtils';
 import { cleanResidue as cleanResiduePixels } from '@/lib/residueCleanup';
 import { cleanOutline as cleanOutlinePixels, eraseRegion, floodRegion } from '@/lib/outlineClean';
 import {
+  fillPixels,
+  joinBoxes,
+  linePoints,
+  mirrorChanges,
+  rectPoints,
+  type FillOptions,
+} from '@/lib/editorTools';
+import {
   clampOffset,
   clearMasked,
   clipBox,
@@ -43,7 +51,9 @@ import {
   type SpriteProjectV1,
 } from '@/lib/spriteProject';
 
-export type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'erasearea' | 'select';
+export type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'erasearea' | 'select' | 'fill' | 'line' | 'rect';
+/** The shapes the Line and Rectangle tools draw (DESIGN's tools batch, A3). */
+export type ShapeKind = 'line' | 'rect';
 
 /**
  * A lifted piece of the picture (the Select tool). While it is lifted,
@@ -228,6 +238,13 @@ export interface PixelEditorState {
   /** The lifted piece, or null. */
   floating: FloatingPiece | null;
 
+  /** Mirror drawing (the tools batch, A4): what the Pencil, Eraser, Line,
+   *  Rectangle and Fill change is written across the vertical axis at the
+   *  image's centre too, and across the horizontal one with
+   *  `mirrorHorizontal`. */
+  mirror: boolean;
+  mirrorHorizontal: boolean;
+
   /**
    * Per-event dirty rect for the brush-smoothness fix: when set, only this
    * sub-region of the canvas needs re-rendering (chrome — checkerboard, grid —
@@ -325,6 +342,27 @@ export interface PixelEditorState {
    *  drops them. Used by gesture arbitration when a second finger lands. */
   cancelStroke: () => void;
 
+  // ── The tools batch (DESIGN's spec design/tickets/editor-tools-batch.md) ─
+  /** Fill (A1): the connected area of the clicked colour takes `color`, as
+   *  one undoable history entry (mirrored with Mirror on). Returns how many
+   *  pixels changed; a fill that changes nothing adds no entry. */
+  fillAt: (x: number, y: number, color: string, opts: FillOptions) => number;
+  /** Line or Rectangle while dragging (A3): the picture as it was when the
+   *  stroke began, with the shape drawn at the brush size (and mirrored).
+   *  Not in history: endStroke on release adds the one step, cancelStroke
+   *  drops it. Call beginStroke first. */
+  previewShape: (
+    kind: ShapeKind,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    color: string,
+    opts: { filled: boolean },
+  ) => void;
+  setMirror: (on: boolean) => void;
+  setMirrorHorizontal: (on: boolean) => void;
+
   // ── The Select tool (DESIGN's scope design/editor-select/scope.md) ─────
   setSelectMode: (mode: SelectMode) => void;
   /** Replace the selection (an empty mask means none). A lifted piece is
@@ -364,6 +402,22 @@ export interface PixelEditorState {
 // hexToRgb lifted to @/lib/colorUtils in Wave 1b — single source of truth for
 // editor paint + spriteProject validation. Behavior is byte-identical to the
 // Wave 1a private version.
+
+/**
+ * Mirror drawing (the tools batch, A4): with Mirror on, what changed between
+ * `before` and `next` is written to its partners too; returns the buffer and
+ * the box to repaint (the change's own box joined with its partners').
+ */
+function mirrored(
+  st: Pick<PixelEditorState, 'mirror' | 'mirrorHorizontal' | 'width' | 'height'>,
+  before: Uint8ClampedArray,
+  next: Uint8ClampedArray,
+  box: DirtyRect | null,
+): { next: Uint8ClampedArray; box: DirtyRect | null } {
+  if (!st.mirror) return { next, box };
+  const m = mirrorChanges(before, next, st.width, st.height, st.mirrorHorizontal, box);
+  return { next: m.next, box: box ? joinBoxes(box, m.box) : null };
+}
 
 function applyBrushSquare(
   pixels: Uint8ClampedArray,
@@ -487,6 +541,8 @@ export const useEditorStore = create<PixelEditorState>()(
     selectMode: 'rect',
     selection: null,
     floating: null,
+    mirror: false,
+    mirrorHorizontal: false,
 
     getFramePixels: (frameId) => {
       const s = get();
@@ -671,7 +727,8 @@ export const useEditorStore = create<PixelEditorState>()(
       if (!rgba) return; // malformed color — no-op (do NOT silently paint black)
       const next = new Uint8ClampedArray(pixels);
       applyBrushSquare(next, width, height, x, y, brushSize, rgba);
-      set({ pixels: next, lastDirtyRect: bbox });
+      const m = mirrored(get(), pixels, next, bbox);
+      set({ pixels: m.next, lastDirtyRect: m.box });
     },
 
     erasePixel: (x, y) => {
@@ -681,7 +738,8 @@ export const useEditorStore = create<PixelEditorState>()(
       if (!bbox) return;
       const next = new Uint8ClampedArray(pixels);
       applyBrushSquare(next, width, height, x, y, brushSize, [0, 0, 0, 0]);
-      set({ pixels: next, lastDirtyRect: bbox });
+      const m = mirrored(get(), pixels, next, bbox);
+      set({ pixels: m.next, lastDirtyRect: m.box });
     },
 
     paintLine: (x0, y0, x1, y1, color) => {
@@ -707,7 +765,8 @@ export const useEditorStore = create<PixelEditorState>()(
         if (e2 > -dy) { err -= dy; cx += sx; }
         if (e2 < dx) { err += dx; cy += sy; }
       }
-      set({ pixels: next, lastDirtyRect: bbox });
+      const m = mirrored(get(), pixels, next, bbox);
+      set({ pixels: m.next, lastDirtyRect: m.box });
     },
 
     eraseLine: (x0, y0, x1, y1) => {
@@ -730,7 +789,8 @@ export const useEditorStore = create<PixelEditorState>()(
         if (e2 > -dy) { err -= dy; cx += sx; }
         if (e2 < dx) { err += dx; cy += sy; }
       }
-      set({ pixels: next, lastDirtyRect: bbox });
+      const m = mirrored(get(), pixels, next, bbox);
+      set({ pixels: m.next, lastDirtyRect: m.box });
     },
 
     eyedrop: (x, y) => {
@@ -925,6 +985,42 @@ export const useEditorStore = create<PixelEditorState>()(
       });
     },
 
+    fillAt: (x, y, color, opts) => {
+      get().settleSelection();
+      const { pixels, width, height } = get();
+      if (!pixels || width <= 0 || height <= 0) return 0;
+      const rgba = hexToRgb(color);
+      if (!rgba) return 0;
+      const r = fillPixels(pixels, width, height, x, y, rgba, opts);
+      if (!r) return 0;
+      const m = mirrored(get(), pixels, r.next, r.box);
+      let changed = 0;
+      for (let p = 0; p < width * height; p++) {
+        const i = p * 4;
+        if (pixels[i] !== m.next[i] || pixels[i + 1] !== m.next[i + 1] || pixels[i + 2] !== m.next[i + 2] || pixels[i + 3] !== m.next[i + 3]) changed++;
+      }
+      get().commitWhole(m.next);
+      return changed;
+    },
+
+    previewShape: (kind, x0, y0, x1, y1, color, opts) => {
+      const { historyStack, historyIndex, width, height, brushSize, pixels } = get();
+      const base = historyIndex >= 0 ? historyStack[historyIndex] : undefined;
+      if (!base || !pixels) return;
+      const rgba = hexToRgb(color);
+      if (!rgba) return;
+      const next = new Uint8ClampedArray(base);
+      const cells = kind === 'line' ? linePoints(x0, y0, x1, y1) : rectPoints(x0, y0, x1, y1, opts.filled);
+      for (const [cx, cy] of cells) applyBrushSquare(next, width, height, cx, cy, brushSize, rgba);
+      const m = mirrored(get(), base, next, null);
+      // The last preview and this one both repaint: the whole picture is
+      // simplest and a shape is redrawn from the base each move.
+      set({ pixels: m.next, lastDirtyRect: null });
+    },
+
+    setMirror: (on) => set({ mirror: on }),
+    setMirrorHorizontal: (on) => set({ mirrorHorizontal: on }),
+
     setSelectMode: (mode) => set({ selectMode: mode }),
 
     setSelection: (mask) => {
@@ -1083,6 +1179,8 @@ export const useEditorStore = create<PixelEditorState>()(
         selectMode: 'rect',
         selection: null,
         floating: null,
+        mirror: false,
+        mirrorHorizontal: false,
       }),
   }))
 );

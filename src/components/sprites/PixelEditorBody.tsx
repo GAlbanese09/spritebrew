@@ -3,9 +3,11 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
+import EditorSheet from './EditorSheet';
+import EditorKeysDialog from './EditorKeysDialog';
 import {
   useEditorStore,
   selectCanUndo,
@@ -31,7 +33,6 @@ import {
   FLIP_V_LABEL,
   NUDGE,
   NUDGE_SHIFT,
-  SELECT_LABEL,
   SELECT_MODES,
   TURN_LEFT_LABEL,
   TURN_RIGHT_LABEL,
@@ -45,6 +46,35 @@ import {
   snapPoint,
   type CombineMode,
 } from '@/lib/editorSelection';
+import {
+  DIAGONALS_LABEL,
+  EXACT_LABEL,
+  FILLED_LABEL,
+  FILL_TOLERANCE_DEFAULT,
+  FILL_TOLERANCE_MAX,
+  MIRROR_HINT,
+  MIRROR_HORIZONTAL_LABEL,
+  MIRROR_LABEL,
+  TOLERANCE_LABEL,
+  lineReadout,
+  rectReadout,
+  snapLine,
+  snapSquare,
+} from '@/lib/editorTools';
+import {
+  TOOL_DEFS,
+  KEYS_LINK_LABEL,
+  MIRROR_KEY,
+  MORE_TOOLS_LABEL,
+  OPTIONS_HINT,
+  isPlainLetter,
+  mirrorNoteText,
+  moreToolsName,
+  toolDef,
+  toolHasOptions,
+  toolTitle,
+  type ToolId,
+} from '@/lib/editorToolbar';
 import {
   fitZoom,
   fitPanY,
@@ -94,6 +124,29 @@ const CHECKERBOARD_STYLE = {
   backgroundPosition: '0 0, 8px 8px',
 } as const;
 
+/** The tools' icons (DESIGN's tools batch, A5). */
+const TOOL_ICONS: Record<ToolId, typeof Pencil> = {
+  pencil: Pencil,
+  eraser: Eraser,
+  eyedropper: Pipette,
+  fill: PaintBucket,
+  select: SquareDashed,
+  line: Slash,
+  rect: Square,
+  erasearea: BrushCleaning,
+};
+/** The tool column's buttons: 32 px by mouse, 44 px wherever the pointer is
+ *  coarse (A5); the phone bar's, 44 px. A visible ring on keyboard focus. */
+const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
+const RAIL_BUTTON = `shrink-0 h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 rounded flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
+const BAR_BUTTON = `shrink-0 h-11 w-11 rounded flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
+const RAIL_ON = 'bg-accent-amber text-bg-primary';
+const RAIL_OFF = 'text-text-muted hover:text-text-primary hover:bg-bg-hover';
+/** A labelled button in the side panel or a sheet: 44 px tall by touch. */
+/** A button in a phone sheet: icon over its name, 44 px tall at least. */
+const SHEET_BUTTON = `flex flex-col items-center justify-center gap-1 min-h-14 px-1 py-1.5 rounded text-[10px] leading-tight font-mono text-center text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
+const PANEL_BUTTON = `flex items-center gap-2 px-2 py-1.5 min-h-8 pointer-coarse:min-h-11 rounded text-[11px] font-mono text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed text-left ${FOCUS_RING}`;
+
 /** Scope key for editor hotkeys — keeps brush-size / undo / redo bindings
  *  isolated to the editor subtree so they don't fire when a text input
  *  outside the editor is focused (or when a future input INSIDE the editor
@@ -102,6 +155,12 @@ const CHECKERBOARD_STYLE = {
  *  <HotkeysProvider initiallyActiveScopes={['editor']}> lives in
  *  PixelEditor.tsx (modal) and app/editor/page.tsx (page route). */
 const EDITOR_HOTKEY_SCOPE = 'editor';
+
+/** Fill's options and the first-time notes, kept per browser (A1, A4, A5). */
+const FILL_TOLERANCE_KEY = 'spritebrew_fill_tolerance';
+const FILL_DIAGONALS_KEY = 'spritebrew_fill_diagonals';
+const MIRROR_NOTE_KEY = 'spritebrew_mirror_note_seen';
+const OPTIONS_HINT_KEY = 'spritebrew_tool_options_hint_';
 
 // Wave 2a continuous-zoom range. Buttons remain as preset shortcuts inside
 // [4, 16], but pinch/wheel can land anywhere from the smallest zoom to
@@ -320,6 +379,13 @@ export default function PixelEditorBody({
   const putDownSelection = useEditorStore((s) => s.putDownSelection);
   const cancelSelection = useEditorStore((s) => s.cancelSelection);
   const deleteSelection = useEditorStore((s) => s.deleteSelection);
+  // The tools batch (DESIGN's spec design/tickets/editor-tools-batch.md, A).
+  const fillAt = useEditorStore((s) => s.fillAt);
+  const previewShape = useEditorStore((s) => s.previewShape);
+  const mirror = useEditorStore((s) => s.mirror);
+  const mirrorHorizontal = useEditorStore((s) => s.mirrorHorizontal);
+  const setMirror = useEditorStore((s) => s.setMirror);
+  const setMirrorHorizontal = useEditorStore((s) => s.setMirrorHorizontal);
 
   // Wave 2a refs for pointer-events arbitration + transform-based pan/zoom.
   // containerRef hosts the pointer/wheel handlers (so a finger landing on
@@ -412,6 +478,63 @@ export default function PixelEditorBody({
   const areaRafRef = useRef<number | null>(null);
   const pendingEraseRef = useRef<{ x: number; y: number; touch: boolean } | null>(null);
   const toolRef = useRef(tool);
+
+  // The tools batch (DESIGN's spec, A1 to A5). Fill's options are kept per
+  // browser; a click waits for its release, so a pinch fills nothing.
+  const [fillTolerance, setFillTolerance] = useState(FILL_TOLERANCE_DEFAULT);
+  const [fillDiagonals, setFillDiagonals] = useState(false);
+  const fillOptsRef = useRef({ tolerance: FILL_TOLERANCE_DEFAULT, diagonals: false });
+  useEffect(() => {
+    try {
+      const t = Number(localStorage.getItem(FILL_TOLERANCE_KEY));
+      if (Number.isInteger(t) && t >= 0 && t <= FILL_TOLERANCE_MAX) setFillTolerance(t);
+      if (localStorage.getItem(FILL_DIAGONALS_KEY) === '1') setFillDiagonals(true);
+    } catch { /* storage off: the defaults */ }
+  }, []);
+  useEffect(() => {
+    fillOptsRef.current = { tolerance: fillTolerance, diagonals: fillDiagonals };
+  }, [fillTolerance, fillDiagonals]);
+  const changeFillTolerance = useCallback((v: number) => {
+    setFillTolerance(v);
+    try { localStorage.setItem(FILL_TOLERANCE_KEY, String(v)); } catch { /* not kept */ }
+  }, []);
+  const changeFillDiagonals = useCallback((on: boolean) => {
+    setFillDiagonals(on);
+    try { localStorage.setItem(FILL_DIAGONALS_KEY, on ? '1' : '0'); } catch { /* not kept */ }
+  }, []);
+  const fillToleranceId = useId();
+  const pendingFillRef = useRef<{ x: number; y: number } | null>(null);
+  // Line and Rectangle: the drag's start and end, the Filled option, and the
+  // readout by the pointer (length, or width by height).
+  const [rectFilled, setRectFilled] = useState(false);
+  const rectFilledRef = useRef(false);
+  useEffect(() => { rectFilledRef.current = rectFilled; }, [rectFilled]);
+  const shapeRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [shapeReadout, setShapeReadout] = useState<{ text: string; left: number; top: number } | null>(null);
+  // The phone's More tools sheet and a tool's options sheet (A5).
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  // The "Keyboard shortcuts" list (DESIGN 2026-11-30-049, 7), and what had
+  // the focus when it opened.
+  const [keysOpen, setKeysOpen] = useState(false);
+  const keysReturnRef = useRef<HTMLElement | null>(null);
+  const openKeys = useCallback(() => {
+    keysReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setKeysOpen(true);
+  }, []);
+  const closeKeys = useCallback(() => setKeysOpen(false), []);
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
+  const optionsReturnRef = useRef<HTMLElement | null>(null);
+  // Mirror drawing's first-time note (A4).
+  const [mirrorNote, setMirrorNote] = useState<string | null>(null);
+  // The toolbar and side panel show a fade and a chevron while anything is
+  // below their fold; a toolbar too short for its buttons puts Undo and
+  // Redo at its top (A5).
+  const railRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const [railBelow, setRailBelow] = useState(false);
+  const [railShort, setRailShort] = useState(false);
+  const [panelBelow, setPanelBelow] = useState(false);
 
   // The Select tool's press: where it began, whether it began on the
   // selection, the keys held, and what it became once it moved far enough
@@ -958,7 +1081,12 @@ export default function PixelEditorBody({
   // would be a stranded overlay.
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 768px)');
-    const handler = () => { if (mq.matches) setSheetOpen(false); };
+    const handler = () => {
+      if (!mq.matches) return;
+      setSheetOpen(false);
+      setMoreOpen(false);
+      setOptionsOpen(false);
+    };
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
@@ -1526,6 +1654,102 @@ export default function PixelEditorBody({
     brushToastTimerRef.current = setTimeout(() => setBrushToast(null), ms);
   }, []);
 
+  // A tool's button (A5). On a phone, pressing the tool in use again opens
+  // its options; the first time a tool with options is chosen there, a
+  // hint says so. A tool chosen in the More tools sheet closes the sheet.
+  const narrowRef = useRef(false);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 359px)');
+    const on = () => { narrowRef.current = mq.matches; setNarrow(mq.matches); };
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const pressTool = useCallback((id: ToolId, el: HTMLElement | null) => {
+    const phone = window.matchMedia('(max-width: 767px)').matches;
+    const def = toolDef(id);
+    if (phone && useEditorStore.getState().activeTool === id && toolHasOptions(id) && def?.phone !== 'more') {
+      optionsReturnRef.current = el;
+      setOptionsOpen(true);
+      return;
+    }
+    setTool(id as Tool);
+    setMoreOpen(false);
+    if (phone && def && toolHasOptions(id) && def.phone !== 'more') {
+      let seen = true;
+      try { seen = localStorage.getItem(OPTIONS_HINT_KEY + id) === '1'; localStorage.setItem(OPTIONS_HINT_KEY + id, '1'); } catch { /* storage off: no hint */ }
+      if (!seen) say(OPTIONS_HINT(def.label), 3000);
+    }
+  }, [setTool, say]);
+  const closeMore = useCallback(() => setMoreOpen(false), []);
+  // An image action or a view chosen in More tools closes the sheet, so the
+  // picture shows what it did; Redo and Mirror keep it open (Mirror's own
+  // option sits under it).
+  const fromMore = (fn: () => unknown) => () => {
+    fn();
+    setMoreOpen(false);
+  };
+  const closeOptions = useCallback(() => setOptionsOpen(false), []);
+  // The tool in use, when on a phone it lives in More tools (A5).
+  const moreSelected = (() => {
+    const def = toolDef(tool);
+    if (!def) return null;
+    return def.phone === 'more' || (def.phone === 'bar360' && narrow) ? def : null;
+  })();
+
+  // Mirror drawing on and off (A4), with a note the first time per browser,
+  // worded by input.
+  const mirrorNoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toggleMirror = useCallback(() => {
+    const on = !useEditorStore.getState().mirror;
+    setMirror(on);
+    if (!on) {
+      setMirrorNote(null);
+      return;
+    }
+    let seen = true;
+    try { seen = localStorage.getItem(MIRROR_NOTE_KEY) === '1'; localStorage.setItem(MIRROR_NOTE_KEY, '1'); } catch { /* storage off: no note */ }
+    if (seen) return;
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const phone = window.matchMedia('(max-width: 767px)').matches;
+    setMirrorNote(mirrorNoteText(!coarse ? 'keyboard' : phone ? 'phone' : 'tablet'));
+    if (mirrorNoteTimerRef.current) clearTimeout(mirrorNoteTimerRef.current);
+    mirrorNoteTimerRef.current = setTimeout(() => setMirrorNote(null), 5000);
+  }, [setMirror]);
+
+  // The tool column and the side panel: is anything below the fold, and is
+  // the column too short for its buttons (A5)? Measured on scroll, resize
+  // and when what they hold changes.
+  const measureRails = useCallback(() => {
+    const desktop = window.matchMedia('(min-width: 768px)').matches;
+    const rail = railRef.current;
+    if (rail) {
+      const over = desktop && rail.scrollHeight > rail.clientHeight + 1;
+      setRailShort(over);
+      setRailBelow(over && rail.scrollTop + rail.clientHeight < rail.scrollHeight - 2);
+    }
+    const panel = panelRef.current;
+    if (panel) {
+      const over = desktop && panel.scrollHeight > panel.clientHeight + 1;
+      setPanelBelow(over && panel.scrollTop + panel.clientHeight < panel.scrollHeight - 2);
+    }
+  }, []);
+  useLayoutEffect(() => {
+    measureRails();
+    const ro = new ResizeObserver(measureRails);
+    if (railRef.current) ro.observe(railRef.current);
+    if (panelRef.current) ro.observe(panelRef.current);
+    window.addEventListener('resize', measureRails);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measureRails);
+    };
+  }, [measureRails]);
+  useEffect(() => {
+    measureRails();
+  }, [measureRails, tool, mirror, mirrorHorizontal, onionOn, onionAvailable, palette.length, seeThrough, hasPixels]);
+
   // Done: the piece goes down as one undo step, and the status says how
   // many pixels moved. A selection that was never lifted just ends.
   const doneSelection = useCallback(() => {
@@ -1615,6 +1839,20 @@ export default function PixelEditorBody({
     });
   }, [brushSize]);
 
+  // Line and Rectangle's readout, by the pointer: the line's length in
+  // pixels, or the rectangle's width by height (A3).
+  const showShapeReadout = useCallback((clientX: number, clientY: number) => {
+    const sh = shapeRef.current;
+    const area = canvasAreaRef.current;
+    if (!sh || !area) return;
+    const kind = useEditorStore.getState().activeTool;
+    const text = kind === 'line' ? lineReadout(sh.x0, sh.y0, sh.x1, sh.y1) : rectReadout(sh.x0, sh.y0, sh.x1, sh.y1);
+    const b = area.getBoundingClientRect();
+    const left = Math.max(4, Math.min(b.width - 96, clientX - b.left + 16));
+    const top = Math.max(4, clientY - b.top - 40);
+    setShapeReadout((old) => (old && old.text === text && old.left === left && old.top === top ? old : { text, left, top }));
+  }, []);
+
   // Wave 2a pointer handlers — replace the prior mouse handlers entirely.
   // Bound on the CONTAINER (the flex div) so fingers on the padding still
   // count toward a pinch; setPointerCapture routes all subsequent moves to
@@ -1678,6 +1916,22 @@ export default function PixelEditorBody({
           // started here would still work.
           return;
         }
+        if (tool === 'fill') {
+          // One click is one undo step, taken on release (handlePointerUp).
+          pendingFillRef.current = coords;
+          return;
+        }
+        if (tool === 'line' || tool === 'rect') {
+          // The shape shows while dragging and goes into history on release
+          // (endStroke), as one step; a second finger drops it.
+          beginStroke();
+          setIsDrawing(true);
+          prevCellRef.current = null;
+          shapeRef.current = { x0: coords.x, y0: coords.y, x1: coords.x, y1: coords.y };
+          previewShape(tool, coords.x, coords.y, coords.x, coords.y, color, { filled: rectFilledRef.current });
+          showShapeReadout(e.clientX, e.clientY);
+          return;
+        }
         if (tool === 'erasearea') {
           // One click is one undo step, taken on release (handlePointerUp).
           pendingEraseRef.current = { ...coords, touch: e.pointerType !== 'mouse' };
@@ -1691,8 +1945,12 @@ export default function PixelEditorBody({
           prevCellRef.current = coords;
         }
       } else if (size === 2) {
-        // A second finger starts a pinch: a pending "Erase area" press is dropped.
+        // A second finger starts a pinch: a pending "Erase area" press or
+        // Fill is dropped, and so is a shape being drawn (below).
         pendingEraseRef.current = null;
+        pendingFillRef.current = null;
+        shapeRef.current = null;
+        setShapeReadout(null);
         // And a Select press changes nothing.
         if (selPressRef.current) abortSelPress();
         // Second pointer landed — kill any drawing in progress, start gesture.
@@ -1728,7 +1986,7 @@ export default function PixelEditorBody({
       }
       // size > 2: ignore extra pointers (still captured/tracked, but no behavior).
     },
-    [tool, beginStroke, isDrawing, applyAt, cancelStroke, getPixelCoords, zoom, cancelZoomAnimation, onSelectionAt, abortSelPress]
+    [tool, color, beginStroke, isDrawing, applyAt, cancelStroke, getPixelCoords, zoom, cancelZoomAnimation, onSelectionAt, abortSelPress, previewShape, showShapeReadout]
   );
 
   const handlePointerMove = useCallback(
@@ -1852,6 +2110,23 @@ export default function PixelEditorBody({
         return;
       }
 
+      if (isDrawing && size === 1 && (tool === 'line' || tool === 'rect')) {
+        // Line and Rectangle: redraw the shape from where the drag began.
+        // Shift holds a line to clean steps and a rectangle square (A3).
+        const sh = shapeRef.current;
+        const coords = getPixelCoords(e);
+        if (!sh || !coords) return;
+        const [x1, y1] = e.shiftKey
+          ? (tool === 'line' ? snapLine(sh.x0, sh.y0, coords.x, coords.y) : snapSquare(sh.x0, sh.y0, coords.x, coords.y))
+          : [coords.x, coords.y];
+        if (x1 !== sh.x1 || y1 !== sh.y1) {
+          sh.x1 = x1;
+          sh.y1 = y1;
+          previewShape(tool, sh.x0, sh.y0, x1, y1, useEditorStore.getState().foregroundColor, { filled: rectFilledRef.current });
+        }
+        showShapeReadout(e.clientX, e.clientY);
+        return;
+      }
       if (isDrawing && size === 1 && tool !== 'eyedropper') {
         // Mid-stroke move — Bresenham interpolation. Cursor footprint was
         // already updated at the top of this function.
@@ -1866,7 +2141,7 @@ export default function PixelEditorBody({
         prevCellRef.current = coords;
       }
     },
-    [isDrawing, tool, getPixelCoords, applyAt, applyLine, updateCursorForMouse, scheduleAreaPreview, onSelectionAt, liftSelection, doneSelection, getImagePoint, moveFloatingTo]
+    [isDrawing, tool, getPixelCoords, applyAt, applyLine, updateCursorForMouse, scheduleAreaPreview, onSelectionAt, liftSelection, doneSelection, getImagePoint, moveFloatingTo, previewShape, showShapeReadout]
   );
 
   const handlePointerUp = useCallback(
@@ -1933,6 +2208,15 @@ export default function PixelEditorBody({
         }
         setIsDrawing(false);
         prevCellRef.current = null;
+        shapeRef.current = null;
+        setShapeReadout(null);
+      }
+
+      // Fill: the press is released with no pinch in between (A1).
+      if (size === 0 && pendingFillRef.current) {
+        const at = pendingFillRef.current;
+        pendingFillRef.current = null;
+        if (!gestureSessionRef.current) fillAt(at.x, at.y, useEditorStore.getState().foregroundColor, fillOptsRef.current);
       }
 
       // Select: the press ends with no pinch in between.
@@ -2015,7 +2299,7 @@ export default function PixelEditorBody({
         updateCursorForMouse(e.clientX, e.clientY);
       }
     },
-    [isDrawing, tool, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords]
+    [isDrawing, tool, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords, fillAt]
   );
 
   const handlePointerCancel = useCallback(
@@ -2030,11 +2314,14 @@ export default function PixelEditorBody({
       // OS stole the gesture: don't commit a half-stroke, nor a pending erase,
       // nor a Select press.
       pendingEraseRef.current = null;
+      pendingFillRef.current = null;
       if (selPressRef.current?.pointerId === e.pointerId) abortSelPress();
       if (isDrawing) {
         cancelStroke();
         setIsDrawing(false);
         prevCellRef.current = null;
+        shapeRef.current = null;
+        setShapeReadout(null);
       }
       // Only abandon the gesture if the cancellation actually terminates it
       // — i.e., we've dropped below 2 pointers OR one of the gesture's
@@ -2339,9 +2626,14 @@ export default function PixelEditorBody({
   // at the editor (or at nothing), never while the zoom menu, the Colors
   // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
   useLayoutEffect(() => {
-    sheetOpenRef.current = sheetOpen;
+    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen;
     leaveAskOpenRef.current = leaveAsk !== null;
-  }, [sheetOpen, leaveAsk]);
+  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, leaveAsk]);
+  // A sheet that opens takes the one-line hint away, so it never sits
+  // behind one (DESIGN 2026-11-30-049).
+  useEffect(() => {
+    if (sheetOpen || moreOpen || optionsOpen) setBrushToast(null);
+  }, [sheetOpen, moreOpen, optionsOpen]);
   useEffect(() => {
     if (tool !== 'select') return;
     const onKey = (e: KeyboardEvent) => {
@@ -2387,6 +2679,82 @@ export default function PixelEditorBody({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [tool, cancelSelection, liftSelection, moveFloatingBy, doneSelection, deleteSelected]);
+
+  // The tool keys (DESIGN's tools batch, A6): B, E, I, G, M, L and U choose
+  // a tool and S turns Mirror drawing on or off, as plain letters only (never
+  // with Ctrl, Cmd or Alt, never a held key's repeat, never typed into a
+  // field); Shift+H flips the selection, or the image with none; with a
+  // selection, Shift+V flips it, R and Shift+R turn it; Ctrl or Cmd A selects
+  // all and D deselects. Only for keys aimed at the editor (or at nothing),
+  // and never while a sheet, the zoom menu or the leave question is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (sheetOpenRef.current || leaveAskOpenRef.current || zoomMenuOpenRef.current) return;
+      const t = e.target as HTMLElement | null;
+      // The editor, or in the modal editor the dialog that holds it (its
+      // panel takes the focus when it opens).
+      const root = rootRef.current;
+      const host = root?.closest('[role="dialog"]') ?? root;
+      if (t && t !== document.body && !(host && host.contains(t))) return;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const st = useEditorStore.getState();
+      if (!st.pixels) return;
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        openKeys();
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat && (k === 'a' || k === 'd')) {
+        e.preventDefault();
+        if (k === 'a') {
+          setTool('select');
+          setSelection(new Uint8Array(st.width * st.height).fill(1));
+        } else if (st.floating) {
+          doneSelection();
+        } else if (st.selection) {
+          setSelection(null);
+        }
+        return;
+      }
+      if (!isPlainLetter(e)) return;
+      const hasSel = !!st.selection || !!st.floating;
+      if (e.shiftKey) {
+        if (k === 'h') {
+          e.preventDefault();
+          if (hasSel) transformSelection('flipH');
+          else flipHorizontal();
+        } else if (k === 'v' && hasSel) {
+          e.preventDefault();
+          transformSelection('flipV');
+        } else if (k === 'r' && hasSel) {
+          e.preventDefault();
+          transformSelection('left');
+        }
+        return;
+      }
+      if (k === 'r') {
+        if (hasSel) {
+          e.preventDefault();
+          transformSelection('right');
+        }
+        return;
+      }
+      if (k === MIRROR_KEY.toLowerCase()) {
+        e.preventDefault();
+        toggleMirror();
+        return;
+      }
+      const def = TOOL_DEFS.find((d) => d.key !== null && d.key.toLowerCase() === k);
+      if (def) {
+        e.preventDefault();
+        setTool(def.id as Tool);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setTool, setSelection, doneSelection, transformSelection, flipHorizontal, toggleMirror, openKeys]);
 
   // The canvas view starts below the Select tool's bars (DESIGN -013): their
   // bottom plus 8 px. Measured, and measured again when they wrap (a phone,
@@ -2505,13 +2873,101 @@ export default function PixelEditorBody({
   }, []);
 
 
-  const toolButtons: Array<{ id: Tool; icon: typeof Pencil; label: string }> = [
-    { id: 'pencil', icon: Pencil, label: 'Pencil' },
-    { id: 'eraser', icon: Eraser, label: 'Eraser' },
-    { id: 'erasearea', icon: PaintBucket, label: 'Erase area' },
-    { id: 'eyedropper', icon: Pipette, label: 'Eyedropper' },
-    { id: 'select', icon: SquareDashed, label: SELECT_LABEL },
-  ];
+  // The tool in use's options (A5): the brush size for the Pencil, Eraser,
+  // Line and Rectangle; Fill's Diagonals too and Tolerance; Rectangle's
+  // Filled. The side panel's Tool group shows them, and on a phone the
+  // tool's options sheet (or the top of More tools, for a tool kept there).
+  // Each row is 44 px tall by touch.
+  const toolOptions = (where: 'panel' | 'sheet') => {
+    const rows: React.ReactNode[] = [];
+    if (tool === 'pencil' || tool === 'eraser' || tool === 'line' || tool === 'rect') {
+      rows.push(
+        <div key="brush" role="group" aria-label="Brush size" className="flex flex-col gap-1">
+          <span className="text-[11px] font-mono text-text-secondary">Brush size</span>
+          <div className="grid grid-cols-5 gap-1">
+            {VALID_BRUSH_SIZES.map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={() => setBrushSize(size)}
+                aria-label={`Brush size ${size}px`}
+                aria-pressed={brushSize === size}
+                title={`Brush size ${size}px ( [ / ] )`}
+                className={`h-7 pointer-coarse:h-11 rounded text-[10px] font-mono cursor-pointer transition-colors ${FOCUS_RING}
+                  ${brushSize === size
+                    ? 'bg-accent-amber text-bg-primary'
+                    : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle'
+                  }`}
+              >
+                {size}
+              </button>
+            ))}
+          </div>
+        </div>,
+      );
+    }
+    if (tool === 'fill') {
+      rows.push(
+        <label key="diag" className="flex items-center gap-2 min-h-8 pointer-coarse:min-h-11 text-[11px] font-mono text-text-secondary cursor-pointer">
+          <input
+            type="checkbox"
+            checked={fillDiagonals}
+            onChange={(e) => changeFillDiagonals(e.target.checked)}
+            className="accent-[var(--accent-amber)] w-4 h-4 cursor-pointer"
+          />
+          {DIAGONALS_LABEL}
+        </label>,
+        <div key="tol" className="flex items-center gap-2 min-h-8 pointer-coarse:min-h-11">
+          <label htmlFor={`${fillToleranceId}-${where}`} className="text-[11px] font-mono text-text-secondary">
+            {TOLERANCE_LABEL}
+          </label>
+          <input
+            id={`${fillToleranceId}-${where}`}
+            type="range"
+            min={0}
+            max={FILL_TOLERANCE_MAX}
+            value={fillTolerance}
+            onChange={(e) => changeFillTolerance(Number(e.target.value))}
+            aria-valuetext={fillTolerance === 0 ? EXACT_LABEL : String(fillTolerance)}
+            className="flex-1 min-w-0 pointer-coarse:min-h-11 accent-[var(--accent-amber)] cursor-pointer"
+          />
+          <output htmlFor={`${fillToleranceId}-${where}`} className="w-10 text-right text-[11px] font-mono text-text-primary tabular-nums">
+            {fillTolerance === 0 ? EXACT_LABEL : fillTolerance}
+          </output>
+        </div>,
+      );
+    }
+    if (tool === 'rect') {
+      rows.push(
+        <label key="filled" className="flex items-center gap-2 min-h-8 pointer-coarse:min-h-11 text-[11px] font-mono text-text-secondary cursor-pointer">
+          <input
+            type="checkbox"
+            checked={rectFilled}
+            onChange={(e) => setRectFilled(e.target.checked)}
+            className="accent-[var(--accent-amber)] w-4 h-4 cursor-pointer"
+          />
+          {FILLED_LABEL}
+        </label>,
+      );
+    }
+    return rows;
+  };
+  // Mirror drawing's option and hint, while it is on (A4, A5).
+  const mirrorOptions = mirror ? (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-2 min-h-8 pointer-coarse:min-h-11 text-[11px] font-mono text-text-secondary cursor-pointer">
+        <input
+          type="checkbox"
+          checked={mirrorHorizontal}
+          onChange={(e) => setMirrorHorizontal(e.target.checked)}
+          className="accent-[var(--accent-amber)] w-4 h-4 cursor-pointer"
+        />
+        {MIRROR_HORIZONTAL_LABEL}
+      </label>
+      <p className="text-[11px] font-mono text-text-muted">{MIRROR_HINT}</p>
+    </div>
+  ) : null;
+  const activeDef = toolDef(tool);
 
   // The Tolerance control: "Erase area" and the Select tool's Same color
   // share one value.
@@ -2547,7 +3003,7 @@ export default function PixelEditorBody({
       // from anywhere in it (BUILD 2026-10-29). The toolbar and the side
       // panel scroll, so they allow panning (and still no pinch-zoom).
       style={{ touchAction: 'none' }}
-      className="h-full grid bg-bg-primary grid-rows-[auto_minmax(0,1fr)_auto] grid-cols-1 [grid-template-areas:'header''canvas''bottombar'] md:grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[56px_1fr_280px] md:[grid-template-areas:'header_header_header''toolbar_canvas_sidepanel']"
+      className="h-full grid bg-bg-primary grid-rows-[auto_minmax(0,1fr)_auto] grid-cols-1 [grid-template-areas:'header''canvas''bottombar'] md:grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[56px_1fr_280px] md:pointer-coarse:grid-cols-[60px_1fr_280px] md:[grid-template-areas:'header_header_header''toolbar_canvas_sidepanel']"
     >
       {/* Header */}
       <header className="[grid-area:header] flex items-center justify-between gap-2 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-3 border-b border-border-default bg-bg-primary">
@@ -2594,7 +3050,7 @@ export default function PixelEditorBody({
             </Button>
             <button
               onClick={onDismiss}
-              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 min-h-11 min-w-11 flex items-center justify-center md:min-h-0 md:min-w-0"
+              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 min-h-11 min-w-11 flex items-center justify-center md:min-h-0 md:min-w-0 md:pointer-coarse:min-h-11 md:pointer-coarse:min-w-11"
               aria-label="Close editor"
             >
               <X size={16} />
@@ -2623,171 +3079,183 @@ export default function PixelEditorBody({
         )}
       </header>
 
-      {/* Toolbar — vertical rail on md+ (its original placement); horizontal
-          bottom bar on mobile (overflow-x scrolls if needed). Buttons grow to
-          a 44×44 touch target on mobile and revert to compact sizing on md. */}
-      <aside style={{ touchAction: 'pan-x pan-y' }} className="[grid-area:bottombar] flex flex-row items-center gap-2 overflow-x-auto border-t border-border-default bg-bg-secondary p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:[grid-area:toolbar] md:flex-col md:items-stretch md:overflow-x-visible md:overflow-y-auto md:[scrollbar-gutter:stable] md:border-t-0 md:border-r md:pb-2">
-        {toolButtons.map(({ id, icon: Icon, label }) => (
-          <button
-            key={id}
-            onClick={() => setTool(id)}
-            title={label}
-            aria-label={label}
-            aria-pressed={tool === id}
-            className={`p-2 rounded cursor-pointer transition-colors min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0
-              ${tool === id
-                ? 'bg-accent-amber text-bg-primary'
-                : 'text-text-muted hover:text-text-primary hover:bg-bg-hover'
-              }`}
-          >
-            <Icon size={16} />
-          </button>
+      {/* The tools (DESIGN's tools batch, A5). By mouse or touch from 768 px:
+          a column on the left holding only what is used every few seconds,
+          the tools, three view toggles, Undo and Redo; the rest moved into the
+          side panel. Where the column is too short, Undo and Redo go to its
+          top, and a fade and a chevron show more below. On a phone: a bar at
+          the bottom (Pencil, Eraser, Fill, Select, the colour, Undo, More
+          tools) and the rest in the More tools sheet. Each layout's buttons
+          exist only in its own layout, so none takes the focus unseen. */}
+      <aside
+        ref={railRef}
+        aria-label="Tools"
+        onScroll={measureRails}
+        style={{ touchAction: 'pan-y' }}
+        className="[grid-area:toolbar] hidden md:flex relative flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-r border-border-default bg-bg-secondary py-2"
+      >
+        {(railShort ? ['history', 'tools', 'toggles'] : ['tools', 'toggles', 'history']).map((group, i) => (
+          <div key={group} className="flex flex-col items-center gap-1">
+            {i > 0 && <div className="w-8 h-px bg-border-subtle my-1" />}
+            {group === 'tools' && TOOL_DEFS.map(({ id, label, key }) => {
+              const Icon = TOOL_ICONS[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={(e) => pressTool(id, e.currentTarget)}
+                  title={toolTitle(label, key)}
+                  aria-label={label}
+                  aria-pressed={tool === id}
+                  className={`${RAIL_BUTTON} ${tool === id ? RAIL_ON : RAIL_OFF}`}
+                >
+                  <Icon size={16} />
+                </button>
+              );
+            })}
+            {group === 'toggles' && (
+              <>
+                <button
+                  type="button"
+                  onClick={toggleMirror}
+                  title={toolTitle(MIRROR_LABEL, MIRROR_KEY)}
+                  aria-label={MIRROR_LABEL}
+                  aria-pressed={mirror}
+                  className={`${RAIL_BUTTON} ${mirror ? RAIL_ON : RAIL_OFF}`}
+                >
+                  <SquareSplitHorizontal size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleShowResidue}
+                  title="Show residue"
+                  aria-label="Show residue"
+                  aria-pressed={showResidue}
+                  disabled={!hasPixels}
+                  className={`${RAIL_BUTTON} ${showResidue ? RAIL_ON : RAIL_OFF}`}
+                >
+                  <ScanEye size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleShowOutline}
+                  title="Show outline"
+                  aria-label="Show outline"
+                  aria-pressed={showOutline}
+                  disabled={!hasPixels}
+                  className={`${RAIL_BUTTON} ${showOutline ? RAIL_ON : RAIL_OFF}`}
+                >
+                  <Scan size={16} />
+                </button>
+                {onionAvailable && (
+                  <button
+                    type="button"
+                    onClick={toggleOnion}
+                    title="Onion skin (O)"
+                    aria-label="Onion skin"
+                    aria-pressed={onionOn}
+                    className={`${RAIL_BUTTON} ${onionOn ? RAIL_ON : RAIL_OFF}`}
+                  >
+                    <Layers size={16} />
+                  </button>
+                )}
+              </>
+            )}
+            {group === 'history' && (
+              <>
+                <button
+                  type="button"
+                  onClick={undo}
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo"
+                  disabled={!canUndo}
+                  className={`${RAIL_BUTTON} ${RAIL_OFF}`}
+                >
+                  <Undo2 size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={redo}
+                  title="Redo (Ctrl+Shift+Z)"
+                  aria-label="Redo"
+                  disabled={!canRedo}
+                  className={`${RAIL_BUTTON} ${RAIL_OFF}`}
+                >
+                  <Redo2 size={16} />
+                </button>
+              </>
+            )}
+          </div>
         ))}
+        {railBelow && (
+          <div aria-hidden="true" data-more-below="" className="sticky bottom-[-0.5rem] -mb-2 w-full h-10 shrink-0 flex items-end justify-center pb-1 bg-gradient-to-t from-bg-secondary via-bg-secondary/80 to-transparent pointer-events-none">
+            <ChevronsDown size={14} className="text-text-muted" />
+          </div>
+        )}
+      </aside>
 
-        {/* Mobile-only Colors trigger — opens the slide-up sheet (color +
-            palette). Shows the current color. The desktop equivalent lives
-            in the sidepanel (hidden below md). */}
+      <aside
+        aria-label="Tools"
+        style={{ touchAction: 'pan-x' }}
+        className="[grid-area:bottombar] md:hidden flex flex-row items-center justify-center gap-1 border-t border-border-default bg-bg-secondary p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      >
+        {TOOL_DEFS.filter((t) => t.phone !== 'more').map(({ id, label, phone }) => {
+          const Icon = TOOL_ICONS[id];
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={(e) => pressTool(id, e.currentTarget)}
+              title={label}
+              aria-label={label}
+              aria-pressed={tool === id}
+              className={`${BAR_BUTTON} ${phone === 'bar360' ? 'max-[359px]:hidden' : ''} ${tool === id ? RAIL_ON : RAIL_OFF}`}
+            >
+              <Icon size={18} />
+            </button>
+          );
+        })}
+        {/* The Colors sheet's button (color and palette), showing the colour. */}
         <button
           ref={colorsTriggerRef}
           type="button"
           onClick={() => setSheetOpen(true)}
           aria-label={colorControlName('Colors', colorAlpha)}
           title="Colors"
-          className="w-11 h-11 shrink-0 rounded border border-border-default cursor-pointer md:hidden p-1"
+          className="w-11 h-11 shrink-0 rounded border border-border-default cursor-pointer p-1"
         >
           <span className="block w-full h-full rounded-sm" style={seeThrough ? CHECKERBOARD_STYLE : undefined}>
             <span className="block w-full h-full rounded-sm" style={{ backgroundColor: color }} />
           </span>
         </button>
-
-        <div className="w-full h-px bg-border-subtle my-1 hidden md:block" />
-
-        <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider text-center hidden md:block">
-          Brush
-        </div>
-        <div className="flex gap-1 md:grid md:grid-cols-3">
-          {VALID_BRUSH_SIZES.map((size) => (
-            <button
-              key={size}
-              onClick={() => setBrushSize(size)}
-              aria-label={`Brush size ${size}px`}
-              title={`Brush size ${size}px ( [ / ] )`}
-              className={`h-11 w-11 shrink-0 md:h-7 md:w-auto rounded text-[10px] font-mono cursor-pointer transition-colors
-                ${brushSize === size
-                  ? 'bg-accent-amber text-bg-primary'
-                  : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle'
-                }`}
-            >
-              {size}
-            </button>
-          ))}
-        </div>
-
-        <div className="w-full h-px bg-border-subtle my-1 hidden md:block" />
-
         <button
+          type="button"
           onClick={undo}
           title="Undo (Ctrl+Z)"
+          aria-label="Undo"
           disabled={!canUndo}
-          className="p-2 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0"
+          className={`${BAR_BUTTON} ${RAIL_OFF}`}
         >
-          <Undo2 size={16} />
+          <Undo2 size={18} />
         </button>
         <button
-          onClick={redo}
-          title="Redo (Ctrl+Shift+Z)"
-          disabled={!canRedo}
-          className="p-2 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0"
+          ref={moreTriggerRef}
+          type="button"
+          onClick={() => setMoreOpen(true)}
+          title={MORE_TOOLS_LABEL}
+          aria-label={moreToolsName(moreSelected ? moreSelected.label : null)}
+          aria-haspopup="dialog"
+          className={`${BAR_BUTTON} relative ${moreSelected ? 'text-accent-amber' : RAIL_OFF}`}
         >
-          <Redo2 size={16} />
-        </button>
-        <button
-          onClick={flipHorizontal}
-          title="Flip horizontally"
-          aria-label="Flip horizontally"
-          disabled={!hasPixels}
-          className="p-2 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0"
-        >
-          <FlipHorizontal size={16} />
-        </button>
-        <button
-          onClick={toggleShowResidue}
-          title="Show residue"
-          aria-label="Show residue"
-          aria-pressed={showResidue}
-          disabled={!hasPixels}
-          className={`p-2 rounded cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0
-            ${showResidue
-              ? 'bg-accent-amber text-bg-primary'
-              : 'text-text-muted hover:text-text-primary hover:bg-bg-hover'
-            }`}
-        >
-          <ScanEye size={16} />
-        </button>
-        <button
-          onClick={handleCleanResidue}
-          title="Clean residue"
-          aria-label="Clean residue"
-          disabled={!hasPixels}
-          className="p-2 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0"
-        >
-          <Sparkles size={16} />
-        </button>
-        <button
-          onClick={toggleShowOutline}
-          title="Show outline"
-          aria-label="Show outline"
-          aria-pressed={showOutline}
-          disabled={!hasPixels}
-          className={`p-2 rounded cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0
-            ${showOutline
-              ? 'bg-accent-amber text-bg-primary'
-              : 'text-text-muted hover:text-text-primary hover:bg-bg-hover'
-            }`}
-        >
-          <Scan size={16} />
-        </button>
-        <button
-          onClick={handleCleanOutline}
-          title={outlineAvailable ? 'Clean outline' : NO_OUTLINE_TITLE}
-          aria-label="Clean outline"
-          aria-disabled={!outlineAvailable || undefined}
-          aria-describedby={outlineAvailable ? undefined : noOutlineId}
-          className={`p-2 rounded min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0
-            ${outlineAvailable
-              ? 'text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer'
-              : 'text-text-muted opacity-30 cursor-not-allowed'
-            }`}
-        >
-          <WandSparkles size={16} />
-        </button>
-        <span id={noOutlineId} hidden>{NO_OUTLINE_TITLE}</span>
-        {onionAvailable && (
-          <button
-            onClick={toggleOnion}
-            title="Onion skin (O)"
-            aria-label="Onion skin"
-            aria-pressed={onionOn}
-            className={`p-2 rounded cursor-pointer transition-colors min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0
-              ${onionOn
-                ? 'bg-accent-amber text-bg-primary'
-                : 'text-text-muted hover:text-text-primary hover:bg-bg-hover'
-              }`}
-          >
-            <Layers size={16} />
-          </button>
-        )}
-
-        <div className="w-full h-px bg-border-subtle my-1 hidden md:block" />
-
-        <button
-          onClick={revertToOriginal}
-          title="Revert to original (undoable)"
-          disabled={!isDirty}
-          className="p-2 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed min-h-11 min-w-11 shrink-0 md:min-h-0 md:min-w-0"
-          aria-label="Revert to original"
-        >
-          <History size={16} />
+          {moreSelected ? (() => {
+            const Icon = TOOL_ICONS[moreSelected.id];
+            return (
+              <>
+                <Icon size={18} />
+                <Ellipsis size={12} className="absolute right-0.5 bottom-0.5" />
+              </>
+            );
+          })() : <Ellipsis size={18} />}
         </button>
       </aside>
 
@@ -2934,6 +3402,28 @@ export default function PixelEditorBody({
             </div>
           </div>
         )}
+        {/* Line and Rectangle's readout, by the pointer (A3). */}
+        {shapeReadout && (
+          <div
+            aria-hidden="true"
+            data-shape-readout=""
+            className="absolute z-20 px-1.5 py-0.5 rounded bg-black/80 text-amber-300 text-[11px] font-mono tabular-nums pointer-events-none whitespace-nowrap"
+            style={{ left: shapeReadout.left, top: shapeReadout.top }}
+          >
+            {shapeReadout.text}
+          </div>
+        )}
+        {/* Mirror drawing's first-time note, at the top of the canvas, under
+            the Select tool's bars when they show (A4). */}
+        {mirrorNote && (
+          <p
+            role="status"
+            className="absolute left-1/2 -translate-x-1/2 z-10 max-w-[calc(100%-1rem)] px-3 py-1.5 rounded-lg bg-bg-primary/95 border border-teal-400/40 text-xs font-mono text-text-primary text-center pointer-events-none"
+            style={{ top: tool === 'select' && selInset > 0 ? selInset : 8 }}
+          >
+            {mirrorNote}
+          </p>
+        )}
         <div ref={zoomPillRef} className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-0.5 p-0.5 rounded-xl bg-bg-primary/90 backdrop-blur-sm border border-border-subtle">
           {/* Zoom changes are announced, as the old readout's were (W2 audit
               r2, finding 6). */}
@@ -2944,7 +3434,7 @@ export default function PixelEditorBody({
             onClick={() => zoomStep(-1)}
             title="Zoom out"
             aria-label="Zoom out"
-            className="h-11 w-11 md:h-7 md:w-8 rounded-lg flex items-center justify-center text-text-primary hover:bg-bg-hover cursor-pointer"
+            className="h-11 w-11 md:h-7 md:w-8 md:pointer-coarse:h-11 md:pointer-coarse:w-11 rounded-lg flex items-center justify-center text-text-primary hover:bg-bg-hover cursor-pointer"
           >
             <Minus size={14} />
           </button>
@@ -2955,7 +3445,7 @@ export default function PixelEditorBody({
             aria-expanded={zoomMenuOpen}
             aria-label={`Zoom options, ${formatZoomPercent(zoom)}`}
             title="Zoom options"
-            className="h-11 md:h-7 min-w-[4.75rem] px-2 rounded-lg flex items-center justify-center gap-1 text-xs font-mono tabular-nums text-text-primary hover:bg-bg-hover cursor-pointer"
+            className="h-11 md:h-7 md:pointer-coarse:h-11 min-w-[4.75rem] px-2 rounded-lg flex items-center justify-center gap-1 text-xs font-mono tabular-nums text-text-primary hover:bg-bg-hover cursor-pointer"
           >
             {formatZoomPercent(zoom)}
             <ChevronDown size={12} className="text-text-muted" />
@@ -2964,7 +3454,7 @@ export default function PixelEditorBody({
             onClick={() => zoomStep(1)}
             title="Zoom in"
             aria-label="Zoom in"
-            className="h-11 w-11 md:h-7 md:w-8 rounded-lg flex items-center justify-center text-text-primary hover:bg-bg-hover cursor-pointer"
+            className="h-11 w-11 md:h-7 md:w-8 md:pointer-coarse:h-11 md:pointer-coarse:w-11 rounded-lg flex items-center justify-center text-text-primary hover:bg-bg-hover cursor-pointer"
           >
             <Plus size={14} />
           </button>
@@ -3080,7 +3570,7 @@ export default function PixelEditorBody({
                 // hotspot at the tip 2,22). Pencil/eraser keep cursor:none
                 // so the brush-footprint overlay below is the only indicator.
                 cursor: tool === 'eyedropper' ? "url('/cursors/eyedropper.svg') 2 22, crosshair"
-                  : tool === 'erasearea' ? 'crosshair'
+                  : tool === 'erasearea' || tool === 'fill' ? 'crosshair'
                   : tool === 'select' ? (selHover ? 'move' : 'crosshair')
                   : 'none',
                 // Wave 1c CSS checkerboard. Fixed 16px screen tile (8px
@@ -3128,6 +3618,25 @@ export default function PixelEditorBody({
               aria-hidden="true"
               className="absolute top-0 left-0 pointer-events-none"
             />
+            {/* Mirror drawing's axes (A4): a thin teal line at the image's
+                centre, through the middle column on an odd width and between
+                the two middle ones on an even width; the second with
+                Horizontal too. */}
+            {mirror && editorWidth > 0 && editorHeight > 0 && (
+              <svg
+                aria-hidden="true"
+                data-mirror-axis=""
+                className="absolute top-0 left-0 pointer-events-none"
+                width={editorWidth * zoom}
+                height={editorHeight * zoom}
+                shapeRendering="crispEdges"
+              >
+                <line x1={(editorWidth * zoom) / 2} y1={0} x2={(editorWidth * zoom) / 2} y2={editorHeight * zoom} stroke="#2dd4bf" strokeWidth={1} />
+                {mirrorHorizontal && (
+                  <line x1={0} y1={(editorHeight * zoom) / 2} x2={editorWidth * zoom} y2={(editorHeight * zoom) / 2} stroke="#2dd4bf" strokeWidth={1} />
+                )}
+              </svg>
+            )}
             {/* The selection's dashed edge (and a shape being drawn), above
                 the grid, in CSS px so its line stays 1 px at any zoom. */}
             {tool === 'select' && (hasSelection || selDraft) && (
@@ -3180,7 +3689,7 @@ export default function PixelEditorBody({
                 width: brushSize * zoom,
                 height: brushSize * zoom,
                 transform: `translate(${cursorX}px, ${cursorY}px)`,
-                display: cursorVisible && tool !== 'eyedropper' && tool !== 'erasearea' && tool !== 'select' ? 'block' : 'none',
+                display: cursorVisible && tool !== 'eyedropper' && tool !== 'erasearea' && tool !== 'select' && tool !== 'fill' ? 'block' : 'none',
               }}
             />
           </div>
@@ -3209,20 +3718,54 @@ export default function PixelEditorBody({
       {/* Sidepanel (right): color + palette + future preview. Hidden on
           mobile (palette returns as the Wave 2b-2 slide-up sheet; color is
           surfaced inline in the mobile bottom bar). */}
-      <aside style={{ touchAction: 'pan-x pan-y' }} className="[grid-area:sidepanel] hidden md:flex flex-col gap-4 border-l border-border-default bg-bg-secondary overflow-y-auto [scrollbar-gutter:stable] p-3">
-        {/* Current color — single styled input acts as both swatch and picker. */}
-        <div className="flex flex-col gap-2">
+      <aside
+        ref={panelRef}
+        onScroll={measureRails}
+        style={{ touchAction: 'pan-x pan-y' }}
+        className="[grid-area:sidepanel] hidden md:flex relative flex-col gap-4 border-l border-border-default bg-bg-secondary overflow-y-auto [scrollbar-gutter:stable] p-3"
+      >
+        {/* Tool: the tool in use, its key and its options; Mirror drawing's
+            option while it is on (DESIGN's tools batch, A5). */}
+        <div role="group" aria-label="Tool" className="flex flex-col gap-2">
           <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
-            Color
+            Tool
+          </div>
+          {activeDef && (
+            <div className="text-xs font-mono text-text-primary">{toolTitle(activeDef.label, activeDef.key)}</div>
+          )}
+          {toolOptions('panel')}
+          {mirrorOptions && (
+            <div className="flex flex-col gap-1 pt-1 border-t border-border-subtle">
+              <span className="text-[11px] font-mono text-text-primary">{MIRROR_LABEL}</span>
+              {mirrorOptions}
+            </div>
+          )}
+          {/* The keys list, on fine pointers only (DESIGN -049, 7). */}
+          <button
+            type="button"
+            onClick={openKeys}
+            aria-haspopup="dialog"
+            className={`pointer-coarse:hidden self-start text-[11px] font-mono text-text-muted hover:text-text-primary underline underline-offset-2 cursor-pointer rounded ${FOCUS_RING}`}
+          >
+            {KEYS_LINK_LABEL}
+          </button>
+        </div>
+
+        {/* Color: the current colour and its hex, then the palette under it
+            (one group). */}
+        <div role="group" aria-label="Color" className="flex flex-col gap-2">
+          <div className="flex items-center justify-between text-[9px] font-mono text-text-muted uppercase tracking-wider">
+            <span>Color</span>
+            <span className="normal-case tracking-normal text-[11px] text-text-secondary">{color}</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="block w-10 h-10 rounded" style={seeThrough ? CHECKERBOARD_STYLE : undefined}>
+            <span className="block w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded" style={seeThrough ? CHECKERBOARD_STYLE : undefined}>
               <input
                 type="color"
                 value={opaqueHex(color)}
                 onChange={(e) => setColor(e.target.value)}
                 style={seeThrough ? { opacity: colorAlpha / 255 } : undefined}
-                className="block w-10 h-10 rounded border border-border-default cursor-pointer appearance-none [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:border-none [&::-webkit-color-swatch]:rounded-sm"
+                className="block w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded border border-border-default cursor-pointer appearance-none [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:border-none [&::-webkit-color-swatch]:rounded-sm"
                 aria-label={colorControlName('Foreground color', colorAlpha)}
                 title="Click to pick a foreground color"
               />
@@ -3241,27 +3784,25 @@ export default function PixelEditorBody({
               </button>
             </div>
           )}
-        </div>
 
-        {/* Palette */}
-        <div className="flex flex-col gap-2">
-          <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
-            Palette
-          </div>
           {palette.length === 0 ? (
             <p className="text-[11px] font-mono text-text-muted italic leading-relaxed">
               Use the color picker above. Colors from your source image will appear here when you upload one.
             </p>
           ) : (
-            <div className="grid grid-cols-2 gap-1">
+            /* 44 px cells, five a row, on a touch screen (A5; DESIGN -067's
+               note on the 12 px swatches). */
+            <div className="grid grid-cols-2 gap-1 pointer-coarse:grid-cols-5 pointer-coarse:gap-1.5">
               {palette.map((c) => (
                 <button
                   key={c}
+                  type="button"
                   onClick={() => {
                     setColor(c);
                     setTool('pencil');
                   }}
-                  className={`w-3 h-3 rounded-sm border cursor-pointer ${
+                  aria-label={`Color ${c}`}
+                  className={`w-3 h-3 pointer-coarse:w-11 pointer-coarse:h-11 rounded-sm border cursor-pointer ${
                     color === c ? 'border-accent-amber ring-1 ring-accent-amber' : 'border-border-subtle'
                   }`}
                   style={{ backgroundColor: c }}
@@ -3270,6 +3811,36 @@ export default function PixelEditorBody({
               ))}
             </div>
           )}
+        </div>
+
+        {/* Image: what changes the whole picture (A5: moved here from the
+            tool column). Onion skin's settings sit here under its name when
+            it is on. */}
+        <div role="group" aria-label="Image" className="flex flex-col gap-1">
+          <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider mb-1">
+            Image
+          </div>
+          <button type="button" onClick={revertToOriginal} disabled={!isDirty} title="Revert to original (undoable)" aria-label="Revert to original" className={PANEL_BUTTON}>
+            <History size={14} /> Revert to original
+          </button>
+          <button type="button" onClick={flipHorizontal} disabled={!hasPixels} aria-label="Flip horizontally" className={PANEL_BUTTON}>
+            <FlipHorizontal size={14} /> Flip horizontally
+          </button>
+          <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label="Clean residue" className={PANEL_BUTTON}>
+            <Sparkles size={14} /> Clean residue
+          </button>
+          <button
+            type="button"
+            onClick={handleCleanOutline}
+            aria-label="Clean outline"
+            aria-disabled={!outlineAvailable || undefined}
+            aria-describedby={outlineAvailable ? undefined : noOutlineId}
+            title={outlineAvailable ? 'Clean outline' : NO_OUTLINE_TITLE}
+            className={`${PANEL_BUTTON} ${outlineAvailable ? '' : 'opacity-30 cursor-not-allowed hover:bg-transparent'}`}
+          >
+            <WandSparkles size={14} /> Clean outline
+          </button>
+          <span id={noOutlineId} hidden>{NO_OUTLINE_TITLE}</span>
         </div>
 
         {/* Onion skin settings (desktop; phones use the defaults). */}
@@ -3355,6 +3926,11 @@ export default function PixelEditorBody({
             so mobile (where this sidepanel is `hidden md:flex`) has a
             reachable Save. The header X serves as Cancel (routes through
             attemptDismiss → confirm). */}
+        {panelBelow && (
+          <div aria-hidden="true" data-more-below="" className="sticky bottom-[-0.75rem] -mb-3 -mx-3 h-10 shrink-0 flex items-end justify-center pb-1 bg-gradient-to-t from-bg-secondary via-bg-secondary/80 to-transparent pointer-events-none">
+            <ChevronsDown size={14} className="text-text-muted" />
+          </div>
+        )}
       </aside>
     </div>
 
@@ -3397,7 +3973,7 @@ export default function PixelEditorBody({
         <button
           type="button"
           onClick={() => setSheetOpen(false)}
-          className="text-xs font-mono text-accent-amber hover:text-accent-amber-strong cursor-pointer px-2 py-1"
+          className="min-h-11 text-xs font-mono text-accent-amber hover:text-accent-amber-strong cursor-pointer px-2 py-1"
         >
           Done
         </button>
@@ -3455,6 +4031,84 @@ export default function PixelEditorBody({
         )}
       </div>
     </div>
+    {/* The phone's More tools sheet (A5): the tool in use's options first
+        when it lives here, then the tools and actions that are not in the
+        bar. A tool chosen here closes the sheet. */}
+    <EditorSheet open={moreOpen} onClose={closeMore} label={MORE_TOOLS_LABEL} returnFocusTo={moreTriggerRef}>
+      {moreSelected && toolHasOptions(moreSelected.id) && (
+        <div role="group" aria-label={`${moreSelected.label} options`} className="flex flex-col gap-2 pb-3 border-b border-border-subtle">
+          <span className="text-xs font-mono text-text-primary">{moreSelected.label}</span>
+          {toolOptions('sheet')}
+        </div>
+      )}
+      <div className="grid grid-cols-4 gap-1">
+        <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" className={SHEET_BUTTON}>
+          <Redo2 size={18} /><span>Redo</span>
+        </button>
+        {TOOL_DEFS.filter((t) => t.phone !== 'bar').map(({ id, label, phone }) => {
+          const Icon = TOOL_ICONS[id];
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={(e) => pressTool(id, e.currentTarget)}
+              aria-label={label}
+              aria-pressed={tool === id}
+              className={`${SHEET_BUTTON} ${phone === 'bar360' ? 'min-[360px]:hidden' : ''} ${tool === id ? 'bg-accent-amber/15 text-accent-amber' : ''}`}
+            >
+              <Icon size={18} /><span>{label}</span>
+            </button>
+          );
+        })}
+        <button type="button" onClick={toggleMirror} aria-label={MIRROR_LABEL} aria-pressed={mirror} className={`${SHEET_BUTTON} ${mirror ? 'bg-teal-400/15 text-teal-300' : ''}`}>
+          <SquareSplitHorizontal size={18} /><span>{MIRROR_LABEL}</span>
+        </button>
+      </div>
+      {mirrorOptions}
+      <div role="group" aria-label="Image" className="grid grid-cols-4 gap-1 pt-2 border-t border-border-subtle">
+        <button type="button" onClick={fromMore(flipHorizontal)} disabled={!hasPixels} aria-label="Flip image" className={SHEET_BUTTON}>
+          <FlipHorizontal size={18} /><span>Flip image</span>
+        </button>
+        <button type="button" onClick={fromMore(toggleShowResidue)} disabled={!hasPixels} aria-label="Show residue" aria-pressed={showResidue} className={`${SHEET_BUTTON} ${showResidue ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
+          <ScanEye size={18} /><span>Show residue</span>
+        </button>
+        <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label="Clean residue" className={SHEET_BUTTON}>
+          <Sparkles size={18} /><span>Clean residue</span>
+        </button>
+        <button type="button" onClick={fromMore(toggleShowOutline)} disabled={!hasPixels} aria-label="Show outline" aria-pressed={showOutline} className={`${SHEET_BUTTON} ${showOutline ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
+          <Scan size={18} /><span>Show outline</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => { if (outlineAvailable) fromMore(handleCleanOutline)(); }}
+          aria-label="Clean outline"
+          aria-disabled={!outlineAvailable || undefined}
+          aria-describedby={outlineAvailable ? undefined : noOutlineId}
+          title={outlineAvailable ? 'Clean outline' : NO_OUTLINE_TITLE}
+          className={`${SHEET_BUTTON} ${outlineAvailable ? '' : 'opacity-30 cursor-not-allowed'}`}
+        >
+          <WandSparkles size={18} /><span>Clean outline</span>
+        </button>
+        {onionAvailable && (
+          <button type="button" onClick={fromMore(toggleOnion)} aria-label="Onion skin" aria-pressed={onionOn} className={`${SHEET_BUTTON} ${onionOn ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
+            <Layers size={18} /><span>Onion skin</span>
+          </button>
+        )}
+        <button type="button" onClick={fromMore(revertToOriginal)} disabled={!isDirty} aria-label="Revert to original" className={SHEET_BUTTON}>
+          <History size={18} /><span>Revert</span>
+        </button>
+      </div>
+    </EditorSheet>
+    {/* A bar tool's options on a phone: press the tool in use again (A5). */}
+    <EditorSheet
+      open={optionsOpen}
+      onClose={closeOptions}
+      label={activeDef ? `${activeDef.label} options` : 'Tool options'}
+      returnFocusTo={optionsReturnRef}
+    >
+      <div className="flex flex-col gap-2">{toolOptions('sheet')}</div>
+    </EditorSheet>
+    {keysOpen && <EditorKeysDialog onClose={closeKeys} returnFocusTo={keysReturnRef} />}
     {layout === 'page' && (
       <EditorLeaveDialog open={leaveAsk !== null} saveState={leaveSaveState} onStay={stayInEditor} onLeave={leaveEditor} onDownload={doSaveAsDownload} />
     )}

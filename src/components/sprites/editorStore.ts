@@ -13,6 +13,23 @@ import { hexToRgb } from '@/lib/colorUtils';
 import { cleanResidue as cleanResiduePixels } from '@/lib/residueCleanup';
 import { cleanOutline as cleanOutlinePixels, eraseRegion, floodRegion } from '@/lib/outlineClean';
 import {
+  clampOffset,
+  clearMasked,
+  clipBox,
+  extractPiece,
+  flipPiece,
+  maskCount,
+  piecePosition,
+  placePiece,
+  sameBytes,
+  turnPiece,
+  unionBox,
+  visibleCount,
+  type Box,
+  type Piece,
+  type SelectMode,
+} from '@/lib/editorSelection';
+import {
   EDITOR_MAX_DIMENSION,
   EDITOR_MAX_PIXELS,
   editorSizeRefusal,
@@ -26,7 +43,37 @@ import {
   type SpriteProjectV1,
 } from '@/lib/spriteProject';
 
-export type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'erasearea';
+export type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'erasearea' | 'select';
+
+/**
+ * A lifted piece of the picture (the Select tool). While it is lifted,
+ * `pixels` holds `base` with the piece laid over it where it now sits, so
+ * what shows, downloads and is kept as a draft is what the person sees;
+ * history is untouched until Done, as for a stroke. `base` is the picture
+ * with the cut made see-through (or as it was, for a copy).
+ */
+export interface FloatingPiece extends Piece {
+  base: Uint8ClampedArray;
+  /** Twice the piece's centre: turns keep it, moves add twice the step. */
+  cx2: number;
+  cy2: number;
+  /** The top-left, from the centre (piecePosition). */
+  x: number;
+  y: number;
+  /** Alt+drag: the original stays where it was. */
+  copy: boolean;
+  /** The selection it was lifted from, for Cancel. */
+  from: Uint8Array;
+}
+
+/** What Done did: how many pixels showing something were put down, how
+ *  many piece cells were cut off at the picture's edge, and whether the
+ *  picture changed (no history entry when it did not). */
+export interface PutDown {
+  moved: number;
+  cutOff: number;
+  changed: boolean;
+}
 export type BrushSize = 1 | 2 | 4 | 8 | 16;
 export const VALID_BRUSH_SIZES: readonly BrushSize[] = [1, 2, 4, 8, 16];
 
@@ -173,6 +220,14 @@ export interface PixelEditorState {
   foregroundColor: string;
   brushSize: BrushSize;
 
+  /** The Select tool's way to pick. */
+  selectMode: SelectMode;
+  /** The selected cells (width * height, 1 = selected), or null for none.
+   *  Null while a piece is lifted: the piece is then the selection. */
+  selection: Uint8Array | null;
+  /** The lifted piece, or null. */
+  floating: FloatingPiece | null;
+
   /**
    * Per-event dirty rect for the brush-smoothness fix: when set, only this
    * sub-region of the canvas needs re-rendering (chrome — checkerboard, grid —
@@ -269,6 +324,37 @@ export interface PixelEditorState {
    *  (endStroke hasn't fired), so restoring historyStack[historyIndex]
    *  drops them. Used by gesture arbitration when a second finger lands. */
   cancelStroke: () => void;
+
+  // ── The Select tool (DESIGN's scope design/editor-select/scope.md) ─────
+  setSelectMode: (mode: SelectMode) => void;
+  /** Replace the selection (an empty mask means none). A lifted piece is
+   *  put down first. No history entry: a selection changes no pixel. */
+  setSelection: (mask: Uint8Array | null) => void;
+  /** Lift the selection off the picture: the place it leaves becomes
+   *  see-through, or stays as it was for a copy. Opens a stroke (redo is
+   *  dropped); nothing reaches history until Done. False when there is no
+   *  selection. True when a piece is already lifted. */
+  liftSelection: (copy: boolean) => boolean;
+  /** Move the lifted piece by whole pixels, or to a top-left. At least one
+   *  column and one row of its box stay over the picture. */
+  moveFloatingBy: (dx: number, dy: number) => void;
+  moveFloatingTo: (x: number, y: number) => void;
+  /** Flip or turn the piece (lifting the selection first). */
+  transformSelection: (kind: 'flipH' | 'flipV' | 'left' | 'right') => void;
+  /** Done: put the lifted piece down as one undo step (none when the
+   *  picture did not change); the selection ends. */
+  putDownSelection: () => PutDown;
+  /** Cancel: the lifted piece goes back as it was, and the selection it
+   *  came from stays. No lifted piece: the selection ends. */
+  cancelSelection: () => void;
+  /** Delete: the selected pixels become see-through, as one undo step; a
+   *  lifted piece is dropped (its cut stays). Returns how many pixels that
+   *  showed something went. */
+  deleteSelection: () => number;
+  /** Put down any lifted piece and end the selection: before any change to
+   *  the whole picture, a stroke, or another tool. */
+  settleSelection: () => void;
+
   setActiveTool: (tool: Tool) => void;
   setForegroundColor: (color: string) => void;
   setBrushSize: (size: BrushSize) => void;
@@ -329,13 +415,6 @@ export function flipPixelsHorizontal(
   return out;
 }
 
-/** True when two pixel buffers hold the same bytes. */
-function sameBytes(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 /**
  * True when `pixels` byte-matches the loaded baseline. Lets undo/redo clear
  * hasAttemptedEdit only on a genuine return to the original load — not on a
@@ -353,6 +432,36 @@ function pixelsMatchOriginal(
     if (pixels[i] !== originalPixels[i]) return false;
   }
   return true;
+}
+
+/** The lifted piece's box on the picture (clipped), or null when it is all
+ *  off the picture. */
+function floatingBox(f: Pick<FloatingPiece, 'x' | 'y' | 'w' | 'h'>, W: number, H: number): Box | null {
+  return clipBox({ x: f.x, y: f.y, w: f.w, h: f.h }, W, H);
+}
+
+/**
+ * The picture with the lifted piece moved from where `before` sat to where
+ * `after` sits: `before`'s box gets `base` back, then `after` is laid over.
+ * Returns the new buffer and the box that changed (null when none did).
+ */
+function relayPiece(
+  pixels: Uint8ClampedArray,
+  W: number,
+  H: number,
+  before: FloatingPiece | null,
+  after: FloatingPiece,
+): { next: Uint8ClampedArray; dirty: Box | null } {
+  const next = new Uint8ClampedArray(pixels);
+  const old = before ? floatingBox(before, W, H) : null;
+  if (old && before) {
+    for (let y = old.y; y < old.y + old.h; y++) {
+      const i = (y * W + old.x) * 4;
+      next.set(before.base.subarray(i, i + old.w * 4), i);
+    }
+  }
+  placePiece(next, W, H, after, after.x, after.y);
+  return { next, dirty: unionBox(old, floatingBox(after, W, H)) };
 }
 
 export const useEditorStore = create<PixelEditorState>()(
@@ -375,6 +484,9 @@ export const useEditorStore = create<PixelEditorState>()(
     foregroundColor: '#d4871c',
     brushSize: 1,
     lastDirtyRect: null,
+    selectMode: 'rect',
+    selection: null,
+    floating: null,
 
     getFramePixels: (frameId) => {
       const s = get();
@@ -434,6 +546,8 @@ export const useEditorStore = create<PixelEditorState>()(
         hasAttemptedEdit: false, // fresh load — no edit attempts yet
         foregroundColor: p.color.foreground,
         lastDirtyRect: null, // full repaint needed for a fresh frame
+        selection: null,
+        floating: null,
       });
 
       // Dev-only round-trip assert (Wave 1b): the freshly loaded state must
@@ -521,6 +635,8 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     beginStroke: () => {
+      // A stroke never paints under a lifted piece: it is put down first.
+      get().settleSelection();
       // Flip hasAttemptedEdit on the FIRST paint-pointer-down. Survives a
       // subsequent cancelStroke (gesture interrupt / pointercancel) so the
       // unsaved-changes confirm fires on dismiss even when iOS unwound the
@@ -633,6 +749,13 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     undo: () => {
+      // Undo while a piece is lifted puts it back, as Cancel does: the lift
+      // is not in history yet.
+      if (get().floating) {
+        get().cancelSelection();
+        return;
+      }
+      if (get().selection) set({ selection: null });
       const { historyStack, historyIndex, originalPixels } = get();
       if (historyIndex <= 0) return;
       const newIndex = historyIndex - 1;
@@ -652,6 +775,10 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     redo: () => {
+      // Nothing to redo while a piece is lifted (the lift dropped the redo
+      // branch, as a stroke does).
+      if (get().floating) return;
+      if (get().selection) set({ selection: null });
       const { historyStack, historyIndex, originalPixels } = get();
       if (historyIndex >= historyStack.length - 1) return;
       const newIndex = historyIndex + 1;
@@ -667,6 +794,7 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     revertToOriginal: () => {
+      get().settleSelection();
       const { originalPixels, pixels, historyStack, historyIndex } = get();
       if (!originalPixels || !pixels) return;
       if (originalPixels.length !== pixels.length) return; // defensive
@@ -696,6 +824,7 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     flipHorizontal: () => {
+      get().settleSelection();
       const { pixels, width, height, originalPixels, historyStack, historyIndex } = get();
       if (!pixels || width <= 0 || height <= 0) return;
       const flipped = flipPixelsHorizontal(pixels, width, height);
@@ -719,6 +848,7 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     cleanResidue: () => {
+      get().settleSelection();
       const { pixels, width, height, originalPixels, historyStack, historyIndex } = get();
       if (!pixels || width <= 0 || height <= 0) return { cleared: 0, despilled: 0 };
       const cleaned = new Uint8ClampedArray(pixels);
@@ -742,6 +872,7 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     cleanOutline: () => {
+      get().settleSelection();
       const { pixels, width, height } = get();
       if (!pixels || width <= 0 || height <= 0) return 0;
       const cleaned = new Uint8ClampedArray(pixels);
@@ -752,6 +883,7 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     eraseArea: (x, y, tolerance) => {
+      get().settleSelection();
       const { pixels, width, height } = get();
       if (!pixels || width <= 0 || height <= 0) return 0;
       const { mask, count } = floodRegion(pixels, width, height, x, y, tolerance);
@@ -763,6 +895,9 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     commitWhole: (next) => {
+      // Callers settle first (a lifted piece's Done is its own step); this
+      // is the backstop, and a selection never outlives a whole change.
+      get().settleSelection();
       const { originalPixels, historyStack, historyIndex } = get();
       // Same shape as cleanResidue: drop any redo branch, push, cap.
       const truncated = historyIndex < historyStack.length - 1
@@ -790,7 +925,140 @@ export const useEditorStore = create<PixelEditorState>()(
       });
     },
 
-    setActiveTool: (tool) => set({ activeTool: tool }),
+    setSelectMode: (mode) => set({ selectMode: mode }),
+
+    setSelection: (mask) => {
+      if (get().floating) get().putDownSelection();
+      const { width, height } = get();
+      const ok = mask !== null && mask.length === width * height && maskCount(mask) > 0;
+      set({ selection: ok ? mask : null });
+    },
+
+    liftSelection: (copy) => {
+      const { floating, selection, pixels, width, height, historyStack, historyIndex, hasAttemptedEdit } = get();
+      if (floating) return true;
+      if (!selection || !pixels) return false;
+      const cut = extractPiece(pixels, width, height, selection);
+      if (!cut) return false;
+      // The lift opens a stroke, as beginStroke does: the redo branch goes,
+      // and the session counts as edited even if it is cancelled.
+      const piece: FloatingPiece = {
+        pixels: cut.pixels,
+        mask: cut.mask,
+        w: cut.w,
+        h: cut.h,
+        base: copy ? new Uint8ClampedArray(pixels) : clearMasked(pixels, selection),
+        cx2: 2 * cut.x + cut.w,
+        cy2: 2 * cut.y + cut.h,
+        x: cut.x,
+        y: cut.y,
+        copy,
+        from: selection,
+      };
+      const { next, dirty } = relayPiece(piece.base, width, height, null, piece);
+      set({
+        ...(historyIndex < historyStack.length - 1 ? { historyStack: historyStack.slice(0, historyIndex + 1) } : {}),
+        ...(hasAttemptedEdit ? {} : { hasAttemptedEdit: true }),
+        floating: piece,
+        selection: null,
+        pixels: next,
+        lastDirtyRect: dirty,
+      });
+      return true;
+    },
+
+    moveFloatingBy: (dx, dy) => {
+      const f = get().floating;
+      if (!f) return;
+      get().moveFloatingTo(f.x + dx, f.y + dy);
+    },
+
+    moveFloatingTo: (x, y) => {
+      const { floating: f, pixels, width, height } = get();
+      if (!f || !pixels) return;
+      const nx = clampOffset(Math.round(x), f.w, width);
+      const ny = clampOffset(Math.round(y), f.h, height);
+      if (nx === f.x && ny === f.y) return;
+      const moved: FloatingPiece = { ...f, x: nx, y: ny, cx2: f.cx2 + 2 * (nx - f.x), cy2: f.cy2 + 2 * (ny - f.y) };
+      const { next, dirty } = relayPiece(pixels, width, height, f, moved);
+      set({ floating: moved, pixels: next, lastDirtyRect: dirty });
+    },
+
+    transformSelection: (kind) => {
+      if (!get().floating && !get().liftSelection(false)) return;
+      const { floating: f, pixels, width, height } = get();
+      if (!f || !pixels) return;
+      const p = kind === 'flipH' ? flipPiece(f, 'h') : kind === 'flipV' ? flipPiece(f, 'v') : turnPiece(f, kind);
+      const at = piecePosition(f.cx2, f.cy2, p.w, p.h);
+      // Kept over the picture, as a move is (AUDIT, editor-select r1, L1):
+      // the centre moves by what the clamp moved, so later turns follow it.
+      const x = clampOffset(at.x, p.w, width);
+      const y = clampOffset(at.y, p.h, height);
+      const turned: FloatingPiece = { ...f, ...p, x, y, cx2: f.cx2 + 2 * (x - at.x), cy2: f.cy2 + 2 * (y - at.y) };
+      const { next, dirty } = relayPiece(pixels, width, height, f, turned);
+      set({ floating: turned, pixels: next, lastDirtyRect: dirty });
+    },
+
+    putDownSelection: () => {
+      const { floating: f, pixels, width, height, historyStack, historyIndex } = get();
+      if (!f || !pixels) {
+        if (get().selection) set({ selection: null });
+        return { moved: 0, cutOff: 0, changed: false };
+      }
+      // pixels already hold the piece where it sits, cut at the edges.
+      const probe = new Uint8ClampedArray(f.base);
+      const { shown, outside } = placePiece(probe, width, height, f, f.x, f.y);
+      const before = historyStack[historyIndex];
+      const changed = !before || !sameBytes(pixels, before);
+      set({ floating: null, selection: null });
+      if (changed) get().endStroke();
+      return { moved: changed ? shown : 0, cutOff: outside, changed };
+    },
+
+    cancelSelection: () => {
+      const { floating: f, historyStack, historyIndex, pixels } = get();
+      if (!f) {
+        if (get().selection) set({ selection: null });
+        return;
+      }
+      const before = historyStack[historyIndex];
+      set({
+        floating: null,
+        selection: f.from,
+        ...(before && pixels ? { pixels: new Uint8ClampedArray(before), lastDirtyRect: null } : {}),
+      });
+    },
+
+    deleteSelection: () => {
+      const { floating: f, selection, pixels, historyStack, historyIndex } = get();
+      if (!pixels) return 0;
+      if (f) {
+        // The lifted piece is dropped; what it was cut from stays cut.
+        const before = historyStack[historyIndex];
+        const gone = f.copy ? 0 : visibleCount(f);
+        set({ floating: null, selection: null, pixels: new Uint8ClampedArray(f.base), lastDirtyRect: null });
+        if (before && !sameBytes(f.base, before)) get().endStroke();
+        return gone;
+      }
+      if (!selection) return 0;
+      let gone = 0;
+      for (let p = 0; p < selection.length; p++) if (selection[p] && pixels[p * 4 + 3] > 0) gone++;
+      set({ selection: null });
+      if (gone === 0) return 0;
+      get().commitWhole(clearMasked(pixels, selection));
+      return gone;
+    },
+
+    settleSelection: () => {
+      if (get().floating) get().putDownSelection();
+      else if (get().selection) set({ selection: null });
+    },
+
+    setActiveTool: (tool) => {
+      // Another tool puts a lifted piece down and ends the selection.
+      if (tool !== 'select') get().settleSelection();
+      set({ activeTool: tool });
+    },
     setForegroundColor: (color) => set({ foregroundColor: color }),
     setBrushSize: (size) => set({ brushSize: size }),
 
@@ -812,6 +1080,9 @@ export const useEditorStore = create<PixelEditorState>()(
         foregroundColor: '#d4871c',
         brushSize: 1,
         lastDirtyRect: null,
+        selectMode: 'rect',
+        selection: null,
+        floating: null,
       }),
   }))
 );
@@ -830,6 +1101,6 @@ export const selectIsDirty = (s: PixelEditorState) =>
  *  changed, so a Save never drops work. */
 export const selectHasPixelChanges = (s: PixelEditorState) =>
   s.pixels !== null && !pixelsMatchOriginal(s.pixels, s.originalPixels);
-export const selectCanUndo = (s: PixelEditorState) => s.historyIndex > 0;
+export const selectCanUndo = (s: PixelEditorState) => s.historyIndex > 0 || s.floating !== null;
 export const selectCanRedo = (s: PixelEditorState) =>
-  s.historyIndex >= 0 && s.historyIndex < s.historyStack.length - 1;
+  s.floating === null && s.historyIndex >= 0 && s.historyIndex < s.historyStack.length - 1;

@@ -3823,8 +3823,10 @@ export default function PixelEditorBody({
           <button type="button" onClick={revertToOriginal} disabled={!isDirty} title="Revert to original (undoable)" aria-label="Revert to original" className={PANEL_BUTTON}>
             <History size={14} /> Revert to original
           </button>
-          <button type="button" onClick={flipHorizontal} disabled={!hasPixels} aria-label="Flip horizontally" className={PANEL_BUTTON}>
-            <FlipHorizontal size={14} /> Flip horizontally
+          {/* "Flip image", as in More tools on a phone: the selection bar's
+              "Flip horizontally" flips only the piece (DESIGN 2026-11-30-102). */}
+          <button type="button" onClick={flipHorizontal} disabled={!hasPixels} aria-label="Flip image" className={PANEL_BUTTON}>
+            <FlipHorizontal size={14} /> Flip image
           </button>
           <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label="Clean residue" className={PANEL_BUTTON}>
             <Sparkles size={14} /> Clean residue

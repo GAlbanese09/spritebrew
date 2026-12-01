@@ -57,6 +57,23 @@ function askBeforeLeaving(event: BeforeUnloadEvent): void {
   event.returnValue = true;
 }
 
+// A Generate press whose request got no answer, or got a server error page in
+// place of the route's own answer. The route may have charged before the
+// request was cut (HQ 2026-11-30-040), so the form must not say the tokens are
+// safe (AUDIT 2026-11-30-056 M1). Thrown as `submission_failed`, which every
+// Generate form shows as it is and follows with a balance refresh. Words:
+// DESIGN 2026-11-30-060.
+export const NO_ANSWER_MESSAGE =
+  'We lost the connection before the server answered, so your tokens may have been used. ' +
+  'If no sprite reaches your Gallery, we will give them back; you do not need to ask. ' +
+  'Check your balance before you press Generate again.';
+
+function noAnswerError(): Error {
+  const err = new Error(NO_ANSWER_MESSAGE) as Error & { error?: string };
+  err.error = 'submission_failed';
+  return err;
+}
+
 function guardGeneratePost(): () => void {
   openGeneratePosts += 1;
   if (openGeneratePosts === 1 && typeof window !== 'undefined') {
@@ -102,6 +119,9 @@ export async function fetchGeneration(
   let res: Response;
   try {
     res = await request;
+  } catch {
+    // No answer came: the route may have charged before the request was cut.
+    throw noAnswerError();
   } finally {
     release();
   }
@@ -161,6 +181,10 @@ export async function fetchGeneration(
     // 200 + JSON + success:true (rare path the legacy code allowed; preserve).
     return { mode: 'stream', response: res };
   }
+
+  // A server error page in place of the route's own answer: the route may have
+  // charged before it failed, as with no answer at all.
+  if (res.status >= 500) throw noAnswerError();
 
   // Anything else — unexpected.
   throw new Error(

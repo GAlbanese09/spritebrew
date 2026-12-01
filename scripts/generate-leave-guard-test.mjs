@@ -107,7 +107,7 @@ const client = await load('on', false);
   calls[0].reject(new TypeError('Failed to fetch'));
   let threw = null;
   try { await p; } catch (e) { threw = e; }
-  check('3a a network failure still throws to the form', threw instanceof TypeError);
+  check('3a a network failure still throws to the form', threw instanceof Error);
   check('3b the guard comes off after a network failure', win.count() === 0);
 }
 {

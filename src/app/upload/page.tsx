@@ -14,6 +14,9 @@ import SpriteDetector, { type SpriteDetectorExtractResult } from '@/components/s
 import BgRemovalBanner from '@/components/sprites/BgRemovalBanner';
 import ConfirmDiscardDialog from '@/components/sprites/ConfirmDiscardDialog';
 import SheetRestoreBanner from '@/components/sprites/SheetRestoreBanner';
+import TrySample from '@/components/sprites/TrySample';
+import { useTrySample } from '@/hooks/useTrySample';
+import { isSampleSheet, SAMPLE_WORDS } from '@/lib/sampleSheet';
 import Button from '@/components/ui/Button';
 import { useSpriteStore } from '@/stores/spriteStore';
 import { useSheetLeaveGuard } from '@/hooks/useSheetLeaveGuard';
@@ -313,6 +316,32 @@ export default function UploadPage() {
     setSliceMode('grid');
     setBgBannerDismissed(false);
   }, [uploaded, fromGenerated, restoreSavedSheet, ownership]);
+
+  /** "Try with a sample" (SB-12): the sample replaces what is loaded, as a
+   *  restore does. Where a sheet or an image is loaded it asks first, but
+   *  never deletes the saved copy: the sample is never saved, so the
+   *  person's own saved sheet stays restorable. */
+  const { loadSample: loadSampleSheet, loading: sampleLoading } = useTrySample();
+  const runSample = useCallback(async () => {
+    ownership.bump();
+    const local = uploaded;
+    const localIsBlob = !fromGenerated;
+    if (!(await loadSampleSheet())) return;
+    if (local && localIsBlob) URL.revokeObjectURL(local.blobUrl);
+    setUploaded(null);
+    setFromGenerated(false);
+    setFromSlicerHandoff(false);
+    setSizeAcknowledged(false);
+    setPreferredFrameW(undefined);
+    setPreferredFrameH(undefined);
+    setSliceMode('grid');
+    setBgBannerDismissed(false);
+  }, [uploaded, fromGenerated, loadSampleSheet, ownership]);
+  const handleTrySample = useCallback(() => {
+    const loadSample = () => { void runSample(); };
+    if (useSpriteStore.getState().spriteSheet || uploaded) setPendingDiscard({ run: loadSample });
+    else loadSample();
+  }, [runSample, uploaded]);
 
   /** User accepted a resized sheet from FrameSizeResizer. Includes the chosen
    *  frame dimensions so the slicer can pre-populate its grid. Replaces the
@@ -701,6 +730,9 @@ export default function UploadPage() {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-xs font-mono text-text-secondary">Sprite sheet loaded</p>
+              {isSampleSheet(spriteSheet) && (
+                <p className="mt-1 text-xs font-mono text-text-muted">{SAMPLE_WORDS.marker}</p>
+              )}
             </div>
             <Button variant="secondary" size="md" onClick={handleReplaceSheet}>
               Replace sheet
@@ -715,6 +747,10 @@ export default function UploadPage() {
           onRemove={handleRemove}
         />
       )}
+
+      {/* "Try with a sample" (SB-12), under the drop zone, until a sample is
+          what is loaded. */}
+      {!isSampleSheet(spriteSheet) && <TrySample onTry={handleTrySample} loading={sampleLoading} hint />}
 
       <ConfirmDiscardDialog
         open={pendingDiscard !== null}

@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSpriteStore, type PendingReward } from '@/stores/spriteStore';
 import CoinIcon from './CoinIcon';
+import RewardReceipt from './RewardReceipt';
+import { AUTO_DISMISS_MS, isReceiptReward } from '@/lib/rewardReceipt';
 import FlameIcon from './FlameIcon';
 
-const AUTO_DISMISS_MS = 5000;
 
 /**
  * Mounted globally in AppShell. Watches the pendingRewards queue and shows
@@ -26,14 +27,22 @@ export default function RewardModal() {
     }
   }, [pendingRewards, current, dequeueReward]);
 
-  // Auto-dismiss timer. Resets per reward.
+  // Auto-dismiss timer. Resets per reward. A receipt runs its own, which
+  // pauses under the pointer and focus (SB-10).
   useEffect(() => {
-    if (!current) return;
+    if (!current || isReceiptReward(current)) return;
     const t = setTimeout(() => setCurrent(null), AUTO_DISMISS_MS);
     return () => clearTimeout(t);
   }, [current]);
 
+  const done = useCallback(() => setCurrent(null), []);
+
   if (!current) return null;
+
+  // The daily login and the streak bonus are a receipt, not a dialog (SB-10).
+  if (current.type === 'daily_login' || current.type === 'streak_bonus') {
+    return <RewardReceipt key={current.id} reward={current} onDone={done} />;
+  }
 
   const copy = getRewardCopy(current);
   const handleDismiss = () => setCurrent(null);

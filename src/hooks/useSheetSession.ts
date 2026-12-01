@@ -14,6 +14,7 @@ import {
 } from '@/lib/sheetSession';
 import { onSheetSessionChangedElsewhere, signalSheetSessionChanged } from '@/lib/sheetSessionSignal';
 import type { SpriteSheet } from '@/lib/types';
+import { isSampleSheet } from '@/lib/sampleSheet';
 
 /** Same cadence as the editor's recovery controller (useEditorRecovery). */
 const DEBOUNCE_MS = 1000;
@@ -64,6 +65,9 @@ function listenElsewhere() {
 function snapshot(): SheetSessionState | null {
   const s = useSpriteStore.getState();
   if (!s.spriteSheet || s.spriteSheet === forgottenSheet) return null;
+  // "Try with a sample" is never saved: the person's own saved sheet stays
+  // (SB-12).
+  if (isSampleSheet(s.spriteSheet)) return null;
   return {
     spriteSheet: s.spriteSheet,
     animations: s.animations,
@@ -152,15 +156,24 @@ function startAutosave(): () => void {
   };
 }
 
+/** Writes any pending save now, before the sheet in the store is replaced
+ *  by one that is not saved (the sample). */
+export async function flushSheetSessionNow(): Promise<void> {
+  clearTimers();
+  await doSave();
+}
+
 /**
  * The user threw away the sheet in the store (Replace sheet, or Continue on
  * PR 6's "This clears your frames and groups" confirm): delete the saved
  * session too. No-op when the store holds no sheet, so a saved session the
- * user has not been offered yet is never deleted behind their back.
+ * user has not been offered yet is never deleted behind their back. No-op
+ * for the sample too: it is never saved, so the saved session is still the
+ * person's own sheet (SB-12; AUDIT 2026-12-01-115 H1).
  */
 export function forgetSheetSession(): void {
   const sheet = useSpriteStore.getState().spriteSheet;
-  if (!sheet) return;
+  if (!sheet || isSampleSheet(sheet)) return;
   forgottenSheet = sheet;
   lastSaved = null;
   changedElsewhere = false;
@@ -191,7 +204,9 @@ export function useSheetSession() {
 
   // Offer only when the page opens with nothing in the store. Once the store
   // holds a sheet again, the saved one is either restored or about to be
-  // overwritten, so the offer goes for the rest of this visit.
+  // overwritten, so the offer goes for the rest of this visit. The sample
+  // only hides it: it is never saved, so once it is gone the person's own
+  // sheet is offered again (SB-12).
   useEffect(() => {
     if (useSpriteStore.getState().spriteSheet) return;
     let cancelled = false;
@@ -199,7 +214,7 @@ export function useSheetSession() {
       if (!cancelled && yes && !useSpriteStore.getState().spriteSheet) setSaved(true);
     });
     const unsub = useSpriteStore.subscribe((s) => {
-      if (s.spriteSheet) setSaved(false);
+      if (s.spriteSheet && !isSampleSheet(s.spriteSheet)) setSaved(false);
     });
     return () => {
       cancelled = true;

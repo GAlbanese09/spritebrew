@@ -60,7 +60,12 @@ const BOTTOM_REACH_PX = 160;
 
 /** What can sit along the bottom edge below 1024 px: the Generate bar, the
  *  editor's phone tool bar, its zoom controls and its frame strip. */
-export const RECEIPT_OBSTACLES = `${GENERATE_BAR_SELECTOR}, aside[aria-label="Tools"], div:has(> button[aria-label="Zoom in"]), [data-frame-strip]`;
+export const RECEIPT_OBSTACLES = `${GENERATE_BAR_SELECTOR}, aside[aria-label="Tools"], div:has(> button[aria-label="Zoom in"]), [data-frame-strip], [data-replace-sheet]`;
+
+/** The editor's canvas column and its own top bar (PixelEditorBody's grid
+ *  areas), so the receipt keeps off the editor's panels and buttons. */
+export const RECEIPT_EDITOR_CANVAS = 'main[class*="[grid-area:canvas]"]';
+export const RECEIPT_EDITOR_HEADER = 'header[class*="[grid-area:header]"]';
 
 export interface BottomBox {
   top: number;
@@ -84,4 +89,45 @@ export function receiptBottom(boxes: readonly BottomBox[], viewportHeight: numbe
     room = Math.max(room, viewportHeight - b.top);
   }
   return room + gap;
+}
+
+export interface PlaceBox extends BottomBox {
+  left: number;
+  right: number;
+}
+
+export interface ReceiptPlace {
+  /** Below 1024 px: the gaps to the left and right edges. */
+  left: number;
+  right: number;
+  /** From 1024 px: the gap to the right edge. */
+  lgRight: number;
+  /** Below 1024 px: the gap to the bottom edge. */
+  bottom: number;
+  /** From 1024 px: the top, or null for the default under the header. */
+  top: number | null;
+}
+
+/**
+ * Where the receipt goes. Off the editor: 12 px from each side below
+ * 1024 px, 24 px from the right from 1024 px, under the header, above
+ * whatever sits along the bottom. On the editor, when its canvas column
+ * shows, it keeps to that column, so it never covers the tool rail or the
+ * side panel, and from 1024 px it sits below the editor's own top bar,
+ * clear of Send to Animator and Save (AUDIT 2026-12-01-161 L1, L2).
+ */
+export function receiptPlace(
+  viewport: { width: number; height: number },
+  bottoms: readonly BottomBox[],
+  canvas: PlaceBox | null,
+  editorHeader: PlaceBox | null,
+  gap = RECEIPT_GAP_PX,
+): ReceiptPlace {
+  const place: ReceiptPlace = { left: gap, right: gap, lgRight: gap * 2, bottom: receiptBottom(bottoms, viewport.height, gap), top: null };
+  if (!canvas || canvas.width <= 0 || canvas.height <= 0) return place;
+  place.left = Math.max(gap, canvas.left + gap);
+  place.right = Math.max(gap, viewport.width - canvas.right + gap);
+  place.lgRight = place.right;
+  if (editorHeader && editorHeader.height > 0) place.top = editorHeader.bottom + gap;
+  return place;
 }

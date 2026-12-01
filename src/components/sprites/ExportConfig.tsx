@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback, useEffect, useRef, useId } from 'react';
+import { Fragment, useState, useMemo, useCallback, useEffect, useRef, useId } from 'react';
 import {
   Download,
   Check,
@@ -32,6 +32,8 @@ import { encodeGif, GIF_SCALES, GIF_SCALE_DEFAULT, type GifScale } from '@/lib/g
 import type { SpriteAnimation } from '@/lib/types';
 import { loadImage } from '@/lib/spriteUtils';
 import { useContainerWidth } from '@/lib/useCanvasFitScale';
+import { ONE_SPEED_FORMATS, oneSpeedText } from '@/lib/editorFrames';
+import { exportDurations, groupHasOwnTiming } from '@/lib/groupEditing';
 import { RPG_COLS, RPG_ROWS, isRpgCutNote, rpgChoices, rpgCutNote, rpgHasRow, rpgMapInUse, rpgRows } from '@/lib/rpgDirections';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -93,7 +95,7 @@ async function exportAnimatedGifs(opts: {
     let name = `${base}.gif`;
     for (let n = 2; used.has(name); n++) name = `${base}_${n}.gif`;
     used.add(name);
-    files.push({ name, data: encodeGif(frames, { scale: opts.scale, fps: anim.fps }) });
+    files.push({ name, data: encodeGif(frames, { scale: opts.scale, fps: anim.fps, durationsMs: exportDurations(anim, opts.frameDataUrls) ?? undefined }) });
   }
   if (files.length === 0) throw new Error('No frames to export');
   if (files.length === 1) {
@@ -179,6 +181,19 @@ export default function ExportConfig() {
   // (external audit SB-02).
   const rpgMap = useMemo(() => rpgMapInUse(directionMap, activeAnimations), [directionMap, activeAnimations]);
   const rpgBlank = selectedEngine === 'rpgmaker' && !rpgHasRow(directionMap, activeAnimations);
+  // ED-12: a format that plays every frame at one speed, and the checked
+  // groups it will play at their fps although their frames have their own
+  // timing (RPG Maker: the groups set to a direction).
+  const oneSpeedFormat = (ONE_SPEED_FORMATS as Record<string, string | undefined>)[selectedEngine];
+  const oneSpeedPool = selectedEngine === 'rpgmaker' ? activeAnimations.filter((a) => rpgMap.includes(a.id)) : activeAnimations;
+  const oneSpeedGroups = oneSpeedFormat ? oneSpeedPool.filter(groupHasOwnTiming) : [];
+  // DESIGN 2026-12-01-044: one line per group, led by its name for two or
+  // three, one summary past three; on a phone under the chosen format's
+  // card, from 768 px under the list.
+  const oneSpeedLines = oneSpeedFormat ? oneSpeedText(oneSpeedFormat, oneSpeedGroups) : [];
+  const oneSpeedBlock = oneSpeedLines.map((line) => (
+    <p key={line} className="text-xs font-mono text-accent-amber leading-relaxed">{line}</p>
+  ));
   const rpgBlankId = useId();
   // Each direction list is named by its word (AUDIT ext-mediums r1 L10).
   const dirFieldId = useId();
@@ -451,8 +466,8 @@ export default function ExportConfig() {
           {TARGETS.map((engine) => {
             const active = selectedEngine === engine.id;
             return (
+              <Fragment key={engine.id}>
               <button
-                key={engine.id}
                 type="button"
                 aria-pressed={active}
                 onClick={() => {
@@ -477,9 +492,16 @@ export default function ExportConfig() {
                   {engine.engines.join(', ')}
                 </p>
               </button>
+              {active && oneSpeedLines.length > 0 && (
+                <div className="md:hidden col-span-full space-y-1">{oneSpeedBlock}</div>
+              )}
+              </Fragment>
             );
           })}
         </div>
+        {oneSpeedLines.length > 0 && (
+          <div className="hidden md:block mt-3 space-y-1">{oneSpeedBlock}</div>
+        )}
       </div>
 
       {/* Animation selection */}

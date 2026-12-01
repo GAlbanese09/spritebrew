@@ -74,7 +74,13 @@ check('round trip: slice config (frame size, columns, rows, padding, totals)',
     .every((k) => back.spriteSheet[k] === spriteSheet[k]));
 check('round trip: sheet points at the new URL', back.spriteSheet.sourceImage === NEW_URL);
 check('round trip: every frame rect, id and duration', isDeepStrictEqual(back.spriteSheet.animations, spriteSheet.animations));
-check('round trip: groups in order, repeats and empty groups kept', isDeepStrictEqual(back.animations, groups));
+// ED-12 (specs/editor-parity-2.md section 2): a group saved before durations
+// were real (every frame 125 ms, fps not 8) comes back at its fps's durations.
+const migrated = groups.map((g) => (g.frames.length > 0 && g.frames.every((f) => f.duration === 125) && g.fps !== 8
+  ? { ...g, frames: g.frames.map((f) => ({ ...f, duration: Math.round(1000 / g.fps) })) } : g));
+check('round trip: groups in order, repeats and empty groups kept', isDeepStrictEqual(back.animations, migrated));
+check('round trip: a 10 fps and a 4 fps group saved at 125 ms per frame come back at 100 and 250 ms (ED-12)',
+  back.animations[0].frames.every((f) => f.duration === 100) && back.animations[1].frames.every((f) => f.duration === 250));
 check('round trip: frame data, edited frame included, in Map order',
   back.frameDataUrls instanceof Map && isDeepStrictEqual([...back.frameDataUrls], [...frameDataUrls]));
 check('round trip: slicer hints and generation style',

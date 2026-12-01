@@ -178,7 +178,7 @@ check('L1 the old listener, which let the frame editor close as well, is gone', 
 
 // ---- SB-03: the frame pencil from the keyboard ----
 const grid = fs.readFileSync(path.join(ROOT, 'src/components/sprites/FrameGrid.tsx'), 'utf8');
-const pencilAt = grid.indexOf('setEditingFrameId(frame.id);');
+const pencilAt = grid.indexOf('setEditingFrameId(frame.id);') >= 0 ? grid.indexOf('setEditingFrameId(frame.id);') : grid.indexOf('editFrame(frame.id);');
 const pencil = pencilAt >= 0 ? grid.slice(pencilAt - 300, pencilAt + 900) : '';
 check('SB-03 the pencil is never display:none on a fine pointer (Tab reaches it)', pencil.length > 0 && !/pointer-fine:hidden/.test(pencil), pencil.length);
 check('SB-03 it shows when its frame has the keyboard focus, as on hover', /group-focus-within/.test(pencil));

@@ -20,6 +20,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 import type { SlicerHints } from '@/lib/generationHistory';
 import type { SpriteAnimation, SpriteFrame, SpriteSheet } from '@/lib/types';
+import { groupDurations } from '@/lib/groupEditing';
 
 const DB_NAME = 'spritebrew-sheet-session';
 const DB_VERSION = 1;
@@ -67,6 +68,13 @@ const storeAnimation = (a: SpriteAnimation): StoredAnimation => ({
 });
 const loadFrame = (f: StoredFrame): SpriteFrame => ({ ...f, imageData: null });
 const loadAnimation = (a: StoredAnimation): SpriteAnimation => ({ ...a, frames: a.frames.map(loadFrame) });
+/** ED-12: a group saved before durations were real (every frame 125 ms,
+ *  fps not 8) comes back with its fps's durations. */
+const loadGroup = (a: StoredAnimation): SpriteAnimation => {
+  const g = loadAnimation(a);
+  const ms = groupDurations(g);
+  return { ...g, frames: g.frames.map((f, i) => ({ ...f, duration: ms[i] })) };
+};
 
 /** Pure: store state plus the sheet's bytes to a record IndexedDB can hold. */
 export function serializeSheetSession(
@@ -125,7 +133,7 @@ export function deserializeSheetSession(
       animations: r.sheet.animations.map(loadAnimation),
       padding: r.sheet.padding,
     },
-    animations: r.groups.map(loadAnimation),
+    animations: r.groups.map(loadGroup),
     frameDataUrls: new Map(r.frameData),
     currentSheetMetadata: r.sheetMetadata ? { ...r.sheetMetadata } : null,
     generationStyle: r.generationStyle ?? null,

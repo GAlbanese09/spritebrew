@@ -53,6 +53,19 @@ import {
   type SpriteProjectSource,
   type SpriteProjectV1,
 } from '@/lib/spriteProject';
+import {
+  deleteAt,
+  duplicateAt,
+  durationFromFps,
+  insertBlankAfter,
+  moveFrame as moveFrameIn,
+  newFrameId,
+  rangeIds,
+  sessionFits,
+  setDurations,
+  setDurationsRaw,
+  type EditorFrame,
+} from '@/lib/editorFrames';
 
 export type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'erasearea' | 'select' | 'fill' | 'line' | 'rect';
 /** The shapes the Line and Rectangle tools draw (DESIGN's tools batch, A3). */
@@ -203,6 +216,22 @@ export interface PixelEditorState {
   // entry that currently matches `pixels`.
   historyStack: Uint8ClampedArray[];
   historyIndex: number; // -1 = empty, 0 = initial state, 1+ = edits
+
+  // ── Frames (ED-11, the timeline) ────────────────────────────────────────
+  /** The session's frames as committed. frames[activeFrame].pixels is
+   *  historyStack[historyIndex]; `pixels` is that frame's live buffer, so
+   *  every tool works on one frame as before. One frame for a single image. */
+  frames: EditorFrame[];
+  activeFrame: number;
+  /** The frames a duration change applies to; always holds the active one. */
+  selectedFrameIds: string[];
+  /** Beside historyStack, one document per entry: the frames after it, the
+   *  frame active then, and the frame it changed. Undo and Redo restore it
+   *  and show the frame the step changed (one stack across frames, spec
+   *  section 2). Unchanged frames share their buffers between entries. */
+  historyDocs: HistoryDoc[];
+  /** The frames as opened: what "unchanged" means for Save and Undo. */
+  loadedFrames: EditorFrame[];
   /**
    * Bumps on every history write that changes what the editor holds (load,
    * a stroke end that changed pixels, undo, redo, revert, flip, reset). The
@@ -272,10 +301,17 @@ export interface PixelEditorState {
    * document fields. The `framePixels` argument supplies the bytes for
    * frames[0] — for {kind:'memory'} pixelRefs the bytes can't live inside
    * the JSON envelope, so they're passed in alongside.
+   *
+   * ED-11: `allFrames` (a draft of several frames) holds every frame's bytes
+   * in the project's frame order; every frame opens, with its id and
+   * duration, at the frame that was showing (its pixelRef is the active
+   * key). Refused when it does not hold one buffer of the canvas's size per
+   * frame.
    */
   loadProject: (
     project: SpriteProjectV1,
-    framePixels: Uint8ClampedArray
+    framePixels: Uint8ClampedArray,
+    allFrames?: readonly Uint8ClampedArray[]
   ) => boolean;
 
   /**
@@ -293,6 +329,37 @@ export interface PixelEditorState {
     height: number,
     source?: SpriteProjectSource,
   ) => void;
+
+  /** ED-11: open an animation's frames, each with its id and duration; the
+   *  canvas shows `active`. Refused (false, nothing changed) for an empty
+   *  list, a buffer of the wrong size, or a session over the cap. */
+  loadFrames: (
+    list: readonly { id?: string; pixels: Uint8ClampedArray; durationMs: number }[],
+    width: number,
+    height: number,
+    opts?: { active?: number; name?: string; source?: SpriteProjectSource },
+  ) => boolean;
+  /** Every frame as it stands, the active one with its live pixels. */
+  getFrames: () => EditorFrame[];
+  /** As getFrames, each with whether its pixels differ from what it opened
+   *  with (true for a frame added here): what Save hands back. */
+  getFramesForSave: () => (EditorFrame & { changed: boolean })[];
+  /** Show another frame. No step; a lifted piece is put down first; ignored
+   *  while a stroke is in flight. */
+  setActiveFrame: (index: number) => void;
+  /** A click ('only': active and alone), Shift ('range' from the active
+   *  frame) or Ctrl or Cmd ('toggle'); the last two keep the active frame. */
+  selectFrame: (index: number, how: 'only' | 'range' | 'toggle') => void;
+  /** Frame operations, each one undo step. */
+  addFrame: () => void;
+  duplicateFrame: () => void;
+  deleteFrame: () => void;
+  moveFrame: (from: number, to: number) => void;
+  /** Durations on the given frames (20 to 5,000 ms, steps of 10); false when
+   *  refused or unchanged. */
+  setFrameDurations: (ids: readonly string[], ms: number) => boolean;
+  /** Every frame at round(1000 / fps). */
+  setDurationsFromFps: (fps: number) => void;
   // Stroke boundaries: endStroke pushes the post-stroke pixel snapshot as a
   // single history entry, dropping any redo branch first, when the stroke
   // changed pixels; a stroke that changed nothing, or one cancelled, keeps
@@ -482,6 +549,105 @@ export function flipPixelsHorizontal(
  * shifts. Returns false when the baseline is unknown (fail toward "dirty",
  * never toward silently clean). Early-exit loop; cheap at editor sizes.
  */
+export interface HistoryDoc {
+  frames: EditorFrame[];
+  /** The frame showing when the entry was made (re-pointed when the person
+   *  switches frames on it). */
+  active: number;
+  /** The frame the entry changed; null for the loaded state. */
+  changed: string | null;
+}
+
+/** A stroke is in flight (beginStroke until endStroke or cancelStroke): the
+ *  frame cannot change under it. */
+let strokeOpen = false;
+
+/** The same frames, in the same order, with the same durations and bytes. */
+function framesMatch(a: readonly EditorFrame[], b: readonly EditorFrame[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].id !== b[i].id || a[i].durationMs !== b[i].durationMs) return false;
+    if (a[i].pixels !== b[i].pixels && !pixelsMatchOriginal(a[i].pixels, b[i].pixels)) return false;
+  }
+  return true;
+}
+function loadedPixelsOf(st: Pick<PixelEditorState, 'loadedFrames'>, id: string): Uint8ClampedArray | null {
+  return st.loadedFrames.find((f) => f.id === id)?.pixels ?? null;
+}
+
+type StoreGet = () => PixelEditorState;
+type StoreSet = (partial: Partial<PixelEditorState>) => void;
+/**
+ * One history step: drop any redo branch, add the entry (the active frame's
+ * committed pixels on historyStack, the whole document on historyDocs),
+ * keep MAX_HISTORY, and make the given frames the editor's.
+ */
+function pushStep(get: StoreGet, set: StoreSet, frames: EditorFrame[], active: number, changed: string | null, extra: Partial<PixelEditorState> = {}) {
+  const st = get();
+  const at = frames[active];
+  const keep = st.historyIndex + 1;
+  const stack = [...st.historyStack.slice(0, keep), at.pixels];
+  const docs = [...alignedDocs(st).slice(0, keep), { frames, active, changed }];
+  while (stack.length > MAX_HISTORY) { stack.shift(); docs.shift(); }
+  set({
+    frames, activeFrame: active, frameId: at.id,
+    historyStack: stack, historyDocs: docs, historyIndex: stack.length - 1,
+    revision: st.revision + 1,
+    ...extra,
+  });
+}
+/** A pixel step on the active frame: `committed` becomes its pixels. */
+function pushPixels(get: StoreGet, set: StoreSet, committed: Uint8ClampedArray, extra: Partial<PixelEditorState> = {}) {
+  const st = get();
+  if (st.frames.length === 0) {
+    // No frames known (a caller set the state by hand): the old one-buffer step.
+    const keep = st.historyIndex + 1;
+    const stack = [...st.historyStack.slice(0, keep), committed];
+    while (stack.length > MAX_HISTORY) stack.shift();
+    set({ historyStack: stack, historyIndex: stack.length - 1, revision: st.revision + 1, ...extra });
+    return;
+  }
+  const a = st.activeFrame;
+  const frames = st.frames.map((f, i) => (i === a ? { ...f, pixels: committed } : f));
+  pushStep(get, set, frames, a, frames[a].id, extra);
+}
+/** historyDocs as long as historyStack: an entry made without a document
+ *  (state set by hand) reads as the frames now. */
+function alignedDocs(st: PixelEditorState): HistoryDoc[] {
+  if (st.historyDocs.length === st.historyStack.length) return st.historyDocs;
+  return st.historyStack.map((_, i) => st.historyDocs[i] ?? { frames: st.frames, active: st.activeFrame, changed: null });
+}
+
+/** Undo or Redo onto entry `index`: its frames, showing `changed` when that
+ *  frame is in it, else the frame that showed then. */
+function restoreDoc(get: StoreGet, set: StoreSet, index: number, changed: string | null) {
+  const st = get();
+  const doc = st.historyDocs[index];
+  let active = changed ? doc.frames.findIndex((f) => f.id === changed) : -1;
+  if (active < 0) active = Math.min(doc.active, doc.frames.length - 1);
+  const at = doc.frames[active];
+  const stack = [...st.historyStack];
+  stack[index] = at.pixels;
+  const docs = [...st.historyDocs];
+  docs[index] = { ...doc, active };
+  set({
+    historyIndex: index,
+    historyStack: stack,
+    historyDocs: docs,
+    frames: doc.frames,
+    activeFrame: active,
+    frameId: at.id,
+    selectedFrameIds: [at.id],
+    pixels: new Uint8ClampedArray(at.pixels),
+    originalPixels: loadedPixelsOf(st, at.id),
+    revision: st.revision + 1,
+    lastDirtyRect: null, // wholesale pixel replacement → full repaint
+    // Clean again only when every frame is as it was opened (after history
+    // overflow index 0 is not the load, so the index alone cannot say).
+    ...(framesMatch(doc.frames, st.loadedFrames) ? { hasAttemptedEdit: false } : {}),
+  });
+}
+
 function pixelsMatchOriginal(
   pixels: Uint8ClampedArray,
   originalPixels: Uint8ClampedArray | null
@@ -604,6 +770,11 @@ export const useEditorStore = create<PixelEditorState>()(
     height: 0,
     historyStack: [],
     historyIndex: -1,
+    frames: [],
+    activeFrame: 0,
+    selectedFrameIds: [],
+    historyDocs: [],
+    loadedFrames: [],
     revision: 0,
     originalPixels: null,
     hasAttemptedEdit: false,
@@ -619,13 +790,12 @@ export const useEditorStore = create<PixelEditorState>()(
 
     getFramePixels: (frameId) => {
       const s = get();
-      // Single-frame runtime: only the active frame is materialized. Future
-      // multi-buffer (Wave 5) keeps this seam stable.
-      if (!s.frameId || s.frameId !== frameId) return null;
-      return s.pixels;
+      // The active frame's live buffer, or another frame's committed one.
+      if (s.frameId && s.frameId === frameId) return s.pixels;
+      return s.frames.find((f) => f.id === frameId)?.pixels ?? null;
     },
 
-    loadProject: (project, framePixels) => {
+    loadProject: (project, framePixels, allFrames) => {
       // Boundary validator first (defense in depth; Wave 3 untrusted loads
       // will hit this same path). On failure, leave state untouched.
       const result = validateProject(project);
@@ -654,12 +824,27 @@ export const useEditorStore = create<PixelEditorState>()(
         return false;
       }
 
+      // ED-11: a draft of several frames opens every frame.
+      if (allFrames && p.frames.length > 1) {
+        if (allFrames.length !== p.frames.length || allFrames.some((b) => b.length !== expectedLength)) return false;
+        const shown = Math.max(0, p.frames.findIndex((f) => f.pixelRef.kind === 'memory' && f.pixelRef.key === ACTIVE_FRAME_MEMORY_KEY));
+        const ok = get().loadFrames(
+          p.frames.map((f, i) => ({ id: f.id, durationMs: f.durationMs, pixels: allFrames[i] })),
+          p.canvas.width, p.canvas.height,
+          { active: shown, name: p.name, source: p.source },
+        );
+        if (ok) set({ projectId: p.projectId ?? null, foregroundColor: p.color.foreground });
+        return ok;
+      }
+
       // Capture three independent copies of the source bytes (matches the
       // prior loadFrame contract exactly).
       const liveCopy = new Uint8ClampedArray(framePixels);
       const historySeed = new Uint8ClampedArray(framePixels);
       const baselineCopy = new Uint8ClampedArray(framePixels);
 
+      strokeOpen = false;
+      const seeded: EditorFrame[] = [{ id: frame0.id, durationMs: frame0.durationMs, pixels: historySeed }];
       set({
         projectId: p.projectId ?? null,
         projectName: p.name,
@@ -670,6 +855,11 @@ export const useEditorStore = create<PixelEditorState>()(
         pixels: liveCopy,
         historyStack: [historySeed],
         historyIndex: 0,
+        frames: seeded,
+        activeFrame: 0,
+        selectedFrameIds: [frame0.id],
+        historyDocs: [{ frames: seeded, active: 0, changed: null }],
+        loadedFrames: [{ id: frame0.id, durationMs: frame0.durationMs, pixels: baselineCopy }],
         revision: get().revision + 1,
         originalPixels: baselineCopy,
         hasAttemptedEdit: false, // fresh load — no edit attempts yet
@@ -722,14 +912,14 @@ export const useEditorStore = create<PixelEditorState>()(
           foreground: s.foregroundColor,
           background: 'none',
         },
-        frames: [
-          {
-            id: s.frameId,
-            index: 0,
-            durationMs: Math.round(1000 / 12),
-            pixelRef: { kind: 'memory', key: ACTIVE_FRAME_MEMORY_KEY },
-          },
-        ],
+        // Every frame, in order, with its own duration; the bytes come from
+        // getFramePixels(id) (the active frame's from the live buffer).
+        frames: (s.frames.length > 0 ? s.frames : [{ id: s.frameId, durationMs: Math.round(1000 / 12) }]).map((f, i) => ({
+          id: f.id,
+          index: i,
+          durationMs: f.durationMs,
+          pixelRef: { kind: 'memory' as const, key: f.id === s.frameId ? ACTIVE_FRAME_MEMORY_KEY : `frame:${f.id}` },
+        })),
         animation: { fps: 12, playback: 'loop' },
         source: s.source ?? undefined,
       };
@@ -763,6 +953,180 @@ export const useEditorStore = create<PixelEditorState>()(
       get().loadProject(project, pixels);
     },
 
+    loadFrames: (list, width, height, opts = {}) => {
+      if (list.length === 0 || !dimsWithinEditorLimits(width, height) || !sessionFits(width, height, list.length)) return false;
+      const size = width * height * 4;
+      if (list.some((f) => f.pixels.length !== size)) return false;
+      const seen = new Set<string>();
+      const frames: EditorFrame[] = list.map((f) => {
+        let id = f.id && !seen.has(f.id) ? f.id : newFrameId();
+        while (seen.has(id)) id = newFrameId();
+        seen.add(id);
+        const ms = Number.isFinite(f.durationMs) && f.durationMs > 0 ? Math.round(f.durationMs) : durationFromFps(8);
+        return { id, durationMs: ms, pixels: new Uint8ClampedArray(f.pixels) };
+      });
+      const loaded = frames.map((f) => ({ ...f, pixels: new Uint8ClampedArray(f.pixels) }));
+      const active = Math.min(frames.length - 1, Math.max(0, Math.floor(opts.active ?? 0)));
+      const at = frames[active];
+      strokeOpen = false;
+      set({
+        projectId: null,
+        projectName: opts.name ?? 'Untitled project',
+        source: opts.source ?? null,
+        frameId: at.id,
+        width,
+        height,
+        pixels: new Uint8ClampedArray(at.pixels),
+        historyStack: [at.pixels],
+        historyIndex: 0,
+        frames,
+        activeFrame: active,
+        selectedFrameIds: [at.id],
+        historyDocs: [{ frames, active, changed: null }],
+        loadedFrames: loaded,
+        revision: get().revision + 1,
+        originalPixels: loaded[active].pixels,
+        hasAttemptedEdit: false,
+        lastDirtyRect: null,
+        selection: null,
+        floating: null,
+      });
+      return true;
+    },
+
+    getFrames: () => {
+      const st = get();
+      if (!st.pixels) return st.frames;
+      return st.frames.map((f, i) => (i === st.activeFrame ? { ...f, pixels: st.pixels as Uint8ClampedArray } : f));
+    },
+
+    getFramesForSave: () => {
+      const st = get();
+      return st.getFrames().map((f) => ({ ...f, changed: !pixelsMatchOriginal(f.pixels, loadedPixelsOf(st, f.id)) }));
+    },
+
+    setActiveFrame: (index) => {
+      if (strokeOpen) return;
+      const st0 = get();
+      if (!st0.pixels || index === st0.activeFrame || index < 0 || index >= st0.frames.length) return;
+      get().settleSelection();
+      const st = get();
+      const f = st.frames[index];
+      const stack = [...st.historyStack];
+      const docs = [...alignedDocs(st)];
+      if (st.historyIndex >= 0 && st.historyIndex < stack.length) {
+        stack[st.historyIndex] = f.pixels;
+        docs[st.historyIndex] = { ...docs[st.historyIndex], active: index };
+      }
+      set({
+        activeFrame: index,
+        frameId: f.id,
+        pixels: new Uint8ClampedArray(f.pixels),
+        historyStack: stack,
+        historyDocs: docs,
+        selectedFrameIds: [f.id],
+        originalPixels: loadedPixelsOf(st, f.id),
+        lastDirtyRect: null,
+        selection: null,
+      });
+    },
+
+    selectFrame: (index, how) => {
+      const st = get();
+      if (index < 0 || index >= st.frames.length) return;
+      if (how === 'only') {
+        get().setActiveFrame(index);
+        const id = get().frames[index]?.id;
+        if (id && get().activeFrame === index) set({ selectedFrameIds: [id] });
+        return;
+      }
+      const activeId = st.frames[st.activeFrame]?.id;
+      if (how === 'range') {
+        set({ selectedFrameIds: rangeIds(st.frames, st.activeFrame, index) });
+        return;
+      }
+      const id = st.frames[index].id;
+      if (id === activeId) return;
+      const on = new Set(st.selectedFrameIds);
+      if (on.has(id)) on.delete(id); else on.add(id);
+      if (activeId) on.add(activeId);
+      set({ selectedFrameIds: st.frames.filter((f) => on.has(f.id)).map((f) => f.id) });
+    },
+
+    addFrame: () => {
+      if (strokeOpen) return;
+      get().settleSelection();
+      const st = get();
+      if (!st.pixels || !sessionFits(st.width, st.height, st.frames.length + 1)) return;
+      const next = insertBlankAfter(st.frames, st.activeFrame, st.width, st.height);
+      if (next === st.frames) return;
+      const a = st.activeFrame + 1;
+      pushStep(get, set, next, a, next[a].id, {
+        pixels: new Uint8ClampedArray(next[a].pixels), selectedFrameIds: [next[a].id],
+        originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
+      });
+    },
+
+    duplicateFrame: () => {
+      if (strokeOpen) return;
+      get().settleSelection();
+      const st = get();
+      if (!st.pixels || !sessionFits(st.width, st.height, st.frames.length + 1)) return;
+      const next = duplicateAt(st.frames, st.activeFrame);
+      if (next === st.frames) return;
+      const a = st.activeFrame + 1;
+      pushStep(get, set, next, a, next[a].id, {
+        pixels: new Uint8ClampedArray(next[a].pixels), selectedFrameIds: [next[a].id],
+        originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
+      });
+    },
+
+    deleteFrame: () => {
+      if (strokeOpen) return;
+      get().settleSelection();
+      const st = get();
+      if (!st.pixels) return;
+      const gone = st.frames[st.activeFrame];
+      const next = deleteAt(st.frames, st.activeFrame);
+      if (next === st.frames) return;
+      const a = Math.min(st.activeFrame, next.length - 1);
+      pushStep(get, set, next, a, gone.id, {
+        pixels: new Uint8ClampedArray(next[a].pixels), selectedFrameIds: [next[a].id],
+        originalPixels: loadedPixelsOf(st, next[a].id), lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
+      });
+    },
+
+    moveFrame: (from, to) => {
+      if (strokeOpen) return;
+      get().settleSelection();
+      const st = get();
+      if (!st.pixels) return;
+      const next = moveFrameIn(st.frames, from, to);
+      if (next === st.frames) return;
+      const activeId = st.frames[st.activeFrame].id;
+      const a = next.findIndex((f) => f.id === activeId);
+      pushStep(get, set, next, a, st.frames[from].id, { hasAttemptedEdit: true });
+    },
+
+    setFrameDurations: (ids, ms) => {
+      if (strokeOpen) return false;
+      const st = get();
+      if (!st.pixels) return false;
+      const next = setDurations(st.frames, ids, ms);
+      if (next === st.frames) return false;
+      pushStep(get, set, next, st.activeFrame, next[st.activeFrame].id, { hasAttemptedEdit: true });
+      return true;
+    },
+
+    setDurationsFromFps: (fps) => {
+      if (strokeOpen) return;
+      const st = get();
+      if (!st.pixels) return;
+      const next = setDurationsRaw(st.frames, st.frames.map((f) => f.id), durationFromFps(fps));
+      if (next === st.frames) return;
+      pushStep(get, set, next, st.activeFrame, next[st.activeFrame].id, { hasAttemptedEdit: true });
+    },
+
     beginStroke: () => {
       // A stroke never paints under a lifted piece: it is put down first.
       get().settleSelection();
@@ -775,21 +1139,22 @@ export const useEditorStore = create<PixelEditorState>()(
       // cancelled, or that changes nothing (erasing an empty pixel), keeps
       // Redo (SB-27, the outside audit of Nov 24, 2026). endStroke drops it
       // when the stroke changed pixels.
+      strokeOpen = true;
       if (!get().hasAttemptedEdit) set({ hasAttemptedEdit: true });
     },
 
     endStroke: () => {
       perfect = null;
+      strokeOpen = false;
       const { pixels, historyStack, historyIndex } = get();
       if (!pixels) return;
       // A stroke that left the pixels as they were adds no step and keeps
       // the redo branch (SB-27).
       const current = historyIndex >= 0 ? historyStack[historyIndex] : undefined;
       if (current && sameBytes(current, pixels)) return;
-      // A real edit: drop the redo branch, then add the step.
-      const next = [...historyStack.slice(0, historyIndex + 1), new Uint8ClampedArray(pixels)];
-      while (next.length > MAX_HISTORY) next.shift();
-      set({ historyStack: next, historyIndex: next.length - 1, revision: get().revision + 1 });
+      // A real edit: drop the redo branch, then add the step (on the active
+      // frame; the other frames are kept as they are).
+      pushPixels(get, set, new Uint8ClampedArray(pixels));
     },
 
     paintPixel: (x, y, color) => {
@@ -897,6 +1262,13 @@ export const useEditorStore = create<PixelEditorState>()(
       const { historyStack, historyIndex, originalPixels } = get();
       if (historyIndex <= 0) return;
       const newIndex = historyIndex - 1;
+      // With frames: restore the document and show the frame the undone
+      // step changed (or the one showing before it, for a frame added).
+      const docs = get().historyDocs;
+      if (docs.length === historyStack.length && docs[newIndex] && docs[historyIndex]) {
+        restoreDoc(get, set, newIndex, docs[historyIndex].changed);
+        return;
+      }
       const restored = new Uint8ClampedArray(historyStack[newIndex]);
       set({
         historyIndex: newIndex,
@@ -921,6 +1293,11 @@ export const useEditorStore = create<PixelEditorState>()(
       const { historyStack, historyIndex, originalPixels } = get();
       if (historyIndex >= historyStack.length - 1) return;
       const newIndex = historyIndex + 1;
+      const docs = get().historyDocs;
+      if (docs.length === historyStack.length && docs[newIndex]) {
+        restoreDoc(get, set, newIndex, docs[newIndex].changed);
+        return;
+      }
       const restored = new Uint8ClampedArray(historyStack[newIndex]);
       set({
         historyIndex: newIndex,
@@ -934,7 +1311,7 @@ export const useEditorStore = create<PixelEditorState>()(
 
     revertToOriginal: () => {
       get().settleSelection();
-      const { originalPixels, pixels, historyStack, historyIndex } = get();
+      const { originalPixels, pixels } = get();
       if (!originalPixels || !pixels) return;
       if (originalPixels.length !== pixels.length) return; // defensive
       // Byte-equal check, early-exit on first diff. Cheap at editor sizes
@@ -946,16 +1323,8 @@ export const useEditorStore = create<PixelEditorState>()(
       if (equal) return; // already at baseline — no-op
       // Truncate any redo branch (same shape as beginStroke), then push the
       // baseline as a new history entry so the revert itself is undoable.
-      const truncated = historyIndex < historyStack.length - 1
-        ? historyStack.slice(0, historyIndex + 1)
-        : historyStack;
-      const nextStack = [...truncated, new Uint8ClampedArray(originalPixels)];
-      while (nextStack.length > MAX_HISTORY) nextStack.shift();
-      set({
+      pushPixels(get, set, new Uint8ClampedArray(originalPixels), {
         pixels: new Uint8ClampedArray(originalPixels),
-        historyStack: nextStack,
-        historyIndex: nextStack.length - 1,
-        revision: get().revision + 1,
         lastDirtyRect: null, // wholesale replacement → full repaint
         // Pixels are back at the loaded baseline; drop the attempted-edit flag.
         hasAttemptedEdit: false,
@@ -964,22 +1333,14 @@ export const useEditorStore = create<PixelEditorState>()(
 
     flipHorizontal: () => {
       get().settleSelection();
-      const { pixels, width, height, originalPixels, historyStack, historyIndex } = get();
+      const { pixels, width, height, originalPixels } = get();
       if (!pixels || width <= 0 || height <= 0) return;
       const flipped = flipPixelsHorizontal(pixels, width, height);
       // Symmetric image: nothing changed, so no history entry.
       if (pixelsMatchOriginal(flipped, pixels)) return;
       // Same shape as revertToOriginal: drop any redo branch, push, cap.
-      const truncated = historyIndex < historyStack.length - 1
-        ? historyStack.slice(0, historyIndex + 1)
-        : historyStack;
-      const nextStack = [...truncated, new Uint8ClampedArray(flipped)];
-      while (nextStack.length > MAX_HISTORY) nextStack.shift();
-      set({
+      pushPixels(get, set, new Uint8ClampedArray(flipped), {
         pixels: flipped,
-        historyStack: nextStack,
-        historyIndex: nextStack.length - 1,
-        revision: get().revision + 1,
         lastDirtyRect: null, // wholesale replacement, full repaint
         // Same baseline rule as undo: clean only on a byte match to the load.
         hasAttemptedEdit: !pixelsMatchOriginal(flipped, originalPixels),
@@ -988,22 +1349,14 @@ export const useEditorStore = create<PixelEditorState>()(
 
     cleanResidue: () => {
       get().settleSelection();
-      const { pixels, width, height, originalPixels, historyStack, historyIndex } = get();
+      const { pixels, width, height, originalPixels } = get();
       if (!pixels || width <= 0 || height <= 0) return { cleared: 0, despilled: 0 };
       const cleaned = new Uint8ClampedArray(pixels);
       const { cleared, despilled } = cleanResiduePixels(cleaned, width, height);
       if (cleared + despilled === 0) return { cleared: 0, despilled: 0 };
       // Same shape as flipHorizontal: drop any redo branch, push, cap.
-      const truncated = historyIndex < historyStack.length - 1
-        ? historyStack.slice(0, historyIndex + 1)
-        : historyStack;
-      const nextStack = [...truncated, new Uint8ClampedArray(cleaned)];
-      while (nextStack.length > MAX_HISTORY) nextStack.shift();
-      set({
+      pushPixels(get, set, new Uint8ClampedArray(cleaned), {
         pixels: cleaned,
-        historyStack: nextStack,
-        historyIndex: nextStack.length - 1,
-        revision: get().revision + 1,
         lastDirtyRect: null, // wholesale replacement, full repaint
         hasAttemptedEdit: !pixelsMatchOriginal(cleaned, originalPixels),
       });
@@ -1037,24 +1390,17 @@ export const useEditorStore = create<PixelEditorState>()(
       // Callers settle first (a lifted piece's Done is its own step); this
       // is the backstop, and a selection never outlives a whole change.
       get().settleSelection();
-      const { originalPixels, historyStack, historyIndex } = get();
+      const { originalPixels } = get();
       // Same shape as cleanResidue: drop any redo branch, push, cap.
-      const truncated = historyIndex < historyStack.length - 1
-        ? historyStack.slice(0, historyIndex + 1)
-        : historyStack;
-      const nextStack = [...truncated, new Uint8ClampedArray(next)];
-      while (nextStack.length > MAX_HISTORY) nextStack.shift();
-      set({
+      pushPixels(get, set, new Uint8ClampedArray(next), {
         pixels: next,
-        historyStack: nextStack,
-        historyIndex: nextStack.length - 1,
-        revision: get().revision + 1,
         lastDirtyRect: null, // wholesale replacement, full repaint
         hasAttemptedEdit: !pixelsMatchOriginal(next, originalPixels),
       });
     },
 
     cancelStroke: () => {
+      strokeOpen = false;
       const { historyStack, historyIndex, pixels } = get();
       if (!pixels) return;
       if (historyIndex < 0 || historyIndex >= historyStack.length) return;
@@ -1251,6 +1597,11 @@ export const useEditorStore = create<PixelEditorState>()(
         height: 0,
         historyStack: [],
         historyIndex: -1,
+        frames: [],
+        activeFrame: 0,
+        selectedFrameIds: [],
+        historyDocs: [],
+        loadedFrames: [],
         revision: get().revision + 1,
         originalPixels: null,
         hasAttemptedEdit: false,
@@ -1280,7 +1631,27 @@ export const selectIsDirty = (s: PixelEditorState) =>
  *  the index wrote nothing (BUILD-2, Nov 11). An unknown baseline counts as
  *  changed, so a Save never drops work. */
 export const selectHasPixelChanges = (s: PixelEditorState) =>
-  s.pixels !== null && !pixelsMatchOriginal(s.pixels, s.originalPixels);
+  s.pixels !== null && (
+    s.frames.length > 1 || s.loadedFrames.length > 1
+      // Frames: any frame, its order or its duration differs from the opening.
+      ? !framesMatch(s.frames.map((f, i) => (i === s.activeFrame ? { ...f, pixels: s.pixels as Uint8ClampedArray } : f)), s.loadedFrames)
+      : !pixelsMatchOriginal(s.pixels, s.originalPixels)
+        || (s.frames.length === 1 && s.loadedFrames.length === 1 && s.frames[0].durationMs !== s.loadedFrames[0].durationMs)
+  );
+/** ED-11 (spec section 2, "Drafts"): every frame for a draft of several,
+ *  in order; undefined for one frame, whose draft is saved as before. The
+ *  active frame is what is on screen: the store's own buffer for it when
+ *  the screen shows nothing else (so the draft store can keep its record),
+ *  else a copy, since the screen's buffer changes as it is drawn on. The
+ *  other frames are the store's buffers, which never change in place. */
+export function framesForDraft(s: PixelEditorState): { id: string; bytes: Uint8ClampedArray }[] | undefined {
+  if (!s.pixels || s.frames.length < 2) return undefined;
+  const live = s.pixels;
+  return s.frames.map((f, i) => {
+    if (i !== s.activeFrame) return { id: f.id, bytes: f.pixels };
+    return { id: f.id, bytes: pixelsMatchOriginal(live, f.pixels) ? f.pixels : new Uint8ClampedArray(live) };
+  });
+}
 export const selectCanUndo = (s: PixelEditorState) => s.historyIndex > 0 || s.floating !== null;
 export const selectCanRedo = (s: PixelEditorState) =>
   s.floating === null && s.historyIndex >= 0 && s.historyIndex < s.historyStack.length - 1;

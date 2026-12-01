@@ -11,6 +11,7 @@ import { closeEditorDraft, discardEditorDraft } from './useEditorRecovery';
 import { useEditorHistoryGuard } from './useEditorHistoryGuard';
 import type { SpriteProjectSource } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
+import type { EditorFrameSource, SavedEditorFrame } from '@/lib/editorFrames';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import { newDraftKey } from '@/lib/editorRecovery';
 import { unsavedEditsText } from '@/lib/editorCopy';
@@ -38,6 +39,11 @@ interface PixelEditorProps {
   /** Picks the last sentence of a too-large refusal: 'card' from a result
    *  card, 'plain' where no way out exists (see PixelEditorBody). */
   refusalPlace: EditorRefusalPlace;
+  /** ED-11: an animation's frames, opened together with `activeFrameId`
+   *  showing; Save then hands every frame back through onSaveFrames. */
+  frames?: EditorFrameSource[];
+  activeFrameId?: string;
+  onSaveFrames?: (frames: SavedEditorFrame[]) => void;
 }
 
 export default function PixelEditor({
@@ -49,6 +55,9 @@ export default function PixelEditor({
   source,
   onion,
   refusalPlace,
+  frames,
+  activeFrameId,
+  onSaveFrames,
 }: PixelEditorProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   // This session's own draft: its edits are saved under it as the user
@@ -103,10 +112,15 @@ export default function PixelEditor({
     void closeEditorDraft(draftKey);
     const state = useEditorStore.getState();
     if (state.pixels && selectHasPixelChanges(state)) {
-      onSave(pixelsToPngDataUrl(state.pixels, state.width, state.height));
+      if (frames && frames.length > 0 && onSaveFrames) {
+        // ED-11: every frame, in its order, with its duration.
+        onSaveFrames(state.getFramesForSave().map((f) => ({ id: f.id, durationMs: f.durationMs, changed: f.changed, dataUrl: pixelsToPngDataUrl(f.pixels, state.width, state.height) })));
+      } else {
+        onSave(pixelsToPngDataUrl(state.pixels, state.width, state.height));
+      }
     }
     onClose();
-  }, [onSave, onClose, draftKey]);
+  }, [onSave, onClose, draftKey, frames, onSaveFrames]);
 
   return (
     // HotkeysProvider scopes the editor's brush-size / undo / redo hotkeys
@@ -143,6 +157,9 @@ export default function PixelEditor({
               source={source}
               draftKey={draftKey}
               onion={onion}
+              frames={frames}
+              activeFrameId={activeFrameId}
+              onSaveFrames={onSaveFrames}
             />
           </Dialog.Panel>
         </div>

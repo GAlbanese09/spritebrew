@@ -15,12 +15,15 @@ import { KEYS_TITLE, keyGroups } from '@/lib/editorToolbar';
 export default function EditorKeysDialog({
   onClose,
   returnFocusTo,
+  frames = false,
 }: {
   onClose: () => void;
   returnFocusTo: RefObject<HTMLElement | null>;
+  /** ED-11: list the frame keys (an animation's frames are open). */
+  frames?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
-  const groups = useMemo(() => keyGroups(/Mac|iPhone|iPad|iPod/.test(navigator.userAgent)), []);
+  const groups = useMemo(() => keyGroups(/Mac|iPhone|iPad|iPod/.test(navigator.userAgent), frames), [frames]);
 
   useEffect(() => {
     panelRef.current?.focus();

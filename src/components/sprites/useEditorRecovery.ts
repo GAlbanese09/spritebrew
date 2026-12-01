@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useAuth } from '@clerk/react';
-import { useEditorStore, selectHasPixelChanges } from './editorStore';
+import { useEditorStore, selectHasPixelChanges, framesForDraft } from './editorStore';
 import {
   IndexedDbDraftStore,
   isRecoveryAvailable,
@@ -236,15 +236,21 @@ export function useEditorRecovery({
     // or to the oldest step history keeps (index 0 after MAX_HISTORY steps,
     // with edits still on the canvas), used to save nothing, so a restore
     // brought back the edits the user had undone.
-    const snapshot = (): { project: SpriteProjectV1; bytes: Uint8ClampedArray } | null => {
+    //
+    // ED-11: a session of several frames hands over every frame
+    // (framesForDraft: the active one as on screen, the others as the store
+    // holds them, which never change in place), frame 0's as the bytes.
+    const snapshot = (): { project: SpriteProjectV1; bytes: Uint8ClampedArray; frames?: { id: string; bytes: Uint8ClampedArray }[] } | null => {
       const s = useEditorStore.getState();
       if (s.historyIndex < 0) return null;
       if (!wrote && !selectHasPixelChanges(s)) return null;
       const project = s.toProject();
       if (!project) return null;
+      project.color.palette = getPaletteRef.current() ?? [];
+      const frames = framesForDraft(s);
+      if (frames && frames.length === project.frames.length) return { project, bytes: frames[0].bytes, frames };
       const bytes = s.getFramePixels(project.frames[0].id);
       if (!bytes) return null;
-      project.color.palette = getPaletteRef.current() ?? [];
       return { project, bytes: new Uint8ClampedArray(bytes) };
     };
 
@@ -286,7 +292,7 @@ export function useEditorRecovery({
       void afterWrites(projectKey, async () => {
         let ok = false;
         try {
-          await store.saveDraft({ projectKey, project: snap.project, bytes: snap.bytes, reason, owner, surface });
+          await store.saveDraft({ projectKey, project: snap.project, bytes: snap.bytes, frames: snap.frames, reason, owner, surface });
           ok = true;
           void store.prune(MAX_DRAFTS, projectKey).catch(() => { /* best-effort */ });
           if (!persistRequested) { persistRequested = true; void requestPersistentStorage(); }

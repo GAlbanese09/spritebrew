@@ -15,6 +15,8 @@ import { useStagePinch } from '@/hooks/useStagePinch';
 import { fitZoomToBox, snapZoom, stepZoom } from '@/lib/stageZoom';
 import { stepPlayback } from '@/lib/playback';
 import type { SpriteAnimation } from '@/lib/types';
+import { groupDurations, groupSpeedLabel } from '@/lib/groupEditing';
+import { isUniformAt } from '@/lib/editorFrames';
 import Button from '@/components/ui/Button';
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5, 2] as const;
@@ -300,7 +302,10 @@ export default function AnimationPlayer({ frameDataUrls }: AnimationPlayerProps)
       lastTimeRef.current = timestamp;
       accumRef.current += delta;
 
-      const msPerFrame = 1000 / (anim.fps * speed);
+      // ED-12: each frame for its own duration; a group at one speed plays
+      // its fps exactly, as before.
+      const durations = groupDurations(anim);
+      const msPerFrame = isUniformAt(durations, anim.fps) ? 1000 / (anim.fps * speed) : (durations[frameRef.current] ?? 1000 / anim.fps) / speed;
 
       if (accumRef.current >= msPerFrame) {
         accumRef.current -= msPerFrame;
@@ -416,7 +421,7 @@ export default function AnimationPlayer({ frameDataUrls }: AnimationPlayerProps)
           >
             {playable.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name} ({a.frames.length} frames, {a.fps} fps)
+                {a.name} ({a.frames.length} frames, {groupSpeedLabel(a) ?? `${a.fps} fps`})
               </option>
             ))}
           </select>
@@ -503,7 +508,7 @@ export default function AnimationPlayer({ frameDataUrls }: AnimationPlayerProps)
       <div className="text-center text-xs font-mono text-text-secondary">
         Frame {currentFrame + 1} / {anim.frames.length}
         <span className="mx-2 text-text-muted">&middot;</span>
-        {anim.fps} fps
+        {groupSpeedLabel(anim) ?? `${anim.fps} fps`}
         <span className="mx-2 text-text-muted">&middot;</span>
         {speed}x
       </div>

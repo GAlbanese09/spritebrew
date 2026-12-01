@@ -60,12 +60,38 @@ export interface RecoveryManifestV1 {
    *  confirmed Leave). Absent while the session is open, and after a reload
    *  or a crash, which is when Generate offers it. A later save clears it. */
   closedAt?: number;
+  /** ED-11 (spec section 2, "Drafts"): a draft of several frames keeps one
+   *  record per frame, in the project's frame order; the first is also the
+   *  payload above, so a reader that knows only the payload still gets frame
+   *  0. A frame that did not change since the last save keeps its record.
+   *  Absent on a one-frame draft, which is saved exactly as before. */
+  frameRecords?: FrameRecord[];
+  /** The save before's frame records: a damaged frame record falls back to
+   *  the same frame's record here, as the payload falls back to the
+   *  previous payload. */
+  previousFrameRecords?: FrameRecord[];
+}
+
+/** One frame's record in the `payloads` store. */
+export interface FrameRecord {
+  frameId: string;
+  key: string;
+  sha256: string;
+  compression: 'gzip' | 'none';
+  /** The record's stored size. */
+  bytes: number;
 }
 
 export interface SaveDraftInput {
   projectKey: string;
   project: SpriteProjectV1;   // from editorStore.toProject()
   bytes: Uint8ClampedArray;   // from editorStore.getFramePixels(frameId)
+  /** Every frame's bytes in the project's frame order, when it has more than
+   *  one (frames[0].bytes is `bytes`). A buffer handed over here must never
+   *  change afterwards (the editor copies its active frame): the store keeps
+   *  the record it wrote for a buffer and reuses it while that record is
+   *  stored, so an unchanged frame is not packed and written again. */
+  frames?: readonly { id: string; bytes: Uint8ClampedArray }[];
   reason: SaveReason;
   /** See RecoveryManifestV1.owner. Omitted: the draft keeps the owner it has. */
   owner?: string | null;
@@ -73,7 +99,9 @@ export interface SaveDraftInput {
 }
 
 export interface RecoveryCandidate { manifest: RecoveryManifestV1; }
-export interface LoadedDraft { project: SpriteProjectV1; bytes: Uint8ClampedArray; }
+/** `frames`: every frame's bytes in the project's frame order, for a draft
+ *  of several frames (frames[0] is `bytes`). */
+export interface LoadedDraft { project: SpriteProjectV1; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[]; }
 
 /**
  * The persistence seam. Stage 2 (the controller) depends on this interface,

@@ -8,6 +8,7 @@ import LeftoverBackground, { type CleanedSheet } from './LeftoverBackground';
 import type { KeyName } from '@/lib/keyResidue';
 import { DRAG_TILE_STYLE, startFrameDrag, useFrameDrag, useLastFrameDrop, useLastMissedFrameDrop } from './frameDrag';
 import { onionFrameList, onionNeighbours } from '@/lib/onionSkin';
+import { useGroupEditor } from './useGroupEditor';
 
 interface FrameGridProps {
   /** Map from frame ID → data URL for display */
@@ -30,6 +31,15 @@ export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = N
   const updateFrameData = useSpriteStore((s) => s.updateFrameData);
 
   const [editingFrameId, setEditingFrameId] = useState<string | null>(null);
+  // ED-11: a frame in an animation group opens with its whole group, that
+  // frame active; a frame in no group opens alone, as before.
+  const groupEditor = useGroupEditor();
+  const editFrame = useCallback((frameId: string) => {
+    const groups = useSpriteStore.getState().animations;
+    const g = groups.find((a) => a.frames.some((f) => f.id === frameId));
+    if (g && groupEditor.open(g.id, g.frames.findIndex((f) => f.id === frameId))) return;
+    setEditingFrameId(frameId);
+  }, [groupEditor]);
   // Each frame's pencil, so closing the editor gives the focus back to the
   // one that opened it (SB-03, the outside audit of Nov 24, 2026).
   const pencilRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -231,7 +241,7 @@ export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = N
                 data-frame-drag-ignore
                 onClick={(e) => {
                   e.stopPropagation();
-                  setEditingFrameId(frame.id);
+                  editFrame(frame.id);
                 }}
                 aria-label={`Edit frame ${idx + 1}`}
                 title={`Edit frame ${idx + 1}`}
@@ -263,6 +273,7 @@ export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = N
           refusalPlace="plain"
         />
       )}
+      {groupEditor.element}
     </div>
   );
 }

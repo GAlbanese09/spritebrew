@@ -18,6 +18,9 @@ import type { SpriteAnimation, SpriteFrame } from '@/lib/types';
 import type { SlicerHints } from '@/lib/generationHistory';
 import { resolveStyleRowKey } from '@/lib/styleRowKey';
 import Button from '@/components/ui/Button';
+import { useGroupEditor } from './useGroupEditor';
+import { CANCEL_LABEL, EDIT_ALL_FRAMES_LABEL, SET_ALL_LABEL, durationFromFps, noImageLine, setAllQuestion } from '@/lib/editorFrames';
+import { groupHasOwnTiming, groupSpeedLabel, missingImageAt } from '@/lib/groupEditing';
 import {
   DRAG_TILE_STYLE,
   FrameDragLayer,
@@ -458,6 +461,33 @@ export default function AnimationPanel({ frameDataUrls }: AnimationPanelProps) {
 
   const dragging = drag !== null;
   const isOverNew = drag?.target?.kind === 'new';
+  // ED-11: every frame of a group in the editor at once.
+  const groupEditor = useGroupEditor();
+  // ED-12: a new fps sets every frame's duration; when the frames have their
+  // own timing, the page asks first (DESIGN's ticket section 4).
+  const [fpsAsk, setFpsAsk] = useState<{ animId: string; fps: number } | null>(null);
+  const changeFps = (anim: SpriteAnimation, fps: number) => {
+    if (groupHasOwnTiming(anim)) setFpsAsk({ animId: anim.id, fps });
+    else updateAnimationFps(anim.id, fps);
+  };
+  // The FPS box on a group with its own timing shows no rate, so it holds
+  // what is typed and asks once, on Enter or leaving it (AUDIT r1 L2).
+  const [fpsDraft, setFpsDraft] = useState<{ animId: string; text: string } | null>(null);
+  const commitFps = (anim: SpriteAnimation) => {
+    const d = fpsDraft;
+    if (!d || d.animId !== anim.id) return;
+    setFpsDraft(null);
+    const n = Number(d.text);
+    if (d.text.trim() === '' || !Number.isFinite(n)) return;
+    changeFps(anim, Math.min(30, Math.max(1, Math.round(n))));
+  };
+  // Edit all frames on a group the editor cannot open says which frame has
+  // no image (AUDIT r1 H1).
+  const [noImage, setNoImage] = useState<{ animId: string; frame: number } | null>(null);
+  const editAll = (anim: SpriteAnimation) => {
+    if (groupEditor.open(anim.id, 0)) { setNoImage(null); return; }
+    setNoImage({ animId: anim.id, frame: missingImageAt(anim, useSpriteStore.getState().frameDataUrls) + 1 });
+  };
 
   return (
     <div className="space-y-6">
@@ -673,6 +703,11 @@ export default function AnimationPanel({ frameDataUrls }: AnimationPanelProps) {
                     Assign {selectedFrames.length}
                   </Button>
                 )}
+                {anim.frames.length > 0 && (
+                  <Button variant="ghost" size="sm" onClick={() => editAll(anim)}>
+                    {EDIT_ALL_FRAMES_LABEL}
+                  </Button>
+                )}
                 <button
                   type="button"
                   onClick={() => removeAnimation(anim.id)}
@@ -693,21 +728,37 @@ export default function AnimationPanel({ frameDataUrls }: AnimationPanelProps) {
                 min={1}
                 max={30}
                 value={anim.fps}
-                onChange={(e) => updateAnimationFps(anim.id, Number(e.target.value))}
+                onChange={(e) => changeFps(anim, Number(e.target.value))}
                 className="flex-1 accent-[var(--accent-amber)]"
               />
               <input
                 type="number"
                 min={1}
                 max={30}
-                value={anim.fps}
-                onChange={(e) =>
-                  updateAnimationFps(anim.id, Math.min(30, Math.max(1, Number(e.target.value))))
-                }
-                className="w-14 rounded bg-bg-elevated border border-border-default px-2 py-1
-                  text-xs font-mono text-text-primary text-center focus:outline-none focus:border-accent-amber"
+                value={fpsDraft?.animId === anim.id ? fpsDraft.text : groupHasOwnTiming(anim) ? '' : anim.fps}
+                placeholder={groupSpeedLabel(anim) ?? undefined}
+                aria-label="FPS"
+                onChange={(e) => {
+                  if (groupHasOwnTiming(anim)) { setFpsDraft({ animId: anim.id, text: e.target.value }); return; }
+                  if (e.target.value === '') return;
+                  changeFps(anim, Math.min(30, Math.max(1, Number(e.target.value))));
+                }}
+                onBlur={() => commitFps(anim)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitFps(anim); } }}
+                className={`${(groupSpeedLabel(anim) ?? '').length > 5 ? 'w-28' : 'w-14'} rounded bg-bg-elevated border border-border-default px-2 py-1
+                  text-xs font-mono text-text-primary text-center focus:outline-none focus:border-accent-amber`}
               />
             </div>
+            {noImage?.animId === anim.id && noImage.frame > 0 && (
+              <p role="status" className="text-xs font-mono text-accent-amber leading-relaxed mb-3">{noImageLine(noImage.frame)}</p>
+            )}
+            {fpsAsk?.animId === anim.id && (
+              <div role="alertdialog" aria-label={setAllQuestion(durationFromFps(fpsAsk.fps))} className="flex flex-wrap items-center gap-2 mb-3 p-2 rounded border border-accent-amber/40 bg-bg-elevated">
+                <p className="text-xs font-mono text-text-primary">{setAllQuestion(durationFromFps(fpsAsk.fps))}</p>
+                <Button variant="ghost" size="sm" onClick={() => setFpsAsk(null)}>{CANCEL_LABEL}</Button>
+                <Button variant="secondary" size="sm" onClick={() => { updateAnimationFps(anim.id, fpsAsk.fps); setFpsAsk(null); }}>{SET_ALL_LABEL}</Button>
+              </div>
+            )}
 
             {/* Frame thumbnails */}
             {anim.frames.length === 0 ? (
@@ -827,6 +878,7 @@ export default function AnimationPanel({ frameDataUrls }: AnimationPanelProps) {
       </div>
 
       <FrameDragLayer frameDataUrls={frameDataUrls} />
+      {groupEditor.element}
     </div>
   );
 }

@@ -74,8 +74,9 @@ export function FrameThumb({ pixels, width, height, box = THUMB }: { pixels: Uin
 }
 
 /** The loop, each frame for its stored duration; the active frame when
- *  paused. Reads the committed frames, so a stroke shows in the next pass. */
-export function FramePreview({ playing, mode }: { playing: boolean; mode: PlayMode }) {
+ *  paused. Reads the committed frames, so a stroke shows in the next pass.
+ *  While Remap colors is open a frame in `previews` plays remapped (ED-16). */
+export function FramePreview({ playing, mode, previews }: { playing: boolean; mode: PlayMode; previews?: ReadonlyMap<string, Uint8ClampedArray> | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const width = useEditorStore((s) => s.width);
   const height = useEditorStore((s) => s.height);
@@ -91,8 +92,9 @@ export function FramePreview({ playing, mode }: { playing: boolean; mode: PlayMo
       shown = px;
       ctx.putImageData(new ImageData(new Uint8ClampedArray(px), width, height), 0, 0);
     };
+    const pick = (f: { id: string; pixels: Uint8ClampedArray } | undefined) => (f ? previews?.get(f.id) ?? f.pixels : undefined);
     if (!playing) {
-      const paint = () => { const s = useEditorStore.getState(); draw(s.frames[s.activeFrame]?.pixels); };
+      const paint = () => { const s = useEditorStore.getState(); draw(pick(s.frames[s.activeFrame])); };
       paint();
       return useEditorStore.subscribe((s) => s.frames[s.activeFrame]?.pixels, paint);
     }
@@ -101,12 +103,12 @@ export function FramePreview({ playing, mode }: { playing: boolean; mode: PlayMo
     const tick = (now: number) => {
       const s = useEditorStore.getState();
       const i = frameAtTime(s.frames.map((f) => f.durationMs), mode, now - start);
-      draw(s.frames[i]?.pixels);
+      draw(pick(s.frames[i]));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, mode, width, height]);
+  }, [playing, mode, width, height, previews]);
   const fit = Math.min(THUMB / Math.max(1, width), THUMB / Math.max(1, height));
   const zoom = fit >= 1 ? Math.min(4, Math.floor(fit)) : fit;
   return (
@@ -227,6 +229,9 @@ interface StripProps {
   onModeChange: (mode: PlayMode) => void;
   /** The Frames sheet opened or closed: the editor's keys wait while it is open. */
   onSheetChange: (open: boolean) => void;
+  /** ED-16: while Remap colors is open, the remapped frames by id; a frame
+   *  listed here shows remapped. */
+  previews?: ReadonlyMap<string, Uint8ClampedArray> | null;
 }
 
 interface Drag {
@@ -239,7 +244,7 @@ interface Drag {
   timer: number;
 }
 
-export default function EditorFrameStrip({ playing, onPlayingChange, mode, onModeChange, onSheetChange }: StripProps) {
+export default function EditorFrameStrip({ playing, onPlayingChange, mode, onModeChange, onSheetChange, previews }: StripProps) {
   const frames = useEditorStore((s) => s.frames);
   const active = useEditorStore((s) => s.activeFrame);
   const selected = useEditorStore((s) => s.selectedFrameIds);
@@ -477,7 +482,7 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
               >
                 {dropAt === i && <span aria-hidden="true" className="absolute -left-1 top-1 bottom-1 w-0.5 rounded bg-accent-amber" />}
                 <div className="flex items-center justify-center" style={{ width: THUMB, height: THUMB }}>
-                  <FrameThumb pixels={f.pixels} width={width} height={height} />
+                  <FrameThumb pixels={previews?.get(f.id) ?? f.pixels} width={width} height={height} />
                 </div>
                 <span className="text-xs font-mono leading-none text-text-primary tabular-nums">{i + 1}</span>
                 <span className="text-xs font-mono leading-none text-text-muted tabular-nums">{durationText(f.durationMs)}</span>
@@ -486,7 +491,7 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
             );
           })}
         </div>
-        <FramePreview playing={playing} mode={mode} />
+        <FramePreview playing={playing} mode={mode} previews={previews} />
         {last && <span id={`${listId}-last`} hidden>{LAST_FRAME_REASON}</span>}
       </div>
 

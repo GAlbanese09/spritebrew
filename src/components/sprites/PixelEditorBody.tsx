@@ -3,12 +3,13 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
 import EditorSheet from './EditorSheet';
 import EditorKeysDialog from './EditorKeysDialog';
 import EditorReplaceColor from './EditorReplaceColor';
+import EditorRemapColors from './EditorRemapColors';
 import {
   useEditorStore,
   selectCanUndo,
@@ -147,6 +148,8 @@ const RAIL_OFF = 'text-text-muted hover:text-text-primary hover:bg-bg-hover';
 /** A labelled button in the side panel or a sheet: 44 px tall by touch. */
 /** A button in a phone sheet: icon over its name, 44 px tall at least. */
 const SHEET_BUTTON = `flex flex-col items-center justify-center gap-1 min-h-14 px-1 py-1.5 rounded text-[10px] leading-tight font-mono text-center text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
+// A header action held while Remap colors is open: dimmed, still focusable.
+const HELD = 'opacity-40 cursor-not-allowed';
 const PANEL_BUTTON = `flex items-center gap-2 px-2 py-1.5 min-h-8 pointer-coarse:min-h-11 rounded text-[11px] font-mono text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed text-left ${FOCUS_RING}`;
 
 /** Scope key for editor hotkeys — keeps brush-size / undo / redo bindings
@@ -197,7 +200,8 @@ import { extractPaletteFromImageData } from '@/lib/imagePalette';
 import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { PALETTE_LINE_MS } from '@/lib/palettes';
+import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
+import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
 import DraftDiscardDialog from './DraftDiscardDialog';
@@ -301,6 +305,14 @@ interface PixelEditorBodyProps {
   frames?: EditorFrameSource[];
   activeFrameId?: string;
   onSaveFrames?: (frames: SavedEditorFrame[]) => void;
+  /** ED-16: with `frames` from an animation, "Apply to a copy" writes a new
+   *  animation with these images and durations and gives its name (null
+   *  when it cannot). Without it the button is not shown. */
+  onSaveCopy?: (copies: { dataUrl: string; durationMs: number }[]) => string | null;
+  /** The dialog's own "Unsaved changes" question is open (the X, the
+   *  backdrop, the browser's Back): Remap colors is cancelled first, so the
+   *  question shows what will be kept (AUDIT -184, M1). */
+  leaving?: boolean;
 }
 
 export default function PixelEditorBody({
@@ -320,6 +332,8 @@ export default function PixelEditorBody({
   frames: frameSources,
   activeFrameId,
   onSaveFrames,
+  onSaveCopy,
+  leaving,
 }: PixelEditorBodyProps) {
   // ED-11: opened on an animation's frames (mount-stable, as the image is).
   // ED-11: an animation's frames, or a draft of several restored (spec
@@ -584,6 +598,16 @@ export default function PixelEditorBody({
   const pendingPickRef = useRef<{ x: number; y: number } | null>(null);
   const replaceReturnRef = useRef<() => HTMLElement | null>(() => null);
   const replaceCanvasRef = useRef<HTMLCanvasElement>(null);
+  // ED-16, Remap colors (DESIGN's ticket design/tickets/remap-colors.md):
+  // open or not, and the remapped frames it previews, by id. It takes the
+  // Tool group's place as Replace color does, and the two never open
+  // together. While it is open a press draws nothing, and the canvas and
+  // the strip show the frames remapped.
+  const [remapOpen, setRemapOpen] = useState(false);
+  const remapOpenRef = useRef(false);
+  const remapReturnRef = useRef<() => HTMLElement | null>(() => null);
+  const [remapPreview, setRemapPreview] = useState<ReadonlyMap<string, Uint8ClampedArray> | null>(null);
+  const remapPreviewRef = useRef<ReadonlyMap<string, Uint8ClampedArray> | null>(null);
   // The color the last fill replaced (null when it filled see-through
   // pixels), for Fill's "Replace this color everywhere".
   const [lastFillFrom, setLastFillFrom] = useState<string | null>(null);
@@ -892,7 +916,7 @@ export default function PixelEditorBody({
   // checkerboard lives in CSS on the canvas element; the grid lives in the
   // overlay canvas — neither is touched here.
   const renderCanvasesFull = useCallback(() => {
-    const { pixels, width, height } = useEditorStore.getState();
+    const { pixels, width, height, frames, activeFrame } = useEditorStore.getState();
     if (!pixels || width === 0 || height === 0) return;
 
     const ec = editorCanvasRef.current;
@@ -907,7 +931,9 @@ export default function PixelEditorBody({
       ec.style.width = `${width * zoom}px`;
       ec.style.height = `${height * zoom}px`;
       const ctx = ec.getContext('2d')!;
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+      // ED-16: while Remap colors previews this frame, it is drawn remapped.
+      const shown = remapPreviewRef.current?.get(frames[activeFrame]?.id ?? '') ?? pixels;
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(shown), width, height), 0, 0);
     }
 
     // The residue layer sits exactly over the image: same CSS size. Its
@@ -945,6 +971,9 @@ export default function PixelEditorBody({
       ctx.drawImage(ec, 0, 0);
     }
   }, [zoom]);
+  // The latest full repaint, for Remap colors' preview (a stable callback).
+  const renderFullRef = useRef(renderCanvasesFull);
+  useEffect(() => { renderFullRef.current = renderCanvasesFull; }, [renderCanvasesFull]);
 
   // Per-event patch — writes only the dirty sub-region at native resolution.
   // Wave 1c: ONE putImageData straight to the visible canvas (which is native
@@ -1964,6 +1993,12 @@ export default function PixelEditorBody({
     const st = useEditorStore.getState();
     if (!st.pixels) return;
     if (st.floating) doneSelection();
+    // Remap colors closes (it changes nothing until applied).
+    if (remapOpenRef.current) {
+      remapOpenRef.current = false;
+      remapReturnRef.current = () => null;
+      setRemapOpen(false);
+    }
     replaceReturnRef.current = opts.returnTo;
     setMoreOpen(false);
     setOptionsOpen(false);
@@ -2025,6 +2060,88 @@ export default function PixelEditorBody({
     }
     c.getContext('2d')!.putImageData(new ImageData(residueOverlay(mask, width, height), width, height), 0, 0);
   }, []);
+
+  // ED-16, Remap colors. Opening it puts a lifted piece down, closes the
+  // phone's sheets and Replace color (which changes nothing until applied).
+  const openRemap = useCallback((opts: { returnTo: () => HTMLElement | null }) => {
+    const st = useEditorStore.getState();
+    if (!st.pixels) return;
+    if (st.floating) doneSelection();
+    if (replaceOpenRef.current) {
+      replaceOpenRef.current = false;
+      replacePickingRef.current = false;
+      pendingPickRef.current = null;
+      replaceReturnRef.current = () => null;
+      setReplaceUi(null);
+    }
+    remapReturnRef.current = opts.returnTo;
+    setMoreOpen(false);
+    setOptionsOpen(false);
+    setSheetOpen(false);
+    remapOpenRef.current = true;
+    setRemapOpen(true);
+  }, [doneSelection]);
+
+  // Cancel, or Apply with its status line; the focus goes back where it
+  // came from.
+  const closeRemap = useCallback((line: string | null) => {
+    remapOpenRef.current = false;
+    setRemapOpen(false);
+    if (line) say(line, PALETTE_LINE_MS);
+    const back = remapReturnRef.current;
+    remapReturnRef.current = () => null;
+    requestAnimationFrame(() => {
+      const el = back();
+      if (el?.isConnected) el.focus();
+    });
+  }, [say]);
+
+  // Cancel without giving the focus back: a question opening over the
+  // editor takes it.
+  const dropRemap = useCallback(() => {
+    remapReturnRef.current = () => null;
+    closeRemap(null);
+  }, [closeRemap]);
+
+  // While Remap colors shows the result, Save, Download PNG and Send to
+  // Animator wait: they would write the frames as they are, not what shows
+  // (AUDIT -179, M1). A press says so.
+  const heldWhileRemap = useCallback((fn: () => unknown) => () => {
+    if (remapOpenRef.current) { say(REMAP_HOLD_LINE, PALETTE_LINE_MS); return; }
+    fn();
+  }, [say]);
+
+  // The remapped frames on the canvas and the strip; null shows the frames
+  // as they are.
+  const showRemapPreview = useCallback((previews: ReadonlyMap<string, Uint8ClampedArray> | null) => {
+    remapPreviewRef.current = previews;
+    setRemapPreview(previews);
+    renderFullRef.current();
+  }, []);
+
+  // "Go to palettes": the palette menu under Color. From 768 px it opens
+  // beside the panel; on a phone the panel closes and the Colors sheet
+  // opens with its palette menu.
+  const goToPalettes = useCallback(() => {
+    const menuButton = (root: HTMLElement | null) => root?.querySelector<HTMLButtonElement>(`button[aria-haspopup="menu"][aria-label^="${PALETTE_LABEL}: "]`) ?? null;
+    if (wide) {
+      const b = menuButton(panelRef.current);
+      if (!b) return;
+      b.scrollIntoView({ block: 'nearest' });
+      b.focus();
+      if (b.getAttribute('aria-expanded') !== 'true') b.click();
+      return;
+    }
+    remapReturnRef.current = () => null;
+    closeRemap(null);
+    setSheetOpen(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const b = menuButton(colorsSheetRef.current);
+      if (!b) return;
+      b.focus();
+      if (b.getAttribute('aria-expanded') !== 'true') b.click();
+    }));
+  }, [wide, closeRemap]);
 
   // A second finger, or the OS taking the pointer, ends a Select press
   // without changing anything: a move it made goes back.
@@ -2150,6 +2267,11 @@ export default function PixelEditorBody({
         // release, so a pinch picks nothing.
         const cell = getPixelCoords(e);
         if (replacePickingRef.current && cell) pendingPickRef.current = cell;
+        return;
+      }
+      if (size === 1 && !gestureSessionRef.current && remapOpenRef.current) {
+        // ED-16: while Remap colors is open the picture shows its result; a
+        // press draws nothing (a pinch still zooms).
         return;
       }
       if (size === 1 && !gestureSessionRef.current && tool === 'select') {
@@ -2850,6 +2972,13 @@ export default function PixelEditorBody({
 
   // The page header's Back: straight to the landing when there is nothing
   // to lose, else ask.
+  // Leaving while Remap colors shows the result (the dialog's question, or
+  // /editor's: Back, the browser's Back, a link) cancels it first, so the
+  // question is asked over what will be kept (AUDIT -184, M1).
+  useEffect(() => {
+    if ((leaving || leaveAsk !== null) && remapOpenRef.current) dropRemap();
+  }, [leaving, leaveAsk, dropRemap]);
+
   const handlePageBack = useCallback((e: React.MouseEvent) => {
     if (selectIsDirty(useEditorStore.getState())) {
       e.preventDefault();
@@ -2963,6 +3092,7 @@ export default function PixelEditorBody({
       // While Replace color is open the selection waits: its keys belong to
       // the panel, and Escape is the panel's Cancel (AUDIT ED-06 r2, M1, L1).
       if (replaceOpenRef.current) return;
+      if (remapOpenRef.current) return;
       const st = useEditorStore.getState();
       if (!st.selection && !st.floating) return;
       if (sheetOpenRef.current || leaveAskOpenRef.current || zoomMenuOpenRef.current) return;
@@ -3034,6 +3164,7 @@ export default function PixelEditorBody({
       // While Replace color is open the tools wait: its panel holds the Tool
       // group's place, and the picture is only marked (AUDIT ED-06 r2, M1).
       if (replaceOpenRef.current) return;
+      if (remapOpenRef.current) return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat && (k === 'a' || k === 'd')) {
         e.preventDefault();
@@ -3115,7 +3246,9 @@ export default function PixelEditorBody({
   // on a phone. The canvas view ends above it and refits to the room left,
   // unless the person moved the view since the last fit; when the sheet
   // closes, the view from before it opened comes back.
-  const replaceSheetShown = !!replaceUi && !wide;
+  // ED-16's sheet (Remap colors) keeps the canvas view the same way.
+  const sheetKind = wide ? null : replaceUi ? 'replace' : remapOpen ? 'remap' : null;
+  const replaceSheetShown = sheetKind !== null;
   useLayoutEffect(() => {
     const setInset = (v: number) => {
       const r = sheetInset(sheetViewStateRef.current, v, { zoom: zoomRef.current, pan: panRef.current });
@@ -3148,7 +3281,7 @@ export default function PixelEditorBody({
     ro.observe(sheet);
     ro.observe(area);
     return () => ro.disconnect();
-  }, [replaceSheetShown]);
+  }, [replaceSheetShown, sheetKind]);
 
   // Leaving the Select tool ends a press and its shape (the store puts a
   // lifted piece down).
@@ -3439,11 +3572,12 @@ export default function PixelEditorBody({
             <Button
               variant="ghost"
               size="sm"
-              onClick={doSaveAsDownload}
+              onClick={heldWhileRemap(doSaveAsDownload)}
+              aria-disabled={remapOpen || undefined}
               aria-label={DOWNLOAD_PNG_LABEL}
               aria-describedby={downloadHintId}
               title={downloadHint}
-              className="shrink-0 whitespace-nowrap"
+              className={`shrink-0 whitespace-nowrap ${remapOpen ? HELD : ''}`}
             >
               <Download size={14} />
               <span className="md:hidden">{DOWNLOAD_PNG_SHORT}</span>
@@ -3456,7 +3590,7 @@ export default function PixelEditorBody({
                 doSaveAndDismiss path (onSave + onSaveClose ?? onDismiss),
                 so the post-Save close still bypasses attemptDismiss's
                 dirty re-check. */}
-            <Button variant="primary" size="sm" onClick={doSaveAndDismiss}>
+            <Button variant="primary" size="sm" onClick={heldWhileRemap(doSaveAndDismiss)} aria-disabled={remapOpen || undefined} className={remapOpen ? HELD : ''}>
               <Save size={14} />
               Save
             </Button>
@@ -3477,14 +3611,14 @@ export default function PixelEditorBody({
               </Button>
             </Link>
             {layout === 'page' && (
-              <Button variant="secondary" size="sm" onClick={handleSendToAnimator}>
+              <Button variant="secondary" size="sm" onClick={heldWhileRemap(handleSendToAnimator)} aria-disabled={remapOpen || undefined} className={remapOpen ? HELD : ''}>
                 <Film size={14} />
                 Send to Animator
               </Button>
             )}
             {/* With several frames it names the frame it downloads (DESIGN
                 2026-12-01-044, item 4). */}
-            <Button variant="primary" size="sm" onClick={doSaveAsDownload} aria-label={storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : undefined}>
+            <Button variant="primary" size="sm" onClick={heldWhileRemap(doSaveAsDownload)} aria-disabled={remapOpen || undefined} className={remapOpen ? HELD : ''} aria-label={storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : undefined}>
               <Save size={14} />
               <span className="md:hidden">PNG</span>
               <span className="hidden md:inline">{storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : 'Save (download PNG)'}</span>
@@ -3943,6 +4077,7 @@ export default function PixelEditorBody({
             mode={playMode}
             onModeChange={setPlayMode}
             onSheetChange={setFramesUiOpen}
+            previews={remapPreview}
           />
         )}
 
@@ -4033,7 +4168,7 @@ export default function PixelEditorBody({
               aria-hidden="true"
               data-area-preview=""
               className="absolute top-0 left-0 pointer-events-none"
-              style={{ imageRendering: layerRendering, display: tool === 'erasearea' && !replaceUi ? 'block' : 'none' }}
+              style={{ imageRendering: layerRendering, display: tool === 'erasearea' && !replaceUi && !remapOpen ? 'block' : 'none' }}
             />
             {/* ED-06: the pixels Replace color would change, marked cyan. */}
             <canvas
@@ -4179,6 +4314,17 @@ export default function PixelEditorBody({
             onClose={closeReplace}
             initialScope={replaceUi.everywhere ? 'all' : undefined}
           />
+        ) : remapOpen && wide ? (
+          <EditorRemapColors
+            layout="panel"
+            palettes={palettes.palettes}
+            imageColors={palette}
+            currentColor={opaqueHex(color)}
+            onApplyCopy={framesMode ? onSaveCopy : undefined}
+            onPreview={showRemapPreview}
+            onClose={closeRemap}
+            onGoToPalettes={goToPalettes}
+          />
         ) : (
         <div role="group" aria-label="Tool" className="flex flex-col gap-2">
           <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
@@ -4281,6 +4427,16 @@ export default function PixelEditorBody({
             className={PANEL_BUTTON}
           >
             <Replace size={14} /> {REPLACE_COLOR_LABEL}
+          </button>
+          <button
+            type="button"
+            data-remap-trigger=""
+            onClick={(e) => { const el = e.currentTarget; openRemap({ returnTo: () => el }); }}
+            disabled={!hasPixels}
+            aria-expanded={remapOpen}
+            className={PANEL_BUTTON}
+          >
+            <Palette size={14} /> {REMAP_COLORS_LABEL}
           </button>
           <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label="Clean residue" className={PANEL_BUTTON}>
             <Sparkles size={14} /> Clean residue
@@ -4527,6 +4683,14 @@ export default function PixelEditorBody({
         >
           <Replace size={18} /><span>{REPLACE_COLOR_LABEL}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => openRemap({ returnTo: () => moreTriggerRef.current })}
+          disabled={!hasPixels}
+          className={SHEET_BUTTON}
+        >
+          <Palette size={18} /><span>{REMAP_COLORS_LABEL}</span>
+        </button>
         <button type="button" onClick={fromMore(toggleShowResidue)} disabled={!hasPixels} aria-label="Show residue" aria-pressed={showResidue} className={`${SHEET_BUTTON} ${showResidue ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
           <ScanEye size={18} /><span>Show residue</span>
         </button>
@@ -4589,6 +4753,28 @@ export default function PixelEditorBody({
           onPreview={showReplacePreview}
           onClose={closeReplace}
           initialScope={replaceUi.everywhere ? 'all' : undefined}
+        />
+      </div>
+    )}
+    {/* ED-16 on a phone: Remap colors as a sheet with no backdrop, so the
+        picture above it shows the result (a pinch still zooms it). */}
+    {remapOpen && !wide && (
+      <div
+        ref={replaceSheetRef}
+        data-remap-sheet=""
+        style={{ touchAction: 'pan-y' }}
+        className="fixed inset-x-0 bottom-0 z-[106] md:hidden flex flex-col gap-2 max-h-[60dvh] overflow-y-auto overscroll-contain bg-bg-secondary border-t border-border-default rounded-t-2xl shadow-2xl px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+      >
+        <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border-default" />
+        <EditorRemapColors
+          layout="sheet"
+          palettes={palettes.palettes}
+          imageColors={palette}
+          currentColor={opaqueHex(color)}
+          onApplyCopy={framesMode ? onSaveCopy : undefined}
+          onPreview={showRemapPreview}
+          onClose={closeRemap}
+          onGoToPalettes={goToPalettes}
         />
       </div>
     )}

@@ -12,6 +12,7 @@ import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
 import { cleanResidue as cleanResiduePixels } from '@/lib/residueCleanup';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
+import { applyMapping, colorsIn, type ColorCount, type RemapOptions, type RemapScope } from '@/lib/paletteRemap';
 import { cleanOutline as cleanOutlinePixels, eraseRegion, floodRegion } from '@/lib/outlineClean';
 import {
   fillPixels,
@@ -411,6 +412,20 @@ export interface PixelEditorState {
    * pixels in how many frames.
    */
   replaceColor: (opts: ReplaceOptions) => { pixels: number; frames: number };
+  /** ED-16: the colors in the frames in scope, most used first. */
+  remapColorsIn: (scope: RemapScope) => ColorCount[];
+  /** ED-16: what a palette remap would do, read only: the pixels and frames
+   *  that would change, and each frame that changes with the mapping applied,
+   *  by id (the one picture with no frames is ''), for the preview. */
+  remapPlan: (opts: RemapOptions) => { pixels: number; frames: number; previews: Map<string, Uint8ClampedArray> };
+  /** ED-16: the remap applied to every frame in scope in one undo step.
+   *  Nothing while a stroke is open or when nothing would change. */
+  remapColors: (opts: RemapOptions) => { pixels: number; frames: number };
+  /** ED-16, "Apply to a copy": what Apply would give (every frame, in order,
+   *  with its duration, the frames in scope remapped), for a new animation
+   *  on Upload & Slice; `frames` counts the frames that change. Reads only:
+   *  the editor's frames and history stay as they are. */
+  remapCopies: (opts: RemapOptions) => { copies: { sourceId: string; durationMs: number; pixels: Uint8ClampedArray }[]; pixels: number; frames: number };
   /** "Clean outline" (DESIGN's outline ticket): clear the white outline as
    *  one undoable history entry and return how many pixels went. No entry
    *  when none is found. */
@@ -586,6 +601,20 @@ function framesMatch(a: readonly EditorFrame[], b: readonly EditorFrame[]): bool
   }
   return true;
 }
+/** ED-16: the frames a remap covers, in order: the one showing, the strip's
+ *  selection (which always holds the one showing), or every frame. */
+function remapIndices(st: Pick<PixelEditorState, 'frames' | 'activeFrame' | 'selectedFrameIds'>, scope: RemapScope): number[] {
+  if (scope === 'all') return st.frames.map((_, i) => i);
+  if (scope === 'selected') {
+    const on = new Set(st.selectedFrameIds);
+    // The frame showing is always in the strip's selection (selectFrame
+    // keeps it; moving to a frame selects that frame alone).
+    const at = st.frames.flatMap((f, i) => (on.has(f.id) ? [i] : []));
+    if (at.length > 0) return at;
+  }
+  return [st.activeFrame];
+}
+
 function loadedPixelsOf(st: Pick<PixelEditorState, 'loadedFrames'>, id: string): Uint8ClampedArray | null {
   return st.loadedFrames.find((f) => f.id === id)?.pixels ?? null;
 }
@@ -1422,6 +1451,78 @@ export const useEditorStore = create<PixelEditorState>()(
         hasAttemptedEdit: true,
       });
       return { pixels, frames: touched };
+    },
+
+    remapColorsIn: (scope) => {
+      const st = get();
+      if (!st.pixels || st.width <= 0 || st.height <= 0) return [];
+      const live = st.getFrames();
+      if (live.length === 0) return colorsIn([st.pixels]);
+      return colorsIn(remapIndices(st, scope).map((i) => live[i].pixels));
+    },
+
+    remapPlan: ({ mapping, scope }) => {
+      const st = get();
+      const previews = new Map<string, Uint8ClampedArray>();
+      if (!st.pixels || st.width <= 0 || st.height <= 0) return { pixels: 0, frames: 0, previews };
+      const live = st.getFrames();
+      const list = live.length > 0 ? remapIndices(st, scope).map((i) => live[i]) : [{ id: '', pixels: st.pixels }];
+      let pixels = 0;
+      for (const f of list) {
+        const r = applyMapping(f.pixels, mapping);
+        if (r.changed === 0) continue;
+        previews.set(f.id, r.out);
+        pixels += r.changed;
+      }
+      return { pixels, frames: previews.size, previews };
+    },
+
+    remapColors: ({ mapping, scope }) => {
+      if (strokeOpen) return { pixels: 0, frames: 0 };
+      // A lifted piece goes down first, so the remap sees it in place.
+      if (get().floating) get().putDownSelection();
+      const st = get();
+      if (!st.pixels || st.width <= 0 || st.height <= 0) return { pixels: 0, frames: 0 };
+      if (st.frames.length === 0) {
+        const r = applyMapping(st.pixels, mapping);
+        if (r.changed === 0) return { pixels: 0, frames: 0 };
+        pushPixels(get, set, new Uint8ClampedArray(r.out), { pixels: r.out, lastDirtyRect: null, hasAttemptedEdit: true });
+        return { pixels: r.changed, frames: 1 };
+      }
+      const live = st.getFrames();
+      const at = remapIndices(st, scope);
+      const done = at.map((i) => ({ i, ...applyMapping(live[i].pixels, mapping) }));
+      const pixels = done.reduce((n, d) => n + d.changed, 0);
+      if (pixels === 0) return { pixels: 0, frames: 0 };
+      const touched = done.filter((d) => d.changed > 0).length;
+      const byIndex = new Map(done.map((d) => [d.i, d]));
+      const next = live.map((f, i) => {
+        const d = byIndex.get(i);
+        return d && d.changed > 0 ? { ...f, pixels: d.out } : st.frames[i];
+      });
+      const a = st.activeFrame;
+      const activeChanged = next[a] !== st.frames[a];
+      // Undo shows the frame that was showing (the step's frame).
+      pushStep(get, set, next, a, next[a].id, {
+        ...(activeChanged ? { pixels: new Uint8ClampedArray(next[a].pixels) } : {}),
+        lastDirtyRect: null,
+        hasAttemptedEdit: true,
+      });
+      return { pixels, frames: touched };
+    },
+
+    remapCopies: ({ mapping, scope }) => {
+      const st = get();
+      const live = st.getFrames();
+      if (!st.pixels || st.width <= 0 || st.height <= 0 || live.length === 0) return { copies: [], pixels: 0, frames: 0 };
+      // What Apply would give: every frame, in order, the ones in scope
+      // remapped; each a buffer of its own.
+      const inScope = new Set(remapIndices(st, scope));
+      const done = live.map((f, i) => (inScope.has(i) ? { f, ...applyMapping(f.pixels, mapping) } : { f, out: new Uint8ClampedArray(f.pixels), changed: 0 }));
+      const pixels = done.reduce((n, d) => n + d.changed, 0);
+      if (pixels === 0) return { copies: [], pixels: 0, frames: 0 };
+      const frames = done.filter((d) => d.changed > 0).length;
+      return { copies: done.map((d) => ({ sourceId: d.f.id, durationMs: d.f.durationMs, pixels: d.out })), pixels, frames };
     },
 
     cleanResidue: () => {

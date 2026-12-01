@@ -147,3 +147,37 @@ export function saveGroup(
   const fps = wholeFpsFor(frames.map((f) => f.duration));
   return fps !== null && durationFromFps(group.fps) !== frames[0].duration ? { frames, images, fps } : { frames, images };
 }
+
+// ---- ED-16, "Apply to a copy" (DESIGN's remap ticket, section 6) ----
+
+/** The copy's name: "{name} recolor", or "{name} recolor 2" and on while a
+ *  name is taken. */
+export function recolorName(name: string, taken: ReadonlySet<string>): string {
+  const first = `${name} recolor`;
+  if (!taken.has(first)) return first;
+  for (let n = 2; ; n++) {
+    const next = `${first} ${n}`;
+    if (!taken.has(next)) return next;
+  }
+}
+
+/** A new animation beside `group`: its own id (`newAnimId`) and frames
+ *  (`newFrameId`), the group's type, fps and loop, and each copy's image and
+ *  duration. The group itself is not changed. */
+export function copyGroup(
+  group: SpriteAnimation,
+  copies: readonly { dataUrl: string; durationMs: number }[],
+  name: string,
+  newAnimId: () => string,
+  newFrameId: () => string,
+): { animation: SpriteAnimation; images: [string, string][] } {
+  const first = group.frames[0];
+  const id = newAnimId();
+  const images: [string, string][] = [];
+  const frames: SpriteFrame[] = copies.map((c) => {
+    const fid = newFrameId();
+    images.push([fid, c.dataUrl]);
+    return { id: fid, imageData: null, x: 0, y: 0, width: first.width, height: first.height, duration: c.durationMs };
+  });
+  return { animation: { id, name, type: group.type, frames, fps: group.fps, loop: group.loop }, images };
+}

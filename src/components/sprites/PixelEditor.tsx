@@ -44,6 +44,9 @@ interface PixelEditorProps {
   frames?: EditorFrameSource[];
   activeFrameId?: string;
   onSaveFrames?: (frames: SavedEditorFrame[]) => void;
+  /** ED-16: with `frames`, "Apply to a copy" writes a new animation with
+   *  these images and durations and gives its name (null when it cannot). */
+  onSaveCopy?: (copies: { dataUrl: string; durationMs: number }[]) => string | null;
 }
 
 export default function PixelEditor({
@@ -58,6 +61,7 @@ export default function PixelEditor({
   frames,
   activeFrameId,
   onSaveFrames,
+  onSaveCopy,
 }: PixelEditorProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   // This session's own draft: its edits are saved under it as the user
@@ -160,6 +164,8 @@ export default function PixelEditor({
               frames={frames}
               activeFrameId={activeFrameId}
               onSaveFrames={onSaveFrames}
+              onSaveCopy={onSaveCopy}
+              leaving={confirmOpen}
             />
           </Dialog.Panel>
         </div>

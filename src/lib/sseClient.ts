@@ -115,25 +115,56 @@ export async function fetchGeneration(
     headers,
     body: JSON.stringify(payload),
   });
+  // #94's leave guard holds until the answer's body has been read: a charged
+  // 202 whose body is lost was otherwise unguarded (HQ 2026-12-01-197).
   const release = guardGeneratePost();
-  let res: Response;
   try {
-    res = await request;
-  } catch {
-    // No answer came: the route may have charged before the request was cut.
-    throw noAnswerError();
+    let res: Response;
+    try {
+      res = await request;
+    } catch {
+      // No answer came: the route may have charged before the request was cut.
+      throw noAnswerError();
+    }
+    return await readGenerateAnswer(res);
   } finally {
     release();
   }
+}
 
-  const contentType = res.headers.get('Content-Type') ?? '';
+/**
+ * The answer's body, as JSON. The headers came, but the body can still be
+ * lost when the connection drops, or arrive unreadable. On a 202 the press
+ * was charged and its job queued, and a 5xx may carry a refund that is not
+ * yet confirmed, so either is told as no answer (ENG 2026-12-01-196). Below
+ * 500 the route answered before any charge, so the read's own error stands.
+ */
+async function readAnswerJson(res: Response): Promise<Record<string, unknown>> {
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch (err) {
+    if (res.status === 202 || res.status >= 500) throw noAnswerError();
+    throw err;
+  }
+  // The route answers with a JSON object; anything else (null, an array, a
+  // number) is a body that cannot be read (AUDIT 2026-12-01-206 L1).
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    if (res.status === 202 || res.status >= 500) throw noAnswerError();
+    throw new Error(`Unexpected response: status=${res.status}`);
+  }
+  return body as Record<string, unknown>;
+}
+
+async function readGenerateAnswer(res: Response): Promise<FetchGenerationResult> {
+  // Matched without regard to case (AUDIT 2026-12-01-206 L1).
+  const contentType = (res.headers.get('Content-Type') ?? '').toLowerCase();
 
   // Queue-kickoff path — 202 + JSON.
   if (res.status === 202 && contentType.includes('application/json')) {
-    const json = await res.json();
-    if (typeof json.jobId !== 'string') {
-      throw new Error('Server returned 202 without jobId.');
-    }
+    const json = await readAnswerJson(res);
+    // A 202 is a charged, queued job; without its id the answer was not whole.
+    if (typeof json.jobId !== 'string') throw noAnswerError();
     return { mode: 'poll', jobId: json.jobId, replayed: !!json.replayed };
   }
 
@@ -145,7 +176,16 @@ export async function fetchGeneration(
   // JSON error envelope (validation, auth, insufficient tokens, free-tier cap,
   // submission_failed from the queue-kickoff catch).
   if (contentType.includes('application/json')) {
-    const data = await res.json();
+    // Typed as the route's JSON answers are read: every field is optional.
+    const data = (await readAnswerJson(res)) as {
+      success?: boolean;
+      message?: string;
+      error?: string;
+      balance?: number;
+      required?: number;
+      code?: string;
+      tier?: 'pro' | 'fast';
+    };
     if (!data.success) {
       // 402 — surface balance/required (insufficient_tokens) and code/tier
       // (free_tier_cap_reached) so forms can render specific UX.
@@ -183,8 +223,10 @@ export async function fetchGeneration(
   }
 
   // A server error page in place of the route's own answer: the route may have
-  // charged before it failed, as with no answer at all.
-  if (res.status >= 500) throw noAnswerError();
+  // charged before it failed, as with no answer at all. A 202 that is not a
+  // whole JSON answer is a charged, queued job told badly: the same
+  // (AUDIT 2026-12-01-206 L1).
+  if (res.status === 202 || res.status >= 500) throw noAnswerError();
 
   // Anything else — unexpected.
   throw new Error(

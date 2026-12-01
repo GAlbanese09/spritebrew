@@ -23,11 +23,13 @@ const check = (name, ok) => {
 };
 
 const readme = read('README.md');
-check('1a: README says the only official site is spritebrew.com', readme.includes('The only official SpriteBrew site is [spritebrew.com](https://spritebrew.com).'));
+// The words since the README rewrite George approved (HQ 2026-12-01-199);
+// the meaning HQ approved on Nov 17 (2026-11-17-235) stands.
+check('1a: README says the only official site is spritebrew.com', readme.includes('**[spritebrew.com](https://spritebrew.com)** is the only official SpriteBrew site.'));
 check('1b: README gives no count of styles', !/\b\d+ (?:visual )?styles\b/i.test(readme) && !/\b\d+ categories\b/i.test(readme));
 check('1c: README does not list the hidden 8-Direction Rotation', !readme.includes('8-Direction Rotation'));
 
-// 1d to 1f: the README's style list is the styles Create offers, by
+// 1d to 1f: the README's style table is the styles Create offers, by
 // category (AUDIT small-fixes-1 r1 Low 1), and the name-and-logo notice is
 // in, word for word (HQ 2026-11-18-064).
 {
@@ -36,10 +38,15 @@ check('1c: README does not list the hidden 8-Direction Rotation', !readme.includ
   buildSync({ entryPoints: [path.join(ROOT, 'src/lib/styleRegistry.ts')], bundle: true, format: 'cjs', platform: 'node', outfile: out, logLevel: 'silent' });
   const { createRequire } = await import('node:module');
   const { OFFERED_STYLES } = createRequire(import.meta.url)(out);
-  const HEAD = { characters: 'Characters', items: 'Items', tiles: 'Tiles', ui: 'UI elements', animations: 'Animation styles' };
-  const section = readme.slice(readme.indexOf('### 🎨 AI Sprite Generation'), readme.indexOf('\n### ', readme.indexOf('### 🎨 AI Sprite Generation') + 5));
+  // The style table under "### Generate": one row per category.
+  const HEAD = { characters: 'Characters', items: 'Items', tiles: 'Tiles', ui: 'UI', animations: 'Animations' };
+  const at = readme.indexOf('### Generate');
+  const section = at < 0 ? '' : readme.slice(at, readme.indexOf('\n### ', at + 5));
   const listed = {};
-  for (const m of section.matchAll(/^- \*\*([^*]+):\*\* (.+)$/gm)) listed[m[1]] = m[2].replace(/\.$/, '').split(', ');
+  for (const m of section.matchAll(/^\| ([^|]+?) \| ([^|]+?) \|$/gm)) {
+    if (m[1] === 'Kind' || /^-+$/.test(m[1])) continue;
+    listed[m[1]] = m[2].split(', ');
+  }
   const want = {};
   for (const s of OFFERED_STYLES) (want[HEAD[s.category] ?? s.category] ??= []).push(s.label);
   check('1d: every category Create offers has its line, in the registry\'s order',
@@ -55,7 +62,7 @@ check('2a: the 8-minute stop says DESIGN\'s words', poll.includes("'This is taki
 check('2b: ... and no longer promises the tokens back', !poll.includes('If it fails, your tokens come back automatically.'));
 
 const DASH = String.fromCharCode(0x2014);
-check('3: no em dash in this test or in the README lines it pins', !read('scripts/copy-lines-test.mjs').includes(DASH) && !readme.split('\n').filter((l) => /official SpriteBrew site|Text-to-Sprite Generation|pick a visual style|Phase 2: AI integration|try it now/.test(l)).some((l) => l.includes(DASH)));
+check('3: no em dash in this test or anywhere in the README', !read('scripts/copy-lines-test.mjs').includes(DASH) && !readme.includes(DASH));
 
 // 4. The tests that look for an em dash write it as an escape, never the
 //    character (HQ 2026-11-25-137, 2026-11-30-001).

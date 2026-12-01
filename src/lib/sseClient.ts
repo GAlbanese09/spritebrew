@@ -38,6 +38,41 @@ export type Payload = Record<string, unknown> & {
   idempotencyKey?: string;
 };
 
+// The leave guard. A page load while a Generate POST is open cuts the request,
+// and the route can end after its debit and before its enqueue: the tokens go
+// with no job (HQ 2026-11-30-040). So while a POST is open, a reload, a close
+// or a full-page navigation asks first, with the browser's own prompt and no
+// words of ours. That covers Next's own fallback to a full page load when a
+// client navigation's data cannot be used. A client navigation that stays in
+// the page does not cut the request and is not asked about. The guard never
+// delays the request: fetch is called first, and the guard comes off as soon
+// as the answer arrives or the request fails. An interim guard, not the fix:
+// the route's own fix is ENG's (HQ 2026-11-30-045).
+let openGeneratePosts = 0;
+
+function askBeforeLeaving(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+  // Browsers before preventDefault() was honoured show their prompt only when
+  // returnValue is set; true asks with the browser's own words.
+  event.returnValue = true;
+}
+
+function guardGeneratePost(): () => void {
+  openGeneratePosts += 1;
+  if (openGeneratePosts === 1 && typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', askBeforeLeaving);
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    openGeneratePosts -= 1;
+    if (openGeneratePosts === 0 && typeof window !== 'undefined') {
+      window.removeEventListener('beforeunload', askBeforeLeaving);
+    }
+  };
+}
+
 /**
  * POST to /api/generate. Detects whether the producer chose the queue path
  * (returns { mode: 'poll' }) or the legacy SSE path (returns { mode: 'stream' }).
@@ -58,11 +93,18 @@ export async function fetchGeneration(
     headers.Authorization = `Bearer ${authToken}`;
   }
 
-  const res = await fetch('/api/generate', {
+  const request = fetch('/api/generate', {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
   });
+  const release = guardGeneratePost();
+  let res: Response;
+  try {
+    res = await request;
+  } finally {
+    release();
+  }
 
   const contentType = res.headers.get('Content-Type') ?? '';
 

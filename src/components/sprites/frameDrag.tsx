@@ -28,6 +28,7 @@ import { useSpriteStore } from '@/stores/spriteStore';
 import { dropIndex, indicatorBox, insertAt, moveItem, type Box } from '@/lib/frameDragMath';
 import { animationPreset, defaultAnimationType, nextAnimationName } from '@/lib/animationNames';
 import { generateAnimationId } from '@/lib/spriteUtils';
+import { durationFromFps } from '@/lib/editorFrames';
 
 export type FrameDragSource =
   | { kind: 'grid'; frameId: string }
@@ -180,7 +181,8 @@ function commit(source: FrameDragSource, target: FrameDropTarget): FrameDropResu
       .flatMap((a) => a.frames)
       .find((f) => f.id === source.frameId);
     if (!frame) return null;
-    state.updateFrameOrder(anim.id, insertAt(anim.frames, target.index, frame));
+    // ED-12: a frame joins at its group's frame rate.
+    state.updateFrameOrder(anim.id, insertAt(anim.frames, target.index, { ...frame, duration: durationFromFps(anim.fps) }));
     return { animId: anim.id, index: target.index, frameId: frame.id, created: false, at };
   }
 

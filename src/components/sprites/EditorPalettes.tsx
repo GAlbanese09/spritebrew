@@ -107,6 +107,11 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   const [viewFor, setViewFor] = useState(imageColors);
   const recentRef = useRef<string[]>(recent);
   const palettesRef = useRef<SavedPalette[]>(palettes);
+  // Whether the last write was kept. While this browser refuses to write,
+  // changes are made to the lists held here, which hold what it did not keep
+  // (REV 2026-12-01-018, REV-L1): read again, they would drop it.
+  const keptRef = useRef(true);
+  const recentKeptRef = useRef(true);
   // A new picture opens on its own colors, or on blank art on the recent
   // ones (set while rendering, as React suggests for state that follows a prop).
   if (viewFor !== imageColors) {
@@ -138,7 +143,7 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   // (AUDIT ED-09 r1 M1). Returns whether the browser kept it (L1).
   const change = useCallback((edit: (list: SavedPalette[]) => SavedPalette[]): boolean => {
     const s = browserStorage();
-    const now = readPalettes(s, palettesRef.current);
+    const now = keptRef.current ? readPalettes(s, palettesRef.current) : palettesRef.current;
     const next = edit(now);
     if (next === now) {
       palettesRef.current = now;
@@ -146,6 +151,7 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
       return true;
     }
     const ok = writePalettes(s, next);
+    keptRef.current = ok;
     palettesRef.current = next;
     setPalettes(next);
     setKept(ok);
@@ -173,11 +179,11 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   const removeColorAt = useCallback((id: string, index: number) => { change((list) => removeColorFrom(list, id, index)); }, [change]);
   const noteRecent = useCallback((hex: string) => {
     const s = browserStorage();
-    const now = readRecent(s, recentRef.current);
+    const now = recentKeptRef.current ? readRecent(s, recentRef.current) : recentRef.current;
     const next = pushRecent(now, hex);
     recentRef.current = next;
     setRecent(next);
-    if (next !== now) writeRecent(s, next);
+    if (next !== now) recentKeptRef.current = writeRecent(s, next);
   }, []);
 
   return useMemo(

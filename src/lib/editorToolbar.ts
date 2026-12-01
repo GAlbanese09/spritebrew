@@ -81,15 +81,29 @@ export const KEYS_TITLE = 'Keyboard shortcuts';
 export const KEYS_LINK_LABEL = 'Keyboard shortcuts';
 
 export interface KeyRow { name: string; keys: string }
-export interface KeyGroup { title: 'Tools' | 'Selection' | 'View' | 'History'; rows: KeyRow[] }
+export interface KeyGroup { title: 'Tools' | 'Selection' | 'View' | 'Frames' | 'History'; rows: KeyRow[] }
 
 /**
  * The editor's keys as bound today, grouped Tools, Selection, View and
  * History, each tool named as in its tooltip. `apple`: Cmd for Ctrl.
  * Copy, Cut and Paste are not listed: they wait for a clipboard (DESIGN -026).
  */
-export function keyGroups(apple: boolean): KeyGroup[] {
+export function keyGroups(apple: boolean, frames = false): KeyGroup[] {
   const mod = apple ? 'Cmd' : 'Ctrl';
+  const alt = apple ? 'Option' : 'Alt';
+  // ED-11: with an animation's frames open, their keys (DESIGN's ticket).
+  const framesGroup: KeyGroup[] = frames
+    ? [{
+        title: 'Frames',
+        rows: [
+          { name: 'Previous frame', keys: ',' },
+          { name: 'Next frame', keys: '.' },
+          { name: 'Move frame left', keys: `${alt}+Left` },
+          { name: 'Move frame right', keys: `${alt}+Right` },
+          { name: 'Play or pause', keys: 'Enter, on the frames' },
+        ],
+      }]
+    : [];
   return [
     {
       title: 'Tools',
@@ -128,6 +142,7 @@ export function keyGroups(apple: boolean): KeyGroup[] {
         { name: KEYS_TITLE, keys: '?' },
       ],
     },
+    ...framesGroup,
     {
       title: 'History',
       rows: [

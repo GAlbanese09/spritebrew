@@ -194,6 +194,8 @@ function clamp(v: number, lo: number, hi: number): number {
 import { useSpriteStore } from '@/stores/spriteStore';
 import { extractPaletteFromImageData } from '@/lib/imagePalette';
 import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
+import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
+import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
 import { PALETTE_LINE_MS } from '@/lib/palettes';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
@@ -257,7 +259,7 @@ interface PixelEditorBodyProps {
    * Page mode only, mount-stable (the body remounts for a restore, so this is
    * read once on mount). Omitted on the normal image-load path.
    */
-  restore?: { envelope: SpriteProjectV1; bytes: Uint8ClampedArray };
+  restore?: { envelope: SpriteProjectV1; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
   /**
    * Stage 3 escape hatch for the corrupt-restore loop: when loadProject
    * fails on a recovered envelope, the only natural action (Go back) would
@@ -288,6 +290,15 @@ interface PixelEditorBodyProps {
    * (FrameGrid on /upload); omitted, the editor shows no onion controls.
    */
   onion?: OnionSources;
+  /**
+   * ED-11: an animation's frames, each with its id and duration. With them
+   * the editor opens every frame, shows the frame strip with `activeFrameId`
+   * active, takes onion skin from its own frames, and Save hands every frame
+   * back through onSaveFrames. frameDataUrl is then the active frame's.
+   */
+  frames?: EditorFrameSource[];
+  activeFrameId?: string;
+  onSaveFrames?: (frames: SavedEditorFrame[]) => void;
 }
 
 export default function PixelEditorBody({
@@ -304,7 +315,17 @@ export default function PixelEditorBody({
   onSaveClose,
   draftKey,
   onion,
+  frames: frameSources,
+  activeFrameId,
+  onSaveFrames,
 }: PixelEditorBodyProps) {
+  // ED-11: opened on an animation's frames (mount-stable, as the image is).
+  // ED-11: an animation's frames, or a draft of several restored (spec
+  // section 2, "Drafts").
+  const framesMode = (!!frameSources && frameSources.length > 0) || (restore?.frames?.length ?? 0) > 1;
+  const [playing, setPlaying] = useState(false);
+  const [playMode, setPlayMode] = useState<PlayMode>('loop');
+  const [framesUiOpen, setFramesUiOpen] = useState(false);
   const editorCanvasRef = useRef<HTMLCanvasElement>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   // Grid overlay: a div whose CSS background draws the grid, sized to the
@@ -613,7 +634,17 @@ export default function PixelEditorBody({
   // Onion skin (W2): off until the person turns it on; available only when
   // the caller passed neighbours. The decoded neighbours belong to the
   // `onion` sources they were decoded from, so a stale set is never drawn.
-  const onionAvailable = !!onion && onion.back.length + onion.ahead.length > 0;
+  // ED-11: with frames open, onion skin reads the editor's own neighbours.
+  const storeFrames = useEditorStore((s) => s.frames);
+  const storeActive = useEditorStore((s) => s.activeFrame);
+  // ED-12: the frames' timing in the side panel (placed by frame count below).
+  const frameGroup = (
+    <div role="group" aria-label="Frame" className="flex flex-col gap-2">
+      <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">Frame</div>
+      <FrameTimingFields />
+    </div>
+  );
+  const onionAvailable = framesMode ? storeFrames.length > 1 : !!onion && onion.back.length + onion.ahead.length > 0;
   const [onionOn, setOnionOn] = useState(false);
   // Neighbours are decoded only once the person first turns onion skin on,
   // so an editor that never uses it holds no extra images.
@@ -731,7 +762,7 @@ export default function PixelEditorBody({
     // loadProject re-validates the envelope and cross-checks the byte length,
     // so a corrupt restore fails closed into the loadError UI.
     if (restore) {
-      const ok = loadProject(restore.envelope, restore.bytes);
+      const ok = loadProject(restore.envelope, restore.bytes, restore.frames);
       if (!ok) {
         setLoadError('That recovery draft could not be restored.');
       } else {
@@ -746,6 +777,42 @@ export default function PixelEditorBody({
     if (!dimsWithinEditorLimits(frameWidth, frameHeight)) {
       setLoadError(editorDimsRejectionMessage(frameWidth, frameHeight, refusalPlace));
       return () => { reset(); };
+    }
+
+    // ED-11: an animation's frames. The session cap is checked before any
+    // frame is decoded; each frame is drawn at the declared size, as one
+    // image is below.
+    if (frameSources && frameSources.length > 0) {
+      if (!sessionFits(frameWidth, frameHeight, frameSources.length)) {
+        setLoadError(sessionRefusal(frameWidth, frameHeight, frameSources.length));
+        return () => { reset(); };
+      }
+      let stopped = false;
+      void Promise.all(frameSources.map((f) => loadImage(f.dataUrl))).then((imgs) => {
+        if (stopped) return;
+        const tmp = document.createElement('canvas');
+        tmp.width = frameWidth;
+        tmp.height = frameHeight;
+        const ctx = tmp.getContext('2d', { willReadFrequently: true })!;
+        ctx.imageSmoothingEnabled = false;
+        const list = imgs.map((img, i) => {
+          ctx.clearRect(0, 0, frameWidth, frameHeight);
+          ctx.drawImage(img, 0, 0, frameWidth, frameHeight);
+          return { id: frameSources[i].id, durationMs: frameSources[i].durationMs, pixels: new Uint8ClampedArray(ctx.getImageData(0, 0, frameWidth, frameHeight).data) };
+        });
+        const active = Math.max(0, frameSources.findIndex((f) => f.id === activeFrameId));
+        const at = list[active];
+        setPalette(extractPaletteFromImageData(new ImageData(new Uint8ClampedArray(at.pixels), frameWidth, frameHeight), 16));
+        if (!useEditorStore.getState().loadFrames(list, frameWidth, frameHeight, { active, source })) {
+          setLoadError(sessionRefusal(frameWidth, frameHeight, list.length));
+        }
+      }, () => {
+        if (!stopped) setLoadError('The editor could not read these frames.');
+      });
+      return () => {
+        stopped = true;
+        reset();
+      };
     }
 
     const img = new Image();
@@ -1083,7 +1150,13 @@ export default function PixelEditorBody({
   useEffect(() => {
     const oc = onionCanvasRef.current;
     if (!oc) return;
-    const frames = onionDecoded && onionDecoded.sources === onion ? onionDecoded.frames : null;
+    const own = (k: number) => {
+      const f = storeFrames[storeActive + k];
+      return f ? { pixels: f.pixels, width: editorWidth, height: editorHeight } : null;
+    };
+    const frames = framesMode
+      ? { back: [own(-1), own(-2), own(-3)], ahead: [own(1), own(2), own(3)] }
+      : onionDecoded && onionDecoded.sources === onion ? onionDecoded.frames : null;
     if (!onionShown || !frames || editorWidth <= 0 || editorHeight <= 0) {
       oc.getContext('2d')?.clearRect(0, 0, oc.width, oc.height);
       return;
@@ -1094,7 +1167,7 @@ export default function PixelEditorBody({
     }
     const layer = onionLayer(frames, editorWidth, editorHeight, { back: onionBack, ahead: onionAhead, opacity: onionOpacity });
     oc.getContext('2d')!.putImageData(new ImageData(layer, editorWidth, editorHeight), 0, 0);
-  }, [onion, onionDecoded, onionShown, onionBack, onionAhead, onionOpacity, editorWidth, editorHeight]);
+  }, [onion, onionDecoded, onionShown, onionBack, onionAhead, onionOpacity, editorWidth, editorHeight, framesMode, storeFrames, storeActive]);
 
   // Pixel subscription — fires outside React reconciliation, no re-render.
   // Subscribes to `pixels` (always changes reference on any pixel mutation),
@@ -2457,11 +2530,17 @@ export default function PixelEditorBody({
     // which can read 0 with edits on the canvas (selectHasPixelChanges).
     // Still close either way.
     if (selectHasPixelChanges(useEditorStore.getState())) {
-      const dataUrl = renderToDataUrl();
-      if (dataUrl) onSave(dataUrl);
+      if (framesMode && onSaveFrames) {
+        // ED-11: every frame, in its order, with its duration.
+        const st = useEditorStore.getState();
+        onSaveFrames(st.getFramesForSave().map((f) => ({ id: f.id, durationMs: f.durationMs, changed: f.changed, dataUrl: pixelsToPngDataUrl(f.pixels, st.width, st.height) })));
+      } else {
+        const dataUrl = renderToDataUrl();
+        if (dataUrl) onSave(dataUrl);
+      }
     }
     (onSaveClose ?? onDismiss)();
-  }, [renderToDataUrl, onSave, onSaveClose, onDismiss, draftKey]);
+  }, [renderToDataUrl, onSave, onSaveClose, onDismiss, draftKey, framesMode, onSaveFrames]);
 
   // Leaving the full-page editor with edits asks first (BUILD 2026-10-29):
   // its Back, any in-app link, and the browser's Back (an edge swipe on
@@ -2692,6 +2771,27 @@ export default function PixelEditorBody({
   useHotkeys(']', (e) => { if (isBrushKey(e)) cycleBrushSize(+1); }, { useKey: true, scopes: [EDITOR_HOTKEY_SCOPE] });
   useHotkeys('-', (e) => { if (isBrushKey(e)) cycleBrushSize(-1); }, { useKey: true, scopes: [EDITOR_HOTKEY_SCOPE] });
   useHotkeys(['=', '+'], (e) => { if (isBrushKey(e)) cycleBrushSize(+1); }, { useKey: true, splitKey: '_', scopes: [EDITOR_HOTKEY_SCOPE] });
+  // ED-11: comma and period step through the frames, as in Aseprite; Alt with
+  // Left or Right moves the active frame. A step stops playback.
+  const stepFrame = useCallback((by: number) => {
+    const st = useEditorStore.getState();
+    const next = st.activeFrame + by;
+    if (next < 0 || next >= st.frames.length) return;
+    setPlaying(false);
+    st.selectFrame(next, 'only');
+  }, []);
+  const moveActiveFrame = useCallback((by: number) => {
+    const st = useEditorStore.getState();
+    const to = st.activeFrame + by;
+    if (to < 0 || to >= st.frames.length) return;
+    setPlaying(false);
+    st.moveFrame(st.activeFrame, to);
+  }, []);
+  // The comma is react-hotkeys-hook's list delimiter, so this binding names another.
+  useHotkeys(',', (e) => { if (framesMode && isBrushKey(e)) stepFrame(-1); }, { useKey: true, delimiter: '|', scopes: [EDITOR_HOTKEY_SCOPE] });
+  useHotkeys('.', (e) => { if (framesMode && isBrushKey(e)) stepFrame(+1); }, { useKey: true, scopes: [EDITOR_HOTKEY_SCOPE] });
+  useHotkeys('alt+left', (e) => { if (framesMode) { e.preventDefault(); moveActiveFrame(-1); } }, { scopes: [EDITOR_HOTKEY_SCOPE] });
+  useHotkeys('alt+right', (e) => { if (framesMode) { e.preventDefault(); moveActiveFrame(+1); } }, { scopes: [EDITOR_HOTKEY_SCOPE] });
   useHotkeys('mod+z', (e) => { e.preventDefault(); undo(); }, { scopes: [EDITOR_HOTKEY_SCOPE] });
   useHotkeys('mod+shift+z', (e) => { e.preventDefault(); redo(); }, { scopes: [EDITOR_HOTKEY_SCOPE] });
   // Onion skin: O (Aseprite uses F3, which is the browser's Find Next).
@@ -2709,9 +2809,9 @@ export default function PixelEditorBody({
   // at the editor (or at nothing), never while the zoom menu, the Colors
   // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
   useLayoutEffect(() => {
-    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen;
+    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen;
     leaveAskOpenRef.current = leaveAsk !== null;
-  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, leaveAsk]);
+  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, leaveAsk]);
   // A sheet that opens takes the one-line hint away, so it never sits
   // behind one (DESIGN 2026-11-30-049).
   useEffect(() => {
@@ -3180,10 +3280,12 @@ export default function PixelEditorBody({
                 Send to Animator
               </Button>
             )}
-            <Button variant="primary" size="sm" onClick={doSaveAsDownload}>
+            {/* With several frames it names the frame it downloads (DESIGN
+                2026-12-01-044, item 4). */}
+            <Button variant="primary" size="sm" onClick={doSaveAsDownload} aria-label={storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : undefined}>
               <Save size={14} />
               <span className="md:hidden">PNG</span>
-              <span className="hidden md:inline">Save (download PNG)</span>
+              <span className="hidden md:inline">{storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : 'Save (download PNG)'}</span>
             </Button>
           </div>
         )}
@@ -3628,6 +3730,20 @@ export default function PixelEditorBody({
           })()}
         </div>
 
+        {/* ED-11: the frame strip, above the zoom pill (and so above the
+            bottom bar on a phone), once the frames are open. Outside the
+            pointer-capturing container below, as the zoom pill is, so its
+            presses reach it. */}
+        {framesMode && editorWidth > 0 && (
+          <EditorFrameStrip
+            playing={playing}
+            onPlayingChange={setPlaying}
+            mode={playMode}
+            onModeChange={setPlayMode}
+            onSheetChange={setFramesUiOpen}
+          />
+        )}
+
         <div
           ref={containerRef}
           onPointerDown={handlePointerDown}
@@ -3808,14 +3924,14 @@ export default function PixelEditorBody({
               at the bottom, with the status line, so the bars above never
               change height mid-drag. */}
           {cutOff > 0 && (
-            <p role="status" className="absolute bottom-24 left-1/2 -translate-x-1/2 z-10 px-2 py-1 rounded-lg bg-bg-primary/90 backdrop-blur-sm border border-border-subtle text-xs font-mono text-text-primary pointer-events-none whitespace-nowrap">
+            <p role="status" className={`absolute ${framesMode ? 'bottom-[12.5rem]' : 'bottom-24'} left-1/2 -translate-x-1/2 z-10 px-2 py-1 rounded-lg bg-bg-primary/90 backdrop-blur-sm border border-border-subtle text-xs font-mono text-text-primary pointer-events-none whitespace-nowrap`}>
               {CROP_WARNING}
             </p>
           )}
-          {/* Brush-size toast */}
+          {/* Brush-size toast: above the frame strip when there is one. */}
           {brushToast && (
             <div
-              className="absolute bottom-16 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded bg-black/80 text-amber-300 text-xs font-mono pointer-events-none"
+              className={`absolute ${framesMode ? 'bottom-[10.5rem]' : 'bottom-16'} left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded bg-black/80 text-amber-300 text-xs font-mono pointer-events-none`}
               role="status"
               aria-live="polite"
             >
@@ -3908,6 +4024,10 @@ export default function PixelEditorBody({
           />
         </div>
 
+        {/* ED-12: with more than one frame, the frames' timing comes straight
+            after Color (DESIGN 2026-12-01-044): timing is the timeline's job. */}
+        {framesMode && storeFrames.length > 1 && frameGroup}
+
         {/* Image: what changes the whole picture (A5: moved here from the
             tool column). Onion skin's settings sit here under its name when
             it is on. */}
@@ -3994,10 +4114,14 @@ export default function PixelEditorBody({
           </div>
         )}
 
+        {/* ED-12: the frames' timing (the 1x preview moves to the strip); with
+            one frame it stays down here. */}
+        {framesMode && storeFrames.length <= 1 && frameGroup}
+
         {/* 1× preview — sidepanel placement (Phase 1.5: was below the canvas
             grid, now lives alongside the palette so it's visible without
             scrolling past the canvas). */}
-        <div className="flex flex-col gap-2">
+        <div className={framesMode ? 'hidden' : 'flex flex-col gap-2'}>
           <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
             1× preview
           </div>
@@ -4195,7 +4319,7 @@ export default function PixelEditorBody({
     >
       <div className="flex flex-col gap-2">{toolOptions('sheet')}</div>
     </EditorSheet>
-    {keysOpen && <EditorKeysDialog onClose={closeKeys} returnFocusTo={keysReturnRef} />}
+    {keysOpen && <EditorKeysDialog onClose={closeKeys} returnFocusTo={keysReturnRef} frames={framesMode} />}
     <div ref={setPaletteDialogHost} />
     {layout === 'page' && (
       <EditorLeaveDialog open={leaveAsk !== null} saveState={leaveSaveState} onStay={stayInEditor} onLeave={leaveEditor} onDownload={doSaveAsDownload} />

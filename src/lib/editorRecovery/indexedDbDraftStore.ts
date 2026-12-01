@@ -35,6 +35,17 @@
  *   6. Cleanup. After every successful save, fire-and-forget cleanup GCs
  *      payloads no longer referenced by any manifest's current OR previous
  *      key — the only producers of orphans.
+ *
+ *   7. Frames (ED-11, spec section 2 "Drafts"). A draft of several frames
+ *      keeps one record per frame in `payloads` (frameRecords), the first
+ *      also as the payload above, and the save before's records as the
+ *      fallback (previousFrameRecords). A frame the editor hands over as the
+ *      same buffer as last time keeps its record, while the draft still
+ *      holds it (checked inside the write's own transaction), so a stroke on
+ *      one frame writes one record. Every rule above holds per record: all
+ *      records and the manifest are written in one transaction, each is
+ *      checked against its SHA-256 and size on load, and the cleanup, a
+ *      Discard and pruning count every record a manifest holds.
  */
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
@@ -43,6 +54,7 @@ import {
   RecoveryCorruptError,
   RecoveryQuotaError,
   type EditorDraftStore,
+  type FrameRecord,
   type LoadedDraft,
   type RecoveryCandidate,
   type RecoveryManifestV1,
@@ -103,6 +115,37 @@ function newPayloadKey(draftId: string): string {
   return `draftId::${draftId}::${Date.now()}::${crypto.randomUUID()}`;
 }
 
+/** Every payload key a manifest holds: its payload and the previous one,
+ *  and both saves' frame records. */
+export function manifestPayloadKeys(m: RecoveryManifestV1 | undefined): string[] {
+  if (!m) return [];
+  const keys = [m.payloadKey, m.previousPayloadKey];
+  for (const r of m.frameRecords ?? []) keys.push(r.key);
+  for (const r of m.previousFrameRecords ?? []) keys.push(r.key);
+  return keys.filter((k): k is string => typeof k === 'string' && k.length > 0);
+}
+
+/** The records a save of several frames falls back to: the save before's
+ *  frame records, or its one payload as frame 0's (a draft that had one
+ *  frame then). */
+function fallbackRecords(m: RecoveryManifestV1 | undefined): FrameRecord[] | undefined {
+  if (!m) return undefined;
+  if (m.frameRecords) return m.frameRecords;
+  const id = m.project.frames[0]?.id;
+  return id ? [{ frameId: id, key: m.payloadKey, sha256: m.payloadSha256, compression: m.compression, bytes: m.payloadBytes }] : undefined;
+}
+
+/** Records by frame id. */
+function byFrame(records: readonly FrameRecord[] | undefined): Map<string, FrameRecord> {
+  return new Map((records ?? []).map((r) => [r.frameId, r] as const));
+}
+
+/** A reused record the draft no longer holds: the save starts again with
+ *  every frame packed. */
+class StaleRecordError extends Error {
+  constructor() { super('A reused frame record is no longer stored.'); this.name = 'StaleRecordError'; }
+}
+
 export class IndexedDbDraftStore implements EditorDraftStore {
   /** One-shot DB connection, lazily opened and reused. Held as a promise so
    *  concurrent first-callers share a single open() instead of racing. The
@@ -120,6 +163,10 @@ export class IndexedDbDraftStore implements EditorDraftStore {
    *  runCleanup(); this field is purely a perf knob. */
   private cleanupInFlight: Promise<void> | null = null;
 
+  /** The record last written for a frame buffer the editor handed over
+   *  (buffers handed over never change; SaveDraftInput.frames). */
+  private frameRecordOf = new WeakMap<Uint8ClampedArray, Omit<FrameRecord, 'frameId'>>();
+
   private getDb(): Promise<IDBPDatabase<RecoveryDbV1>> {
     if (!this.dbPromise) {
       const p = openDB<RecoveryDbV1>(DB_NAME, DB_VERSION, {
@@ -133,6 +180,14 @@ export class IndexedDbDraftStore implements EditorDraftStore {
   }
 
   async saveDraft(input: SaveDraftInput): Promise<RecoveryCandidate> {
+    if (input.frames && input.frames.length > 1) {
+      try {
+        return await this.saveFrames(input, input.frames, true);
+      } catch (err) {
+        if (!(err instanceof StaleRecordError)) throw err;
+        return this.saveFrames(input, input.frames, false);
+      }
+    }
     const db = await this.getDb();
     const draftId = input.projectKey;
 
@@ -219,6 +274,109 @@ export class IndexedDbDraftStore implements EditorDraftStore {
     return { manifest };
   }
 
+  /** A save of several frames (see 7 above). `reuse`: keep the record of a
+   *  frame handed over as the same buffer as last time, while the draft
+   *  holds it. */
+  private async saveFrames(
+    input: SaveDraftInput,
+    frames: readonly { id: string; bytes: Uint8ClampedArray }[],
+    reuse: boolean,
+  ): Promise<RecoveryCandidate> {
+    const db = await this.getDb();
+    const draftId = input.projectKey;
+    const before = reuse ? await db.get(MANIFEST_STORE, draftId) : undefined;
+    const held = new Set(manifestPayloadKeys(before));
+    const curBefore = byFrame(fallbackRecords(before));
+    const prevBefore = byFrame(before?.previousFrameRecords);
+
+    // Pack OUTSIDE the tx, one frame at a time (as saveDraft packs its one).
+    // A frame kept as it is needs a second copy for the fallback: the save
+    // before's other record of it, or, the first time, a fresh copy of the
+    // same pixels (AUDIT r1 L1: one copy made one damaged record fatal).
+    const plan: (FrameRecord & { blob: Blob | null; other: FrameRecord | null })[] = [];
+    for (const f of frames) {
+      const known = reuse ? this.frameRecordOf.get(f.bytes) : undefined;
+      if (known && held.has(known.key)) {
+        const other = [curBefore.get(f.id), prevBefore.get(f.id)].find((r) => r && r.key !== known.key && held.has(r.key));
+        if (other) {
+          plan.push({ frameId: f.id, ...known, blob: null, other });
+          continue;
+        }
+      }
+      const u8 = new Uint8Array(f.bytes.buffer, f.bytes.byteOffset, f.bytes.byteLength);
+      const { blob, compression } = await gzipBytes(u8);
+      const sha256 = await sha256Hex(blob);
+      plan.push({ frameId: f.id, key: newPayloadKey(draftId), sha256, compression, bytes: blob.size, blob, other: null });
+    }
+    const records: FrameRecord[] = plan.map(({ frameId, key, sha256, compression, bytes }) => ({ frameId, key, sha256, compression, bytes }));
+    const first = records[0];
+    const now = Date.now();
+    const appVersion = process.env.NEXT_PUBLIC_APP_VERSION ?? 'dev';
+    const summary = summarizeProject(input.project);
+
+    const write = async (): Promise<RecoveryManifestV1> => {
+      const tx = db.transaction([MANIFEST_STORE, PAYLOAD_STORE], 'readwrite');
+      const existing = await tx.objectStore(MANIFEST_STORE).get(draftId);
+      // A kept record, and its second copy, must still be the draft's, read
+      // in this same tx, so the manifest never names a record that is gone.
+      const holds = new Set(manifestPayloadKeys(existing));
+      if (plan.some((r) => !r.blob && (!holds.has(r.key) || !r.other || !holds.has(r.other.key)))) {
+        await tx.done;
+        throw new StaleRecordError();
+      }
+      // The fallback: a kept frame's other copy; a written frame's record
+      // from the save before.
+      const curNow = byFrame(fallbackRecords(existing));
+      const previous = plan
+        .map((r) => (r.blob ? curNow.get(r.frameId) : r.other))
+        .filter((r): r is FrameRecord => !!r);
+      const manifest: RecoveryManifestV1 = {
+        manifestSchema: 'spritebrew.recovery.manifest',
+        manifestVersion: 1,
+        draftId,
+        projectKey: input.projectKey,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        appVersion,
+        project: input.project,
+        payloadKey: first.key,
+        payloadBytes: first.bytes,
+        payloadSha256: first.sha256,
+        compression: first.compression,
+        previousPayloadKey: existing?.payloadKey,
+        previousPayloadSha256: existing?.payloadSha256,
+        previousCompression: existing?.compression,
+        summary,
+        owner: input.owner !== undefined ? input.owner : existing?.owner,
+        surface: input.surface ?? existing?.surface,
+        frameRecords: records,
+        previousFrameRecords: previous,
+      };
+      // Records FIRST, manifest LAST, in one tx (1 above).
+      for (const r of plan) if (r.blob) await tx.objectStore(PAYLOAD_STORE).put(r.blob, r.key);
+      await tx.objectStore(MANIFEST_STORE).put(manifest);
+      await tx.done;
+      return manifest;
+    };
+
+    let manifest: RecoveryManifestV1;
+    try {
+      manifest = await write();
+    } catch (err) {
+      if (!isQuotaError(err)) throw err;
+      await this.cleanup();
+      try {
+        manifest = await write();
+      } catch (err2) {
+        if (isQuotaError(err2)) throw new RecoveryQuotaError();
+        throw err2;
+      }
+    }
+    plan.forEach((r, i) => this.frameRecordOf.set(frames[i].bytes, { key: r.key, sha256: r.sha256, compression: r.compression, bytes: r.bytes }));
+    void this.cleanup().catch(() => { /* swallow */ });
+    return { manifest };
+  }
+
   async loadDraft(draftId: string): Promise<LoadedDraft> {
     const db = await this.getDb();
     const manifest = await db.get(MANIFEST_STORE, draftId);
@@ -240,6 +398,31 @@ export class IndexedDbDraftStore implements EditorDraftStore {
       if (sha !== expectedSha) return null;
       return gunzipToBytes(blob, compression);
     };
+
+    // A draft of several frames: every frame from its own record, or that
+    // frame's record from the save before; one that fails both fails loud.
+    if (manifest.frameRecords) {
+      const project = manifest.project;
+      const size = project.canvas.width * project.canvas.height * 4;
+      const records = manifest.frameRecords;
+      if (records.length !== project.frames.length || records.some((r, i) => r.frameId !== project.frames[i].id)) {
+        throw new RecoveryCorruptError(`Draft "${draftId}" lists frames its project does not.`);
+      }
+      const before = new Map((manifest.previousFrameRecords ?? []).map((r) => [r.frameId, r] as const));
+      const frames: Uint8ClampedArray[] = [];
+      for (const r of records) {
+        let px = await tryPayload(r.key, r.sha256, r.compression);
+        if (!px || px.length !== size) {
+          const old = before.get(r.frameId);
+          px = old ? await tryPayload(old.key, old.sha256, old.compression) : null;
+        }
+        if (!px || px.length !== size) {
+          throw new RecoveryCorruptError(`Draft "${draftId}" frame "${r.frameId}" failed its integrity check.`);
+        }
+        frames.push(px);
+      }
+      return { project, bytes: frames[0], frames };
+    }
 
     // Current payload first.
     const current = await tryPayload(
@@ -302,11 +485,8 @@ export class IndexedDbDraftStore implements EditorDraftStore {
     // Read the manifest within the tx so the payload deletes line up with
     // the same generation we're removing.
     const manifest = await tx.objectStore(MANIFEST_STORE).get(draftId);
-    if (manifest) {
-      await tx.objectStore(PAYLOAD_STORE).delete(manifest.payloadKey);
-      if (manifest.previousPayloadKey) {
-        await tx.objectStore(PAYLOAD_STORE).delete(manifest.previousPayloadKey);
-      }
+    for (const key of manifestPayloadKeys(manifest)) {
+      await tx.objectStore(PAYLOAD_STORE).delete(key);
     }
     await tx.objectStore(MANIFEST_STORE).delete(draftId);
     await tx.done;
@@ -326,8 +506,7 @@ export class IndexedDbDraftStore implements EditorDraftStore {
     const manifests = await tx.objectStore(MANIFEST_STORE).getAll();
     // Which ones go is the pure, tested rule in drafts.ts.
     for (const m of draftsToPrune(manifests, keep, protectDraftId)) {
-      await tx.objectStore(PAYLOAD_STORE).delete(m.payloadKey);
-      if (m.previousPayloadKey) await tx.objectStore(PAYLOAD_STORE).delete(m.previousPayloadKey);
+      for (const key of manifestPayloadKeys(m)) await tx.objectStore(PAYLOAD_STORE).delete(key);
       await tx.objectStore(MANIFEST_STORE).delete(m.draftId);
     }
     await tx.done;
@@ -360,8 +539,7 @@ export class IndexedDbDraftStore implements EditorDraftStore {
     const manifests = await tx.objectStore(MANIFEST_STORE).getAll();
     const referenced = new Set<string>();
     for (const m of manifests) {
-      referenced.add(m.payloadKey);
-      if (m.previousPayloadKey) referenced.add(m.previousPayloadKey);
+      for (const key of manifestPayloadKeys(m)) referenced.add(key);
     }
     const payloads = tx.objectStore(PAYLOAD_STORE);
     const keys = await payloads.getAllKeys();

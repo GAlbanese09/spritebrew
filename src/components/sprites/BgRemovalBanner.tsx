@@ -26,9 +26,10 @@ interface BgRemovalBannerProps {
   imageUrl: string;
   imageWidth: number;
   imageHeight: number;
-  /** Called with the background-removed data URL on Apply, and the color
-   *  it took. */
-  onRemoved: (cleanedDataUrl: string, color: { r: number; g: number; b: number }) => void;
+  /** Called with the background-removed data URL on Apply, the color it
+   *  took and the tolerance used, so a page can apply the same removal to
+   *  images the sheet does not hold (ED-11's frames of their own). */
+  onRemoved: (cleanedDataUrl: string, color: { r: number; g: number; b: number }, tolerance: number) => void;
   /** Called when the user dismisses (clicks Keep). */
   onDismiss: () => void;
 }
@@ -103,9 +104,9 @@ export default function BgRemovalBanner({
 
   const handleApply = useCallback(() => {
     if (previewUrl && bgColor) {
-      onRemoved(previewUrl, bgColor);
+      onRemoved(previewUrl, bgColor, tolerance);
     }
-  }, [previewUrl, bgColor, onRemoved]);
+  }, [previewUrl, bgColor, tolerance, onRemoved]);
 
   // Don't render anything if no background detected or still detecting
   if (state === 'none' || state === 'detecting') return null;

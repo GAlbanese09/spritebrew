@@ -22,7 +22,7 @@ await build({
   bundle: true, platform: 'node', format: 'esm', outdir: OUT, logLevel: 'error',
   tsconfig: path.join(ROOT, 'tsconfig.json'), outExtension: { '.js': '.mjs' },
 });
-const { gifDelaysCs, scaledSize, encodeGif } = await import(
+const { gifDelaysCs, gifDelaysFromMs, scaledSize, encodeGif } = await import(
   pathToFileURL(path.join(OUT, 'gifExport.mjs')).href
 );
 
@@ -264,6 +264,20 @@ check('128 px frames at 4x -> 512x512, 5 frames in the given order',
   && eq(gifWalk.frames[2].pixels, gifWalk.frames[4].pixels)
   && !eq(gifWalk.frames[1].pixels, gifWalk.frames[2].pixels));
 check('Walk delays 13, 12, 13, 12, 13', eq(gifWalk.frames.map((f) => f.gce.delay), [13, 12, 13, 12, 13]));
+
+// ── ED-12: each frame's own duration (DESIGN's ticket, timeline.md section 4) ──
+
+check('own timing: 100, 300, 100 ms -> 10, 30, 10 cs, exactly', typeof gifDelaysFromMs === 'function' && eq(gifDelaysFromMs([100, 300, 100]), [10, 30, 10]));
+check('own timing: 83 ms each (12 fps) tracks the running total: 8, 9, 8', typeof gifDelaysFromMs === 'function' && eq(gifDelaysFromMs([83, 83, 83]), [8, 9, 8]));
+check('own timing: never below 2 cs', typeof gifDelaysFromMs === 'function' && eq(gifDelaysFromMs([10, 20]), [2, 2]));
+const gifOwn = readGif(new Uint8Array(
+  await encodeGif([fA, fB, fA], { scale: 1, fps: 8, durationsMs: [100, 300, 100] }).arrayBuffer()
+));
+check('own timing: a decoded GIF shows 10, 30, 10 cs', eq(gifOwn.frames.map((f) => f.gce.delay), [10, 30, 10]));
+const gifShort = readGif(new Uint8Array(
+  await encodeGif([fA, fB, fA], { scale: 1, fps: 8, durationsMs: [100] }).arrayBuffer()
+));
+check('own timing: a list that does not match the frames is ignored (the fps\'s delays)', eq(gifShort.frames.map((f) => f.gce.delay), [13, 12, 13]));
 
 console.log(failed === 0 ? 'all pass' : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

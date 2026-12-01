@@ -412,20 +412,23 @@ export async function encodeAseprite(doc: AseDocument, compress: ZlibCompress = 
 }
 
 /** One animation as the export knows it: its frames in order (each W x H
- *  RGBA), its fps and loop flag, its tag name and colour. */
+ *  RGBA), its fps and loop flag, its tag name and colour, and, when its
+ *  frames have their own timing (ED-12), each frame's duration in ms. */
 export interface AseAnimationInput {
   name: string;
   fps: number;
   loop: boolean;
   color?: readonly [number, number, number];
   frames: (Uint8ClampedArray | Uint8Array)[];
+  durations?: readonly number[];
 }
 
 /**
  * The document for a sheet's animations: frames in animation order, each
- * with the duration playback uses (frameDurationFromFps), and one tag per
- * animation that has frames (forward; plays once when the animation does
- * not loop). An animation with no frames gets no tag and shifts nothing.
+ * with the duration playback uses (its own when the animation lists one,
+ * else frameDurationFromFps), and one tag per animation that has frames
+ * (forward; plays once when the animation does not loop). An animation with
+ * no frames gets no tag and shifts nothing.
  */
 export function asepriteDocumentFrom(animations: readonly AseAnimationInput[], W: number, H: number, layerName = 'Layer 1'): AseDocument {
   const frames: AseFrame[] = [];
@@ -433,8 +436,8 @@ export function asepriteDocumentFrom(animations: readonly AseAnimationInput[], W
   for (const a of animations) {
     if (a.frames.length === 0) continue;
     const from = frames.length;
-    const durationMs = frameDurationFromFps(a.fps);
-    for (const pixels of a.frames) frames.push({ pixels, durationMs });
+    const byFps = frameDurationFromFps(a.fps);
+    a.frames.forEach((pixels, i) => frames.push({ pixels, durationMs: a.durations?.[i] ?? byFps }));
     tags.push({ name: a.name, from, to: frames.length - 1, direction: 'forward', repeat: a.loop ? 0 : 1, color: a.color });
   }
   return { width: W, height: H, frames, tags, layerName };

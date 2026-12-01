@@ -4,6 +4,7 @@ import type { SlicerHints } from '@/lib/generationHistory';
 import type { SheetSessionState } from '@/lib/sheetSession';
 import { EMPTY_CARD, handOff, newResult, saveEdit, showVersion, type CardImage, type CardVersion } from '@/lib/cardImage';
 import type { AcceptedCharacter } from '@/lib/animateCharacter';
+import { durationFromFps } from '@/lib/editorFrames';
 
 /**
  * Rescue metadata for the current generation. Set by AnimateForm's poll-
@@ -446,16 +447,20 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       return {
         animations: state.animations.map((a) => {
           if (a.id !== animationId) return a;
-          return { ...a, frames: [...a.frames, ...framesToAssign] };
+          // ED-12: a frame joins at its group's frame rate.
+          const ms = durationFromFps(a.fps);
+          return { ...a, frames: [...a.frames, ...framesToAssign.map((f) => ({ ...f, duration: ms }))] };
         }),
         selectedFrames: [],
       };
     }),
 
+  // ED-12: a group's fps sets every frame's duration (the page asks first
+  // when its frames have their own timing).
   updateAnimationFps: (animationId, fps) =>
     set((state) => ({
       animations: state.animations.map((a) =>
-        a.id === animationId ? { ...a, fps } : a
+        a.id === animationId ? { ...a, fps, frames: a.frames.map((f) => ({ ...f, duration: durationFromFps(fps) })) } : a
       ),
     })),
 

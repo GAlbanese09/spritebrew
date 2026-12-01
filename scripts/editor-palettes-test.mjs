@@ -230,16 +230,16 @@ attempt('ED-09 e6: a long press opens the remove menu and its ending click picks
   /document\.addEventListener\('click', swallow, \{ capture: true, once: true \}\);/.test(comp)
   && /focus\(\{ preventScroll: true \}\)/.test(comp) && /if \(!saved \|\| e\.pointerType === 'mouse'\) return;/.test(comp));
 attempt('ED-09 e7: the menu, a dialog or the remove menu holds the editor\'s keys', () =>
-  /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen \|\| paletteUiOpen;/.test(body)
+  /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen \|\| paletteUiOpen( \|\| framesUiOpen)?;/.test(body)
   && /onOpenChange\(menuOpen \|\| dialog !== null \|\| removeAt !== null\);/.test(comp));
 
 // AUDIT ED-09 r1: M1 two tabs, M2 the phone's Import dialog, L1 a refused
 // save, L2 a big file, and the round's four passing mutants.
 attempt('ED-09 e8: each change is made to the list as the browser holds it now, and another tab\'s change shows here (M1)', () =>
-  /const now = readPalettes\(s, palettesRef\.current\);\s*const next = edit\(now\);/.test(comp)
+  /const now = (?:keptRef\.current \? )?readPalettes\(s, palettesRef\.current\)(?: : palettesRef\.current)?;\s*const next = edit\(now\);/.test(comp)
   && /const ok = writePalettes\(s, next\);/.test(comp)
   && /window\.addEventListener\('storage', onStorage\);/.test(comp)
-  && /const now = readRecent\(s, recentRef\.current\);/.test(comp));
+  && /const now = (?:recentKeptRef\.current \? )?readRecent\(s, recentRef\.current\)/.test(comp));
 attempt('ED-09 e9: the dialogs open outside the Colors sheet, beside the keys list (M2)', () =>
   /\{dialog && \(dialogHost \? createPortal\(dialogs, dialogHost\) : dialogs\)\}/.test(comp)
   && /\{keysOpen && <EditorKeysDialog[^\n]*\n\s*<div ref=\{setPaletteDialogHost\} \/>/.test(body)
@@ -267,6 +267,13 @@ attempt('ED-09 e14: on a phone the Colors sheet shows the palette\'s line itself
   && /\{!onStatus && \(\s*<p role="status" aria-live="polite" className="[^"]*\bempty:sr-only\b[^"]*">\{line\}<\/p>\s*\)\}/.test(comp)
   && comp.indexOf('{!onStatus && (') > comp.indexOf('{book.kept ? SAVED_NOTE : NOT_SAVING_NOTE}')
   && comp.indexOf('{!onStatus && (') < comp.indexOf('{colors.length === 0 && !saved ?'));
+attempt('ED-09 e15: while this browser refuses to write, changes are made to the list held here, so a palette it did not keep is not lost at the next change; recent colors the same (REV 2026-12-01-018, REV-L1)', () =>
+  /const keptRef = useRef\(true\);/.test(comp)
+  && /const now = keptRef\.current \? readPalettes\(s, palettesRef\.current\) : palettesRef\.current;/.test(comp)
+  && /const ok = writePalettes\(s, next\);[\s\S]{0,120}keptRef\.current = ok;/.test(comp)
+  && /const recentKeptRef = useRef\(true\);/.test(comp)
+  && /const now = recentKeptRef\.current \? readRecent\(s, recentRef\.current\) : recentRef\.current;/.test(comp)
+  && /if \(next !== now\) recentKeptRef\.current = writeRecent\(s, next\);/.test(comp));
 
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

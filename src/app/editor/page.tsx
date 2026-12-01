@@ -57,7 +57,7 @@ import { discardEditorDraft, editorWritesSettled, isEditorSessionOpen, visibleDr
 // saving into the draft it came from.
 type EditorPending =
   | { kind: 'image'; draftKey: string; dataUrl: string; width: number; height: number; source?: SpriteProjectSource }
-  | { kind: 'restore'; draftKey: string; envelope: SpriteProjectV1; bytes: Uint8ClampedArray };
+  | { kind: 'restore'; draftKey: string; envelope: SpriteProjectV1; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
 
 const NO_DRAFTS: RecoveryManifestV1[] = [];
 
@@ -253,7 +253,7 @@ export default function EditorPage() {
       if (!found) { unlist(draftId); return; }
       const draft = await getDraftStore().loadDraft(draftId);
       if (!stillWanted()) return;
-      show({ kind: 'restore', draftKey: draftId, envelope: draft.project, bytes: draft.bytes });
+      show({ kind: 'restore', draftKey: draftId, envelope: draft.project, bytes: draft.bytes, frames: draft.frames });
     } catch {
       // Draft corrupt or gone: drop it from the list; the editor starts fresh.
       if (stillWanted()) unlist(draftId);
@@ -385,7 +385,7 @@ export default function EditorPage() {
             layout="page"
             refusalPlace="page"
             source={pending.envelope.source}
-            restore={{ envelope: pending.envelope, bytes: pending.bytes }}
+            restore={{ envelope: pending.envelope, bytes: pending.bytes, frames: pending.frames }}
             draftKey={pending.draftKey}
             onDiscardDraft={async () => {
               await handleDiscardDraft(pending.draftKey);

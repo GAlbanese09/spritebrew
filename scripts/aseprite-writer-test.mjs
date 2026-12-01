@@ -315,5 +315,21 @@ check('pixels: every frame reads back byte for byte (alpha 128 kept)', inputs.ev
   check('durations: NaN is written as 1 ms, never 0', nan.frames[0].duration === 1 && nan.header.speed === 1, { d: nan.frames[0].duration, s: nan.header.speed });
 }
 
+// 9. ED-12 (DESIGN's ticket design/tickets/timeline.md section 4): an
+//    animation whose frames have their own timing writes each frame's
+//    duration; one without keeps 1000 / fps, as section 7 pins.
+{
+  const px = () => new Uint8ClampedArray(4 * 4 * 4);
+  const d = asepriteDocumentFrom([
+    { name: 'WALK', fps: 8, loop: true, frames: [px(), px(), px()], durations: [100, 300, 100] },
+    { name: 'IDLE', fps: 6, loop: true, frames: [px(), px()] },
+  ], 4, 4);
+  check('own timing: each frame its stored duration, the next animation still 1000 / fps', d.frames.map((f) => f.durationMs).join() === '100,300,100,167,167', d.frames.map((f) => f.durationMs));
+  const a = readAse(await encodeAseprite(d));
+  check('own timing: the file reads back 100, 300, 100, 167, 167', a.frames.map((f) => f.duration).join() === '100,300,100,167,167', a.frames.map((f) => f.duration));
+  const short = asepriteDocumentFrom([{ name: 'W', fps: 10, loop: true, frames: [px(), px()], durations: [300] }], 4, 4);
+  check('own timing: a list shorter than the frames falls back to 1000 / fps for the rest', short.frames.map((f) => f.durationMs).join() === '300,100');
+}
+
 console.log(failed ? `${failed} failed` : 'all pass');
 process.exit(failed ? 1 : 0);

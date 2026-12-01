@@ -39,6 +39,22 @@ export function gifDelaysCs(fps: number, count: number): number[] {
   return delays;
 }
 
+/**
+ * Per-frame delays in centiseconds for frames with their own durations in
+ * ms (ED-12): the same running total, so 100, 300 and 100 ms give exactly
+ * 10, 30 and 10 cs, and 83 ms each gives 8, 9, 8. Never below 2 cs.
+ */
+export function gifDelaysFromMs(durationsMs: readonly number[]): number[] {
+  const delays: number[] = [];
+  let total = 0;
+  for (const ms of durationsMs) {
+    const next = total + (Number.isFinite(ms) && ms > 0 ? ms : 0) / 10;
+    delays.push(Math.max(MIN_DELAY_CS, Math.round(next) - Math.round(total)));
+    total = next;
+  }
+  return delays;
+}
+
 export function isGifScale(scale: number): scale is GifScale {
   return (GIF_SCALES as readonly number[]).includes(scale);
 }
@@ -154,9 +170,11 @@ function scaleIndex(src: Uint8Array, w: number, h: number, s: number): Uint8Arra
 
 /**
  * Encodes frames as a GIF that loops forever. Every frame must be the same
- * size. Throws on bad input; callers show their own error.
+ * size. Each frame shows for 1 / fps, or for its own duration when
+ * `durationsMs` lists one per frame. Throws on bad input; callers show their
+ * own error.
  */
-export function encodeGif(frames: readonly GifFrameSource[], opts: { scale: number; fps: number }): Blob {
+export function encodeGif(frames: readonly GifFrameSource[], opts: { scale: number; fps: number; durationsMs?: readonly number[] }): Blob {
   if (frames.length === 0) throw new Error('No frames to encode');
   const { scale } = opts;
   if (!isGifScale(scale)) throw new RangeError(`GIF scale must be 1, 2, 4 or 8, got ${scale}`);
@@ -183,7 +201,9 @@ export function encodeGif(frames: readonly GifFrameSource[], opts: { scale: numb
   const { colors, exact } = sharedPalette(rgba);
   const palette: GifPalette = [[0, 0, 0], ...colors];
   const indexed = rgba.map((f) => indexFrame(f, colors, exact));
-  const delays = gifDelaysCs(opts.fps, frames.length);
+  const delays = opts.durationsMs && opts.durationsMs.length === frames.length
+    ? gifDelaysFromMs(opts.durationsMs)
+    : gifDelaysCs(opts.fps, frames.length);
 
   const gif = GIFEncoder();
   slots.forEach((slot, i) => {

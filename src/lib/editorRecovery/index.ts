@@ -43,6 +43,7 @@ export {
 // ── Public types ────────────────────────────────────────────────────────────
 export type {
   EditorDraftStore,
+  FrameRecord,
   LoadedDraft,
   RecoveryCandidate,
   RecoveryManifestV1,

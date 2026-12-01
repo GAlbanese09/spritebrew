@@ -207,9 +207,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   };
 
   const headerSave = fn(body, 'doSaveAndDismiss');
-  check('E1: the header Save writes by pixels, not by the history index', /if \(selectHasPixelChanges\(useEditorStore\.getState\(\)\)\) \{\s*const dataUrl = renderToDataUrl\(\);\s*if \(dataUrl\) onSave\(dataUrl\);/.test(headerSave) && !/historyIndex/.test(headerSave), headerSave.length);
+  check('E1: the header Save writes by pixels, not by the history index', /if \(selectHasPixelChanges\(useEditorStore\.getState\(\)\)\) \{\s*(?:if \(framesMode && onSaveFrames\) \{[\s\S]{0,400}?\} else \{\s*)?const dataUrl = renderToDataUrl\(\);\s*if \(dataUrl\) onSave\(dataUrl\);/.test(headerSave) && !/historyIndex/.test(headerSave), headerSave.length);
   const dialogSave = fn(modal, 'saveAndCloseFromConfirm');
-  check('E2: Save and close writes by pixels, not by the history index', /if \(state\.pixels && selectHasPixelChanges\(state\)\) \{\s*onSave\(pixelsToPngDataUrl\(state\.pixels, state\.width, state\.height\)\);/.test(dialogSave) && !/historyIndex/.test(dialogSave), dialogSave.length);
+  check('E2: Save and close writes by pixels, not by the history index', /if \(state\.pixels && selectHasPixelChanges\(state\)\) \{\s*(?:if \(frames && frames\.length > 0 && onSaveFrames\) \{[\s\S]{0,400}?\} else \{\s*)?onSave\(pixelsToPngDataUrl\(state\.pixels, state\.width, state\.height\)\);/.test(dialogSave) && !/historyIndex/.test(dialogSave), dialogSave.length);
 
   const save = fn(cardSrc, 'handleEditorSave');
   check('E3: the card\'s editor save goes through saveEditedImage', /saveEditedImage\(editedDataUrl\);/.test(save) && !/setWorkingImage|setGeneratedImage/.test(save), save.length);

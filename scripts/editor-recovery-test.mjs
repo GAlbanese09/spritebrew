@@ -58,6 +58,7 @@ const FAKE_RECOVERY = lines(
   'export class IndexedDbDraftStore {',
   '  async saveDraft(input) {',
   '    db.log.push(["save", input.projectKey, input.reason, input.owner, input.surface, input.bytes[0]]);',
+  '    db.lastInput = input;',
   '    if (db.gate) await db.gate();',
   '    const existing = db.manifests.get(input.projectKey);',
   '    db.manifests.set(input.projectKey, { draftId: input.projectKey, owner: input.owner !== undefined ? input.owner : existing && existing.owner, surface: input.surface, bytes0: input.bytes[0] });',
@@ -542,6 +543,36 @@ for (const existing of [false, true]) {
   check("a render that ends a session and first knows the account: the ending session saves with no owner (A's draft stays A's), the new session saves as the account",
     oldSaves.length === 1 && oldSaves[0] === undefined && old.owner === 'user_a' && newSaves.length >= 1 && newSaves.every((o) => o === 'user_b'), { oldSaves, newSaves, old });
   d.unmount();
+}
+
+// 23. ED-11 (spec section 2, "Drafts"): a session with several frames hands
+// the store every frame in order, the active one as on screen and copied
+// (its buffer changes as it is drawn on), the others as the editor holds
+// them (never changed in place), frame 0's bytes as the draft's bytes; a
+// one-frame session hands over what it always has, with no frame list.
+{
+  const { c } = await session({ key: 'modal:frames23' });
+  const fr = (r) => { const px = new Uint8ClampedArray(16); for (let i = 0; i < 4; i++) { px[i * 4] = r + i; px[i * 4 + 3] = 255; } return px; };
+  R.useEditorStore.getState().loadFrames([{ id: 'a', pixels: fr(10), durationMs: 100 }, { id: 'b', pixels: fr(50), durationMs: 300 }, { id: 'c', pixels: fr(90), durationMs: 100 }], 4, 1, { active: 1 });
+  await drain();
+  edit();
+  await advance(1000);
+  const input = db.lastInput;
+  const st = R.useEditorStore.getState();
+  const fs2 = input && input.frames;
+  check('several frames: every frame in order; the active one as on screen, copied; the others the editor\'s own buffers; the bytes are frame 0\'s',
+    !!fs2 && same(fs2.map((f) => f.id), ['a', 'b', 'c']) && fs2[1].bytes !== st.pixels && same([...fs2[1].bytes], [...st.pixels])
+    && fs2[0].bytes === st.frames[0].pixels && fs2[2].bytes === st.frames[2].pixels && input.bytes === fs2[0].bytes,
+    fs2 && fs2.map((f) => [f.id, f.bytes[0]]));
+  c.unmount();
+}
+{
+  const { c } = await session({ key: 'modal:one23' });
+  await drain();
+  edit();
+  await advance(1000);
+  check('one frame: no frame list, the bytes as before', db.lastInput && db.lastInput.frames === undefined && db.lastInput.bytes[0] === 40, db.lastInput && db.lastInput.bytes[0]);
+  c.unmount();
 }
 
 console.log(`${pass} passed, ${fail} failed`);

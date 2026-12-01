@@ -13,6 +13,7 @@ import { exportNames } from '@/lib/exportNames';
 import { godotFloat, godotString, tagRanges, wholePx } from '@/lib/exportPresets';
 import { asepriteDocumentFrom, encodeAseprite, type AseAnimationInput } from '@/lib/asepriteWriter';
 import { RPG_COLS, RPG_ROWS, rpgCutNote, rpgRows } from '@/lib/rpgDirections';
+import { exportDurations } from '@/lib/groupEditing';
 
 export interface ExportOptions {
   animations: SpriteAnimation[];
@@ -178,6 +179,10 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
 
   const pngFilename = `${sanitizeFilename(sheetName)}.png`;
   const jsonFilename = `${sanitizeFilename(sheetName)}.json`;
+  // ED-12: a group whose frames have their own timing writes each frame's
+  // duration (one per frame drawn); any other group writes 1000 / fps, as
+  // it always has.
+  const ownMs = new Map(animations.map((a) => [a, exportDurations(a, frameDataUrls)] as const));
 
   // Build Aseprite frames array
   const framesArr = allFrames.map((f, i) => {
@@ -185,7 +190,8 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
     const row = Math.floor(i / columns);
     const x = col * (fw + padding);
     const y = row * (fh + padding);
-    const duration = Math.round(1000 / f.anim.fps);
+    const own = ownMs.get(f.anim);
+    const duration = own ? own[f.frameIdx] : Math.round(1000 / f.anim.fps);
 
     return {
       filename: `${f.name}.png`,
@@ -241,7 +247,7 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
     // Whole pixels, as a canvas holds them: a typed 32.5 makes 32 px frames.
     const aw = Math.max(1, Math.floor(fw));
     const ah = Math.max(1, Math.floor(fh));
-    const aseBytes = await encodeAseprite(asepriteDocumentFrom(asepriteInputs(allFrames, animations, names, aw, ah), aw, ah));
+    const aseBytes = await encodeAseprite(asepriteDocumentFrom(asepriteInputs(allFrames, animations, names, aw, ah, ownMs), aw, ah));
     files.push({ name: `${sanitizeFilename(sheetName)}.aseprite`, data: new Blob([aseBytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }) });
   } catch (err) {
     console.warn('[exportAseprite] .aseprite file skipped:', err);
@@ -256,13 +262,15 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
 
 /** Groups the exported frames by animation for the .aseprite file, each
  *  frame as fw x fh RGBA (a frame of another size is drawn at the top left
- *  of an fw x fh canvas, as the sheet would hold it). */
+ *  of an fw x fh canvas, as the sheet would hold it), with each frame's own
+ *  duration when the group has its own timing. */
 function asepriteInputs(
   allFrames: { anim: SpriteAnimation; canvas: HTMLCanvasElement }[],
   animations: SpriteAnimation[],
   names: { label: string }[],
   fw: number,
-  fh: number
+  fh: number,
+  ownMs: ReadonlyMap<SpriteAnimation, number[] | null>
 ): AseAnimationInput[] {
   const colors: [number, number, number][] = [
     [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [255, 136, 0], [136, 255, 0],
@@ -272,6 +280,7 @@ function asepriteInputs(
     fps: anim.fps,
     loop: anim.loop,
     color: colors[idx % colors.length],
+    durations: ownMs.get(anim) ?? undefined,
     frames: allFrames
       .filter((f) => f.anim === anim)
       .map(({ canvas }) => {
@@ -373,6 +382,15 @@ export async function exportRPGMaker(opts: RPGMakerOptions): Promise<{ warnings:
 
 // ─── Godot SpriteFrames (.tres) ───
 
+/** A frame's SpriteFrames duration, a multiple of the animation's speed
+ *  (its fps): 300 ms at 10 fps is 3.0. A group that plays its fps has no
+ *  own durations and keeps 1.0, as it always has (ED-12). */
+function godotDuration(ms: number | undefined, fps: number): string {
+  if (ms === undefined) return '1.0';
+  const rel = Math.round(((ms * fps) / 1000) * 1e6) / 1e6;
+  return Number.isFinite(rel) && rel > 0 ? godotFloat(rel) : '1.0';
+}
+
 export async function exportGodot(opts: ExportOptions): Promise<void> {
   const { animations, frameDataUrls, padding, powerOfTwo, includeMetadata, sheetName } = opts;
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
@@ -380,14 +398,14 @@ export async function exportGodot(opts: ExportOptions): Promise<void> {
 
   // Build combined sheet
   const allCanvases: HTMLCanvasElement[] = [];
-  const animMeta: { name: string; startIdx: number; count: number; fps: number; loop: boolean }[] = [];
+  const animMeta: { name: string; startIdx: number; count: number; fps: number; loop: boolean; durations: number[] | null }[] = [];
   // SpriteFrames animation names must be unique.
   const names = exportNames(animations.map((a) => a.name), (i) => animations[i].frames.length === 0);
 
   for (const [animIdx, anim] of animations.entries()) {
     if (anim.frames.length === 0) continue;
     const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh);
-    animMeta.push({ name: names[animIdx].label, startIdx: allCanvases.length, count: canvases.length, fps: anim.fps, loop: anim.loop !== false });
+    animMeta.push({ name: names[animIdx].label, startIdx: allCanvases.length, count: canvases.length, fps: anim.fps, loop: anim.loop !== false, durations: exportDurations(anim, frameDataUrls) });
     allCanvases.push(...canvases);
   }
 
@@ -410,7 +428,7 @@ export async function exportGodot(opts: ExportOptions): Promise<void> {
       const y = row * (fh + padding);
       frameEntries.push(
         `{
-      "duration": 1.0,
+      "duration": ${godotDuration(am.durations?.[i], am.fps)},
       "texture": SubResource("atlas_${globalIdx}")
     }`
       );
@@ -489,6 +507,9 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
       frameFiles.push(filename);
     }
 
+    // ED-12: a group with its own timing lists each frame's duration in
+    // ms; any other group's entry stays as it always was.
+    const own = exportDurations(anim, frameDataUrls);
     manifestAnimations.push({
       name: names[animIdx].label,
       type: anim.type,
@@ -496,6 +517,7 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
       loop: anim.loop,
       frameCount: canvases.length,
       files: frameFiles,
+      ...(own ? { durationsMs: own } : {}),
     });
   }
 

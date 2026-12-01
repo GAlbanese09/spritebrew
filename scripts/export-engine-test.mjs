@@ -164,6 +164,54 @@ function lastZipText(suffix) {
   void walk;
 }
 
+// 5. ED-12 (DESIGN's ticket design/tickets/timeline.md section 4): a group
+//    whose frames have their own timing exports each frame's duration in
+//    the Aseprite JSON, the .aseprite file, Godot's SpriteFrames (as
+//    multiples of the speed) and the PNG frames manifest; a group that plays
+//    its fps exports exactly what it always has.
+{
+  const timed = (a, ms) => ({ ...a, frames: a.frames.map((f, i) => ({ ...f, duration: ms[i] })) });
+  const aseDurations = async (blob) => {
+    const b = new Uint8Array(await blob.arrayBuffer());
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const out = [];
+    for (let o = 128, n = v.getUint16(6, true); n > 0; n--) { out.push(v.getUint16(o + 8, true)); o += v.getUint32(o, true); }
+    return out;
+  };
+  const mixed = timed(anim('w', 'Walk', 3), [100, 300, 100]);
+  await engine.exportAseprite(opts([mixed]));
+  const json = JSON.parse(lastZipText('.json'));
+  check('Aseprite JSON: own timing writes 100, 300, 100', json.frames.map((f) => f.duration).join() === '100,300,100', json.frames.map((f) => f.duration));
+  const ase = captured[captured.length - 1].files.find((x) => x.name.endsWith('.aseprite'));
+  const aseMs = ase ? await aseDurations(ase.data) : null;
+  check('.aseprite: own timing reads back 100, 300, 100', aseMs && aseMs.join() === '100,300,100', aseMs);
+  const gap = timed(anim('g', 'Gap', 3, { missing: [1] }), [100, 300, 200]);
+  await engine.exportAseprite(opts([gap]));
+  check('Aseprite JSON: a frame with no image takes its own duration with it (100, 200)', JSON.parse(lastZipText('.json')).frames.map((f) => f.duration).join() === '100,200');
+  const fast = timed(anim('f', 'Fast', 2, { fps: 60 }), [20, 20]);
+  await engine.exportAseprite(opts([fast]));
+  const fastJson = JSON.parse(lastZipText('.json'));
+  const fastAse = await aseDurations(captured[captured.length - 1].files.find((x) => x.name.endsWith('.aseprite')).data);
+  check('Aseprite: a group playing its fps (60) writes what it always has: 17 ms, not its stored 20', fastJson.frames.every((f) => f.duration === 17) && fastAse.join() === '17,17', { json: fastJson.frames.map((f) => f.duration), ase: fastAse });
+
+  await engine.exportGodot(opts([timed(anim('w', 'Walk', 3, { fps: 10 }), [100, 300, 100])]));
+  const tres = lastZipText('.tres');
+  const rel = [...tres.matchAll(/"duration": ([0-9.]+)/g)].map((m) => m[1]);
+  check('Godot: own timing as multiples of the speed: 1.0, 3.0, 1.0 at speed 10.0', rel.join() === '1.0,3.0,1.0' && /"speed": 10\.0\n/.test(tres), rel);
+  await engine.exportGodot(opts([timed(anim('w', 'Walk', 2, { fps: 12 }), [83, 160])]));
+  const rel12 = [...lastZipText('.tres').matchAll(/"duration": ([0-9.]+)/g)].map((m) => m[1]);
+  check('Godot: 83 and 160 ms at 12 fps are 0.996 and 1.92', rel12.join() === '0.996,1.92', rel12);
+  await engine.exportGodot(opts([timed(anim('w', 'Walk', 2, { fps: 12 }), [83, 83])]));
+  check('Godot: a group playing its fps keeps 1.0 for every frame', [...lastZipText('.tres').matchAll(/"duration": ([0-9.]+)/g)].every((m) => m[1] === '1.0'));
+
+  await engine.exportRawFrames({ ...opts([timed(anim('w', 'Walk', 3), [100, 300, 100])]), includeManifest: true });
+  const man = JSON.parse(lastZipText('manifest.json'));
+  check('PNG frames: the manifest gains a duration per frame (durationsMs)', JSON.stringify(man.animations[0].durationsMs) === '[100,300,100]', man.animations[0]);
+  await engine.exportRawFrames({ ...opts([anim('w', 'Walk', 3)]), includeManifest: true });
+  const plain = JSON.parse(lastZipText('manifest.json'));
+  check('PNG frames: a group playing its fps writes the manifest it always has', JSON.stringify(Object.keys(plain.animations[0])) === JSON.stringify(['name', 'type', 'fps', 'loop', 'frameCount', 'files']), Object.keys(plain.animations[0]));
+}
+
 if (failed > 0) {
   console.log(`\n${failed} failed`);
   process.exit(1);

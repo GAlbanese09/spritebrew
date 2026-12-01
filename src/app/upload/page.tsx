@@ -24,6 +24,7 @@ import {
   imageToCanvas,
   extractFrame,
   frameToDataURL,
+  removeBackgroundColor,
 } from '@/lib/spriteUtils';
 import type { SpriteFrame, SpriteSheet } from '@/lib/types';
 import { exportRawFrames } from '@/lib/exportEngine';
@@ -51,15 +52,32 @@ interface UploadedImage {
 let consumedGeneratedImage: string | null = null;
 
 /** Re-cut every existing frame rect from a new source image. Frame ids and
- *  rects are unchanged, so groups that reference them stay valid. */
-async function reextractFrames(sourceUrl: string, sheet: SpriteSheet): Promise<Map<string, string>> {
+ *  rects are unchanged, so groups that reference them stay valid. A frame
+ *  the sheet has no cell for (one the frame editor added, or a use of a
+ *  frame that became its own) keeps its own image from `current` (AUDIT
+ *  2026-12-01-045, H1), with the same removal run on it when there is one
+ *  (AUDIT -049, L1). */
+async function reextractFrames(
+  sourceUrl: string,
+  sheet: SpriteSheet,
+  current: ReadonlyMap<string, string>,
+  removal?: { color: { r: number; g: number; b: number }; tolerance: number },
+): Promise<Map<string, string>> {
   const img = await loadImage(sourceUrl);
   const sourceCanvas = imageToCanvas(img);
-  const urls = new Map<string, string>();
+  const urls = new Map(current);
+  const cut = new Set<string>();
   for (const frame of sheet.animations.flatMap((a) => a.frames)) {
-    if (urls.has(frame.id)) continue;
+    if (cut.has(frame.id)) continue;
+    cut.add(frame.id);
     const frameCanvas = extractFrame(sourceCanvas, frame.x, frame.y, frame.width, frame.height);
     urls.set(frame.id, frameToDataURL(frameCanvas));
+  }
+  if (removal) {
+    for (const [id, url] of current) {
+      if (cut.has(id) || !url) continue;
+      urls.set(id, removeBackgroundColor(await loadImage(url), removal.tolerance, removal.color).dataUrl);
+    }
   }
   return urls;
 }
@@ -337,7 +355,7 @@ export default function UploadPage() {
    *  sheet keeps its frame grid: every frame is re-cut from the cleaned image
    *  at the same rect and id, so groups survive. */
   const handleBgRemoved = useCallback(
-    (cleanedDataUrl: string, color: { r: number; g: number; b: number }) => {
+    (cleanedDataUrl: string, color: { r: number; g: number; b: number }, tolerance: number) => {
       if (!uploaded) return;
       ownership.bump();
       const token = ownership.capture();
@@ -376,7 +394,7 @@ export default function UploadPage() {
           askBeforeDiscard(swapAndClear);
           return;
         }
-        reextractFrames(cleanedDataUrl, sheet)
+        reextractFrames(cleanedDataUrl, sheet, useSpriteStore.getState().frameDataUrls, { color, tolerance })
           .then((urls) => {
             // The frames go only onto the sheet they were cut from
             // (replaceSheetSource's version guard), and the image is

@@ -11,6 +11,7 @@ import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
 import { cleanResidue as cleanResiduePixels } from '@/lib/residueCleanup';
+import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
 import { cleanOutline as cleanOutlinePixels, eraseRegion, floodRegion } from '@/lib/outlineClean';
 import {
   fillPixels,
@@ -396,6 +397,20 @@ export interface PixelEditorState {
    * history entry and return what changed. No entry when nothing did.
    */
   cleanResidue: () => { cleared: number; despilled: number };
+  /**
+   * ED-06: what Replace color would change, without changing anything: the
+   * frame showing's mask (for the preview's marks), and how many pixels in
+   * how many frames. Scope 'all' looks at every frame; 'selection' at the
+   * selection in the frame showing.
+   */
+  replacePlan: (opts: Omit<ReplaceOptions, 'to'>) => { mask: Uint8Array | null; pixels: number; frames: number };
+  /**
+   * ED-06: replace From with To in the scope, as one undo step across every
+   * frame it touched (none when nothing matches). A lifted piece is put down
+   * first. Not mirrored: it already covers every match. Returns how many
+   * pixels in how many frames.
+   */
+  replaceColor: (opts: ReplaceOptions) => { pixels: number; frames: number };
   /** "Clean outline" (DESIGN's outline ticket): clear the white outline as
    *  one undoable history entry and return how many pixels went. No entry
    *  when none is found. */
@@ -1345,6 +1360,68 @@ export const useEditorStore = create<PixelEditorState>()(
         // Same baseline rule as undo: clean only on a byte match to the load.
         hasAttemptedEdit: !pixelsMatchOriginal(flipped, originalPixels),
       });
+    },
+
+    replacePlan: ({ from, tolerance, scope }) => {
+      const st = get();
+      if (!st.pixels || st.width <= 0 || st.height <= 0) return { mask: null, pixels: 0, frames: 0 };
+      const frames = st.getFrames();
+      const within = scope === 'selection' ? st.selection : null;
+      // As Replace: Selection with no selection has nothing to change.
+      if (scope === 'selection' && !within) return { mask: null, pixels: 0, frames: 0 };
+      let pixels = 0, touched = 0, mask: Uint8Array | null = null;
+      frames.forEach((f, i) => {
+        if (scope !== 'all' && i !== st.activeFrame) return;
+        const m = replaceMask(f.pixels, st.width, st.height, from, tolerance, within);
+        if (i === st.activeFrame) mask = m.mask;
+        pixels += m.count;
+        if (m.count > 0) touched++;
+      });
+      if (frames.length === 0) {
+        const m = replaceMask(st.pixels, st.width, st.height, from, tolerance, within);
+        mask = m.mask;
+        pixels = m.count;
+        touched = m.count > 0 ? 1 : 0;
+      }
+      return { mask, pixels, frames: touched };
+    },
+
+    replaceColor: ({ from, to, tolerance, scope }) => {
+      if (strokeOpen) return { pixels: 0, frames: 0 };
+      // A lifted piece goes down first (its selection ends with it, so a
+      // 'selection' scope then has nothing to look at).
+      if (get().floating) get().putDownSelection();
+      const st = get();
+      if (!st.pixels || st.width <= 0 || st.height <= 0) return { pixels: 0, frames: 0 };
+      const within = scope === 'selection' ? st.selection : null;
+      if (scope === 'selection' && !within) return { pixels: 0, frames: 0 };
+      if (st.frames.length === 0) {
+        const m = replaceMask(st.pixels, st.width, st.height, from, tolerance, within);
+        if (m.count === 0) return { pixels: 0, frames: 0 };
+        const next = applyReplace(st.pixels, m.mask, to);
+        pushPixels(get, set, new Uint8ClampedArray(next), { pixels: next, lastDirtyRect: null, hasAttemptedEdit: true });
+        return { pixels: m.count, frames: 1 };
+      }
+      const live = st.getFrames();
+      let pixels = 0, touched = 0;
+      const next = live.map((f, i) => {
+        if (scope !== 'all' && i !== st.activeFrame) return st.frames[i];
+        const m = replaceMask(f.pixels, st.width, st.height, from, tolerance, within);
+        if (m.count === 0) return st.frames[i];
+        pixels += m.count;
+        touched++;
+        return { ...f, pixels: applyReplace(f.pixels, m.mask, to) };
+      });
+      if (pixels === 0) return { pixels: 0, frames: 0 };
+      const a = st.activeFrame;
+      const activeChanged = next[a] !== st.frames[a];
+      // Undo shows the frame that was showing (the step's frame).
+      pushStep(get, set, next, a, next[a].id, {
+        ...(activeChanged ? { pixels: new Uint8ClampedArray(next[a].pixels) } : {}),
+        lastDirtyRect: null,
+        hasAttemptedEdit: true,
+      });
+      return { pixels, frames: touched };
     },
 
     cleanResidue: () => {

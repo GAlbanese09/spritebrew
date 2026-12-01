@@ -3,11 +3,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
 import EditorSheet from './EditorSheet';
 import EditorKeysDialog from './EditorKeysDialog';
+import EditorReplaceColor from './EditorReplaceColor';
 import {
   useEditorStore,
   selectCanUndo,
@@ -209,6 +210,7 @@ import { devRecoverySelfTest } from '@/lib/editorRecovery';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import { DOWNLOAD_PNG_LABEL, DOWNLOAD_PNG_SHORT, downloadPngHint, discardBrokenDraftText, MAKE_OPAQUE_LABEL, colorControlName, opacityLine } from '@/lib/editorCopy';
 import { hexAlpha, opaqueHex } from '@/lib/colorUtils';
+import { REPLACE_COLOR_LABEL, REPLACE_EVERYWHERE_LABEL, SHEET_VIEW_START, hexFromRgb, sheetClosed, sheetFitted, sheetInset, type SheetView } from '@/lib/replaceColor';
 import { nextTrapIndex, tabbableIn } from '@/lib/focusTrap';
 
 /** Module-scope so the dev self-test runs at most once per page load, even
@@ -571,6 +573,38 @@ export default function PixelEditorBody({
   // The phone's More tools sheet and a tool's options sheet (A5).
   const [moreOpen, setMoreOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  // ED-06, Replace color (DESIGN 2026-12-01-056): open or not, its From
+  // (null until picked), whether the next press on the picture picks From,
+  // its To, and the scope it opens with. From 768 px it takes the Tool
+  // group's place; below, it is a sheet with no backdrop, so the picture
+  // can still be pressed. While it is open a press draws nothing.
+  const [replaceUi, setReplaceUi] = useState<{ from: string | null; picking: boolean; to: string; everywhere: boolean } | null>(null);
+  const replaceOpenRef = useRef(false);
+  const replacePickingRef = useRef(false);
+  const pendingPickRef = useRef<{ x: number; y: number } | null>(null);
+  const replaceReturnRef = useRef<() => HTMLElement | null>(() => null);
+  const replaceCanvasRef = useRef<HTMLCanvasElement>(null);
+  // The color the last fill replaced (null when it filled see-through
+  // pixels), for Fill's "Replace this color everywhere".
+  const [lastFillFrom, setLastFillFrom] = useState<string | null>(null);
+  const [wide, setWide] = useState(() => typeof window === 'undefined' || window.matchMedia('(min-width: 768px)').matches);
+  // DESIGN -081: on a phone the canvas view ends above the sheet and refits
+  // to the room above it when the sheet opens or changes height, unless the
+  // person moved the view since; the view from before comes back when it
+  // closes. The decisions are sheetInset, sheetFitted and sheetClosed
+  // (replaceColor.ts); these refs carry them to the fit below.
+  const replaceSheetRef = useRef<HTMLDivElement>(null);
+  const [replaceInset, setReplaceInset] = useState(0);
+  const sheetViewStateRef = useRef(SHEET_VIEW_START);
+  const refitAboveSheetRef = useRef(false);
+  const restoreViewRef = useRef<SheetView | null>(null);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)');
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
   // The "Keyboard shortcuts" list (DESIGN 2026-11-30-049, 7), and what had
   // the focus when it opened.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -885,7 +919,7 @@ export default function PixelEditorBody({
     }
     // The outline marks, the "Erase area" preview and the selection's tint
     // sit there too.
-    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current, selTintRef.current]) {
+    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current, selTintRef.current, replaceCanvasRef.current]) {
       if (!layer) continue;
       layer.style.width = `${width * zoom}px`;
       layer.style.height = `${height * zoom}px`;
@@ -1656,6 +1690,17 @@ export default function PixelEditorBody({
       // here replaced the live pinch under the fingers).
       const pinch = safariPinchRef.current;
       if (gestureRef.current || (pinch && performance.now() - pinch.at < 500)) return;
+      // Replace color's sheet closed: the view from before it opened.
+      const restore = restoreViewRef.current;
+      if (restore) {
+        restoreViewRef.current = null;
+        refitAboveSheetRef.current = false;
+        commitRef.current(restore.zoom, restore.pan);
+        return;
+      }
+      // Replace color's sheet opened or changed height: fit above it.
+      const forceFit = refitAboveSheetRef.current;
+      refitAboveSheetRef.current = false;
       // Follow the fit: a fitted image stays fitted when the area changes
       // size (including while it loaded, if it opened fitted), a zoom left
       // below the new smallest zoom rises to it, and an image that opened
@@ -1671,7 +1716,11 @@ export default function PixelEditorBody({
       const keepWhole = keepWholeRef.current;
       keepWholeRef.current = false;
       const wasWhole = keepWhole && prev > 0 && z <= Math.min(prev, MAX_ZOOM) + 1e-6 && z > Math.min(f, MAX_ZOOM) + 1e-9;
-      if (atFit || wasWhole || z < minZoomRef.current - 1e-9) {
+      if (forceFit) {
+        openedUnfittedRef.current = false;
+        commitRef.current(Math.min(f, MAX_ZOOM), { x: 0, y: fitPanY() });
+        sheetViewStateRef.current = sheetFitted(sheetViewStateRef.current, { zoom: clamp(Math.min(f, MAX_ZOOM), minZoomRef.current, MAX_ZOOM), pan: panRef.current });
+      } else if (atFit || wasWhole || z < minZoomRef.current - 1e-9) {
         openedUnfittedRef.current = false;
         commitRef.current(Math.min(f, MAX_ZOOM), { x: 0, y: fitPanY() });
       } else if (openedUnfittedRef.current) {
@@ -1908,6 +1957,75 @@ export default function PixelEditorBody({
     if (n > 0) say(erasedLine(n));
   }, [deleteSelection, say]);
 
+  // ED-06, Replace color. Opening it puts a lifted piece down and closes
+  // the phone's sheets; From starts picked (Fill's last color) or waits for
+  // a press on the picture; To starts at the current color.
+  const openReplace = useCallback((opts: { from?: string | null; everywhere?: boolean; returnTo: () => HTMLElement | null }) => {
+    const st = useEditorStore.getState();
+    if (!st.pixels) return;
+    if (st.floating) doneSelection();
+    replaceReturnRef.current = opts.returnTo;
+    setMoreOpen(false);
+    setOptionsOpen(false);
+    setSheetOpen(false);
+    const from = opts.from ?? null;
+    replaceOpenRef.current = true;
+    replacePickingRef.current = from === null;
+    pendingPickRef.current = null;
+    setReplaceUi({ from, picking: from === null, to: opaqueHex(st.foregroundColor).toLowerCase(), everywhere: !!opts.everywhere });
+  }, [doneSelection]);
+
+  // Cancel, or Replace with its status line; the focus goes back where it
+  // came from.
+  const closeReplace = useCallback((line: string | null) => {
+    replaceOpenRef.current = false;
+    replacePickingRef.current = false;
+    pendingPickRef.current = null;
+    setReplaceUi(null);
+    if (line) say(line);
+    const back = replaceReturnRef.current;
+    replaceReturnRef.current = () => null;
+    requestAnimationFrame(() => {
+      const el = back();
+      if (el?.isConnected) el.focus();
+    });
+  }, [say]);
+
+  const setReplacePicking = useCallback((on: boolean) => {
+    replacePickingRef.current = on;
+    if (!on) pendingPickRef.current = null;
+    setReplaceUi((u) => (u ? { ...u, picking: on } : u));
+  }, []);
+
+  // A press on the picture while picking: its color is From, unless the
+  // pixel is see-through (that press is ignored, and picking stays on).
+  const pickReplaceFrom = useCallback((x: number, y: number) => {
+    const { pixels, width, height } = useEditorStore.getState();
+    if (!pixels || x < 0 || y < 0 || x >= width || y >= height) return;
+    const i = (y * width + x) * 4;
+    if (pixels[i + 3] === 0) return;
+    replacePickingRef.current = false;
+    const hex = hexFromRgb([pixels[i], pixels[i + 1], pixels[i + 2]]);
+    setReplaceUi((u) => (u ? { ...u, from: hex, picking: false } : u));
+  }, []);
+
+  // The preview's cyan marks on the frame showing; the picture itself is
+  // not changed until Replace.
+  const showReplacePreview = useCallback((mask: Uint8Array | null) => {
+    const c = replaceCanvasRef.current;
+    if (!c) return;
+    const { width, height } = useEditorStore.getState();
+    if (!mask || width === 0 || height === 0) {
+      c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+      return;
+    }
+    if (c.width !== width || c.height !== height) {
+      c.width = width;
+      c.height = height;
+    }
+    c.getContext('2d')!.putImageData(new ImageData(residueOverlay(mask, width, height), width, height), 0, 0);
+  }, []);
+
   // A second finger, or the OS taking the pointer, ends a Select press
   // without changing anything: a move it made goes back.
   const abortSelPress = useCallback(() => {
@@ -2026,6 +2144,14 @@ export default function PixelEditorBody({
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const size = pointersRef.current.size;
 
+      if (size === 1 && !gestureSessionRef.current && replaceOpenRef.current) {
+        // ED-06: while Replace color is open the picture is only marked. A
+        // press draws nothing; while picking, its cell becomes From on
+        // release, so a pinch picks nothing.
+        const cell = getPixelCoords(e);
+        if (replacePickingRef.current && cell) pendingPickRef.current = cell;
+        return;
+      }
       if (size === 1 && !gestureSessionRef.current && tool === 'select') {
         // Select: nothing changes on the press itself, so a pinch that
         // follows changes nothing either. A press off the picture counts (a
@@ -2095,6 +2221,7 @@ export default function PixelEditorBody({
         // Fill is dropped, and so is a shape being drawn (below).
         pendingEraseRef.current = null;
         pendingFillRef.current = null;
+        pendingPickRef.current = null;
         shapeRef.current = null;
         setShapeReadout(null);
         // And a Select press changes nothing.
@@ -2368,9 +2495,21 @@ export default function PixelEditorBody({
         const at = pendingFillRef.current;
         pendingFillRef.current = null;
         if (!gestureSessionRef.current) {
+          // The color this fill replaces, for "Replace this color everywhere".
+          const st0 = useEditorStore.getState();
+          const k = (at.y * st0.width + at.x) * 4;
+          const was = st0.pixels && st0.pixels[k + 3] > 0 ? hexFromRgb([st0.pixels[k], st0.pixels[k + 1], st0.pixels[k + 2]]) : null;
           const filled = fillAt(at.x, at.y, useEditorStore.getState().foregroundColor, fillOptsRef.current);
           if (filled > 0) palettes.noteRecent(useEditorStore.getState().foregroundColor);
+          if (filled > 0) setLastFillFrom(was);
         }
+      }
+
+      // Replace color's pick: the press is released with no pinch between.
+      if (size === 0 && pendingPickRef.current) {
+        const at = pendingPickRef.current;
+        pendingPickRef.current = null;
+        if (!gestureSessionRef.current && replacePickingRef.current) pickReplaceFrom(at.x, at.y);
       }
 
       // Select: the press ends with no pinch in between.
@@ -2453,7 +2592,7 @@ export default function PixelEditorBody({
         updateCursorForMouse(e.clientX, e.clientY);
       }
     },
-    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords, fillAt]
+    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords, fillAt, pickReplaceFrom]
   );
 
   const handlePointerCancel = useCallback(
@@ -2469,6 +2608,7 @@ export default function PixelEditorBody({
       // nor a Select press.
       pendingEraseRef.current = null;
       pendingFillRef.current = null;
+      pendingPickRef.current = null;
       if (selPressRef.current?.pointerId === e.pointerId) abortSelPress();
       if (isDrawing) {
         cancelStroke();
@@ -2820,6 +2960,9 @@ export default function PixelEditorBody({
   useEffect(() => {
     if (tool !== 'select') return;
     const onKey = (e: KeyboardEvent) => {
+      // While Replace color is open the selection waits: its keys belong to
+      // the panel, and Escape is the panel's Cancel (AUDIT ED-06 r2, M1, L1).
+      if (replaceOpenRef.current) return;
       const st = useEditorStore.getState();
       if (!st.selection && !st.floating) return;
       if (sheetOpenRef.current || leaveAskOpenRef.current || zoomMenuOpenRef.current) return;
@@ -2888,6 +3031,9 @@ export default function PixelEditorBody({
         openKeys();
         return;
       }
+      // While Replace color is open the tools wait: its panel holds the Tool
+      // group's place, and the picture is only marked (AUDIT ED-06 r2, M1).
+      if (replaceOpenRef.current) return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat && (k === 'a' || k === 'd')) {
         e.preventDefault();
@@ -2964,6 +3110,45 @@ export default function PixelEditorBody({
     ro.observe(area);
     return () => ro.disconnect();
   }, [tool]);
+
+  // DESIGN -081: how far Replace color's sheet reaches over the canvas area
+  // on a phone. The canvas view ends above it and refits to the room left,
+  // unless the person moved the view since the last fit; when the sheet
+  // closes, the view from before it opened comes back.
+  const replaceSheetShown = !!replaceUi && !wide;
+  useLayoutEffect(() => {
+    const setInset = (v: number) => {
+      const r = sheetInset(sheetViewStateRef.current, v, { zoom: zoomRef.current, pan: panRef.current });
+      if (r.step === 'none') return;
+      sheetViewStateRef.current = r.state;
+      refitAboveSheetRef.current = r.step === 'fit';
+      setReplaceInset(v);
+    };
+    if (!replaceSheetShown) {
+      const before = sheetViewStateRef.current;
+      const { state, restore } = sheetClosed(before);
+      sheetViewStateRef.current = state;
+      if (!restore) return;
+      if (before.inset === 0) {
+        // Nothing to resize: put the view back here.
+        commitRef.current(restore.zoom, restore.pan);
+        return;
+      }
+      // The fit below puts it back once the canvas area has grown.
+      restoreViewRef.current = restore;
+      setReplaceInset(0);
+      return;
+    }
+    const sheet = replaceSheetRef.current;
+    const area = canvasAreaRef.current;
+    if (!sheet || !area) return;
+    const measure = () => setInset(Math.max(0, Math.ceil(area.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(sheet);
+    ro.observe(area);
+    return () => ro.disconnect();
+  }, [replaceSheetShown]);
 
   // Leaving the Select tool ends a press and its shape (the store puts a
   // lifted piece down).
@@ -3145,6 +3330,23 @@ export default function PixelEditorBody({
             {fillTolerance === 0 ? EXACT_LABEL : fillTolerance}
           </output>
         </div>,
+        // ED-06: the last fill's replaced color, in every frame (DESIGN -056).
+        <button
+          key="everywhere"
+          type="button"
+          data-replace-everywhere={where}
+          onClick={() => openReplace({
+            from: lastFillFrom,
+            everywhere: true,
+            returnTo: where === 'panel'
+              ? () => panelRef.current?.querySelector<HTMLElement>('[data-replace-everywhere="panel"]') ?? null
+              : () => optionsReturnRef.current,
+          })}
+          disabled={!hasPixels}
+          className={`self-start min-h-8 pointer-coarse:min-h-11 px-1 rounded text-[11px] font-mono text-accent-amber hover:text-accent-amber-strong underline underline-offset-2 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`}
+        >
+          {REPLACE_EVERYWHERE_LABEL}
+        </button>,
       );
     }
     if (tool === 'rect') {
@@ -3758,6 +3960,8 @@ export default function PixelEditorBody({
           style={{
             // Below the Select tool's bars, so they never cover the picture.
             ...(tool === 'select' && selInset > 0 ? { top: selInset } : {}),
+            // Above Replace color's sheet on a phone (DESIGN -081).
+            ...(replaceInset > 0 ? { bottom: replaceInset } : {}),
             // Wave 2a touch CSS: kill browser's default touch behaviors so
             // one-finger drags hit our pointer handlers instead of scrolling
             // the page, two-finger gestures don't trigger pinch-zoom of the
@@ -3829,7 +4033,15 @@ export default function PixelEditorBody({
               aria-hidden="true"
               data-area-preview=""
               className="absolute top-0 left-0 pointer-events-none"
-              style={{ imageRendering: layerRendering, display: tool === 'erasearea' ? 'block' : 'none' }}
+              style={{ imageRendering: layerRendering, display: tool === 'erasearea' && !replaceUi ? 'block' : 'none' }}
+            />
+            {/* ED-06: the pixels Replace color would change, marked cyan. */}
+            <canvas
+              ref={replaceCanvasRef}
+              aria-hidden="true"
+              data-replace-preview=""
+              className="absolute top-0 left-0 pointer-events-none"
+              style={{ imageRendering: layerRendering, display: replaceUi ? 'block' : 'none' }}
             />
             {/* The selection's cyan tint, below 4x. */}
             <canvas
@@ -3952,6 +4164,22 @@ export default function PixelEditorBody({
       >
         {/* Tool: the tool in use, its key and its options; Mirror drawing's
             option while it is on (DESIGN's tools batch, A5). */}
+        {replaceUi && wide ? (
+          <EditorReplaceColor
+            layout="panel"
+            from={replaceUi.from}
+            picking={replaceUi.picking}
+            onPickingChange={setReplacePicking}
+            to={replaceUi.to}
+            onToChange={(hex) => setReplaceUi((u) => (u ? { ...u, to: hex } : u))}
+            currentColor={opaqueHex(color)}
+            tolerance={fillTolerance}
+            onToleranceChange={changeFillTolerance}
+            onPreview={showReplacePreview}
+            onClose={closeReplace}
+            initialScope={replaceUi.everywhere ? 'all' : undefined}
+          />
+        ) : (
         <div role="group" aria-label="Tool" className="flex flex-col gap-2">
           <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
             Tool
@@ -3976,6 +4204,7 @@ export default function PixelEditorBody({
             {KEYS_LINK_LABEL}
           </button>
         </div>
+        )}
 
         {/* Color: the current colour and its hex, then the palette under it
             (one group). */}
@@ -4042,6 +4271,16 @@ export default function PixelEditorBody({
               "Flip horizontally" flips only the piece (DESIGN 2026-11-30-102). */}
           <button type="button" onClick={flipHorizontal} disabled={!hasPixels} aria-label="Flip image" className={PANEL_BUTTON}>
             <FlipHorizontal size={14} /> Flip image
+          </button>
+          <button
+            type="button"
+            data-replace-trigger=""
+            onClick={(e) => { const el = e.currentTarget; openReplace({ returnTo: () => el }); }}
+            disabled={!hasPixels}
+            aria-expanded={!!replaceUi}
+            className={PANEL_BUTTON}
+          >
+            <Replace size={14} /> {REPLACE_COLOR_LABEL}
           </button>
           <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label="Clean residue" className={PANEL_BUTTON}>
             <Sparkles size={14} /> Clean residue
@@ -4280,6 +4519,14 @@ export default function PixelEditorBody({
         <button type="button" onClick={fromMore(flipHorizontal)} disabled={!hasPixels} aria-label="Flip image" className={SHEET_BUTTON}>
           <FlipHorizontal size={18} /><span>Flip image</span>
         </button>
+        <button
+          type="button"
+          onClick={() => openReplace({ returnTo: () => moreTriggerRef.current })}
+          disabled={!hasPixels}
+          className={SHEET_BUTTON}
+        >
+          <Replace size={18} /><span>{REPLACE_COLOR_LABEL}</span>
+        </button>
         <button type="button" onClick={fromMore(toggleShowResidue)} disabled={!hasPixels} aria-label="Show residue" aria-pressed={showResidue} className={`${SHEET_BUTTON} ${showResidue ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
           <ScanEye size={18} /><span>Show residue</span>
         </button>
@@ -4319,6 +4566,32 @@ export default function PixelEditorBody({
     >
       <div className="flex flex-col gap-2">{toolOptions('sheet')}</div>
     </EditorSheet>
+    {/* ED-06 on a phone: Replace color as a sheet with no backdrop, so the
+        picture above it can still be pressed to pick From. */}
+    {replaceUi && !wide && (
+      <div
+        ref={replaceSheetRef}
+        data-replace-sheet=""
+        style={{ touchAction: 'pan-y' }}
+        className="fixed inset-x-0 bottom-0 z-[106] md:hidden flex flex-col gap-2 max-h-[60dvh] overflow-y-auto overscroll-contain bg-bg-secondary border-t border-border-default rounded-t-2xl shadow-2xl px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+      >
+        <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border-default" />
+        <EditorReplaceColor
+          layout="sheet"
+          from={replaceUi.from}
+          picking={replaceUi.picking}
+          onPickingChange={setReplacePicking}
+          to={replaceUi.to}
+          onToChange={(hex) => setReplaceUi((u) => (u ? { ...u, to: hex } : u))}
+          currentColor={opaqueHex(color)}
+          tolerance={fillTolerance}
+          onToleranceChange={changeFillTolerance}
+          onPreview={showReplacePreview}
+          onClose={closeReplace}
+          initialScope={replaceUi.everywhere ? 'all' : undefined}
+        />
+      </div>
+    )}
     {keysOpen && <EditorKeysDialog onClose={closeKeys} returnFocusTo={keysReturnRef} frames={framesMode} />}
     <div ref={setPaletteDialogHost} />
     {layout === 'page' && (

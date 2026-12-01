@@ -655,12 +655,22 @@ async function handlePost(request: Request) {
           ...(includeFallback ? { fallbackInputImage: body.fallbackInputImage } : {}),
         });
 
+        // Dev only (G5's abort test): hold the request after its queue send,
+        // before its answer. Outside dev it returns at once and reads nothing.
+        // It never throws; the catch on it also keeps a sent job from ever
+        // reaching the refund below.
+        await devDelay('delay_after_send').catch(() => {});
+
         outcome = 'enqueued (202)';
         return new Response(
           JSON.stringify({ jobId }),
           { status: 202, headers: { 'content-type': 'application/json' } }
         );
       } catch {
+        // Dev only (G5's abort test): hold the request inside its error path,
+        // before the refund. Outside dev it returns at once and reads nothing;
+        // it never throws, and the catch on it keeps the refund reachable.
+        await devDelay('delay_in_refund').catch(() => {});
         // Compensating refund. Same idempotency seed as the SSE path so a
         // retry that lands in this branch (or in SSE) dedupes correctly via
         // tokenBalance's token_idempotency:* check. Not gated by the money

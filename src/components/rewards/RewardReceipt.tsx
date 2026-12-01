@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useSpriteStore, type PendingReward } from '@/stores/spriteStore';
-import { AUTO_DISMISS_MS, RECEIPT_GAP_PX, RECEIPT_OBSTACLES, receiptBottom, receiptWords } from '@/lib/rewardReceipt';
+import {
+  AUTO_DISMISS_MS,
+  RECEIPT_EDITOR_CANVAS,
+  RECEIPT_EDITOR_HEADER,
+  RECEIPT_GAP_PX,
+  RECEIPT_OBSTACLES,
+  receiptPlace,
+  receiptWords,
+  type PlaceBox,
+  type ReceiptPlace,
+} from '@/lib/rewardReceipt';
 import FlameIcon from './FlameIcon';
 
 type ReceiptReward = Extract<PendingReward, { type: 'daily_login' | 'streak_bonus' }>;
@@ -12,9 +22,20 @@ type ReceiptReward = Extract<PendingReward, { type: 'daily_login' | 'streak_bonu
  *  appear or change height under it (Start blank on the editor, say). */
 const REMEASURE_MS = 250;
 
-function measureBottom(): number {
-  const boxes = [...document.querySelectorAll<HTMLElement>(RECEIPT_OBSTACLES)].map((el) => el.getBoundingClientRect());
-  return receiptBottom(boxes, window.innerHeight);
+function boxOf(selector: string): PlaceBox | null {
+  const el = document.querySelector<HTMLElement>(selector);
+  return el ? el.getBoundingClientRect() : null;
+}
+
+function measurePlace(): ReceiptPlace {
+  const bottoms = [...document.querySelectorAll<HTMLElement>(RECEIPT_OBSTACLES)].map((el) => el.getBoundingClientRect());
+  return receiptPlace({ width: window.innerWidth, height: window.innerHeight }, bottoms, boxOf(RECEIPT_EDITOR_CANVAS), boxOf(RECEIPT_EDITOR_HEADER));
+}
+
+const DEFAULT_PLACE: ReceiptPlace = { left: RECEIPT_GAP_PX, right: RECEIPT_GAP_PX, lgRight: RECEIPT_GAP_PX * 2, bottom: RECEIPT_GAP_PX, top: null };
+
+function samePlace(a: ReceiptPlace, b: ReceiptPlace): boolean {
+  return a.left === b.left && a.right === b.right && a.lgRight === b.lgRight && a.bottom === b.bottom && a.top === b.top;
 }
 
 /**
@@ -22,15 +43,16 @@ function measureBottom(): number {
  * focus and has no backdrop, so drawing, typing and clicks go on underneath.
  * A polite status, said once; 5 s, paused while the pointer is over it or
  * focus is inside it; a Dismiss. Top right from 1024 px; below that, a
- * full-width bar above the bottom edge, clear of the Generate bar and the
- * editor's phone tool bar and zoom controls.
+ * bar above the bottom edge, clear of the Generate bar and the editor's
+ * phone tool bar, zoom controls and frame strip. On the editor it keeps to
+ * the canvas column, below the editor's own top bar (receiptPlace).
  */
 export default function RewardReceipt({ reward, onDone }: { reward: ReceiptReward; onDone: () => void }) {
   const balance = useSpriteStore((s) => s.tokenBalance);
   const words = receiptWords(reward, balance);
   const [spoken, setSpoken] = useState('');
   const [paused, setPaused] = useState(false);
-  const [bottom, setBottom] = useState(RECEIPT_GAP_PX);
+  const [place, setPlace] = useState<ReceiptPlace>(DEFAULT_PLACE);
   const left = useRef(AUTO_DISMISS_MS);
   const boxRef = useRef<HTMLDivElement>(null);
 
@@ -41,13 +63,16 @@ export default function RewardReceipt({ reward, onDone }: { reward: ReceiptRewar
   }, [words.spoken]);
 
   useEffect(() => {
-    const place = () => setBottom(measureBottom());
-    place();
-    const timer = setInterval(place, REMEASURE_MS);
-    window.addEventListener('resize', place);
+    const measure = () => {
+      const next = measurePlace();
+      setPlace((prev) => (samePlace(prev, next) ? prev : next));
+    };
+    measure();
+    const timer = setInterval(measure, REMEASURE_MS);
+    window.addEventListener('resize', measure);
     return () => {
       clearInterval(timer);
-      window.removeEventListener('resize', place);
+      window.removeEventListener('resize', measure);
     };
   }, []);
 
@@ -77,8 +102,14 @@ export default function RewardReceipt({ reward, onDone }: { reward: ReceiptRewar
       onMouseLeave={release}
       onFocus={hold}
       onBlur={() => setTimeout(release, 0)}
-      style={{ ['--receipt-bottom' as string]: `${bottom}px` }}
-      className="fixed z-[90] inset-x-3 bottom-[var(--receipt-bottom)] lg:inset-x-auto lg:bottom-auto lg:top-[calc(var(--header-height)+1rem)] lg:right-6 lg:w-80
+      style={{
+        ['--receipt-left' as string]: `${place.left}px`,
+        ['--receipt-right' as string]: `${place.right}px`,
+        ['--receipt-lg-right' as string]: `${place.lgRight}px`,
+        ['--receipt-bottom' as string]: `${place.bottom}px`,
+        ...(place.top === null ? {} : { ['--receipt-top' as string]: `${place.top}px` }),
+      }}
+      className="fixed z-[90] left-[var(--receipt-left)] right-[var(--receipt-right)] bottom-[var(--receipt-bottom)] lg:left-auto lg:bottom-auto lg:top-[var(--receipt-top,calc(var(--header-height)+1rem))] lg:right-[var(--receipt-lg-right)] lg:w-80
         flex items-start gap-3 rounded-xl border border-border-default bg-bg-surface px-4 py-3 shadow-xl
         motion-safe:animate-[rewardReceiptIn_220ms_ease-out]"
     >

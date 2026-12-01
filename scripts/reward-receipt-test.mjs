@@ -70,9 +70,11 @@ check('2c day 13 looks to day 14', r.nextDoubleDay(13, 7) === 14);
   check('5d it pauses under the pointer and while focus is inside', /onMouseEnter=/.test(rc) && /onMouseLeave=/.test(rc) && /onFocus=/.test(rc) && /onBlur=/.test(rc));
   check('5e 5 s, shared with the dialog', /AUTO_DISMISS_MS/.test(rc) && /export const AUTO_DISMISS_MS = 5000/.test(read('src/lib/rewardReceipt.ts')));
   check('5f no slide under reduced motion', /motion-safe:animate-/.test(rc));
-  check('5g top right from 1024 px; a full-width bar above the bottom edge below it', /lg:top-\[/.test(rc) && /lg:right-/.test(rc) && /inset-x-3/.test(rc) && /bottom-\[var\(--receipt-bottom\)\]/.test(rc));
-  check('5h it measures what sits along the bottom with receiptBottom, and again while it shows',
-    /RECEIPT_OBSTACLES/.test(rc) && /receiptBottom\(/.test(rc) && /setInterval\(/.test(rc) && /clearInterval\(/.test(rc));
+  check('5g top right from 1024 px; a bar above the bottom edge below it; every edge from receiptPlace',
+    /lg:top-\[var\(--receipt-top,calc\(var\(--header-height\)\+1rem\)\)\]/.test(rc) && /lg:right-\[var\(--receipt-lg-right\)\]/.test(rc)
+    && /left-\[var\(--receipt-left\)\]/.test(rc) && /right-\[var\(--receipt-right\)\]/.test(rc) && /bottom-\[var\(--receipt-bottom\)\]/.test(rc) && /receiptPlace\(/.test(rc));
+  check('5h it measures what sits along the bottom (receiptPlace, through receiptBottom), and again while it shows',
+    /RECEIPT_OBSTACLES/.test(rc) && /receiptPlace\(/.test(rc) && /receiptBottom\(bottoms/.test(read('src/lib/rewardReceipt.ts')) && /setInterval\(/.test(rc) && /clearInterval\(/.test(rc));
   const md = read('src/components/rewards/RewardModal.tsx');
   check('5i one queue: the modal shows a receipt for receipt rewards', /isReceiptReward\(current\)/.test(md) && /<RewardReceipt\b/.test(md));
   check('5j the dialog\'s own timer skips receipts', /if \(!current \|\| isReceiptReward\(current\)\) return;/.test(md));
@@ -97,6 +99,28 @@ check('2c day 13 looks to day 14', r.nextDoubleDay(13, 7) === 14);
   // #100 (on main from Dec 1): the editor's frame strip sits above the zoom controls.
   check('6h and the editor\'s frame strip, above the zoom controls', ob.includes('[data-frame-strip]')
     && r.receiptBottom?.([box(783, 844), box(739, 775, 120), box(671, 723)], 844) === 185);
+}
+
+// 7. On /editor the receipt keeps to the canvas column, and from 1024 px
+//    sits below the editor's own top bar (AUDIT 2026-12-01-161 L1, L2).
+{
+  const rect = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  const place = (...a) => r.receiptPlace?.(...a) ?? {};
+  const p0 = place({ width: 1280, height: 900 }, [], null, null);
+  check('7a no editor: 12 px from each side, 24 px from the right from 1024 px, the default top',
+    p0.left === 12 && p0.right === 12 && p0.lgRight === 24 && p0.top === null && p0.bottom === 12);
+  const p820 = place({ width: 820, height: 1180 }, [rect(64, 1076, 528, 1124)], rect(56, 120, 540, 1180), rect(0, 64, 820, 113));
+  check('7b /editor at 820 with the side panel: inside the canvas column, above the frame strip',
+    p820.left === 68 && p820.right === 292 && p820.bottom === 116, p820);
+  const p1280 = place({ width: 1280, height: 900 }, [], rect(56, 113, 960, 900), rect(0, 64, 1280, 113));
+  check('7c /editor at 1280: below the editor\'s top bar, inside the canvas column', p1280.top === 125 && p1280.lgRight === 332, p1280);
+  const p390 = place({ width: 390, height: 844 }, [], rect(0, 113, 390, 783), rect(0, 64, 390, 113));
+  check('7d /editor at 390: the canvas column is the full width', p390.left === 12 && p390.right === 12, p390);
+  const pHidden = place({ width: 820, height: 1180 }, [], rect(56, 120, 56, 120), null);
+  check('7e a hidden canvas column counts for nothing', pHidden.left === 12 && pHidden.right === 12 && pHidden.top === null, pHidden);
+  check('7f it finds the editor\'s canvas column and top bar, and Replace color\'s sheet',
+    (r.RECEIPT_EDITOR_CANVAS ?? '').includes('grid-area:canvas') && (r.RECEIPT_EDITOR_HEADER ?? '').includes('grid-area:header')
+    && (r.RECEIPT_OBSTACLES ?? '').includes('[data-replace-sheet]'));
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');

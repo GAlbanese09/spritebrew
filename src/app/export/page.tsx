@@ -5,6 +5,8 @@ import { UploadCloud } from 'lucide-react';
 import { useSpriteStore } from '@/stores/spriteStore';
 import { useSheetLeaveGuard } from '@/hooks/useSheetLeaveGuard';
 import { useSheetSession } from '@/hooks/useSheetSession';
+import { useTrySample } from '@/hooks/useTrySample';
+import TrySample from '@/components/sprites/TrySample';
 import SheetRestoreBanner from '@/components/sprites/SheetRestoreBanner';
 import ExportConfig from '@/components/sprites/ExportConfig';
 import Card from '@/components/ui/Card';
@@ -15,6 +17,7 @@ export default function ExportPage() {
   const sheetSession = useSheetSession();
   const animations = useSpriteStore((s) => s.animations);
   const hasSheet = useSpriteStore((s) => s.spriteSheet !== null);
+  const { loadSample, loading: sampleLoading } = useTrySample();
 
   const hasData = animations.length > 0 && animations.some((a) => a.frames.length > 0);
 
@@ -51,11 +54,15 @@ export default function ExportPage() {
               ? 'Your sheet is loaded, but it has no animations yet. Group frames into an animation on Upload, then come back.'
               : 'No sprite data loaded.'}
           </p>
-          <Link href="/upload">
-            <Button variant="secondary" size="md" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-              Go to Upload
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link href="/upload">
+              <Button variant="secondary" size="md" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+                Go to Upload
+              </Button>
+            </Link>
+            {/* With nothing loaded, the sample is a second way in (SB-12). */}
+            {!hasSheet && <TrySample onTry={() => void loadSample()} loading={sampleLoading} />}
+          </div>
         </Card>
       )}
 

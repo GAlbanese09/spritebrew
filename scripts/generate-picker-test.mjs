@@ -617,9 +617,11 @@ const MAIN_BODY_SHA = '1ef149e1d628de43f07921a4ba195e0c900e8f24e6d5c9839985b52ce
   check('6: the drop zone: Enter and Space open the file picker, other keys do nothing, nothing while disabled',
     enter?.clicks === 1 && enter?.prevented === 1 && space?.clicks === 1 && space?.prevented === 1
     && other?.clicks === 0 && other?.prevented === 0 && disabledEnter?.clicks === 0, { enter, space, other, disabledEnter });
-  check('6: the drop zone is a button with a tab stop while enabled, a focus ring and its visible text as its name',
-    /<div\s+role="button"\s+tabIndex=\{enabled \? 0 : -1\}\s+onClick=\{triggerFilePicker\}\s+onKeyDown=\{onDropZoneKeyDown\}\s+onDragOver=\{onDragOver\}\s+onDragLeave=\{onDragLeave\}\s+onDrop=\{onDrop\}\s+aria-disabled=\{!enabled\}/.test(panel)
-    && /focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber \$\{\s*!enabled/.test(panel)
+  // The panel returns its one line for a non-Pro style before the drop zone,
+  // so the zone is always enabled (DESIGN 2026-11-30-027 item 4).
+  check('6: the drop zone is a button with a tab stop, a focus ring and its visible text as its name',
+    /<div\s+role="button"\s+tabIndex=\{0\}\s+onClick=\{triggerFilePicker\}\s+onKeyDown=\{onDropZoneKeyDown\}\s+onDragOver=\{onDragOver\}\s+onDragLeave=\{onDragLeave\}\s+onDrop=\{onDrop\}\s+className=/.test(panel)
+    && /focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber \$\{\s*isDragging/.test(panel)
     && !/role="button"[^>]*aria-label/.test(panel) && panel.includes('Add Images') && panel.includes('Drop images or click to browse'));
   const inputAt = panel.indexOf('<input\n');
   check('6: Add, collapsed and empty, opens the panel and the file picker in one press; the file input sits outside the panel',

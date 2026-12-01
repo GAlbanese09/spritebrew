@@ -12,7 +12,7 @@ export default function PrivacyPage() {
   return (
     <div className="max-w-2xl mx-auto px-6 py-12">
       <h1 className="text-lg font-display text-accent-amber mb-1">Privacy Policy</h1>
-      <p className="text-xs font-mono text-text-muted mb-8">Last updated: October 15, 2026</p>
+      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 1, 2026</p>
 
       <div className="space-y-6 text-sm font-mono text-text-secondary leading-relaxed">
         <p>
@@ -77,6 +77,11 @@ export default function PrivacyPage() {
               along with your token balance after the refund) with your account id. These records are deleted when your account is deleted. Logs
               from our processing service, which also carry your account id, are deleted after 7
               days.
+            </p>
+            <p>
+              We also use these generation records to count, in totals only, how many accounts
+              create something, so we can decide what to improve. We do not look at individual
+              accounts for this.
             </p>
             <p>
               The sprite slicer, preview, export tools and pixel editor run in your browser. Files

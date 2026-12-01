@@ -124,14 +124,14 @@ export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = N
           )}
           <button
             onClick={() => setSelectedFrames(allFrames.map((f) => f.id))}
-            className="text-[10px] font-mono text-text-muted hover:text-text-primary cursor-pointer"
+            className="text-[10px] font-mono text-text-muted hover:text-text-primary cursor-pointer pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center"
           >
             Select all
           </button>
           {selectedFrames.length > 0 && (
             <button
               onClick={() => setSelectedFrames([])}
-              className="text-[10px] font-mono text-text-muted hover:text-text-primary cursor-pointer"
+              className="text-[10px] font-mono text-text-muted hover:text-text-primary cursor-pointer pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center"
             >
               Clear
             </button>
@@ -245,11 +245,14 @@ export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = N
                 }}
                 aria-label={`Edit frame ${idx + 1}`}
                 title={`Edit frame ${idx + 1}`}
-                className="absolute top-1.5 right-1.5 w-5 h-5 flex pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 items-center justify-center rounded
-                  bg-bg-primary/80 border border-border-default
-                  text-text-muted hover:text-accent-amber hover:bg-bg-primary cursor-pointer"
+                className="group/pencil absolute top-1.5 right-1.5 w-5 h-5 pointer-coarse:-top-1.5 pointer-coarse:-right-1.5 pointer-coarse:w-11 pointer-coarse:h-11 flex pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 items-center justify-center cursor-pointer"
               >
-                <Pencil size={10} />
+                {/* By touch the button is 44 px, centred on the box, so the
+                    box stays where it was and 6 px of the button sits in the
+                    grid's gap (AUDIT 2026-11-30-043 M1). */}
+                <span aria-hidden className="w-5 h-5 flex items-center justify-center rounded bg-bg-primary/80 border border-border-default text-text-muted group-hover/pencil:text-accent-amber group-hover/pencil:bg-bg-primary">
+                  <Pencil size={10} />
+                </span>
               </button>
             </div>
           );

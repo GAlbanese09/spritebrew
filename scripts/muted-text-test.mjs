@@ -75,14 +75,14 @@ check('each footer link is muted, and turns primary on hover and on focus',
 check('the free-start note is muted text',
   /<p className="[^"]*text-text-muted[^"]*">\s*Start free\./.test(home));
 
-// ── 4. Disabled text keeps the old colour (DESIGN 2026-11-25-117) ──
+// ── 4. Disabled text keeps the old colour (DESIGN 2026-11-25-117). The
+//    reference images' off icon was dropped as a branch that never renders
+//    (DESIGN 2026-11-30-027 item 4). ──
 const DISABLED = [
   ['src/components/sprites/GenerationResult.tsx', /\? 'bg-bg-elevated text-text-disabled border border-border-subtle cursor-not-allowed'/],
   ['src/components/layout/Sidebar.tsx', /\? 'text-text-disabled cursor-default'/],
   ['src/components/layout/Sidebar.tsx', /soon \? 'text-text-disabled' :/],
   ['src/components/sprites/SlicerConfig.tsx', /\? 'bg-bg-elevated text-text-disabled cursor-not-allowed border border-border-subtle\/50'/],
-  ['src/components/sprites/ReferenceImagesPanel.tsx', /size=\{20\} className=\{enabled \? 'text-text-secondary' : 'text-text-disabled'\}/],
-  ['src/components/sprites/ReferenceImagesPanel.tsx', /size=\{16\} className=\{enabled \? 'text-text-secondary' : 'text-text-disabled'\}/],
 ];
 for (const [file, re] of DISABLED) check(`disabled text stays dim: ${path.basename(file)} ${re.source.slice(0, 40)}`, re.test(read(file)));
 

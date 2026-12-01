@@ -51,9 +51,12 @@ check('the card\'s count is read from ENGINE_TARGETS, plus the GIF',
 check('the card lists the formats in DESIGN\'s words',
   home.includes("desc: 'Aseprite, TexturePacker, GameMaker, RPG Maker, Godot, PNG frames and GIF. One click, game-ready.'"));
 
+check('the Free plan box reads the same count (HQ 2026-11-26-004)',
+  /`\$\{ENGINE_TARGETS\.length \+ 1\} export formats`/.test(home) && !/'\d+ export formats'/.test(home));
+
 // ── 3. Quick setup, read from the presets ──
 check('every preset has a one-line summary for the homepage',
-  ENGINE_PRESETS.length === 3 && ENGINE_PRESETS.every((p) => typeof p.summary === 'string' && p.summary.length > 20 && !p.summary.includes('—')));
+  ENGINE_PRESETS.length === 3 && ENGINE_PRESETS.every((p) => typeof p.summary === 'string' && p.summary.length > 20 && !p.summary.includes('\u2014')));
 check('each summary names the files its preset makes',
   /\.aseprite/.test(enginePreset('unity')?.summary ?? '') && /PNG/.test(enginePreset('unity')?.summary ?? '') && /JSON/.test(enginePreset('unity')?.summary ?? '')
     && /Aseprite Importer/.test(enginePreset('unity')?.summary ?? '')

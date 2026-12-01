@@ -125,7 +125,7 @@ export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, o
               setDropNote(null);
               onRemove();
             }}
-            className="ml-auto sm:ml-0 flex-shrink-0 p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
+            className="ml-auto sm:ml-0 flex-shrink-0 p-1.5 rounded pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
             title="Remove image"
           >
             <X size={16} />

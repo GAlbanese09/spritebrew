@@ -619,7 +619,7 @@ export default function AlignFramesPanel({
           id={selectId}
           value={group?.id ?? ALL_FRAMES}
           onChange={(e) => changeScope(e.target.value)}
-          className="w-full max-w-xs min-h-11 md:min-h-0 rounded bg-bg-elevated border border-border-default px-3 py-2
+          className="w-full max-w-xs min-h-11 md:min-h-0 md:pointer-coarse:min-h-11 rounded bg-bg-elevated border border-border-default px-3 py-2
             text-sm font-mono text-text-primary focus:outline-none focus:border-accent-amber cursor-pointer"
         >
           <option value={ALL_FRAMES}>All frames</option>

@@ -89,7 +89,7 @@ check('seen before the oldest release: everything', releasesSince('0.0.1').lengt
     newest.version === '0.6.5' && newest.date === 'NOV 25, 2026' && newest.title === 'THREE WAYS TO MAKE A SPRITE');
   check('the earlier notes stay as history (0.6.4, ANIMATION PRICES)',
     RELEASES.some((r) => r.version === '0.6.4' && r.title === 'ANIMATION PRICES' && r.entries[0].title === 'Two animation styles now cost 50 tokens'));
-  check('no entry of the newest release has an em dash', !said.includes('—'));
+  check('no entry of the newest release has an em dash', !said.includes('\u2014'));
 }
 
 console.log(failed ? `${failed} failed` : 'all pass');

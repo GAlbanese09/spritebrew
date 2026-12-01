@@ -587,7 +587,7 @@ export default function AnimationPanel({ frameDataUrls }: AnimationPanelProps) {
               <button
                 type="button"
                 onClick={() => setLayoutOverride('directional')}
-                className={`px-2 py-1 rounded text-[9px] font-mono cursor-pointer transition-colors ${
+                className={`px-2 py-1 rounded text-[9px] font-mono cursor-pointer transition-colors pointer-coarse:min-h-11 ${
                   effectiveLayout === 'directional'
                     ? 'bg-accent-amber text-bg-primary'
                     : 'text-text-muted hover:text-text-primary'
@@ -598,7 +598,7 @@ export default function AnimationPanel({ frameDataUrls }: AnimationPanelProps) {
               <button
                 type="button"
                 onClick={() => setLayoutOverride('single')}
-                className={`px-2 py-1 rounded text-[9px] font-mono cursor-pointer transition-colors ${
+                className={`px-2 py-1 rounded text-[9px] font-mono cursor-pointer transition-colors pointer-coarse:min-h-11 ${
                   effectiveLayout === 'single'
                     ? 'bg-accent-amber text-bg-primary'
                     : 'text-text-muted hover:text-text-primary'

@@ -152,6 +152,20 @@ attempt('ED-02 h2: a pixel exactly at the tolerance matches, one past it does no
   const q = picture(2, 1, (put) => { put(0, 0, [10, 10, 10, 255]); put(1, 0, [10, 10, 16, 255]); });
   return T.fillMask(p, 3, 1, 0, 0, { tolerance: 5, diagonals: false }).count === 2 && T.fillMask(q, 2, 1, 0, 0, { tolerance: 5, diagonals: false }).count === 1;
 });
+// AUDIT tools r2 (L2 in part): h2 pinned the edge on blue only. Each channel,
+// alpha included, matches exactly at the tolerance and not one past it.
+attempt('ED-02 h3: the tolerance edge holds on every channel (red, green, blue, alpha)', () => {
+  const seed = [100, 100, 100, 200];
+  for (let c = 0; c < 4; c++) {
+    const at = [...seed]; at[c] += 5;
+    const past = [...seed]; past[c] += 6;
+    const p = picture(2, 1, (put) => { put(0, 0, seed); put(1, 0, at); });
+    const q = picture(2, 1, (put) => { put(0, 0, seed); put(1, 0, past); });
+    if (T.fillMask(p, 2, 1, 0, 0, { tolerance: 5, diagonals: false }).count !== 2) return { ok: false, detail: { channel: c, at: 'missed' } };
+    if (T.fillMask(q, 2, 1, 0, 0, { tolerance: 5, diagonals: false }).count !== 1) return { ok: false, detail: { channel: c, past: 'taken' } };
+  }
+  return true;
+});
 attempt('ED-02 i: the range is 0 to 64, "Exact" (0) by default; a click off the picture fills nothing', () =>
   T.FILL_TOLERANCE_MAX === 64 && T.FILL_TOLERANCE_DEFAULT === 0 && T.fillMask(pocketPic, W2, H2, -1, 0, { tolerance: 0, diagonals: false }).count === 0 && T.fillMask(pocketPic, W2, H2, 9, 0, { tolerance: 0, diagonals: false }).count === 0);
 attempt('ED-02 j: a 1024 by 1024 fill is a scanline fill, quick (under 250 ms here)', () => {
@@ -406,7 +420,7 @@ attempt('ED-05 n: More tools\' Flip reads "Flip image" (it flips the whole pictu
 // picture is "Flip image" too, so the selection bar's "Flip horizontally" is
 // the only button by that name.
 attempt('ED-05 n2: the side panel\'s Flip reads "Flip image"; no other button is named "Flip horizontally"', () =>
-  /aria-label="Flip image" className=\{PANEL_BUTTON\}>\s*<FlipHorizontal size=\{14\} \/> Flip image/.test(body)
+  /onClick=\{flipHorizontal\} disabled=\{!hasPixels\} aria-label="Flip image" className=\{PANEL_BUTTON\}>\s*<FlipHorizontal size=\{14\} \/> Flip image/.test(body)
   && !/aria-label="Flip horizontally"/.test(body) && !/> Flip horizontally\s*</.test(body));
 attempt('ED-05 o: a sheet that opens takes the one-line hint away, so it never sits behind one', () =>
   /if \(sheetOpen \|\| moreOpen \|\| optionsOpen\) setBrushToast\(null\);/.test(body));

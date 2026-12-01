@@ -224,23 +224,20 @@ export default function ReferenceImagesPanel({
           {count === 0 ? (
             <div
               role="button"
-              tabIndex={enabled ? 0 : -1}
+              tabIndex={0}
               onClick={triggerFilePicker}
               onKeyDown={onDropZoneKeyDown}
               onDragOver={onDragOver}
               onDragLeave={onDragLeave}
               onDrop={onDrop}
-              aria-disabled={!enabled}
               className={`rounded-lg border-2 border-dashed px-4 py-6 flex flex-col items-center justify-center gap-1.5 transition-colors
                 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber ${
-                !enabled
-                  ? 'border-border-subtle bg-bg-surface/30 opacity-60 cursor-not-allowed'
-                  : isDragging
-                    ? 'border-accent-amber bg-accent-amber-glow cursor-pointer'
-                    : 'border-border-default bg-bg-surface hover:border-border-strong hover:bg-bg-elevated cursor-pointer'
+                isDragging
+                  ? 'border-accent-amber bg-accent-amber-glow cursor-pointer'
+                  : 'border-border-default bg-bg-surface hover:border-border-strong hover:bg-bg-elevated cursor-pointer'
               }`}
             >
-              <ImagePlus size={20} className={enabled ? 'text-text-secondary' : 'text-text-disabled'} />
+              <ImagePlus size={20} className="text-text-secondary" />
               <p className="text-xs font-mono text-text-secondary">
                 Add Images
               </p>
@@ -254,7 +251,7 @@ export default function ReferenceImagesPanel({
               onDragLeave={onDragLeave}
               onDrop={onDrop}
               className={`rounded-lg p-1 transition-all ${
-                isDragging && enabled ? 'ring-2 ring-accent-amber/50' : ''
+                isDragging ? 'ring-2 ring-accent-amber/50' : ''
               }`}
             >
               <div className="grid grid-cols-3 gap-2">
@@ -295,14 +292,10 @@ export default function ReferenceImagesPanel({
                   <button
                     type="button"
                     onClick={triggerFilePicker}
-                    disabled={!enabled}
-                    className={`w-24 h-24 rounded border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-colors ${
-                      !enabled
-                        ? 'border-border-subtle bg-bg-surface/30 opacity-60 cursor-not-allowed'
-                        : 'border-border-default bg-bg-surface hover:border-border-strong hover:bg-bg-elevated cursor-pointer'
-                    }`}
+                    className={`w-24 h-24 rounded border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-colors
+                      border-border-default bg-bg-surface hover:border-border-strong hover:bg-bg-elevated cursor-pointer`}
                   >
-                    <ImagePlus size={16} className={enabled ? 'text-text-secondary' : 'text-text-disabled'} />
+                    <ImagePlus size={16} className="text-text-secondary" />
                     <span className="text-xs font-mono text-text-secondary">
                       Add More
                     </span>

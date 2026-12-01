@@ -496,7 +496,7 @@ export default function ExportConfig() {
                 <label
                   key={a.id}
                   className={`
-                    flex items-center gap-2 px-3 py-2 rounded border text-xs font-mono cursor-pointer transition-colors
+                    flex items-center gap-2 px-3 py-2 rounded border text-xs font-mono cursor-pointer transition-colors pointer-coarse:min-h-11
                     ${checked
                       ? 'border-accent-amber/40 bg-accent-amber-glow text-accent-amber'
                       : 'border-border-default bg-bg-surface text-text-secondary hover:bg-bg-elevated'
@@ -524,7 +524,7 @@ export default function ExportConfig() {
         </label>
 
         {/* Resize option (all formats) */}
-        <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer">
+        <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
           <input
             type="checkbox"
             checked={resizeEnabled}
@@ -542,7 +542,7 @@ export default function ExportConfig() {
                 min={1}
                 value={resizeW}
                 onChange={(e) => setResizeW(wholeNumberIn(e.target.value, 1))}
-                className="w-20 rounded bg-bg-elevated border border-border-default px-2 py-1
+                className="w-20 rounded bg-bg-elevated border border-border-default px-2 py-1 pointer-coarse:min-h-11
                   text-xs font-mono text-text-primary focus:outline-none focus:border-accent-amber"
               />
             </div>
@@ -553,7 +553,7 @@ export default function ExportConfig() {
                 min={1}
                 value={resizeH}
                 onChange={(e) => setResizeH(wholeNumberIn(e.target.value, 1))}
-                className="w-20 rounded bg-bg-elevated border border-border-default px-2 py-1
+                className="w-20 rounded bg-bg-elevated border border-border-default px-2 py-1 pointer-coarse:min-h-11
                   text-xs font-mono text-text-primary focus:outline-none focus:border-accent-amber"
               />
             </div>
@@ -575,12 +575,12 @@ export default function ExportConfig() {
                     setPadding(wholeNumberIn(e.target.value, 0, 4));
                     presetEvent({ type: 'changeSetting' });
                   }}
-                  className="w-16 rounded bg-bg-elevated border border-border-default px-2 py-1
+                  className="w-16 rounded bg-bg-elevated border border-border-default px-2 py-1 pointer-coarse:min-h-11
                     text-xs font-mono text-text-primary focus:outline-none focus:border-accent-amber"
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer">
+            <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
               <input
                 type="checkbox"
                 checked={powerOfTwo}
@@ -592,7 +592,7 @@ export default function ExportConfig() {
               />
               Power-of-two texture
             </label>
-            <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer">
+            <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
               <input
                 type="checkbox"
                 checked={includeMetadata}
@@ -618,7 +618,7 @@ export default function ExportConfig() {
                   min={1}
                   value={rpgFrameW}
                   onChange={(e) => setRpgFrameW(wholeNumberIn(e.target.value, 1))}
-                  className="w-20 rounded bg-bg-elevated border border-border-default px-2 py-1
+                  className="w-20 rounded bg-bg-elevated border border-border-default px-2 py-1 pointer-coarse:min-h-11
                     text-xs font-mono text-text-primary focus:outline-none focus:border-accent-amber"
                 />
               </div>
@@ -629,7 +629,7 @@ export default function ExportConfig() {
                   min={1}
                   value={rpgFrameH}
                   onChange={(e) => setRpgFrameH(wholeNumberIn(e.target.value, 1))}
-                  className="w-20 rounded bg-bg-elevated border border-border-default px-2 py-1
+                  className="w-20 rounded bg-bg-elevated border border-border-default px-2 py-1 pointer-coarse:min-h-11
                     text-xs font-mono text-text-primary focus:outline-none focus:border-accent-amber"
                 />
               </div>
@@ -654,7 +654,7 @@ export default function ExportConfig() {
                         next[idx] = e.target.value || null;
                         setDirectionMap(next);
                       }}
-                      className="flex-1 min-w-0 max-w-xs rounded bg-bg-elevated border border-border-default px-2 py-1
+                      className="flex-1 min-w-0 max-w-xs rounded bg-bg-elevated border border-border-default px-2 py-1 pointer-coarse:min-h-11
                         text-xs font-mono text-text-primary focus:outline-none focus:border-accent-amber cursor-pointer"
                     >
                       <option value="">(none)</option>
@@ -700,7 +700,7 @@ export default function ExportConfig() {
 
         {/* Raw frames options */}
         {selectedEngine === 'raw-frames' && (
-          <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer">
+          <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
             <input
               type="checkbox"
               checked={includeManifest}

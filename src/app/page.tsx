@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Show, SignInButton } from '@clerk/react';
-// WaitlistModal kept for potential future use but no longer opened from pricing
 import {
   Sparkles,
   Upload,
@@ -132,7 +131,7 @@ export default function LandingPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(HOME_JSON_LD) }} />
       {/* ── Nav ── */}
       <nav className="flex items-center justify-between px-6 py-4 max-w-6xl mx-auto">
-        <Link href="/" className="flex items-center gap-2">
+        <Link href="/" className="flex items-center gap-2 pointer-coarse:min-h-11">
           <BrewLogo />
           <span className="font-display text-[10px] text-[#d4871c] tracking-wide leading-tight">
             Sprite<br />Brew
@@ -142,7 +141,7 @@ export default function LandingPage() {
           <Show when="signed-in">
             <Link
               href="/upload"
-              className="px-4 py-2 rounded text-xs font-mono font-semibold
+              className="px-4 py-2 rounded text-xs font-mono font-semibold pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11
                 bg-[#d4871c] text-[#0a0a0a] hover:bg-[#e8991f] transition-colors"
             >
               Open App
@@ -150,14 +149,14 @@ export default function LandingPage() {
           </Show>
           <Show when="signed-out">
             <SignInButton mode="modal">
-              <button className="px-4 py-2 rounded text-xs font-mono
+              <button className="px-4 py-2 rounded text-xs font-mono pointer-coarse:min-h-11
                 text-[#d4871c] border border-[#d4871c]/30 hover:bg-[#d4871c]/10 cursor-pointer transition-colors">
                 Sign In
               </button>
             </SignInButton>
             <Link
               href="/generate"
-              className="px-4 py-2 rounded text-xs font-mono font-semibold
+              className="px-4 py-2 rounded text-xs font-mono font-semibold pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11
                 bg-[#d4871c] text-[#0a0a0a] hover:bg-[#e8991f] transition-colors"
             >
               Start Creating
@@ -309,7 +308,7 @@ export default function LandingPage() {
             href="https://github.com/GAlbanese09/spritebrew"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 text-xs text-[#d4871c] hover:text-[#e8991f] transition-colors mt-2"
+            className="inline-flex items-center gap-2 text-xs text-[#d4871c] hover:text-[#e8991f] transition-colors mt-2 pointer-coarse:min-h-11"
           >
             <GithubIcon size={14} />
             The SpriteBrew web app is open source (AGPL-3.0)
@@ -341,7 +340,8 @@ export default function LandingPage() {
                 `${DAILY_LOGIN_TOKENS} free tokens each day, ${STREAK_WEEKLY_BONUS_TOKENS} on every ${ordinal(STREAK_INTERVAL_DAYS)} day in a row`,
                 `+${EMAIL_LIST_BONUS_TOKENS} for joining the newsletter`,
                 'Sprite slicer, pixel editor, BG removal: free forever',
-                '6 export formats',
+                // The same count as the formats card (HQ 2026-11-26-004).
+                `${ENGINE_TARGETS.length + 1} export formats`,
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2">
                   <span className="w-1 h-1 rounded-full bg-[#d4871c] mt-1.5 flex-shrink-0" />
@@ -351,7 +351,7 @@ export default function LandingPage() {
             </ul>
             <Link
               href="/generate"
-              className="block text-center px-4 py-2.5 rounded-lg text-xs font-semibold
+              className="block text-center px-4 py-2.5 rounded-lg text-xs font-semibold pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center
                 bg-[#d4871c] text-[#0a0a0a] hover:bg-[#e8991f] transition-colors"
             >
               Start Free
@@ -398,7 +398,7 @@ export default function LandingPage() {
             </ul>
             <a
               href="/buy-tokens"
-              className="block text-center px-4 py-2.5 rounded-lg text-xs font-semibold
+              className="block text-center px-4 py-2.5 rounded-lg text-xs font-semibold pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center
                 bg-[#d4871c] text-[#0a0a0a] hover:bg-[#e8991f] transition-colors"
             >
               See Pack Options
@@ -470,7 +470,7 @@ export default function LandingPage() {
             <a href="/privacy" className="hover:text-text-primary focus-visible:text-text-primary transition-colors inline-flex items-center pointer-coarse:min-h-11">
               Privacy
             </a>
-            <a href="/terms" className="hover:text-text-primary focus-visible:text-text-primary transition-colors inline-flex items-center pointer-coarse:min-h-11">
+            <a href="/terms" className="hover:text-text-primary focus-visible:text-text-primary transition-colors inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11">
               Terms
             </a>
             <a href="/refund-policy" className="hover:text-text-primary focus-visible:text-text-primary transition-colors inline-flex items-center pointer-coarse:min-h-11">
@@ -566,7 +566,7 @@ function PixelPassWaitlist() {
           onChange={(e) => setEmail(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !submitting) handleSubmit(); }}
           placeholder="your@email.com"
-          className="flex-1 min-w-0 rounded-lg border px-3 py-2 text-xs font-mono
+          className="flex-1 min-w-0 rounded-lg border px-3 py-2 text-xs font-mono pointer-coarse:min-h-11
             text-[#e8e0d6] placeholder:text-text-muted
             focus:outline-none focus:border-[#d4871c] transition-colors"
           style={{ backgroundColor: '#2a2420', borderColor: error ? '#ef4444' : '#3a3430' }}
@@ -574,7 +574,7 @@ function PixelPassWaitlist() {
         <button
           onClick={handleSubmit}
           disabled={submitting}
-          className="px-3 py-2 rounded-lg text-xs font-mono font-semibold
+          className="px-3 py-2 rounded-lg text-xs font-mono font-semibold pointer-coarse:min-h-11
             border border-[#d4871c]/30 text-[#d4871c] hover:bg-[#d4871c]/10
             cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed
             flex items-center justify-center gap-1.5 flex-shrink-0"

@@ -23,7 +23,14 @@ SpriteBrew is a web-based tool for indie game developers that combines tradition
 ## Features
 
 ### 🎨 AI Sprite Generation
-Describe a character in plain text and pick a visual style: characters (Pro Fantasy, Sci-fi, Horror, Painterly, Simple, Default, Top Down, Platformer), tiles (Isometric, Hexagonal, Spritesheet, Dungeon Map), UI elements (Typography, FPS Weapon, Skill / Spell Icon, UI Panel, Inventory Items), and animation styles (4-Angle Walking, Walking & Idle, Small Sprites, VFX Effects, Custom Animation). Each style has its own tier (Fast / Plus / Pro / Animation) with token cost scaled to model complexity. Powered by Retro Diffusion's pixel art models via direct API.
+Describe a character in plain text and pick a visual style:
+- **Characters:** Character (Pro), Fantasy, Platformer, Sprite Collection, Classic Pixel Art, Low Resolution, Retro Arcade, No Style (Fast).
+- **Items:** Inventory Items, FPS Weapon, Top-Down Item, Minecraft Item.
+- **Tiles:** Hexagonal Tiles.
+- **UI elements:** Typography, Skill / Spell Icon.
+- **Animation styles:** 4-Angle Walking, Walking & Idle, Small Sprites, VFX Effects, Custom Animation.
+
+Each style has its own tier (Fast / Plus / Pro / Animation) with token cost scaled to model complexity. Powered by Retro Diffusion's pixel art models via direct API.
 
 ### 🖼️ Per-Style Example Lightbox
 Tap the ⤢ icon on any style card to open a carousel showing what each style actually produces — 2-5 curated examples per style. Pick what you actually want, not what you think a style means by name. "Use this style →" in the lightbox toolbar selects + closes in one click.
@@ -177,7 +184,7 @@ Built by [George Albanese](https://github.com/GAlbanese09) — an endpoint autom
 - [ ] Public sprite gallery on landing page
 - [ ] Subscription plans (Pixel Pass)
 - [ ] OpenNext migration (replace deprecated `@cloudflare/next-on-pages`)
-- [ ] Isometric sprite tooling beyond the existing isometric style
+- [ ] Isometric sprite tooling
 - [ ] Tauri desktop app
 
 ---
@@ -199,6 +206,8 @@ Built by [George Albanese](https://github.com/GAlbanese09) — an endpoint autom
 ## License
 
 [AGPL-3.0](LICENSE): open source with SaaS protection. You can use, modify, and distribute this web app, but if you deploy a modified version as a service, you must release your changes under the same license. The generation service it calls is private and is not covered here.
+
+Name and logo. The SpriteBrew name and logo are not covered by the AGPL-3.0 license. A copy or changed version of this code must use its own name and logo, and must not suggest it is SpriteBrew or comes from us (AGPL-3.0 section 7(e)).
 
 ---
 

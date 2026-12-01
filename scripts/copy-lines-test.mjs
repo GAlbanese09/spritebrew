@@ -7,6 +7,8 @@
 // 1. README: the official-site line (HQ 2026-11-17-235, 2026-11-18-008); no
 //    count of styles, which went stale (COM 2026-11-18-016); no hidden style
 //    in its list.
+//    The style list matches OFFERED_STYLES by category; the name-and-logo
+//    notice (HQ 2026-11-18-064).
 // 2. The generation poll's 8-minute stop says DESIGN's words (HQ
 //    2026-11-18-008).
 
@@ -25,12 +27,57 @@ check('1a: README says the only official site is spritebrew.com', readme.include
 check('1b: README gives no count of styles', !/\b\d+ (?:visual )?styles\b/i.test(readme) && !/\b\d+ categories\b/i.test(readme));
 check('1c: README does not list the hidden 8-Direction Rotation', !readme.includes('8-Direction Rotation'));
 
+// 1d to 1f: the README's style list is the styles Create offers, by
+// category (AUDIT small-fixes-1 r1 Low 1), and the name-and-logo notice is
+// in, word for word (HQ 2026-11-18-064).
+{
+  const { buildSync } = await import('esbuild');
+  const out = path.join(ROOT, 'local', '.copy-lines-test', 'styleRegistry.cjs');
+  buildSync({ entryPoints: [path.join(ROOT, 'src/lib/styleRegistry.ts')], bundle: true, format: 'cjs', platform: 'node', outfile: out, logLevel: 'silent' });
+  const { createRequire } = await import('node:module');
+  const { OFFERED_STYLES } = createRequire(import.meta.url)(out);
+  const HEAD = { characters: 'Characters', items: 'Items', tiles: 'Tiles', ui: 'UI elements', animations: 'Animation styles' };
+  const section = readme.slice(readme.indexOf('### 🎨 AI Sprite Generation'), readme.indexOf('\n### ', readme.indexOf('### 🎨 AI Sprite Generation') + 5));
+  const listed = {};
+  for (const m of section.matchAll(/^- \*\*([^*]+):\*\* (.+)$/gm)) listed[m[1]] = m[2].replace(/\.$/, '').split(', ');
+  const want = {};
+  for (const s of OFFERED_STYLES) (want[HEAD[s.category] ?? s.category] ??= []).push(s.label);
+  check('1d: every category Create offers has its line, in the registry\'s order',
+    JSON.stringify(Object.keys(listed)) === JSON.stringify(Object.keys(want)));
+  check('1e: each line names exactly the labels Create offers, in order',
+    Object.keys(want).every((k) => JSON.stringify(listed[k]) === JSON.stringify(want[k])));
+  check('1f: the name-and-logo notice, word for word',
+    readme.includes('Name and logo. The SpriteBrew name and logo are not covered by the AGPL-3.0 license. A copy or changed version of this code must use its own name and logo, and must not suggest it is SpriteBrew or comes from us (AGPL-3.0 section 7(e)).'));
+}
+
 const poll = read('src/hooks/useGenerationPoll.ts');
 check('2a: the 8-minute stop says DESIGN\'s words', poll.includes("'This is taking much longer than usual. If it finishes, it will be in your gallery. If your balance looks wrong after a day, contact support.'"));
 check('2b: ... and no longer promises the tokens back', !poll.includes('If it fails, your tokens come back automatically.'));
 
 const DASH = String.fromCharCode(0x2014);
 check('3: no em dash in this test or in the README lines it pins', !read('scripts/copy-lines-test.mjs').includes(DASH) && !readme.split('\n').filter((l) => /official SpriteBrew site|Text-to-Sprite Generation|pick a visual style|Phase 2: AI integration|try it now/.test(l)).some((l) => l.includes(DASH)));
+
+// 4. The tests that look for an em dash write it as an escape, never the
+//    character (HQ 2026-11-25-137, 2026-11-30-001).
+check('4: changelog, landing and muted-text tests hold no em dash character',
+  ['scripts/changelog-test.mjs', 'scripts/landing-test.mjs', 'scripts/muted-text-test.mjs'].every((f) => !read(f).includes(DASH)));
+
+// 5. The README's roadmap names no isometric style that Create does not
+//    offer (AUDIT 2026-11-30-043 L6).
+check('5: the README roadmap names no "existing isometric style"', !/existing isometric style/i.test(read('README.md')));
+
+// 6. The privacy page's counting line, word for word (HQ 2026-11-30-063,
+//    George's "approved"), beside the generation records, with a new date.
+{
+  const pv = read('src/app/privacy/page.tsx');
+  const LINE = 'We also use these generation records to count, in totals only, how many accounts create something, so we can decide what to improve. We do not look at individual accounts for this.';
+  const flat = pv.replace(/\s+/g, ' ');
+  const at = flat.indexOf(LINE);
+  const records = flat.indexOf('To find and fix failures, we record each generation&apos;s progress');
+  check('6a: the privacy page holds the counting line word for word', at > 0);
+  check('6b: it follows the generation records paragraph', records > 0 && at > records && at - records < 700);
+  check('6c: the page\'s last updated date moved', !/Last updated: October 15, 2026/.test(pv) && /Last updated: December 1, 2026/.test(pv));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

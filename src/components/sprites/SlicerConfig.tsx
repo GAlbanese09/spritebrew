@@ -326,7 +326,7 @@ export default function SlicerConfig({
               max={imageWidth}
               value={frameWidth}
               onChange={(e) => setSizeAndClearWarning(() => setFrameWidth(wholeNumberIn(e.target.value, 1)))}
-              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2
+              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2 pointer-coarse:min-h-11
                 text-sm font-mono text-text-primary focus:outline-none focus:border-accent-amber"
             />
           </div>
@@ -339,7 +339,7 @@ export default function SlicerConfig({
               max={imageHeight}
               value={frameHeight}
               onChange={(e) => setSizeAndClearWarning(() => setFrameHeight(wholeNumberIn(e.target.value, 1)))}
-              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2
+              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2 pointer-coarse:min-h-11
                 text-sm font-mono text-text-primary focus:outline-none focus:border-accent-amber"
             />
           </div>
@@ -359,7 +359,7 @@ export default function SlicerConfig({
                   });
                 }}
                 title={`→ ${count} frame${count !== 1 ? 's' : ''} at ${s.label}`}
-                className={`px-2 py-1 rounded text-[10px] font-mono transition-colors cursor-pointer
+                className={`px-2 py-1 rounded text-[10px] font-mono transition-colors cursor-pointer pointer-coarse:min-h-11
                   ${frameWidth === s.width && frameHeight === s.height
                     ? 'bg-accent-amber text-bg-primary'
                     : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover hover:text-text-primary border border-border-subtle'
@@ -416,7 +416,7 @@ export default function SlicerConfig({
               min={1}
               value={columns}
               readOnly
-              className="w-full rounded bg-bg-elevated border border-border-subtle px-3 py-2
+              className="w-full rounded bg-bg-elevated border border-border-subtle px-3 py-2 pointer-coarse:min-h-11
                 text-sm font-mono text-text-muted"
             />
           </div>
@@ -428,7 +428,7 @@ export default function SlicerConfig({
               min={1}
               value={rows}
               readOnly
-              className="w-full rounded bg-bg-elevated border border-border-subtle px-3 py-2
+              className="w-full rounded bg-bg-elevated border border-border-subtle px-3 py-2 pointer-coarse:min-h-11
                 text-sm font-mono text-text-muted"
             />
           </div>
@@ -441,7 +441,7 @@ export default function SlicerConfig({
               max={4}
               value={padding}
               onChange={(e) => setPadding(Math.min(4, Math.max(0, Number(e.target.value))))}
-              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2
+              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2 pointer-coarse:min-h-11
                 text-sm font-mono text-text-primary focus:outline-none focus:border-accent-amber"
             />
           </div>
@@ -453,7 +453,7 @@ export default function SlicerConfig({
               min={0}
               value={offsetX}
               onChange={(e) => setOffsetX(Math.max(0, Number(e.target.value)))}
-              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2
+              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2 pointer-coarse:min-h-11
                 text-sm font-mono text-text-primary focus:outline-none focus:border-accent-amber"
             />
           </div>
@@ -465,7 +465,7 @@ export default function SlicerConfig({
               min={0}
               value={offsetY}
               onChange={(e) => setOffsetY(Math.max(0, Number(e.target.value)))}
-              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2
+              className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2 pointer-coarse:min-h-11
                 text-sm font-mono text-text-primary focus:outline-none focus:border-accent-amber"
             />
           </div>

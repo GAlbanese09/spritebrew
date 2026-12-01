@@ -733,7 +733,7 @@ export default function UploadPage() {
         <div className="flex gap-1 rounded-lg bg-bg-secondary p-1 w-fit">
           <button
             onClick={() => setSliceMode('grid')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-md text-xs font-mono cursor-pointer transition-colors
+            className={`flex items-center gap-2 px-4 py-2 rounded-md text-xs font-mono cursor-pointer transition-colors pointer-coarse:min-h-11
               ${sliceMode === 'grid'
                 ? 'bg-accent-amber text-bg-primary'
                 : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'
@@ -744,7 +744,7 @@ export default function UploadPage() {
           </button>
           <button
             onClick={() => setSliceMode('auto')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-md text-xs font-mono cursor-pointer transition-colors
+            className={`flex items-center gap-2 px-4 py-2 rounded-md text-xs font-mono cursor-pointer transition-colors pointer-coarse:min-h-11
               ${sliceMode === 'auto'
                 ? 'bg-accent-amber text-bg-primary'
                 : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'

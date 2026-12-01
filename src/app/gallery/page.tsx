@@ -1512,7 +1512,7 @@ export default function GalleryPage() {
                 setClearing(null);
               }
             }}
-            className={`px-3 py-1.5 rounded-md text-sm transition-colors ${
+            className={`px-3 py-1.5 rounded-md text-sm transition-colors pointer-coarse:min-h-11 ${
               filter === mode
                 ? 'bg-accent-amber text-bg-primary font-medium'
                 : 'bg-bg-elevated text-text-secondary hover:text-text-primary'
@@ -1677,7 +1677,7 @@ function GalleryCard({ entry, imageUrl, onDownload, onSendToSlicer, onDelete, st
         <button
           onClick={busy ? undefined : onDelete}
           aria-disabled={busy || undefined}
-          className="absolute top-2 right-2 z-10 p-1.5 bg-bg-primary/80 hover:bg-bg-primary rounded flex items-center justify-center min-h-11 min-w-11 md:min-h-0 md:min-w-0 opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+          className="absolute top-2 right-2 z-10 p-1.5 bg-bg-primary/80 hover:bg-bg-primary rounded flex items-center justify-center min-h-11 min-w-11 md:min-h-0 md:min-w-0 md:pointer-coarse:min-h-11 md:pointer-coarse:min-w-11 opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
           aria-label="Delete"
         >
           {busy

@@ -19,7 +19,7 @@ export default function UpdatesPage() {
             open={index === 0}
             className="group rounded-lg border border-border-default bg-bg-secondary/50"
           >
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
               <span className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
                 <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">
                   &#9656;

@@ -379,7 +379,7 @@ attempt('ED-05 d: a tool key is a plain letter: never with Ctrl, Cmd or Alt, nev
 });
 attempt('ED-05 e: the key handler skips fields and keys aimed outside the editor, and waits while a sheet, the zoom menu or the leave question is open', () =>
   /if \(sheetOpenRef\.current \|\| leaveAskOpenRef\.current \|\| zoomMenuOpenRef\.current\) return;\s*const t = e\.target as HTMLElement \| null;[\s\S]{0,160}?const root = rootRef\.current;\s*const host = root\?\.closest\('\[role="dialog"\]'\) \?\? root;\s*if \(t && t !== document\.body && !\(host && host\.contains\(t\)\)\) return;\s*if \(t && \(t\.isContentEditable \|\| \/\^\(INPUT\|TEXTAREA\|SELECT\)\$\/\.test\(t\.tagName\)\)\) return;/.test(body)
-  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen;/.test(body));
+  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen( \|\| paletteUiOpen)?;/.test(body));
 attempt('ED-05 f: no unseen control takes the focus: the phone bar and the tool column each exist only in their own layout, and a closed sheet is inert', () =>
   /className="\[grid-area:toolbar\] hidden md:flex/.test(body) && /className="\[grid-area:bottombar\] md:hidden flex/.test(body)
   && /inert=\{!open\}/.test(sheetSrc) && /aria-hidden=\{!open\}/.test(sheetSrc));
@@ -390,7 +390,9 @@ attempt('ED-05 h: every tool button says whether it is on (aria-pressed), and th
   (body.match(/aria-pressed=\{tool === id\}/g) || []).length === 3 && /title=\{toolTitle\(label, key\)\}/.test(body));
 attempt('ED-05 i: 44 px on a touch screen: the column\'s buttons, the phone bar\'s, the option rows and the palette cells', () =>
   /const RAIL_BUTTON = `shrink-0 h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11/.test(body) && /const BAR_BUTTON = `shrink-0 h-11 w-11/.test(body)
-  && (body.match(/min-h-8 pointer-coarse:min-h-11/g) || []).length >= 4 && /pointer-coarse:w-11 pointer-coarse:h-11 rounded-sm border/.test(body)
+  && (body.match(/min-h-8 pointer-coarse:min-h-11/g) || []).length >= 4
+  // The palette cells: in the body, or since ED-09 in EditorPalettes.tsx.
+  && /pointer-coarse:w-11 pointer-coarse:h-11 rounded-sm border/.test(body + (has('src/components/sprites/EditorPalettes.tsx') ? fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8') : ''))
   && /md:pointer-coarse:grid-cols-\[60px_1fr_280px\]/.test(body));
 // DESIGN 2026-11-30-049: a small "Keyboard shortcuts" list; "Flip image" in More tools; the
 // options hint never sits behind a sheet; More tools' last row reachable.
@@ -414,7 +416,7 @@ attempt('ED-05 m: ? opens the list; its link sits at the foot of the Tool group 
   && /className=\{`pointer-coarse:hidden[^`]*`\}[^>]*>\s*\{KEYS_LINK_LABEL\}/.test(body)
   && /window\.addEventListener\('keydown', onKey, true\);/.test(keysSrc) && /e\.stopPropagation\(\);\s*onClose\(\);/.test(keysSrc)
   && /const back = returnFocusTo;\s*return \(\) => \{\s*back\.current\?\.focus\(\);/.test(keysSrc) && /role="dialog"/.test(keysSrc) && /aria-modal="true"/.test(keysSrc)
-  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen;/.test(body));
+  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen( \|\| paletteUiOpen)?;/.test(body));
 attempt('ED-05 n: More tools\' Flip reads "Flip image" (it flips the whole picture)', () => /aria-label="Flip image" className=\{SHEET_BUTTON\}>\s*<FlipHorizontal size=\{18\} \/><span>Flip image<\/span>/.test(body));
 // AUDIT 2026-11-30-100 L1, DESIGN's word: the side panel's flip of the whole
 // picture is "Flip image" too, so the selection bar's "Flip horizontally" is

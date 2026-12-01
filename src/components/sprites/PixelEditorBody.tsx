@@ -193,6 +193,8 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 import { useSpriteStore } from '@/stores/spriteStore';
 import { extractPaletteFromImageData } from '@/lib/imagePalette';
+import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
+import { PALETTE_LINE_MS } from '@/lib/palettes';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
 import DraftDiscardDialog from './DraftDiscardDialog';
@@ -430,6 +432,13 @@ export default function PixelEditorBody({
   const [zoom, setZoom] = useState(8);
   const [isDrawing, setIsDrawing] = useState(false);
   const [palette, setPalette] = useState<string[]>([]);
+  // ED-09: saved palettes and recent colors over the image's own colors,
+  // one state for the side panel and the Colors sheet.
+  const palettes = useEditorPalettes(palette);
+  const [paletteUiOpen, setPaletteUiOpen] = useState(false);
+  // The palette dialogs open here, beside the keys list, outside the Colors
+  // sheet whose slide would hold them (AUDIT ED-09 r1 M2).
+  const [paletteDialogHost, setPaletteDialogHost] = useState<HTMLDivElement | null>(null);
 
   // Crash-recovery capture, on both layouts: the modal used to save nothing,
   // and an iPhone reload in the middle of a modal session lost all of it
@@ -1713,6 +1722,11 @@ export default function PixelEditorBody({
     brushToastTimerRef.current = setTimeout(() => setBrushToast(null), ms);
   }, []);
 
+  // The palette's lines stay 5 s (PALETTE_LINE_MS). The Colors sheet shows
+  // its own, under its menu: this toast sits behind the sheet on a phone
+  // (AUDIT ED-09 r3 L1).
+  const sayPalette = useCallback((text: string) => say(text, PALETTE_LINE_MS), [say]);
+
   // A tool's button (A5). On a phone, pressing the tool in use again opens
   // its options; the first time a tool with options is chosen there, a
   // hint says so. A tool chosen in the More tools sheet closes the sheet.
@@ -2248,7 +2262,12 @@ export default function PixelEditorBody({
         // gestureSessionRef stays true until size === 0 (spec rule 4).
       } else if (isDrawing && size === 0) {
         if (tool !== 'eyedropper') {
+          const rev = useEditorStore.getState().revision;
           endStroke();
+          // ED-09: a paint that changed the picture notes its color.
+          if (tool === 'pencil' || tool === 'line' || tool === 'rect') {
+            if (useEditorStore.getState().revision !== rev) palettes.noteRecent(color);
+          }
           // Wave 1c correctness backstop — putImageData full buffer to the
           // visible canvas, in case per-event patches drifted from the store's
           // final state.
@@ -2275,7 +2294,10 @@ export default function PixelEditorBody({
       if (size === 0 && pendingFillRef.current) {
         const at = pendingFillRef.current;
         pendingFillRef.current = null;
-        if (!gestureSessionRef.current) fillAt(at.x, at.y, useEditorStore.getState().foregroundColor, fillOptsRef.current);
+        if (!gestureSessionRef.current) {
+          const filled = fillAt(at.x, at.y, useEditorStore.getState().foregroundColor, fillOptsRef.current);
+          if (filled > 0) palettes.noteRecent(useEditorStore.getState().foregroundColor);
+        }
       }
 
       // Select: the press ends with no pinch in between.
@@ -2358,7 +2380,7 @@ export default function PixelEditorBody({
         updateCursorForMouse(e.clientX, e.clientY);
       }
     },
-    [isDrawing, tool, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords, fillAt]
+    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords, fillAt]
   );
 
   const handlePointerCancel = useCallback(
@@ -2687,9 +2709,9 @@ export default function PixelEditorBody({
   // at the editor (or at nothing), never while the zoom menu, the Colors
   // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
   useLayoutEffect(() => {
-    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen;
+    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen;
     leaveAskOpenRef.current = leaveAsk !== null;
-  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, leaveAsk]);
+  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, leaveAsk]);
   // A sheet that opens takes the one-line hint away, so it never sits
   // behind one (DESIGN 2026-11-30-049).
   useEffect(() => {
@@ -3873,32 +3895,17 @@ export default function PixelEditorBody({
             </div>
           )}
 
-          {palette.length === 0 ? (
-            <p className="text-[11px] font-mono text-text-muted italic leading-relaxed">
-              Use the color picker above. Colors from your source image will appear here when you upload one.
-            </p>
-          ) : (
-            /* 44 px cells, five a row, on a touch screen (A5; DESIGN -067's
-               note on the 12 px swatches). */
-            <div className="grid grid-cols-2 gap-1 pointer-coarse:grid-cols-5 pointer-coarse:gap-1.5">
-              {palette.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => {
-                    setColor(c);
-                    setTool('pencil');
-                  }}
-                  aria-label={`Color ${c}`}
-                  className={`w-3 h-3 pointer-coarse:w-11 pointer-coarse:h-11 rounded-sm border cursor-pointer ${
-                    color === c ? 'border-accent-amber ring-1 ring-accent-amber' : 'border-border-subtle'
-                  }`}
-                  style={{ backgroundColor: c }}
-                  title={c}
-                />
-              ))}
-            </div>
-          )}
+          <EditorPalettes
+            where="panel"
+            book={palettes}
+            imageColors={palette}
+            color={color}
+            onPick={(c) => { setColor(c); setTool('pencil'); }}
+            onStatus={sayPalette}
+            onOpenChange={setPaletteUiOpen}
+            dialogHost={paletteDialogHost}
+            emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
+          />
         </div>
 
         {/* Image: what changes the whole picture (A5: moved here from the
@@ -4096,29 +4103,19 @@ export default function PixelEditorBody({
         </div>
       )}
 
-      {/* Palette */}
+      {/* Palette (ED-09) */}
       <div className="flex flex-col gap-2">
         <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">Palette</div>
-        {palette.length === 0 ? (
-          <p className="text-[11px] font-mono text-text-muted italic leading-relaxed">
-            Colors from your source image appear here when you upload one.
-          </p>
-        ) : (
-          <div className="grid grid-cols-6 gap-2">
-            {palette.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => { setColor(c); setTool('pencil'); setSheetOpen(false); }}
-                className={`aspect-square w-full rounded-sm border cursor-pointer ${
-                  color === c ? 'border-accent-amber ring-1 ring-accent-amber' : 'border-border-subtle'
-                }`}
-                style={{ backgroundColor: c }}
-                title={c}
-              />
-            ))}
-          </div>
-        )}
+        <EditorPalettes
+          where="sheet"
+          book={palettes}
+          imageColors={palette}
+          color={color}
+          onPick={(c) => { setColor(c); setTool('pencil'); setSheetOpen(false); }}
+          onOpenChange={setPaletteUiOpen}
+          dialogHost={paletteDialogHost}
+          emptyText="Colors from your source image appear here when you upload one."
+        />
       </div>
     </div>
     {/* The phone's More tools sheet (A5): the tool in use's options first
@@ -4199,6 +4196,7 @@ export default function PixelEditorBody({
       <div className="flex flex-col gap-2">{toolOptions('sheet')}</div>
     </EditorSheet>
     {keysOpen && <EditorKeysDialog onClose={closeKeys} returnFocusTo={keysReturnRef} />}
+    <div ref={setPaletteDialogHost} />
     {layout === 'page' && (
       <EditorLeaveDialog open={leaveAsk !== null} saveState={leaveSaveState} onStay={stayInEditor} onLeave={leaveEditor} onDownload={doSaveAsDownload} />
     )}

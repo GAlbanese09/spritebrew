@@ -59,9 +59,10 @@ export const RECEIPT_GAP_PX = 12;
 const BOTTOM_REACH_PX = 160;
 
 /** What can sit along the bottom edge below 1024 px: the Generate bar, the
- *  editor's phone tool bar, its zoom controls, its frame strip, and the
- *  Replace color and Remap colors sheets (AUDIT 2026-12-01-193). */
-export const RECEIPT_OBSTACLES = `${GENERATE_BAR_SELECTOR}, aside[aria-label="Tools"], div:has(> button[aria-label="Zoom in"]), [data-frame-strip], [data-replace-sheet], [data-remap-sheet]`;
+ *  editor's phone tool bar, its zoom controls, its frame strip, the
+ *  Replace color and Remap colors sheets (AUDIT 2026-12-01-193), and Magic
+ *  fix's bar. */
+export const RECEIPT_OBSTACLES = `${GENERATE_BAR_SELECTOR}, aside[aria-label="Tools"], div:has(> button[aria-label="Zoom in"]), [data-frame-strip], [data-replace-sheet], [data-remap-sheet], [data-magic-bar]`;
 
 /** The editor's canvas column and its own top bar (PixelEditorBody's grid
  *  areas), so the receipt keeps off the editor's panels and buttons. */

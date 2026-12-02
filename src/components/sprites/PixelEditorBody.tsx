@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
 import EditorSheet from './EditorSheet';
@@ -26,6 +26,7 @@ import type { SpriteProjectSource, SpriteProjectV1 } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
 import { residueOverlay } from '@/lib/residueCleanup';
 import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
+import { FIX_LABEL, LOOP_MIN, MAGIC_FIX_LABEL, MAGIC_FIX_PHONE_HINT, NOTHING_TO_FIX, NO_SPECKS, artTickLine, fixAnnouncement, fixBarLine, fixedLine, holeTickLine, loopMask, magicOverlay, noSpecksAnnouncement, type LoopPoint, type MagicPlan } from '@/lib/magicFix';
 import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
 import {
   CANCEL_LABEL,
@@ -138,7 +139,25 @@ const TOOL_ICONS: Record<ToolId, typeof Pencil> = {
   line: Slash,
   rect: Square,
   erasearea: BrushCleaning,
+  magicfix: Lasso,
 };
+/** Magic fix's preview: the closed loop, the pixels it holds, the plan, the
+ *  bar's counts and its two ticks: holes, and spots that look like art. */
+type MagicPreview = {
+  points: LoopPoint[];
+  mask: Uint8Array;
+  plan: MagicPlan;
+  removed: number;
+  filled: number;
+  gaps: { count: number; pixels: number };
+  art: { count: number; pixels: number };
+  fillGaps: boolean;
+  fixArt: boolean;
+};
+const previewOf = (points: LoopPoint[], mask: Uint8Array, plan: MagicPlan, fillGaps: boolean, fixArt: boolean): MagicPreview =>
+  ({ points, mask, plan, removed: plan.removed, filled: plan.filled, gaps: plan.gaps, art: plan.art, fillGaps, fixArt });
+/** What Fix changes with both ticks off: a tick says "Also" only beside it. */
+const magicBase = (p: MagicPreview) => p.removed + p.filled - (p.fillGaps ? p.gaps.pixels : 0) - (p.fixArt ? p.art.pixels : 0);
 /** The tool column's buttons: 32 px by mouse, 44 px wherever the pointer is
  *  coarse (A5); the phone bar's, 44 px. A visible ring on keyboard focus. */
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
@@ -676,6 +695,25 @@ export default function PixelEditorBody({
   >(null);
   // The mouse is over the selection (the cursor shows it can be moved).
   const [selHover, setSelHover] = useState(false);
+  // Magic fix (DESIGN ticket editor-magic-fix, Part 2): the loop being
+  // drawn, in picture pixels (not rounded, so it follows the pointer), and
+  // the preview a closed loop leaves: the loop, the pixels a fix would
+  // change and the bar's counts. Nothing changes until Fix. The ref holds
+  // the preview for the keys.
+  const magicPressRef = useRef<{ pointerId: number; points: LoopPoint[] } | null>(null);
+  const [magicDraft, setMagicDraft] = useState<LoopPoint[] | null>(null);
+  const [magicPreview, setMagicPreview] = useState<MagicPreview | null>(null);
+  const magicPreviewRef = useRef<MagicPreview | null>(null);
+  // A loop with nothing inside fades (150 ms).
+  const [magicFade, setMagicFade] = useState<LoopPoint[] | null>(null);
+  const magicFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Said politely when the bar appears (a screen reader).
+  const [magicSay, setMagicSay] = useState('');
+  const magicCanvasRef = useRef<HTMLCanvasElement>(null);
+  const magicBarRef = useRef<HTMLDivElement>(null);
+  // The bar's bottom and top, in px above the canvas area's bottom: above
+  // the zoom pill and the frame strip.
+  const [magicBarAt, setMagicBarAt] = useState({ bottom: 56, top: 112 });
   const selHoverRef = useRef(false);
   const selTintRef = useRef<HTMLCanvasElement>(null);
   // The Select tool's bars, and how far down the canvas view starts below
@@ -944,9 +982,9 @@ export default function PixelEditorBody({
       rc.style.width = `${width * zoom}px`;
       rc.style.height = `${height * zoom}px`;
     }
-    // The outline marks, the "Erase area" preview and the selection's tint
-    // sit there too.
-    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current, selTintRef.current, replaceCanvasRef.current]) {
+    // The outline marks, the "Erase area" preview, the selection's tint,
+    // Replace color's marks and Magic fix's sit there too.
+    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current, selTintRef.current, replaceCanvasRef.current, magicCanvasRef.current]) {
       if (!layer) continue;
       layer.style.width = `${width * zoom}px`;
       layer.style.height = `${height * zoom}px`;
@@ -1880,6 +1918,75 @@ export default function PixelEditorBody({
   // (AUDIT ED-09 r3 L1).
   const sayPalette = useCallback((text: string) => say(text, PALETTE_LINE_MS), [say]);
 
+  // Magic fix. The preview is set and cleared here only, so the keys read
+  // the one on screen.
+  const setMagic = useCallback((p: MagicPreview | null) => {
+    magicPreviewRef.current = p;
+    setMagicPreview(p);
+    // The spoken count goes with the bar.
+    if (!p) setMagicSay('');
+  }, []);
+  // The same words twice in a row are said twice: the line empties first.
+  const announceMagic = useCallback((text: string) => {
+    setMagicSay('');
+    requestAnimationFrame(() => {
+      if (magicPreviewRef.current) setMagicSay(text);
+    });
+  }, []);
+  // A closed loop: under LOOP_MIN pixels inside it is dropped with no word
+  // (an earlier preview stays); with nothing to fix it fades and the toast
+  // says so; otherwise it is the preview. A loop that holds only holes, or
+  // spots that look like art, shows the bar too, "No specks here." with its
+  // ticks off (HQ 2026-11-11-068 ruling 1; DESIGN 2026-12-02-069, -075).
+  const closeMagicLoop = useCallback((points: LoopPoint[]) => {
+    const st = useEditorStore.getState();
+    const { mask, count } = loopMask(points, st.width, st.height);
+    if (count < LOOP_MIN) return;
+    const plan = st.magicPlan(mask);
+    if (!plan) return;
+    const n = plan.removed + plan.filled;
+    if (n === 0 && plan.gaps.count === 0 && plan.art.count === 0) {
+      setMagic(null);
+      if (magicFadeTimerRef.current) clearTimeout(magicFadeTimerRef.current);
+      setMagicFade(points);
+      magicFadeTimerRef.current = setTimeout(() => setMagicFade(null), 150);
+      say(NOTHING_TO_FIX);
+      return;
+    }
+    setMagic(previewOf(points, mask, plan, false, false));
+    announceMagic(n > 0 ? fixAnnouncement(n) : noSpecksAnnouncement(plan.gaps.count, plan.art.count));
+  }, [say, setMagic, announceMagic]);
+  // The bar's ticks: holes, and spots that look like art (DESIGN -075).
+  const toggleMagic = useCallback((next: { fillGaps?: boolean; fixArt?: boolean }) => {
+    const p = magicPreviewRef.current;
+    if (!p) return;
+    const fillGaps = next.fillGaps ?? p.fillGaps;
+    const fixArt = next.fixArt ?? p.fixArt;
+    const plan = useEditorStore.getState().magicPlan(p.mask, { fillGaps, fixArt });
+    if (!plan) {
+      setMagic(null);
+      return;
+    }
+    setMagic(previewOf(p.points, p.mask, plan, fillGaps, fixArt));
+    const n = plan.removed + plan.filled;
+    announceMagic(n > 0 ? fixAnnouncement(n) : noSpecksAnnouncement(plan.gaps.count, plan.art.count));
+  }, [setMagic, announceMagic]);
+  // Fix and Cancel. The focus, if it was on the bar, goes back to the
+  // picture so the next Enter or Escape still reaches the editor.
+  const endMagic = useCallback(() => {
+    const inBar = !!magicBarRef.current?.contains(document.activeElement);
+    setMagic(null);
+    if (inBar) containerRef.current?.focus({ preventScroll: true });
+  }, [setMagic]);
+  const fixMagic = useCallback(() => {
+    const p = magicPreviewRef.current;
+    if (!p || p.removed + p.filled === 0) return;
+    const r = useEditorStore.getState().magicFix(p.mask, { fillGaps: p.fillGaps, fixArt: p.fixArt });
+    endMagic();
+    const n = r.removed + r.filled;
+    if (n > 0) say(fixedLine(n));
+  }, [endMagic, say]);
+
   // A tool's button (A5). On a phone, pressing the tool in use again opens
   // its options; the first time a tool with options is chosen there, a
   // hint says so. A tool chosen in the More tools sheet closes the sheet.
@@ -1906,6 +2013,13 @@ export default function PixelEditorBody({
       let seen = true;
       try { seen = localStorage.getItem(OPTIONS_HINT_KEY + id) === '1'; localStorage.setItem(OPTIONS_HINT_KEY + id, '1'); } catch { /* storage off: no hint */ }
       if (!seen) say(OPTIONS_HINT(def.label), 3000);
+    }
+    // A phone has no tooltip: the first time Magic fix is chosen, once per
+    // browser, the hint line says how to use it (DESIGN 2026-12-02-069).
+    if (phone && id === 'magicfix') {
+      let seen = true;
+      try { seen = localStorage.getItem(OPTIONS_HINT_KEY + id) === '1'; localStorage.setItem(OPTIONS_HINT_KEY + id, '1'); } catch { /* storage off: no hint */ }
+      if (!seen) say(MAGIC_FIX_PHONE_HINT, 3000);
     }
   }, [setTool, say]);
   const closeMore = useCallback(() => setMoreOpen(false), []);
@@ -2300,6 +2414,17 @@ export default function PixelEditorBody({
         };
         return;
       }
+      if (size === 1 && !gestureSessionRef.current && tool === 'magicfix') {
+        // Magic fix: the press starts a loop, off the picture too (a loop
+        // may begin outside it). Nothing changes until Fix, so a pinch that
+        // follows changes nothing either.
+        const pt = getImagePoint(e);
+        if (!pt) return;
+        container.focus({ preventScroll: true });
+        magicPressRef.current = { pointerId: e.pointerId, points: [pt] };
+        setMagicDraft([pt]);
+        return;
+      }
       if (size === 1 && !gestureSessionRef.current) {
         // Drawing branch — but only if the press landed on the canvas.
         const coords = getPixelCoords(e);
@@ -2348,8 +2473,12 @@ export default function PixelEditorBody({
         pendingPickRef.current = null;
         shapeRef.current = null;
         setShapeReadout(null);
-        // And a Select press changes nothing.
+        // And a Select press changes nothing, nor a Magic fix loop.
         if (selPressRef.current) abortSelPress();
+        if (magicPressRef.current) {
+          magicPressRef.current = null;
+          setMagicDraft(null);
+        }
         // Second pointer landed — kill any drawing in progress, start gesture.
         // cancelStroke restores the pre-stroke snapshot from history so the
         // partial stroke is invisible (spec AD-4).
@@ -2383,7 +2512,7 @@ export default function PixelEditorBody({
       }
       // size > 2: ignore extra pointers (still captured/tracked, but no behavior).
     },
-    [tool, color, beginStroke, isDrawing, applyAt, cancelStroke, getPixelCoords, zoom, cancelZoomAnimation, onSelectionAt, abortSelPress, previewShape, showShapeReadout]
+    [tool, color, beginStroke, isDrawing, applyAt, cancelStroke, getPixelCoords, getImagePoint, zoom, cancelZoomAnimation, onSelectionAt, abortSelPress, previewShape, showShapeReadout]
   );
 
   const handlePointerMove = useCallback(
@@ -2420,6 +2549,28 @@ export default function PixelEditorBody({
       }
       if (!pointersRef.current.has(e.pointerId)) return;
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const loop = magicPressRef.current;
+      if (loop && loop.pointerId === e.pointerId && !gestureRef.current && pointersRef.current.size === 1) {
+        // Every point the pointer passed through (a quick finger's moves
+        // arrive coalesced), one per screen pixel at most.
+        const canvas = editorCanvasRef.current;
+        const shown = canvas ? canvas.getBoundingClientRect().width : 0;
+        const step = canvas && shown > 0 ? canvas.width / shown : 1;
+        const native = e.nativeEvent;
+        const passed = typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : [];
+        let added = false;
+        for (const ev of passed.length > 0 ? passed : [native]) {
+          const pt = getImagePoint(ev);
+          if (!pt) continue;
+          const last = loop.points[loop.points.length - 1];
+          if (Math.hypot(pt.x - last.x, pt.y - last.y) >= step) {
+            loop.points.push(pt);
+            added = true;
+          }
+        }
+        if (added) setMagicDraft(loop.points.slice());
+        return;
+      }
       const press = selPressRef.current;
       if (press && press.pointerId === e.pointerId && !gestureRef.current && pointersRef.current.size === 1) {
         // A press becomes a drag once it has moved a little (more for a
@@ -2636,6 +2787,20 @@ export default function PixelEditorBody({
         if (!gestureSessionRef.current && replacePickingRef.current) pickReplaceFrom(at.x, at.y);
       }
 
+      // Magic fix: the press ends with no pinch in between, and the loop
+      // closes back to its start.
+      const loop = magicPressRef.current;
+      if (loop && loop.pointerId === e.pointerId) {
+        magicPressRef.current = null;
+        setMagicDraft(null);
+        if (!gestureSessionRef.current) {
+          const end = e.type === 'pointerup' ? getImagePoint(e) : null;
+          const last = loop.points[loop.points.length - 1];
+          if (end && (end.x !== last.x || end.y !== last.y)) loop.points.push(end);
+          closeMagicLoop(loop.points);
+        }
+      }
+
       // Select: the press ends with no pinch in between.
       const press = selPressRef.current;
       if (press && press.pointerId === e.pointerId) {
@@ -2716,7 +2881,7 @@ export default function PixelEditorBody({
         updateCursorForMouse(e.clientX, e.clientY);
       }
     },
-    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords, fillAt, pickReplaceFrom]
+    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords, getImagePoint, closeMagicLoop, fillAt, pickReplaceFrom]
   );
 
   const handlePointerCancel = useCallback(
@@ -2734,6 +2899,10 @@ export default function PixelEditorBody({
       pendingFillRef.current = null;
       pendingPickRef.current = null;
       if (selPressRef.current?.pointerId === e.pointerId) abortSelPress();
+      if (magicPressRef.current?.pointerId === e.pointerId) {
+        magicPressRef.current = null;
+        setMagicDraft(null);
+      }
       if (isDrawing) {
         cancelStroke();
         setIsDrawing(false);
@@ -3142,6 +3311,105 @@ export default function PixelEditorBody({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [tool, cancelSelection, liftSelection, moveFloatingBy, doneSelection, deleteSelected]);
+
+  // Magic fix's preview. Enter is Fix and Escape is Cancel while it shows
+  // (Enter on a focused button presses that button), unless Select's keys
+  // have a selection to work on, Replace color or Remap colors is open, or
+  // a sheet, the zoom menu or the leave question is. Changing tool, zooming
+  // and panning keep the preview; a change to the picture (an edit, Undo,
+  // another frame) or Replace color or Remap colors opening drops it, since
+  // its marks would be stale.
+  const magicShown = magicPreview !== null && magicDraft === null;
+  // The bar's room stays while a new loop is drawn over a preview, so the
+  // picture never moves under the pointer.
+  const magicRoom = magicPreview !== null;
+  useEffect(() => {
+    if (!magicPreview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+      if (remapOpenRef.current) return;
+      if (replaceOpenRef.current || sheetOpenRef.current || leaveAskOpenRef.current || zoomMenuOpenRef.current) return;
+      if (magicPressRef.current) return;
+      const st = useEditorStore.getState();
+      if (st.activeTool === 'select' && (st.selection || st.floating)) return;
+      const t = e.target as HTMLElement | null;
+      const root = rootRef.current;
+      const host = root?.closest('[role="dialog"]') ?? root;
+      if (t && t !== document.body && !(host && host.contains(t))) return;
+      // The bar's own controls are the bar: on its tick too, Escape cancels
+      // and Enter fixes; a text field elsewhere keeps its keys (AUDIT
+      // magic-fix r1 L3).
+      const inBar = !!t && !!magicBarRef.current?.contains(t);
+      if (!inBar && t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (e.key === 'Enter' && t?.closest('button, a, [role="button"], [role^="menuitem"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Enter') fixMagic();
+      else endMagic();
+    };
+    window.addEventListener('keydown', onKey, true);
+    const unsubscribe = useEditorStore.subscribe((now, was) => {
+      if (now.revision !== was.revision || now.pixels !== was.pixels) setMagic(null);
+    });
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      unsubscribe();
+    };
+  }, [magicPreview, fixMagic, endMagic, setMagic]);
+  useEffect(() => {
+    if (replaceUi) setMagic(null);
+  }, [replaceUi, setMagic]);
+  // ED-16: Remap colors shows its result on the picture.
+  useEffect(() => {
+    if (remapOpen) setMagic(null);
+  }, [remapOpen, setMagic]);
+  // The marks: cyan where a pixel goes, red on a cyan key, yellow where one
+  // is filled (magicOverlay), drawn into the layer over the image.
+  useEffect(() => {
+    const c = magicCanvasRef.current;
+    if (!c || !magicPreview) return;
+    const { plan } = magicPreview;
+    c.width = plan.width;
+    c.height = plan.height;
+    c.getContext('2d')!.putImageData(new ImageData(magicOverlay(plan), plan.width, plan.height), 0, 0);
+  }, [magicPreview]);
+  // The bar sits 8 px above the zoom pill, or the frame strip when it
+  // shows, measured, since both change height by pointer and width; the
+  // canvas view ends 8 px above the bar.
+  const magicInsetRef = useRef(0);
+  useLayoutEffect(() => {
+    if (!magicRoom) magicInsetRef.current = 0;
+  }, [magicRoom]);
+  useLayoutEffect(() => {
+    if (!magicShown) return;
+    const measure = () => {
+      const area = canvasAreaRef.current;
+      const pill = zoomPillRef.current;
+      if (!area || !pill) return;
+      const strip = area.querySelector<HTMLElement>('[data-frame-strip]');
+      const below = Math.min(pill.getBoundingClientRect().top, strip ? strip.getBoundingClientRect().top : Infinity);
+      const bottom = Math.round(area.getBoundingClientRect().bottom - below + 8);
+      const height = magicBarRef.current ? Math.ceil(magicBarRef.current.getBoundingClientRect().height) : 0;
+      const top = bottom + height;
+      // The view grows shorter: a picture shown whole stays whole above the
+      // bar (the fit follows it), as below Select's bars.
+      const was = magicInsetRef.current;
+      if (top > was) keepWholeRef.current = true;
+      magicInsetRef.current = top;
+      setMagicBarAt((old) => (old.bottom === bottom && old.top === top ? old : { bottom, top }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    for (const el of [magicBarRef.current, canvasAreaRef.current, canvasAreaRef.current?.querySelector<HTMLElement>('[data-frame-strip]')]) {
+      if (el) ro.observe(el);
+    }
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [magicShown, framesMode]);
 
   // The tool keys (DESIGN's tools batch, A6): B, E, I, G, M, L and U choose
   // a tool and S turns Mirror drawing on or off, as plain letters only (never
@@ -3653,14 +3921,14 @@ export default function PixelEditorBody({
         {(railShort ? ['history', 'tools', 'toggles'] : ['tools', 'toggles', 'history']).map((group, i) => (
           <div key={group} className="flex flex-col items-center gap-1">
             {i > 0 && <div className="w-8 h-px bg-border-subtle my-1" />}
-            {group === 'tools' && TOOL_DEFS.map(({ id, label, key }) => {
+            {group === 'tools' && TOOL_DEFS.map(({ id, label, key, hint }) => {
               const Icon = TOOL_ICONS[id];
               return (
                 <button
                   key={id}
                   type="button"
                   onClick={(e) => pressTool(id, e.currentTarget)}
-                  title={toolTitle(label, key)}
+                  title={toolTitle(label, key, hint)}
                   aria-label={label}
                   aria-pressed={tool === id}
                   className={`${RAIL_BUTTON} ${tool === id ? RAIL_ON : RAIL_OFF}`}
@@ -3980,6 +4248,69 @@ export default function PixelEditorBody({
             {mirrorNote}
           </p>
         )}
+        {/* Magic fix's bar (DESIGN ticket editor-magic-fix, Part 2; DESIGN
+            -069, -075): the count; the hole tick when the loop holds a hole,
+            and the tick for spots that look like art (closed-in key color
+            the frames call art), both starting off; Fix and Cancel. Above
+            the zoom pill, and the frame strip when it shows; the canvas
+            width less 16 px a side under 640. The canvas view ends 8 px
+            above it, so it never covers the picture. Outside the
+            pointer-capturing container, as the zoom pill is, so its presses
+            reach it. Its count is said politely as it appears. */}
+        <span className="sr-only" aria-live="polite" aria-atomic="true" data-magic-status="">{magicSay}</span>
+        {magicShown && magicPreview && (
+          <div
+            ref={magicBarRef}
+            role="group"
+            aria-label={MAGIC_FIX_LABEL}
+            data-magic-bar=""
+            className="absolute z-20 left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-max sm:max-w-[calc(100%-2rem)] flex flex-wrap items-center gap-x-3 gap-y-2 p-2 rounded-xl bg-bg-elevated border border-border-strong text-[13px] leading-snug font-mono text-text-primary"
+            style={{ bottom: magicBarAt.bottom }}
+          >
+            <p className="min-w-0">
+              {magicPreview.removed + magicPreview.filled > 0 ? fixBarLine(magicPreview.removed, magicPreview.filled) : NO_SPECKS}
+            </p>
+            {magicPreview.gaps.count > 0 && (
+              <label className="flex items-center gap-2 min-h-11 md:min-h-8 md:pointer-coarse:min-h-11 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={magicPreview.fillGaps}
+                  onChange={(e) => toggleMagic({ fillGaps: e.target.checked })}
+                  className={`h-4 w-4 accent-accent-amber cursor-pointer ${FOCUS_RING}`}
+                />
+                <span>{holeTickLine(magicPreview.gaps.count, magicPreview.gaps.pixels, magicBase(magicPreview) > 0)}</span>
+              </label>
+            )}
+            {magicPreview.art.count > 0 && (
+              <label className="flex items-center gap-2 min-h-11 md:min-h-8 md:pointer-coarse:min-h-11 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={magicPreview.fixArt}
+                  onChange={(e) => toggleMagic({ fixArt: e.target.checked })}
+                  className={`h-4 w-4 accent-accent-amber cursor-pointer ${FOCUS_RING}`}
+                />
+                <span>{artTickLine(magicPreview.art.count, magicBase(magicPreview) > 0)}</span>
+              </label>
+            )}
+            <div className="flex gap-2 max-sm:w-full">
+              <button
+                type="button"
+                onClick={fixMagic}
+                aria-disabled={magicPreview.removed + magicPreview.filled === 0 || undefined}
+                className={`max-sm:flex-1 h-11 md:h-8 md:pointer-coarse:h-11 px-3 rounded font-semibold ${magicPreview.removed + magicPreview.filled > 0 ? 'bg-accent-amber text-bg-primary hover:brightness-110 cursor-pointer' : 'bg-accent-amber/30 text-bg-primary/70 cursor-not-allowed'} ${FOCUS_RING}`}
+              >
+                {FIX_LABEL}
+              </button>
+              <button
+                type="button"
+                onClick={endMagic}
+                className={`max-sm:flex-1 h-11 md:h-8 md:pointer-coarse:h-11 px-3 rounded text-text-primary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`}
+              >
+                {CANCEL_LABEL}
+              </button>
+            </div>
+          </div>
+        )}
         <div ref={zoomPillRef} className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-0.5 p-0.5 rounded-xl bg-bg-primary/90 backdrop-blur-sm border border-border-subtle">
           {/* Zoom changes are announced, as the old readout's were (W2 audit
               r2, finding 6). */}
@@ -4103,8 +4434,10 @@ export default function PixelEditorBody({
           style={{
             // Below the Select tool's bars, so they never cover the picture.
             ...(tool === 'select' && selInset > 0 ? { top: selInset } : {}),
-            // Above Replace color's sheet on a phone (DESIGN -081).
+            // Above Replace color's sheet on a phone (DESIGN -081), or 8 px
+            // above Magic fix's bar while it shows (DESIGN 2026-12-02-069).
             ...(replaceInset > 0 ? { bottom: replaceInset } : {}),
+            ...(replaceInset === 0 && magicRoom && magicBarAt.top > 0 ? { bottom: magicBarAt.top + 8 } : {}),
             // Wave 2a touch CSS: kill browser's default touch behaviors so
             // one-finger drags hit our pointer handlers instead of scrolling
             // the page, two-finger gestures don't trigger pinch-zoom of the
@@ -4143,7 +4476,7 @@ export default function PixelEditorBody({
                 // hotspot at the tip 2,22). Pencil/eraser keep cursor:none
                 // so the brush-footprint overlay below is the only indicator.
                 cursor: tool === 'eyedropper' ? "url('/cursors/eyedropper.svg') 2 22, crosshair"
-                  : tool === 'erasearea' || tool === 'fill' ? 'crosshair'
+                  : tool === 'magicfix' || tool === 'erasearea' || tool === 'fill' ? 'crosshair'
                   : tool === 'select' ? (selHover ? 'move' : 'crosshair')
                   : 'none',
                 // Wave 1c CSS checkerboard. Fixed 16px screen tile (8px
@@ -4194,6 +4527,14 @@ export default function PixelEditorBody({
               data-selection-tint=""
               className="absolute top-0 left-0 pointer-events-none"
               style={{ imageRendering: layerRendering, display: showTint ? 'block' : 'none', opacity: 0.45 }}
+            />
+            {/* Magic fix's marks: what Fix would change, inside the loop. */}
+            <canvas
+              ref={magicCanvasRef}
+              aria-hidden="true"
+              data-magic-overlay=""
+              className="absolute top-0 left-0 pointer-events-none"
+              style={{ imageRendering: layerRendering, display: magicShown ? 'block' : 'none' }}
             />
             <div
               ref={overlayRef}
@@ -4261,6 +4602,35 @@ export default function PixelEditorBody({
                 })()}
               </svg>
             )}
+            {/* Magic fix's loop: a 2 px amber line over a dark edge, in CSS px
+                so it stays 2 px at any zoom; open while drawn, closed back to
+                its start after. A loop with nothing inside fades. */}
+            {(magicDraft || magicShown || magicFade) && editorWidth > 0 && editorHeight > 0 && (() => {
+              const pts = (list: LoopPoint[]) => list.map((p) => `${(p.x * zoom).toFixed(1)},${(p.y * zoom).toFixed(1)}`).join(' ');
+              const line = (list: LoopPoint[], closed: boolean) => {
+                const Shape = closed ? 'polygon' : 'polyline';
+                return (
+                  <>
+                    <Shape points={pts(list)} fill="none" stroke="rgba(0,0,0,.6)" strokeWidth={4} strokeLinejoin="round" strokeLinecap="round" />
+                    <Shape points={pts(list)} fill="none" stroke="#d4871c" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                  </>
+                );
+              };
+              return (
+                <svg
+                  aria-hidden="true"
+                  data-magic-loop=""
+                  className="absolute top-0 left-0 pointer-events-none"
+                  width={editorWidth * zoom}
+                  height={editorHeight * zoom}
+                  style={{ overflow: 'visible' }}
+                >
+                  <style>{'@keyframes sb-fade{to{opacity:0}}.sb-fade{animation:sb-fade .15s linear forwards}@media (prefers-reduced-motion: reduce){.sb-fade{animation:none;opacity:0}}'}</style>
+                  {magicDraft ? line(magicDraft, false) : magicPreview ? line(magicPreview.points, true) : null}
+                  {!magicDraft && !magicPreview && magicFade && <g className="sb-fade">{line(magicFade, true)}</g>}
+                </svg>
+              );
+            })()}
             <div
               aria-hidden="true"
               className="absolute pointer-events-none border border-white"
@@ -4271,7 +4641,7 @@ export default function PixelEditorBody({
                 width: brushSize * zoom,
                 height: brushSize * zoom,
                 transform: `translate(${cursorX}px, ${cursorY}px)`,
-                display: cursorVisible && tool !== 'eyedropper' && tool !== 'erasearea' && tool !== 'select' && tool !== 'fill' ? 'block' : 'none',
+                display: cursorVisible && tool !== 'magicfix' && tool !== 'eyedropper' && tool !== 'erasearea' && tool !== 'select' && tool !== 'fill' ? 'block' : 'none',
               }}
             />
           </div>
@@ -4290,6 +4660,9 @@ export default function PixelEditorBody({
               className={`absolute ${framesMode ? 'bottom-[10.5rem]' : 'bottom-16'} left-1/2 -translate-x-1/2 z-10 w-max max-w-[calc(100%-1rem)] px-3 py-1.5 rounded bg-black/80 text-amber-300 text-xs font-mono pointer-events-none`}
               role="status"
               aria-live="polite"
+              // The view ends above Magic fix's bar (and the frame strip
+              // under it) while the bar shows.
+              style={magicRoom ? { bottom: '4rem' } : undefined}
             >
               {brushToast}
             </div>

@@ -359,7 +359,12 @@ export function mount(component) {
   const files = {
     'fake-react.mjs': FAKE_REACT,
     'jsx-runtime.mjs': lines('export function jsx(type, props) { return { type, props }; }', 'export const jsxs = jsx;', "export const Fragment = 'Fragment';"),
-    'clerk-stub.mjs': lines("export function useAuth() { const u = globalThis.__galleryUser; return { userId: u, getToken: async () => { globalThis.__galleryTokens = (globalThis.__galleryTokens || 0) + 1; return u ? 'tok-' + u + '#' + globalThis.__galleryTokens : null; } }; }"),
+    // Tokens shaped like Clerk's (header.payload.signature), the account in the
+    // payload's sub (AUDIT 2026-12-02-024 N2). getToken reads the signed-in
+    // account when it is called, as Clerk's does, so a switch shows in the
+    // next token before React has committed it; it is one function for the
+    // whole run, as Clerk's is stable, so nothing masks a missing dependency.
+    'clerk-stub.mjs': lines("const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'); const getToken = async () => { const now = globalThis.__galleryTokenUser ?? globalThis.__galleryUser; globalThis.__galleryTokens = (globalThis.__galleryTokens || 0) + 1; return now ? b64({ alg: 'RS256' }) + '.' + b64({ sub: now, n: globalThis.__galleryTokens }) + '.sig' : null; }; export function useAuth() { return { userId: globalThis.__galleryUser, getToken }; }"),
     'next-navigation-stub.mjs': lines('export function useRouter() { return globalThis.__galleryRouter; }'),
     'next-link-stub.mjs': lines('export default function Link() { return null; }'),
     // A portal renders in place here, so a case finds the top bar's button in the tree.
@@ -412,16 +417,33 @@ export function mount(component) {
     const u = String(url);
     // Each token carries its number, so a case can tell a fresh one from a
     // kept one.
-    const [user, tokenNo] = String((init.headers && init.headers.Authorization) || '').replace('Bearer tok-', '').split('#');
+    const bearer = String((init.headers && init.headers.Authorization) || '').replace('Bearer ', '');
+    let user = '';
+    let tokenNo = 0;
+    try { const claims = JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url').toString('utf8')); user = claims.sub; tokenNo = claims.n; } catch { /* no token */ }
     if (init.method === 'DELETE') {
       world.deletes.push({ url: u, method: init.method, user, token: Number(tokenNo) });
+      if (world.deleteLost && u !== '/api/gallery' && !u.startsWith('/api/gallery?cursor=')) throw new TypeError('Failed to fetch');
       const status = world.deleteStatus;
       // The all-route answers as it has since ENG's #63: done says the clear ended (G-8).
-      const answer = u === '/api/gallery' ? { deleted: typeof world.deletedAll === 'number' ? world.deletedAll : true, remaining: 0, done: true, cursor: null } : { deleted: true };
+      let answer = { deleted: true };
+      if (u === '/api/gallery' || u.startsWith('/api/gallery?cursor=')) {
+        world.allCalls = (world.allCalls || 0) + 1;
+        // A case can answer a call its own way, or lose its answer.
+        const own = world.allAnswer ? world.allAnswer(world.allCalls) : null;
+        if (own && own.hold) await own.hold;
+        if (own && own.lost) throw new TypeError('Failed to fetch');
+        if (own) return { ok: own.status === 200, status: own.status, json: async () => own.body };
+        const done = world.allCalls >= (world.allPages || 1);
+        answer = { deleted: typeof world.deletedAll === 'number' ? world.deletedAll : true, remaining: done ? 0 : 1, done, cursor: done ? null : `c${world.allCalls}` };
+        if (world.onAllDelete) world.onAllDelete(world.allCalls);
+      }
       return { ok: status === 200, status, json: async () => (status === 200 ? answer : { error: 'refused' }) };
     }
     if (u.startsWith('/api/gallery?')) {
       world.lists = (world.lists || 0) + 1;
+      (world.listUsers = world.listUsers || []).push(user);
+      if (world.onList) world.onList(user);
       // A case can fail an account's list read, hold it until it releases
       // it, or take generations away as another device would.
       if (world.listFail && world.listFail.has(user)) return { ok: false, status: 500, json: async () => ({ error: 'x' }) };
@@ -433,6 +455,7 @@ export function mount(component) {
     }
     if (u.startsWith('/api/gallery/image/')) {
       world.images = (world.images || 0) + 1;
+      (world.imageUsers = world.imageUsers || []).push(user);
       const jobId = u.slice('/api/gallery/image/'.length);
       const blob = new Blob([`stored ${jobId}`], { type: 'image/png' });
       blobJob.set(blob, jobId);
@@ -492,11 +515,14 @@ export function mount(component) {
   // cards shown and the two animations' clean copies started and waiting.
   // Each case starts with nothing kept from the one before (galleryKeep.ts),
   // unless it keeps on purpose.
-  const open = async (user, { keep = false } = {}) => {
+  const open = async (user, { keep = false, more = false } = {}) => {
     if (!keep) dropKept();
     world = { pushes: [], saved: [], revoked: new Set(), cleaning: {}, deletes: [], deleteStatus: 200 };
+    // more: the first page says more follow, so "Load more" shows.
+    if (more) world.pageOnly = entriesFor(user);
     useSpriteStore.setState({ generatedImageUrl: null, generatedImageDataUrl: null, generationStyle: null, currentSheetMetadata: null });
     globalThis.__galleryUser = user;
+    globalThis.__galleryTokenUser = undefined;
     const page = mount(GalleryPage);
     await until(() => ['A', 'B', 'C'].every((k) => card(page, `${user}-${k}`)) && world.cleaning[`${user}-A`] && world.cleaning[`${user}-B`], `${user}'s cards with their clean copies started`);
     return page;
@@ -909,6 +935,345 @@ export function mount(component) {
       !!clear && world.deletes.length === 0 && (world.asked || []).length === 0 && said.includes('Nothing was deleted'), { said, deletes: world.deletes.length });
     gap.unmountLayout(); gap.unmountPassive();
     await drain();
+  });
+
+  // N2 (AUDIT 2026-12-02-024): Clear all with tokens the page can read.
+  await pageCase('page: a Clear all over two calls sends the owner\'s token on both', async () => {
+    const page = await open('user_a');
+    world.allPages = 2;
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear all'))[0];
+    if (clear) clear.onClick();
+    await drain();
+    const alls = world.deletes.filter((d) => d.url === '/api/gallery' || d.url.startsWith('/api/gallery?cursor='));
+    check('page: Clear all over two calls: both with the owner\'s token, the second with the cursor it was given',
+      !!clear && alls.length === 2 && alls.every((d) => d.user === 'user_a') && alls[0].url === '/api/gallery' && alls[1].url === '/api/gallery?cursor=c1' && alls[1].token > alls[0].token, { alls });
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: the account switches between two Clear all calls', async () => {
+    const page = await open('user_a');
+    world.allPages = 2;
+    // After the first delete the signed-in account becomes user_b, before
+    // React commits it: the next token is user_b's.
+    world.onAllDelete = (n) => { if (n === 1) globalThis.__galleryUser = 'user_b'; };
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear all'))[0];
+    if (clear) clear.onClick();
+    await drain();
+    const alls = world.deletes.filter((d) => d.url === '/api/gallery' || d.url.startsWith('/api/gallery?cursor='));
+    check('page: a switch between Clear all calls: nothing more is sent, and never with the other account\'s token',
+      !!clear && alls.length === 1 && alls[0].user === 'user_a' && !world.deletes.some((d) => d.user === 'user_b'), { alls, deletes: world.deletes });
+    globalThis.__galleryUser = 'user_a';
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  // N1 (AUDIT 2026-12-02-024; DESIGN -047, read by HQ -089): the signed-in
+  // session has changed but React has not committed it, so the page is still
+  // user_a's and the next token is user_b's. The page's own guard refuses it
+  // before sending; the page says so, and reads nothing with that token.
+  await pageCase('page: the session changes between two Clear all calls, before React commits it', async () => {
+    const page = await open('user_a');
+    world.allPages = 2;
+    world.listUsers = [];
+    world.onAllDelete = (n) => { if (n === 1) globalThis.__galleryTokenUser = 'user_b'; };
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear all'))[0];
+    if (clear) clear.onClick();
+    await drain();
+    const said = find(page.value, (p) => p.role === 'status').map((p) => textOf(p.children)).join('|');
+    check('page: the guard refuses the second call: one DELETE (user_a\'s), "Clear all stopped. Nothing more was deleted.", no read with user_b\'s token',
+      !!clear && world.deletes.length === 1 && world.deletes[0].user === 'user_a' &&
+      said.includes("You're signed in to a different account now, so Clear all stopped. Nothing more was deleted.") && !said.includes('may have gone through') &&
+      !world.listUsers.includes('user_b'), { deletes: world.deletes, said, listUsers: world.listUsers });
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: the session changes after the yes, before the first Clear all call', async () => {
+    const page = await open('user_a');
+    world.listUsers = [];
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear all'))[0];
+    const ask = globalThis.confirm;
+    globalThis.confirm = () => { globalThis.__galleryTokenUser = 'user_b'; return true; };
+    if (clear) clear.onClick();
+    await drain();
+    globalThis.confirm = ask;
+    const said = find(page.value, (p) => p.role === 'status').map((p) => textOf(p.children)).join('|');
+    check('page: the guard refuses the first call: no DELETE at all, "so nothing was deleted.", no read with user_b\'s token',
+      !!clear && world.deletes.length === 0 && said.includes("You're signed in to a different account now, so nothing was deleted.") &&
+      !said.includes('may have gone through') && !world.listUsers.includes('user_b'), { deletes: world.deletes, said, listUsers: world.listUsers });
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a Clear all that stops part way', async () => {
+    const page = await open('user_a');
+    world.allPages = 3;
+    world.deletedAll = 2;
+    // The second call fails.
+    world.onAllDelete = (n) => { if (n === 1) world.deleteStatus = 503; };
+    const listsBefore = world.lists || 0;
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear all'))[0];
+    if (clear) clear.onClick();
+    await drain();
+    const said = find(page.value, (p) => p.role === 'status').map((p) => textOf(p.children)).join('|');
+    check('page: a stop part way says what was deleted and how to finish, and reads the gallery again',
+      !!clear && said.includes('Deleted 2 of 3 generations, then Clear all stopped. Press Clear all again to delete the rest.') && !said.includes('Nothing more was deleted') && (world.lists || 0) > listsBefore, { said, lists: world.lists, listsBefore });
+    world.deleteStatus = 200;
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  // AUDIT clear-all-follow r1 M1: the part-way line's count, and its
+  // instruction only where there is something left to clear.
+  const statusOf = (page) => find(page.value, (p) => p.role === 'status').map((p) => textOf(p.children)).join('|');
+  const clearAllOf = (page) => find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear all'))[0];
+  await pageCase('page: a later call that fails says its own count', async () => {
+    const page = await open('user_a');
+    world.allPages = 3;
+    world.allAnswer = (n) => (n === 1 ? { status: 200, body: { deleted: 1, remaining: 2, done: false, cursor: 'c1' } }
+      : { status: 503, body: { error: 'Some generations could not be deleted. Try again to finish.', deleted: 1, done: false, cursor: 'c2' } });
+    world.onAllDelete = null;
+    const clear = clearAllOf(page);
+    if (clear) clear.onClick();
+    await drain();
+    world.deletedIds = new Set(['user_a-A', 'user_a-B']);
+    await drain();
+    const said = statusOf(page);
+    check('page (M1): call 1 deletes 1, call 2 fails having deleted 1: "Deleted 2 of 3 generations, then Clear all stopped. ..."',
+      !!clear && said.includes('Deleted 2 of 3 generations, then Clear all stopped. Press Clear all again to delete the rest.'), { said });
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a later call whose answer is lost', async () => {
+    const page = await open('user_a');
+    world.allAnswer = (n) => (n === 1 ? { status: 200, body: { deleted: 1, remaining: 2, done: false, cursor: 'c1' } } : { lost: true });
+    const clear = clearAllOf(page);
+    if (clear) clear.onClick();
+    await drain();
+    const said = statusOf(page);
+    check('page (M1): call 2\'s answer lost: no count, "Clear all stopped part way. Press Clear all again to delete the rest."',
+      !!clear && said.includes('Clear all stopped part way. Press Clear all again to delete the rest.') && !said.includes('Deleted 1'), { said });
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a part-way stop whose read again finds nothing left', async () => {
+    const page = await open('user_a');
+    // Call 2 deletes the rest, and its answer is lost.
+    world.allAnswer = (n) => {
+      if (n === 1) return { status: 200, body: { deleted: 1, remaining: 2, done: false, cursor: 'c1' } };
+      world.deletedIds = new Set(['user_a-A', 'user_a-B', 'user_a-C']);
+      return { lost: true };
+    };
+    const clear = clearAllOf(page);
+    if (clear) clear.onClick();
+    await drain();
+    const said = statusOf(page);
+    check('page (M1): nothing left: the gallery is read again and no line says to press Clear all again',
+      !!clear && textOf(page.value).includes('No generations yet') && !said.includes('Press Clear all again') && said.includes('The delete may have gone through'), { said });
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a first call that fails keeps today\'s line, whatever count it states', async () => {
+    const page = await open('user_a');
+    world.allAnswer = () => ({ status: 503, body: { error: 'Some generations could not be deleted. Try again to finish.', deleted: 2, done: false, cursor: 'c1' } });
+    const clear = clearAllOf(page);
+    if (clear) clear.onClick();
+    await drain();
+    const said = statusOf(page);
+    check('page (L7): a first call that fails: "The delete may have gone through, ...", never the part-way line',
+      !!clear && said.includes('The delete may have gone through') && !said.includes('then Clear all stopped') && !said.includes('part way'), { said });
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  // AUDIT clear-all-follow r1 L1, L2: while the session names another
+  // account and React has not caught up, the page sends nothing with that
+  // account's token, on any read or delete.
+  await pageCase('page: the read again after a part-way stop, while the session names another account', async () => {
+    const page = await open('user_a');
+    world.listUsers = [];
+    // Call 2 goes with user_a's token and fails; then the session names user_b.
+    world.allAnswer = (n) => {
+      if (n === 1) return { status: 200, body: { deleted: 1, remaining: 2, done: false, cursor: 'c1' } };
+      globalThis.__galleryTokenUser = 'user_b';
+      return { status: 503, body: { error: 'x', deleted: 0, done: false, cursor: 'c1' } };
+    };
+    const clear = clearAllOf(page);
+    if (clear) clear.onClick();
+    await drain();
+    check('page (L1): the read again sends nothing with user_b\'s token', !!clear && world.deletes.length === 2 && !world.listUsers.includes('user_b'), { deletes: world.deletes.length, listUsers: world.listUsers });
+    globalThis.__galleryTokenUser = undefined;
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: "Load more" while the session names another account', async () => {
+    const page = await open('user_a', { more: true });
+    world.listUsers = []; world.imageUsers = [];
+    globalThis.__galleryTokenUser = 'user_b';
+    const more = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children) === 'Load more')[0];
+    if (more) more.onClick();
+    await drain();
+    check('page (L1): "Load more" reads nothing with user_b\'s token, list or pictures',
+      !!more && !world.listUsers.includes('user_b') && !world.imageUsers.includes('user_b'), { more: !!more, listUsers: world.listUsers, imageUsers: world.imageUsers });
+    globalThis.__galleryTokenUser = undefined;
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a card\'s Delete while the session names another account', async () => {
+    const page = await open('user_a');
+    globalThis.__galleryTokenUser = 'user_b';
+    card(page, 'user_a-C').onDelete();
+    await drain();
+    check('page (L2): a card\'s Delete sends nothing, and the card stays', world.deletes.length === 0 && !!card(page, 'user_a-C'), { deletes: world.deletes });
+    globalThis.__galleryTokenUser = undefined;
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: Clear Created while the session names another account', async () => {
+    const page = await open('user_a', { more: true });
+    world.listUsers = [];
+    const tab = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children) === 'Created')[0];
+    if (tab) tab.onClick();
+    await drain();
+    globalThis.__galleryTokenUser = 'user_b';
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear Created'))[0];
+    if (clear) clear.onClick();
+    await drain();
+    check('page (L2): Clear Created counts nothing and deletes nothing with user_b\'s token',
+      !!clear && !world.listUsers.includes('user_b') && world.deletes.length === 0, { listUsers: world.listUsers, deletes: world.deletes });
+    globalThis.__galleryTokenUser = undefined;
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a kind Clear whose answer is lost, after a Clear all the guard stopped', async () => {
+    const page = await open('user_a');
+    world.allPages = 2;
+    world.onAllDelete = (n) => { if (n === 1) globalThis.__galleryTokenUser = 'user_b'; };
+    const all = clearAllOf(page);
+    if (all) all.onClick();
+    await drain();
+    globalThis.__galleryTokenUser = undefined;
+    world.onAllDelete = null;
+    const tab = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children) === 'Created')[0];
+    if (tab) tab.onClick();
+    await drain();
+    world.deleteLost = true;
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear Created'))[0];
+    if (clear) clear.onClick();
+    await drain();
+    const said = statusOf(page);
+    check('page (L7): a kind Clear\'s lost answer says today\'s line, never the account line left from Clear all',
+      !!all && !!clear && said.includes('The delete may have gone through') && !said.includes('different account'), { said });
+    world.deleteLost = false;
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  // AUDIT clear-all-follow r2 L8, L10: the rule on the reads and deletes
+  // that round 2 pinned only by source patterns, each run on the page.
+  await pageCase('page: the session changes between a pass\'s list read and its pictures', async () => {
+    const page = await open('user_a', { more: true });
+    world.imageUsers = [];
+    let at = null;
+    // The next page holds a new generation of user_a's, so its picture is to be read.
+    world.onList = () => { world.pageOnly = [{ jobId: 'user_a-D', prompt: 'D', style: 'rd_fast__default', mode: 'create', createdAt: 0, v: 1 }]; globalThis.__galleryTokenUser = 'user_b'; at = world.images || 0; world.onList = null; };
+    const more = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children) === 'Load more')[0];
+    if (more) more.onClick();
+    await drain();
+    check('page (L8): no picture request after the session changed, with any token or none',
+      !!more && at !== null && (world.images || 0) === at && !world.imageUsers.includes('user_b'), { at, images: world.images, imageUsers: world.imageUsers });
+    globalThis.__galleryTokenUser = undefined;
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a return to the Gallery while the session names another account', async () => {
+    const first = await open('user_a');
+    first.unmountLayout(); first.unmountPassive();
+    await drain();
+    world = { pushes: [], saved: [], revoked: new Set(), cleaning: {}, deletes: [], deleteStatus: 200, lists: 0, images: 0, listUsers: [] };
+    globalThis.__galleryUser = 'user_a';
+    globalThis.__galleryTokenUser = 'user_b';
+    const back = mount(GalleryPage);
+    await until(() => ['A', 'B', 'C'].every((k) => card(back, `user_a-${k}`)), 'the kept cards');
+    await drain();
+    check('page (L10): the quiet read on a return sends nothing with user_b\'s token', !world.listUsers.includes('user_b'), { listUsers: world.listUsers });
+    globalThis.__galleryTokenUser = undefined;
+    back.unmountLayout(); back.unmountPassive();
+    await drain();
+  });
+
+  await pageCase('page: the session changes after Clear Created\'s count, before its deletes', async () => {
+    const page = await open('user_a');
+    const tab = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children) === 'Created')[0];
+    if (tab) tab.onClick();
+    await drain();
+    const ask = globalThis.confirm;
+    globalThis.confirm = () => { globalThis.__galleryTokenUser = 'user_b'; return true; };
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear Created'))[0];
+    if (clear) clear.onClick();
+    await drain();
+    globalThis.confirm = ask;
+    check('page (L10): a kind Clear\'s deletes send nothing with user_b\'s token', !!clear && world.deletes.length === 0 && !!card(page, 'user_a-C'), { deletes: world.deletes });
+    globalThis.__galleryTokenUser = undefined;
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a part-way stop whose read again finds an empty first page with more after it', async () => {
+    const page = await open('user_a');
+    world.allAnswer = (n) => {
+      if (n === 1) return { status: 200, body: { deleted: 1, remaining: 2, done: false, cursor: 'c1' } };
+      world.pageOnly = [];
+      return { lost: true };
+    };
+    const clear = clearAllOf(page);
+    if (clear) clear.onClick();
+    await drain();
+    const said = statusOf(page);
+    check('page (L10): an empty first page with a cursor is not "nothing left": the part-way line stays',
+      !!clear && said.includes('Clear all stopped part way. Press Clear all again to delete the rest.') && !said.includes('may have gone through'), { said });
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: a late answer from the last account\'s Clear all', async () => {
+    const page = await open('user_a');
+    let releaseA; const heldA = new Promise((r) => { releaseA = r; });
+    let releaseB; const heldB = new Promise((r) => { releaseB = r; });
+    // user_a's call 1 is held; it answers "done, 40" late.
+    world.allAnswer = (n) => {
+      if (n === 1) return { hold: heldA, status: 200, body: { deleted: 40, remaining: 0, done: true, cursor: null } };
+      if (n === 2) return { hold: heldB, status: 200, body: { deleted: 1, remaining: 2, done: false, cursor: 'c1' } };
+      return { lost: true };
+    };
+    const a = clearAllOf(page);
+    if (a) a.onClick();
+    await drain();
+    commitAccount(page, 'user_b');
+    await passiveThenRelease(page);
+    await until(() => !!card(page, 'user_b-A'), 'user_b\'s cards');
+    const b = clearAllOf(page);
+    if (b) b.onClick();
+    await drain();
+    releaseA();
+    await drain();
+    releaseB();
+    await drain();
+    const said = statusOf(page);
+    check('page (L5): user_b\'s part-way line has no count of user_a\'s (no "Deleted 40")',
+      !!a && !!b && said.includes('Clear all stopped part way.') && !said.includes('Deleted 40'), { said });
+    globalThis.__galleryUser = 'user_a';
+    page.unmountLayout(); page.unmountPassive();
+  });
+
+  await pageCase('page: after a switch, the new account\'s own Clear all', async () => {
+    const page = await open('user_a');
+    commitAccount(page, 'user_b');
+    await passiveThenRelease(page);
+    await until(() => ['A', 'B', 'C'].every((k) => card(page, `user_b-${k}`)), "user_b's cards");
+    world.deletes = [];
+    world.allCalls = 0;
+    world.allPages = 2;
+    const clear = find(page.value, (p) => typeof p.onClick === 'function' && textOf(p.children).includes('Clear all'))[0];
+    if (clear) clear.onClick();
+    await drain();
+    const alls = world.deletes.filter((d) => d.url === '/api/gallery' || d.url.startsWith('/api/gallery?cursor='));
+    check('page: after a switch, the new account\'s Clear all goes with its own token on every call',
+      !!clear && alls.length === 2 && alls.every((d) => d.user === 'user_b'), { alls });
+    globalThis.__galleryUser = 'user_a';
+    page.unmountLayout(); page.unmountPassive();
   });
 
   await pageCase('page: Clear all deleted more than it counted', async () => {

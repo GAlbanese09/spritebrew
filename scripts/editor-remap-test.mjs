@@ -421,8 +421,8 @@ attempt('d13: (L1) closing the panel takes the preview away, so Cancel leaves no
     && /remapColors\(\{ mapping, scope: effectiveScope \}\)/.test(panel)
     && /remapCopies\(\{ mapping, scope: effectiveScope \}\)/.test(panel),
 }));
-attempt('d14: (L2) a target\'s menu is named "Change {hex} to"; opening it moves the focus in; the arrow keys, Home and End move between its items', () => ({
-  ok: /aria-label=\{targetMenuLabel\(hex\)\}/.test(panel) && fn('targetMenuLabel') && P.targetMenuLabel('#5a321e') === 'Change #5a321e to'
+attempt('d14: (L2; DESIGN -201) a target\'s menu is named "New color for {hex}"; opening it moves the focus in; the arrow keys, Home and End move between its items', () => ({
+  ok: /aria-label=\{targetMenuLabel\(hex\)\}/.test(panel) && fn('targetMenuLabel') && P.targetMenuLabel('#5a321e') === 'New color for #5a321e'
     && /if \(menuFor === null\) return;[\s\S]{0,500}\.focus\(\)/.test(panel) && /onKeyDown=\{onMenuKey\}/.test(panel)
     && /case 'ArrowRight':/.test(panel) && /case 'Home':/.test(panel) && /case 'End':/.test(panel),
 }));
@@ -453,6 +453,13 @@ attempt('d18: (M1) leaving while the panel is open (the X, the backdrop, the bro
   ok: /useEffect\(\(\) => \{\s*if \(\(leaving \|\| leaveAsk !== null\) && remapOpenRef\.current\) dropRemap\(\);\s*\}, \[leaving, leaveAsk, dropRemap\]\);/.test(body)
     && /const dropRemap = useCallback\(\(\) => \{\s*remapReturnRef\.current = \(\) => null;\s*closeRemap\(null\);\s*\}, \[closeRemap\]\);/.test(body)
     && /leaving=\{confirmOpen\}/.test(editor),
+}));
+
+// DESIGN 2026-12-01-201: the hold's line is each held button's description.
+attempt('d19: (DESIGN -201) while the panel is open, each held button is described by "Apply or cancel Remap colors first."', () => ({
+  ok: /const holdLineId = useId\(\);/.test(body) && /<span id=\{holdLineId\} hidden>\{REMAP_HOLD_LINE\}<\/span>/.test(body)
+    && /aria-describedby=\{remapOpen \? `\$\{downloadHintId\} \$\{holdLineId\}` : downloadHintId\}/.test(body)
+    && (body.match(/aria-describedby=\{remapOpen \? holdLineId : undefined\}/g) || []).length === 3,
 }));
 
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);

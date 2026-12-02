@@ -31,8 +31,8 @@ export const NO_COLORS_CHANGE_LINE = 'No colors change yet.';
 export const APPLY_LABEL = 'Apply';
 export const APPLY_COPY_LABEL = 'Apply to a copy';
 export const COPY_REMOVE_HINT = 'Remove it on Upload & Slice if you change your mind.';
-/** Save, Download PNG and Send to Animator wait while the panel is open
- *  (AUDIT 2026-12-01-179 M1; a draft until DESIGN's word). */
+/** Save, Download PNG and Send to Animator wait while the panel is open,
+ *  each described by this line (AUDIT 2026-12-01-179 M1; DESIGN -201). */
 export const REMAP_HOLD_LINE = 'Apply or cancel Remap colors first.';
 /** The list shows the most used colors up to here. */
 export const REMAP_ROW_CAP = 64;
@@ -47,9 +47,10 @@ export function pxLabel(n: number): string {
 export function changeLabel(from: string, to: string): string {
   return `Change ${from} to ${to}`;
 }
-/** A target's menu: its items are the colors (AUDIT -179 L2). */
+/** A target's menu: its items are the colors (AUDIT -179 L2; the words,
+ *  DESIGN 2026-12-01-201). */
 export function targetMenuLabel(from: string): string {
-  return `Change ${from} to`;
+  return `New color for ${from}`;
 }
 export function keepLabel(from: string): string {
   return `Keep ${from}`;

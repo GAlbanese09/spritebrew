@@ -2762,6 +2762,9 @@ export default function PixelEditorBody({
 
   // The modal header's download button: its tooltip and description.
   const downloadHintId = useId();
+  // While Remap colors is open, the line that says why Save and the rest
+  // wait describes each of them (DESIGN 2026-12-01-201).
+  const holdLineId = useId();
   const downloadHint = downloadPngHint(source);
 
   // Serialize current store pixels to a PNG dataURL.
@@ -3575,7 +3578,7 @@ export default function PixelEditorBody({
               onClick={heldWhileRemap(doSaveAsDownload)}
               aria-disabled={remapOpen || undefined}
               aria-label={DOWNLOAD_PNG_LABEL}
-              aria-describedby={downloadHintId}
+              aria-describedby={remapOpen ? `${downloadHintId} ${holdLineId}` : downloadHintId}
               title={downloadHint}
               className={`shrink-0 whitespace-nowrap ${remapOpen ? HELD : ''}`}
             >
@@ -3590,7 +3593,7 @@ export default function PixelEditorBody({
                 doSaveAndDismiss path (onSave + onSaveClose ?? onDismiss),
                 so the post-Save close still bypasses attemptDismiss's
                 dirty re-check. */}
-            <Button variant="primary" size="sm" onClick={heldWhileRemap(doSaveAndDismiss)} aria-disabled={remapOpen || undefined} className={remapOpen ? HELD : ''}>
+            <Button variant="primary" size="sm" onClick={heldWhileRemap(doSaveAndDismiss)} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? holdLineId : undefined} className={remapOpen ? HELD : ''}>
               <Save size={14} />
               Save
             </Button>
@@ -3611,20 +3614,21 @@ export default function PixelEditorBody({
               </Button>
             </Link>
             {layout === 'page' && (
-              <Button variant="secondary" size="sm" onClick={heldWhileRemap(handleSendToAnimator)} aria-disabled={remapOpen || undefined} className={remapOpen ? HELD : ''}>
+              <Button variant="secondary" size="sm" onClick={heldWhileRemap(handleSendToAnimator)} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? holdLineId : undefined} className={remapOpen ? HELD : ''}>
                 <Film size={14} />
                 Send to Animator
               </Button>
             )}
             {/* With several frames it names the frame it downloads (DESIGN
                 2026-12-01-044, item 4). */}
-            <Button variant="primary" size="sm" onClick={heldWhileRemap(doSaveAsDownload)} aria-disabled={remapOpen || undefined} className={remapOpen ? HELD : ''} aria-label={storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : undefined}>
+            <Button variant="primary" size="sm" onClick={heldWhileRemap(doSaveAsDownload)} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? holdLineId : undefined} className={remapOpen ? HELD : ''} aria-label={storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : undefined}>
               <Save size={14} />
               <span className="md:hidden">PNG</span>
               <span className="hidden md:inline">{storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : 'Save (download PNG)'}</span>
             </Button>
           </div>
         )}
+        <span id={holdLineId} hidden>{REMAP_HOLD_LINE}</span>
       </header>
 
       {/* The tools (DESIGN's tools batch, A5). By mouse or touch from 768 px:

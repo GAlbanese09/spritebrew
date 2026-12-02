@@ -24,7 +24,8 @@ import {
 } from './editorStore';
 import type { SpriteProjectSource, SpriteProjectV1 } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
-import { scanResidue, residueOverlay } from '@/lib/residueCleanup';
+import { residueOverlay } from '@/lib/residueCleanup';
+import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
 import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
 import {
   CANCEL_LABEL,
@@ -147,10 +148,10 @@ const RAIL_ON = 'bg-accent-amber text-bg-primary';
 const RAIL_OFF = 'text-text-muted hover:text-text-primary hover:bg-bg-hover';
 /** A labelled button in the side panel or a sheet: 44 px tall by touch. */
 /** A button in a phone sheet: icon over its name, 44 px tall at least. */
-const SHEET_BUTTON = `flex flex-col items-center justify-center gap-1 min-h-14 px-1 py-1.5 rounded text-[10px] leading-tight font-mono text-center text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
+const SHEET_BUTTON = `flex flex-col items-center justify-center gap-1 min-h-14 px-1 py-1.5 rounded text-xs leading-tight font-mono text-center text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
 // A header action held while Remap colors is open: dimmed, still focusable.
 const HELD = 'opacity-40 cursor-not-allowed';
-const PANEL_BUTTON = `flex items-center gap-2 px-2 py-1.5 min-h-8 pointer-coarse:min-h-11 rounded text-[11px] font-mono text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed text-left ${FOCUS_RING}`;
+const PANEL_BUTTON = `flex items-center gap-2 px-2 py-1.5 min-h-8 pointer-coarse:min-h-11 rounded text-xs font-mono text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed text-left ${FOCUS_RING}`;
 
 /** Scope key for editor hotkeys — keeps brush-size / undo / redo bindings
  *  isolated to the editor subtree so they don't fire when a text input
@@ -1039,23 +1040,24 @@ export default function PixelEditorBody({
     ov.style.backgroundSize = `${zoom}px ${zoom}px`;
   }, [zoom]);
 
-  // "Show residue": scan the pixels as they are now and mark what a clean
-  // would change. Reads the store at call time, so a scan that runs after
-  // more edits marks the newest pixels, never an older copy.
+  // "Show leftover background": scan the pixels as they are now and mark
+  // what a clean would change (the store's scanLeftover, as Clean reads
+  // it). Reads the store at call time, so a scan that runs after more edits
+  // marks the newest pixels, never an older copy.
   const drawResidueOverlay = useCallback(() => {
     const rc = residueCanvasRef.current;
     if (!rc) return;
-    const { pixels, width, height } = useEditorStore.getState();
-    if (!pixels || width === 0 || height === 0) {
+    const scan = useEditorStore.getState().scanLeftover();
+    if (!scan) {
       rc.getContext('2d')?.clearRect(0, 0, rc.width, rc.height);
       return;
     }
+    const { width, height } = scan;
     if (rc.width !== width || rc.height !== height) {
       rc.width = width;
       rc.height = height;
     }
-    const { kinds } = scanResidue(pixels, width, height);
-    rc.getContext('2d')!.putImageData(new ImageData(residueOverlay(kinds, width, height), width, height), 0, 0);
+    rc.getContext('2d')!.putImageData(new ImageData(leftoverOverlay(scan), width, height), 0, 0);
   }, []);
 
   // After any pixel change while the layer is on, scan once the edits pause.
@@ -3009,14 +3011,16 @@ export default function PixelEditorBody({
     [setBrushSize]
   );
 
-  // "Clean residue": one undo step, then say how many pixels changed. The
+  // "Clean leftover background": one undo step, then say how many pixels
+  // changed and in how many key colors, any green, blue or cyan it left as
+  // art, or that none was found. The
   // overlay, when on, rescans through the pixel subscription.
   const handleCleanResidue = useCallback(() => {
-    const { cleared, despilled } = cleanResidue();
+    const { cleared, despilled, colors, left } = cleanResidue();
     const n = cleared + despilled;
     if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-    setBrushToast(`Cleaned ${n} ${n === 1 ? 'pixel' : 'pixels'}`);
-    brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 2000);
+    setBrushToast(cleanToast(n, colors, left));
+    brushToastTimerRef.current = setTimeout(() => setBrushToast(null), left.length > 0 ? LEFT_TOAST_MS : 2000);
   }, [cleanResidue]);
 
   // "Clean outline": one undo step, then say how many pixels went. Off
@@ -3680,8 +3684,8 @@ export default function PixelEditorBody({
                 <button
                   type="button"
                   onClick={toggleShowResidue}
-                  title="Show residue"
-                  aria-label="Show residue"
+                  title={SHOW_LEFTOVER_LABEL}
+                  aria-label={SHOW_LEFTOVER_LABEL}
                   aria-pressed={showResidue}
                   disabled={!hasPixels}
                   className={`${RAIL_BUTTON} ${showResidue ? RAIL_ON : RAIL_OFF}`}
@@ -4150,8 +4154,9 @@ export default function PixelEditorBody({
                 ...(onionShown ? { backgroundColor: 'transparent' } : CHECKERBOARD_STYLE),
               }}
             />
-            {/* "Show residue" marks, over the image and under the grid. It
-                never takes input (the gestures live on the container). */}
+            {/* "Show leftover background" marks, over the image and under
+                the grid. It never takes input (the gestures live on the
+                container). */}
             <canvas
               ref={residueCanvasRef}
               aria-hidden="true"
@@ -4282,7 +4287,7 @@ export default function PixelEditorBody({
           {/* Brush-size toast: above the frame strip when there is one. */}
           {brushToast && (
             <div
-              className={`absolute ${framesMode ? 'bottom-[10.5rem]' : 'bottom-16'} left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded bg-black/80 text-amber-300 text-xs font-mono pointer-events-none`}
+              className={`absolute ${framesMode ? 'bottom-[10.5rem]' : 'bottom-16'} left-1/2 -translate-x-1/2 z-10 w-max max-w-[calc(100%-1rem)] px-3 py-1.5 rounded bg-black/80 text-amber-300 text-xs font-mono pointer-events-none`}
               role="status"
               aria-live="polite"
             >
@@ -4442,8 +4447,8 @@ export default function PixelEditorBody({
           >
             <Palette size={14} /> {REMAP_COLORS_LABEL}
           </button>
-          <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label="Clean residue" className={PANEL_BUTTON}>
-            <Sparkles size={14} /> Clean residue
+          <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} className={PANEL_BUTTON}>
+            <Sparkles size={14} /> {CLEAN_LEFTOVER_LABEL}
           </button>
           <button
             type="button"
@@ -4695,11 +4700,11 @@ export default function PixelEditorBody({
         >
           <Palette size={18} /><span>{REMAP_COLORS_LABEL}</span>
         </button>
-        <button type="button" onClick={fromMore(toggleShowResidue)} disabled={!hasPixels} aria-label="Show residue" aria-pressed={showResidue} className={`${SHEET_BUTTON} ${showResidue ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
-          <ScanEye size={18} /><span>Show residue</span>
+        <button type="button" onClick={fromMore(toggleShowResidue)} disabled={!hasPixels} aria-label={SHOW_LEFTOVER_LABEL} aria-pressed={showResidue} className={`${SHEET_BUTTON} ${showResidue ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
+          <ScanEye size={18} /><span>{SHOW_LEFTOVER_LABEL}</span>
         </button>
-        <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label="Clean residue" className={SHEET_BUTTON}>
-          <Sparkles size={18} /><span>Clean residue</span>
+        <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} className={SHEET_BUTTON}>
+          <Sparkles size={18} /><span>{CLEAN_LEFTOVER_LABEL}</span>
         </button>
         <button type="button" onClick={fromMore(toggleShowOutline)} disabled={!hasPixels} aria-label="Show outline" aria-pressed={showOutline} className={`${SHEET_BUTTON} ${showOutline ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
           <Scan size={18} /><span>Show outline</span>

@@ -10,7 +10,8 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
-import { cleanResidue as cleanResiduePixels } from '@/lib/residueCleanup';
+import { applyLeftover, cachedArtPixelRead, cachedKeyScan, holdsLeftoverColour, scanLeftover, type LeftoverScan } from '@/lib/editorLeftover';
+import { artPixelRead, sheetArtPixel, type KeyName } from '@/lib/keyResidue';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
 import { applyMapping, colorsIn, type ColorCount, type RemapOptions, type RemapScope } from '@/lib/paletteRemap';
 import { cleanOutline as cleanOutlinePixels, eraseRegion, floodRegion } from '@/lib/outlineClean';
@@ -394,10 +395,18 @@ export interface PixelEditorState {
    */
   flipHorizontal: () => void;
   /**
-   * Clean the purple residue (src/lib/residueCleanup.ts) as one undoable
-   * history entry and return what changed. No entry when nothing did.
+   * What "Clean leftover background" would change in the frame showing
+   * (src/lib/editorLeftover.ts: magenta, green, blue and cyan, the reach in
+   * the frames' art pixels), without changing anything: what "Show leftover
+   * background" marks. Null with no pixels.
    */
-  cleanResidue: () => { cleared: number; despilled: number };
+  scanLeftover: () => LeftoverScan | null;
+  /**
+   * Clean the leftover background in the frame showing (scanLeftover's
+   * scan) as one undoable history entry and return what changed and how
+   * many key colors it took. No entry when nothing did.
+   */
+  cleanResidue: () => { cleared: number; despilled: number; colors: number; left: KeyName[] };
   /**
    * ED-06: what Replace color would change, without changing anything: the
    * frame showing's mask (for the preview's marks), and how many pixels in
@@ -655,6 +664,34 @@ function pushPixels(get: StoreGet, set: StoreSet, committed: Uint8ClampedArray, 
   const frames = st.frames.map((f, i) => (i === a ? { ...f, pixels: committed } : f));
   pushStep(get, set, frames, a, frames[a].id, extra);
 }
+/** The art pixel Show and Clean leftover background count the reach in: what
+ *  most of the frames read (keyResidue's sheetArtPixel, as /upload reads a
+ *  sheet), the frame showing by its live pixels, the others once each, so a
+ *  frame too plain to read takes its animation's (AUDIT clean-frames r1 M5).
+ *  1 when none can say. */
+function leftoverArtPixel(st: PixelEditorState): number {
+  const { pixels, width, height, frames, activeFrame } = st;
+  if (!pixels) return 1;
+  const all: (number | null)[] = [artPixelRead(pixels, width, height)];
+  frames.forEach((f, i) => {
+    if (i !== activeFrame && f.pixels.length === width * height * 4) all.push(cachedArtPixelRead(f.pixels, width, height));
+  });
+  return sheetArtPixel(all);
+}
+
+/** What Show leftover background marks and Clean changes in the frame
+ *  showing: its scan at the frames' art pixel, each key color judged with
+ *  the other frames' key scans (each read once). Null with no pixels. */
+function leftoverScan(st: PixelEditorState): LeftoverScan | null {
+  const { pixels, width, height, frames, activeFrame } = st;
+  if (!pixels || width <= 0 || height <= 0) return null;
+  // Most pictures hold no key color: nothing more to read.
+  if (!holdsLeftoverColour(pixels)) return scanLeftover(pixels, width, height, 1);
+  const size = leftoverArtPixel(st);
+  const others = frames.flatMap((f, i) => (i !== activeFrame && f.pixels.length === width * height * 4 ? [cachedKeyScan(f.pixels, width, height, size)] : []));
+  return scanLeftover(pixels, width, height, size, others);
+}
+
 /** historyDocs as long as historyStack: an entry made without a document
  *  (state set by hand) reads as the frames now. */
 function alignedDocs(st: PixelEditorState): HistoryDoc[] {
@@ -1525,20 +1562,22 @@ export const useEditorStore = create<PixelEditorState>()(
       return { copies: done.map((d) => ({ sourceId: d.f.id, durationMs: d.f.durationMs, pixels: d.out })), pixels, frames };
     },
 
+    scanLeftover: () => leftoverScan(get()),
+
     cleanResidue: () => {
       get().settleSelection();
-      const { pixels, width, height, originalPixels } = get();
-      if (!pixels || width <= 0 || height <= 0) return { cleared: 0, despilled: 0 };
+      const { pixels, originalPixels } = get();
+      const scan = leftoverScan(get());
+      if (!pixels || !scan || scan.clear + scan.despill === 0) return { cleared: 0, despilled: 0, colors: 0, left: scan?.left ?? [] };
       const cleaned = new Uint8ClampedArray(pixels);
-      const { cleared, despilled } = cleanResiduePixels(cleaned, width, height);
-      if (cleared + despilled === 0) return { cleared: 0, despilled: 0 };
+      applyLeftover(cleaned, scan);
       // Same shape as flipHorizontal: drop any redo branch, push, cap.
       pushPixels(get, set, new Uint8ClampedArray(cleaned), {
         pixels: cleaned,
         lastDirtyRect: null, // wholesale replacement, full repaint
         hasAttemptedEdit: !pixelsMatchOriginal(cleaned, originalPixels),
       });
-      return { cleared, despilled };
+      return { cleared: scan.clear, despilled: scan.despill, colors: scan.colors.length, left: scan.left };
     },
 
     cleanOutline: () => {

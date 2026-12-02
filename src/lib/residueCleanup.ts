@@ -123,15 +123,19 @@ export interface ResidueScan {
  * `enclosed: false`, only runs that touch the outside count: an enclosed run
  * may be a small violet detail the model drew (a gem, a seam), so a cleanup
  * nobody asked for leaves it to the editor (AUDIT clean-default-r1 M1).
+ * `reach` replaces RESIDUE_REACH: the editor counts it in the image's art
+ * pixels (editorLeftover.ts), so a sheet drawn at 4 image pixels per art
+ * pixel is judged as one drawn at 1. At most 253.
  */
 export function scanResidue(
   px: Uint8ClampedArray | Uint8Array,
   W: number,
   H: number,
   protect: readonly Rgb[] = [],
-  opts: { enclosed?: boolean } = {}
+  opts: { enclosed?: boolean; reach?: number } = {}
 ): ResidueScan {
   const enclosedToo = opts.enclosed !== false;
+  const reach = Number.isFinite(opts.reach) ? Math.min(253, Math.max(1, Math.floor(opts.reach as number))) : RESIDUE_REACH;
   const N = W * H;
   const kinds = new Uint8Array(N);
   const scan: ResidueScan = { kinds, clear: 0, despill: 0, keep: 0 };
@@ -151,7 +155,7 @@ export function scanResidue(
   // Distance from each residue pixel to the nearest visible pixel that is
   // not residue, in 8-way steps through residue pixels (the Chebyshev
   // distance across a straight band; longer where a run bends round a gap),
-  // out to RESIDUE_REACH + 1 (255: farther, or none).
+  // out to reach + 1 (255: farther, or none).
   // Residue pixels next to such a pixel are at 1; the rest are reached
   // through residue only.
   const dist = new Uint8Array(N).fill(255);
@@ -175,7 +179,7 @@ export function scanResidue(
       frontier.push(p);
     }
   }
-  for (let d = 2; d <= RESIDUE_REACH + 1 && frontier.length > 0; d++) {
+  for (let d = 2; d <= reach + 1 && frontier.length > 0; d++) {
     const next: number[] = [];
     for (const p of frontier) {
       const x = p % W;
@@ -208,7 +212,7 @@ export function scanResidue(
     while (top > 0) {
       const p = stack[--top];
       run.push(p);
-      if (dist[p] > RESIDUE_REACH) far = true;
+      if (dist[p] > reach) far = true;
       const x = p % W;
       const y = (p - x) / W;
       if (x === 0 || y === 0 || x === W - 1 || y === H - 1) outside = true;
@@ -253,7 +257,7 @@ export function cleanResidue(
   W: number,
   H: number,
   protect: readonly Rgb[] = [],
-  opts: { enclosed?: boolean } = {}
+  opts: { enclosed?: boolean; reach?: number } = {}
 ): { cleared: number; despilled: number; kept: number } {
   const { kinds, clear, despill, keep } = scanResidue(px, W, H, protect, opts);
   if (clear + despill === 0) return { cleared: 0, despilled: 0, kept: keep };

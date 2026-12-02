@@ -753,7 +753,8 @@ check('keep: every picture\'s bytes and the pages read are tracked, and leave wi
   /pagesRef\.current = \[\{ ids: fetched\.map\(\(e\) => e\.jobId\), cursor: first\.cursor \}\];/.test(gallery) &&
   /pagesRef\.current = \[\.\.\.pagesRef\.current, \{ ids: read\.map\(\(e\) => e\.jobId\), cursor: next \}\];/.test(pass));
 check('L1: Clear all reads how many the server deleted, and says so when that is more than it counted',
-  /if \(resp\.ok\) \{\s*const body: unknown = await resp\.json\(\)\.catch\(\(\) => null\);\s*const deleted = body && typeof body === 'object' \? \(body as \{ deleted\?: unknown \}\)\.deleted : undefined;\s*if \(typeof deleted === 'number' && Number\.isInteger\(deleted\) && deleted >= 0\) deletedAllRef\.current = deleted;\s*\}/.test(clear) &&
+  // The total over every call, read by the module's clearAllPages (G-8).
+  /if \(out\.deleted !== null\) deletedAllRef\.current = out\.deleted;/.test(clear) &&
   /\} else if \(result\.state === 'done' && kind === 'all'\) \{\s*const deleted = deletedAllRef\.current \?\? result\.asked;\s*if \(deleted > 0\) setCleared\(clearedLine\(deleted, result\.asked\)\);/.test(clear) &&
   /deletedAllRef\.current = null;/.test(clear));
 check('L3, the logged case: the line stands beside "Load more" until the next pass or tab, and is said once',
@@ -873,7 +874,8 @@ check('M6: Clear is the module\'s, whole: the page counts nothing, asks nothing 
   !/readRest\(|clearQuestion\(/.test(gallery) && gallery.match(/confirm\(/g)?.length === 2 && /ask: \(question, ids\) => \{\s*const yes = confirm\(question\);/.test(clear) &&
   gallery.match(/method: 'DELETE'/g)?.length === 3);
 check('GP-A: each delete fetches its sign-in token at the call, inside the port; its answer is read by the module\'s rule; ids are encoded and an empty id is never sent (G2-9)',
-  /deleteAll: async \(\) => \{\s*const token = await getToken\(\);\s*if \(!token\) return 'refused';\s*const resp = await fetch\('\/api\/gallery', \{ method: 'DELETE', headers: \{ Authorization: `Bearer \$\{token\}` \} \}\);[\s\S]*?return deleteOutcome\(\{ ok: resp\.ok, status: resp\.status, body: null \}, false\);\s*\},/.test(clear) &&
+  // Clear all's calls are the module's clearAllPages (G-8); each fetches its token at the call.
+  /deleteAll: async \(\) => \{[\s\S]*?const out = await clearAllPages\(\s*async \(cursor\) => \{\s*const token = await getToken\(\);\s*if \(!token\) return \{ ok: false, status: 401, body: null \};[\s\S]*?return out\.outcome;\s*\},/.test(clear) &&
   /deleteOne: async \(jobId, kind\) => \{\s*(?:\/\/[^\n]*\s*)*if \(!jobId \|\| jobId === '\.' \|\| jobId === '\.\.'\) return 'refused';\s*const token = await getToken\(\);\s*if \(!token\) return 'refused';\s*(?:\/\/[^\n]*\s*)*const resp = await fetch\(`\/api\/gallery\/\$\{encodeURIComponent\(jobId\)\}\?kind=\$\{encodeURIComponent\(kind\)\}`, \{ method: 'DELETE', headers: \{ Authorization: `Bearer \$\{token\}` \} \}\);\s*return deleteOutcome\(\{ ok: resp\.ok, status: resp\.status, body: resp\.ok \? null : await resp\.json\(\)\.catch\(\(\) => null\) \}, true\);\s*\},/.test(clear) &&
   clear.match(/await getToken\(\)/g)?.length === 3 && clear.indexOf('await getToken()') > clear.indexOf('const result = await clearGallery({') &&
   !/resp\.status === 404/.test(gallery));

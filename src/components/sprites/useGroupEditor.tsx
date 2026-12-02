@@ -10,8 +10,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { useSpriteStore } from '@/stores/spriteStore';
 import PixelEditor from './PixelEditor';
-import { openGroup, saveGroup, type OpenedGroup } from '@/lib/groupEditing';
-import { generateFrameId } from '@/lib/spriteUtils';
+import { copyGroup, openGroup, recolorName, saveGroup, type OpenedGroup } from '@/lib/groupEditing';
+import { generateAnimationId, generateFrameId } from '@/lib/spriteUtils';
 import type { SavedEditorFrame } from '@/lib/editorFrames';
 
 interface Session {
@@ -55,6 +55,23 @@ export function useGroupEditor() {
     if (out.fps !== undefined) st.updateAnimationFps(group.id, out.fps);
   }, [session]);
 
+  // ED-16, "Apply to a copy" (DESIGN's remap ticket, section 6): a new
+  // animation beside the group, "{name} recolor" ("{name} recolor 2" if
+  // taken), with the same timing. The group and the editor's frames are not
+  // changed, and it is outside the editor's undo. Gives the new name, or
+  // null when the group is gone.
+  const saveCopy = useCallback((copies: { dataUrl: string; durationMs: number }[]): string | null => {
+    if (!session || copies.length === 0) return null;
+    const st = useSpriteStore.getState();
+    const group = st.animations.find((a) => a.id === session.opened.animId);
+    if (!group || group.frames.length === 0) return null;
+    const name = recolorName(group.name, new Set(st.animations.map((a) => a.name)));
+    const out = copyGroup(group, copies, name, generateAnimationId, generateFrameId);
+    for (const [id, url] of out.images) st.updateFrameData(id, url);
+    st.addAnimation(out.animation);
+    return name;
+  }, [session]);
+
   const active = session?.frames.find((f) => f.id === session.activeFrameId);
   const element = session && active ? (
     <PixelEditor
@@ -68,6 +85,7 @@ export function useGroupEditor() {
       frames={session.frames}
       activeFrameId={session.activeFrameId}
       onSaveFrames={save}
+      onSaveCopy={saveCopy}
     />
   ) : null;
 

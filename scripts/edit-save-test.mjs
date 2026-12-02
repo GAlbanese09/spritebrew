@@ -237,7 +237,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const lastButton = modal.slice(modal.lastIndexOf('<button', labels[2]), labels[2]);
   check('E9: focus starts on Save and close, and every button is 44 px on touch at any width', /^<button\s+autoFocus\s/.test(lastButton) && (modal.match(/autoFocus/g) ?? []).length === 1 && (modal.match(/min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11/g) ?? []).length === 3, lastButton.slice(0, 40));
   check('E9: the dialog\'s text comes from editorCopy, by source', /\{unsavedEditsText\(source\)\}/.test(modal) && !/You have unsaved pixel edits/.test(modal));
-  check('E10: the header\'s download button is named by its label and described by the hidden hint', /aria-label=\{DOWNLOAD_PNG_LABEL\}\s*aria-describedby=\{downloadHintId\}\s*title=\{downloadHint\}/.test(body) && /<span id=\{downloadHintId\} hidden>\{downloadHint\}<\/span>/.test(body) && /const downloadHint = downloadPngHint\(source\);/.test(body));
+  check('E10: the header\'s download button is named by its label and described by the hidden hint', /aria-label=\{DOWNLOAD_PNG_LABEL\}\s*aria-describedby=\{(?:remapOpen \? `\$\{downloadHintId\} \$\{holdLineId\}` : )?downloadHintId\}\s*title=\{downloadHint\}/.test(body) && /<span id=\{downloadHintId\} hidden>\{downloadHint\}<\/span>/.test(body) && /const downloadHint = downloadPngHint\(source\);/.test(body));
 }
 
 console.log(failed === 0 ? '\nall pass' : `\n${failed} FAILED`);

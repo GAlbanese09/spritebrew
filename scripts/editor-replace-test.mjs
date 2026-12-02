@@ -353,5 +353,11 @@ attempt('c16: the body keeps the sheet\'s view through sheetInset, sheetFitted a
   ok: /sheetInset\(/.test(body) && /sheetFitted\(/.test(body) && /sheetClosed\(/.test(body) && /scopeKeyTarget\(e\.key, at, scopes\.length\)/.test(panel),
 }));
 
+// The logged Low from AUDIT 2026-12-01-120, ridden with ED-16 (AUDIT -179):
+// a check of its own for the line that moves the focus to the new choice.
+attempt('c17: an arrow key on the scope switch moves the focus to the new choice, not only the choice', () => ({
+  ok: /setScope\(scopes\[next\]\[0\]\);\s*scopeRef\.current\?\.querySelectorAll<HTMLButtonElement>\('\[role="radio"\]'\)\[next\]\?\.focus\(\);/.test(panel),
+}));
+
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

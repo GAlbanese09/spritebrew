@@ -144,7 +144,8 @@ const client = await load('on', false);
   check('4c no guard once both have answered', win.count() === 0);
 }
 
-// 5. The guard ends at the answer's arrival, before its body is read.
+// 5. The guard holds until the answer's body has been read (HQ
+//    2026-12-01-197: a charged 202 whose body is lost was unguarded).
 {
   const win = stubWindow();
   const calls = deferredFetch();
@@ -153,10 +154,10 @@ const client = await load('on', false);
   const p = client.fetchGeneration({ prompt: 'a knight' }, 'tok');
   calls[0].resolve(new Response(body, { status: 202, headers: { 'Content-Type': 'application/json' } }));
   await tick(); await tick();
-  check('5a once the answer has arrived the guard is off', win.count() === 0);
+  check('5a while the answer\'s body is still coming the guard holds', win.count() === 1 && win.leave().prevented === true);
   release();
   const r = await p;
-  check('5b the body is still read', r.jobId === 'slow');
+  check('5b once the body is read the guard is off, and the job comes back', win.count() === 0 && r.jobId === 'slow');
 }
 
 // 6. Without a window (a server render) nothing breaks.

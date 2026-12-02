@@ -30,7 +30,11 @@ export default function Header({ onMenuClick, menuOpen, menuButtonRef }: HeaderP
   const title = PAGE_TITLES[pathname] ?? 'SpriteBrew';
 
   return (
-    <header className="flex h-[var(--header-height)] items-center gap-4 border-b border-border-default bg-bg-secondary/50 px-6 backdrop-blur-sm">
+    // `relative z-10`: the header has its own level above the page, so
+    // <main> (positioned, see AppShell) and its scrolled content stay under
+    // it (AUDIT window-scroll r1, finding 1). The fixed overlays inside
+    // <main> have their own z-index and stay above it.
+    <header className="relative z-10 flex h-[var(--header-height)] items-center gap-4 border-b border-border-default bg-bg-secondary/50 px-6 backdrop-blur-sm">
       <button
         ref={menuButtonRef}
         type="button"

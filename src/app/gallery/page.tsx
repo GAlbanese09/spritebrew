@@ -28,7 +28,9 @@ import {
   deleteOutcome,
   DELETE_FAILED_LINE,
   clearFailedLine,
+  clearAllPages,
   clearGallery,
+  tokenAccount,
   clearKeptLine,
   clearStaleLine,
   clearLabel,
@@ -1180,6 +1182,7 @@ export default function GalleryPage() {
     const kind = filter;
     const visit = visitRef.current;
     const run = (clearRunRef.current += 1);
+    const owner = userId;
     const alive = () => visitRef.current === visit;
     let ended: () => void = () => {};
     clearEndRef.current = new Promise<void>((resolve) => { ended = resolve; });
@@ -1242,17 +1245,27 @@ export default function GalleryPage() {
         // Dropped by the visit's end, or by another filter chosen while it counted.
         current: () => alive() && clearRunRef.current === run,
         deleteAll: async () => {
-          const token = await getToken();
-          if (!token) return 'refused';
-          const resp = await fetch('/api/gallery', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+          // Every call the route needs (G-8): up to 3,400 entries a call
+          // since ENG's #63. Each call asks for its own sign-in token.
+          const out = await clearAllPages(
+            async (cursor) => {
+              const token = await getToken();
+              if (!token) return { ok: false, status: 401, body: null };
+              // The run and the account the question was asked for, checked
+              // once the token is here (AUDIT 2026-12-02-022 L2). A token it
+              // cannot read is left to the route, which checks every token.
+              const account = tokenAccount(token);
+              if (!(alive() && clearRunRef.current === run) || (account !== null && account !== owner)) throw new Error('not this run');
+              const resp = await fetch(`/api/gallery${cursor === null ? '' : `?cursor=${encodeURIComponent(cursor)}`}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+              const body: unknown = await resp.json().catch(() => null);
+              return { ok: resp.ok, status: resp.status, body };
+            },
+            () => alive() && clearRunRef.current === run,
+          );
           // How many it deleted: more than were counted when generations
           // were made after the press (AUDIT r1, L1).
-          if (resp.ok) {
-            const body: unknown = await resp.json().catch(() => null);
-            const deleted = body && typeof body === 'object' ? (body as { deleted?: unknown }).deleted : undefined;
-            if (typeof deleted === 'number' && Number.isInteger(deleted) && deleted >= 0) deletedAllRef.current = deleted;
-          }
-          return deleteOutcome({ ok: resp.ok, status: resp.status, body: null }, false);
+          if (out.deleted !== null) deletedAllRef.current = out.deleted;
+          return out.outcome;
         },
         deleteOne: async (jobId, kind) => {
           // An empty id, or "." or "..", would address "delete everything"
@@ -1315,7 +1328,7 @@ export default function GalleryPage() {
       ended();
       if (alive()) sendSlicerAgain();
     }
-  }, [filter, getToken, dropCards, reload, setSlicerAside, sendSlicerAgain, quietRead, flushPending]);
+  }, [filter, getToken, userId, dropCards, reload, setSlicerAside, sendSlicerAgain, quietRead, flushPending]);
 
   // "Show 2 new": the new generations go in on top, the page goes to the
   // top, and the first of them takes the focus, as on any press (DESIGN

@@ -384,6 +384,74 @@ export function deleteOutcome(answer: { ok: boolean; status: number; body: unkno
   return 'unknown';
 }
 
+/** The most calls Clear all makes (G-8): 20 of up to 3,400 entries each, far
+ *  above any gallery (the largest today is 178). */
+export const CLEAR_ALL_MAX_CALLS = 20;
+
+/** One answer of `DELETE /api/gallery`, as the page hands it over. */
+export interface ClearAllAnswer {
+  ok: boolean;
+  status: number;
+  body: unknown;
+}
+
+/** Clear all's calls (G-8). Since ENG's #63 the route deletes up to 3,400
+ *  entries a call and answers `{ deleted, remaining, done, cursor }`, so the
+ *  page calls again, with the cursor it was given (none when it was given
+ *  null: start again, always safe), until the route says `done: true`. Only
+ *  that ends it as deleted: any other answer of 200, first or later, is
+ *  unknown (AUDIT 2026-12-02-022 M1). A first answer that refuses stays
+ *  refused; a later one that is not ok, a throw, the visit ending between
+ *  calls, or the cap is unknown, so the page reads the gallery again.
+ *  `deleted` is the total, or null when an answer did not say it or the
+ *  list started again part way, where a list that lags can count an entry
+ *  twice (L1). */
+export async function clearAllPages(
+  call: (cursor: string | null) => Promise<ClearAllAnswer>,
+  current: () => boolean = () => true,
+): Promise<{ outcome: DeleteOutcome; deleted: number | null }> {
+  let cursor: string | null = null;
+  let deleted: number | null = 0;
+  for (let n = 0; n < CLEAR_ALL_MAX_CALLS; n += 1) {
+    if (n > 0 && !current()) return { outcome: 'unknown', deleted };
+    let answer: ClearAllAnswer;
+    try {
+      answer = await call(cursor);
+    } catch {
+      return { outcome: 'unknown', deleted };
+    }
+    if (!answer.ok) return { outcome: n === 0 ? deleteOutcome(answer, false) : 'unknown', deleted };
+    const body = typeof answer.body === 'object' && answer.body !== null
+      ? (answer.body as { deleted?: unknown; done?: unknown; cursor?: unknown })
+      : null;
+    const got = body?.deleted;
+    deleted = deleted !== null && typeof got === 'number' && Number.isInteger(got) && got >= 0 ? deleted + got : null;
+    if (body?.done === true) return { outcome: 'deleted', deleted };
+    if (body?.done !== false) return { outcome: 'unknown', deleted };
+    if (typeof body.cursor === 'string' && body.cursor !== '') {
+      cursor = body.cursor;
+    } else {
+      cursor = null;
+      deleted = null;
+    }
+  }
+  return { outcome: 'unknown', deleted };
+}
+
+/** The account a sign-in token is for: its payload's `sub`, read without a
+ *  check of its signature (the route checks that). Null when unreadable. */
+export function tokenAccount(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))) as { sub?: unknown };
+    return typeof json.sub === 'string' && json.sub !== '' ? json.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What Clear says when a delete's outcome could not be confirmed: the
  *  page then reads the gallery again and shows what is there. */
 export function clearUnconfirmedLine(): string {

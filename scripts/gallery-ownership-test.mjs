@@ -416,7 +416,8 @@ export function mount(component) {
     if (init.method === 'DELETE') {
       world.deletes.push({ url: u, method: init.method, user, token: Number(tokenNo) });
       const status = world.deleteStatus;
-      const answer = u === '/api/gallery' && typeof world.deletedAll === 'number' ? { deleted: world.deletedAll } : { deleted: true };
+      // The all-route answers as it has since ENG's #63: done says the clear ended (G-8).
+      const answer = u === '/api/gallery' ? { deleted: typeof world.deletedAll === 'number' ? world.deletedAll : true, remaining: 0, done: true, cursor: null } : { deleted: true };
       return { ok: status === 200, status, json: async () => (status === 200 ? answer : { error: 'refused' }) };
     }
     if (u.startsWith('/api/gallery?')) {

@@ -158,6 +158,7 @@ const entryPoints = {
   moneyPause: path.join(ROOT, 'src/lib/moneyPause.ts'),
   tokenBalance: path.join(ROOT, 'src/lib/tokenBalance.ts'),
   jobIdHelper: path.join(ROOT, 'src/lib/jobIdHelper.ts'),
+  constants: path.join(ROOT, 'src/lib/constants.ts'),
 };
 const slug = (r) => r.replace(/[/[\]]/g, '_');
 for (const r of ROUTES) entryPoints[slug(r)] = path.join(ROOT, 'src/app/api', r, 'route.ts');
@@ -173,6 +174,7 @@ const adm = await load('moneyAdmission');
 const mp = await load('moneyPause');
 const tb = await load('tokenBalance');
 const ids = await load('jobIdHelper');
+const C = await load('constants');
 const R = {};
 for (const r of ROUTES) R[r] = await load(slug(r));
 
@@ -983,14 +985,14 @@ check('an ordinary balance load is unchanged, and neither it nor the baseline re
   plain?.success === true && plain?.balance === 100 && typeof plain?.hasPaid === 'boolean' && !('tokenCosts' in plain) && !('moneyPaused' in plain) && baseBal === 100 && pauseReads === 0);
 
 // BA-1: a balance read that fails must never become evidence. getTokenBalance
-// answers a guessed 5 on a KV error; the banner's reads are strict.
+// answers the sign-up bonus as a guess on a KV error; the banner's reads are strict.
 reset(); seedBalance(USER, 1000); kvGetThrows = (k) => k === `token_balance:${USER}`;
 const guessed = await R['token-balance'].GET(authReq('/api/token-balance', tok)).then(json);
 st = store11();
 pb.saveBaseline({ ...BASE, balance: 1 }, st);
 const prepFailed = await withFetch(tbFetch(), () => pb.prepareBaseline({ userId: USER, tokens: 500, getToken: async () => tok, storage: st }));
-check('a failed KV read before checkout: no baseline (and an older one cleared), where the plain route guesses 5',
-  guessed?.balance === 5 && prepFailed === null && st.getItem('spritebrew:purchaseBaseline') === null);
+check('a failed KV read before checkout: no baseline (and an older one cleared), where the plain route guesses the sign-up bonus',
+  guessed?.balance === C.SIGNUP_BONUS_TOKENS && prepFailed === null && st.getItem('spritebrew:purchaseBaseline') === null);
 rd = await withFetch(tbFetch(), () => pb.readPurchaseStatus(async () => tok));
 check('a failed KV read on return: no balance, so never state 1, even against a low baseline',
   rd.ok && rd.balance === undefined && S(rd, { ...BASE, balance: 0, tokens: 1 }) !== 'added');

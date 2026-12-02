@@ -22,7 +22,7 @@ SpriteBrew is a web app for indie game developers. It puts AI generation and the
 - Animate from Text
 - Animate My Character
 
-Generation uses tokens. A new account starts with 5. Token packs start at $4.99, with no subscription.
+Generation uses tokens. A new account starts with 15. Token packs start at $4.99, with no subscription.
 
 ---
 
@@ -84,7 +84,7 @@ Shrink or grow pixel art without blurring it, at [spritebrew.com/resize](https:/
 ### Tokens
 | | Tokens |
 | --- | --- |
-| New account | 5 |
+| New account | 15 |
 | Each day you visit, signed in | 3, and 6 on every 7th day in a row |
 | Joining the newsletter | 5 |
 | Retro Arcade, No Style (Fast) | 5 a sprite |

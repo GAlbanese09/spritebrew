@@ -70,7 +70,7 @@ export const FREE_TIER_LIFETIME_FAST_CAP = 30;
 // Email-verify earn-back removed: bots can pass OTP trivially, so it added no
 // real signal. Replaced with newsletter signup (real engagement) + daily login
 // streak (bot-resistant via the open-the-app gate).
-export const SIGNUP_BONUS_TOKENS = 5;            // was 30 — theater reduction
+export const SIGNUP_BONUS_TOKENS = 15;           // was 30, then 5; 15 from Dec 2, 2026 (HQ 2026-12-02-028)
 export const EARLY_ADOPTER_BONUS_TOKENS = 200;   // grandfather clause — unchanged
 export const EMAIL_LIST_BONUS_TOKENS = 5;        // newsletter subscribe — real signal
 export const DAILY_LOGIN_TOKENS = 3;             // per-day visit reward

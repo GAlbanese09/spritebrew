@@ -10,6 +10,7 @@ import GenerationErrorNotice from '@/components/sprites/GenerationErrorNotice';
 import { ViewportVars } from '@/components/sprites/ViewportVars';
 import { GENERATE_BAR_GAP_PX } from '@/lib/generateBarHeight';
 import { useGenerateBarHeight } from './useGenerateBarHeight';
+import { guardStrayFileDrops } from '@/lib/strayDrop';
 
 interface AppShellProps {
   children: ReactNode;
@@ -55,6 +56,9 @@ export default function AppShell({ children }: AppShellProps) {
   // Generate bar, so a control scrolled into view (and its focus ring) is
   // never under the bar (DESIGN generate-pass.md section 1, G1).
   const barHeight = useGenerateBarHeight(pathname === '/generate');
+  // A file dropped beside a drop zone, on any page, is cancelled instead of
+  // opening in the tab (RZ-5).
+  useEffect(() => guardStrayFileDrops(window), []);
 
   // The landing page at / has its own nav and layout — no sidebar/header.
   if (pathname === '/') {

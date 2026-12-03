@@ -352,13 +352,13 @@ attempt('ED-04 h: with Mirror off nothing is mirrored', () => {
 // =====================================================================
 const body = has('src/components/sprites/PixelEditorBody.tsx') ? fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8') : '';
 const sheetSrc = has('src/components/sprites/EditorSheet.tsx') ? fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorSheet.tsx'), 'utf8') : '';
-attempt('ED-05 a: the tools in the spec\'s order with their keys: Pencil B, Eraser E, Eyedropper I, Fill G, Select M, Line L, Rectangle U, then Erase area (no key)', () => {
+attempt('ED-05 a: the tools in the spec\'s order with their keys: Pencil B, Eraser E, Eyedropper I, Fill G, Select M, Line L, Rectangle U, Erase area (no key), then Magic fix W (DESIGN 2026-12-02-066)', () => {
   const got = TB.TOOL_DEFS.map((t) => `${t.label}:${t.key}`);
-  return { ok: got.join(' ') === 'Pencil:B Eraser:E Eyedropper:I Fill:G Select:M Line:L Rectangle:U Erase area:null', detail: got };
+  return { ok: got.join(' ') === 'Pencil:B Eraser:E Eyedropper:I Fill:G Select:M Line:L Rectangle:U Erase area:null Magic fix:W', detail: got };
 });
 attempt('ED-05 b: on a phone the bar keeps Pencil, Eraser, Fill and (from 360 px) Select; the rest live in More tools', () => {
   const where = Object.fromEntries(TB.TOOL_DEFS.map((t) => [t.id, t.phone]));
-  return where.pencil === 'bar' && where.eraser === 'bar' && where.fill === 'bar' && where.select === 'bar360' && where.eyedropper === 'more' && where.line === 'more' && where.rect === 'more' && where.erasearea === 'more';
+  return where.pencil === 'bar' && where.eraser === 'bar' && where.fill === 'bar' && where.select === 'bar360' && where.eyedropper === 'more' && where.line === 'more' && where.rect === 'more' && where.erasearea === 'more' && where.magicfix === 'more';
 });
 attempt('ED-05 c: the words: tooltips with their key, the More button while a tool kept there is in use, the options hint, the mirror note by input', () =>
   TB.toolTitle('Fill', 'G') === 'Fill (G)' && TB.toolTitle('Erase area', null) === 'Erase area'
@@ -387,7 +387,7 @@ attempt('ED-05 g: a sheet keeps the keyboard: Escape closes it alone, Tab goes r
   /window\.addEventListener\('keydown', onKey, true\);/.test(sheetSrc) && /nextTrapIndex\(items\.length/.test(sheetSrc)
   && /sheetRef\.current\?\.focus\(\);/.test(sheetSrc) && /returnFocusTo\.current\?\.focus\(\);/.test(sheetSrc) && /e\.stopPropagation\(\);\s*onClose\(\);/.test(sheetSrc));
 attempt('ED-05 h: every tool button says whether it is on (aria-pressed), and the column\'s carry their key in the tooltip', () =>
-  (body.match(/aria-pressed=\{tool === id\}/g) || []).length === 3 && /title=\{toolTitle\(label, key\)\}/.test(body));
+  (body.match(/aria-pressed=\{tool === id\}/g) || []).length === 3 && /title=\{toolTitle\(label, key(, hint)?\)\}/.test(body));
 attempt('ED-05 i: 44 px on a touch screen: the column\'s buttons, the phone bar\'s, the option rows and the palette cells', () =>
   /const RAIL_BUTTON = `shrink-0 h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11/.test(body) && /const BAR_BUTTON = `shrink-0 h-11 w-11/.test(body)
   && (body.match(/min-h-8 pointer-coarse:min-h-11/g) || []).length >= 4

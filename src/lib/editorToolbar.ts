@@ -6,8 +6,9 @@
 
 import { FILL_LABEL, LINE_LABEL, RECT_LABEL } from './editorTools';
 import { NUDGE, NUDGE_SHIFT, SELECT_LABEL } from './editorSelection';
+import { MAGIC_FIX_HINT, MAGIC_FIX_KEY, MAGIC_FIX_LABEL } from './magicFix';
 
-export type ToolId = 'pencil' | 'eraser' | 'eyedropper' | 'fill' | 'select' | 'line' | 'rect' | 'erasearea';
+export type ToolId = 'pencil' | 'eraser' | 'eyedropper' | 'fill' | 'select' | 'line' | 'rect' | 'erasearea' | 'magicfix';
 
 export interface ToolDef {
   id: ToolId;
@@ -16,9 +17,13 @@ export interface ToolDef {
   key: string | null;
   /** On a phone: in the bottom bar, in More tools, or in the bar from 360 px wide and in More below it. */
   phone: 'bar' | 'more' | 'bar360';
+  /** What the tooltip adds after the name and key, if anything. */
+  hint?: string;
 }
 
-/** The tools, in the toolbar's order (A5); "Erase area" (the outline clean, after the spec) last. */
+/** The tools, in the toolbar's order (A5); "Erase area" (the outline clean,
+ *  after the spec), then Magic fix (DESIGN 2026-12-02-066): the two fixers
+ *  together, last. */
 export const TOOL_DEFS: readonly ToolDef[] = [
   { id: 'pencil', label: 'Pencil', key: 'B', phone: 'bar' },
   { id: 'eraser', label: 'Eraser', key: 'E', phone: 'bar' },
@@ -28,6 +33,7 @@ export const TOOL_DEFS: readonly ToolDef[] = [
   { id: 'line', label: LINE_LABEL, key: 'L', phone: 'more' },
   { id: 'rect', label: RECT_LABEL, key: 'U', phone: 'more' },
   { id: 'erasearea', label: 'Erase area', key: null, phone: 'more' },
+  { id: 'magicfix', label: MAGIC_FIX_LABEL, key: MAGIC_FIX_KEY, phone: 'more', hint: MAGIC_FIX_HINT },
 ];
 
 export const MIRROR_KEY = 'S';
@@ -38,9 +44,11 @@ export function toolDef(id: string): ToolDef | undefined {
   return TOOL_DEFS.find((t) => t.id === id);
 }
 
-/** A tool button's tooltip: "Fill (G)". */
-export function toolTitle(label: string, key: string | null): string {
-  return key ? `${label} (${key})` : label;
+/** A tool button's tooltip: "Fill (G)"; with a hint, "Magic fix (W): draw a
+ *  loop around specks to fix them". */
+export function toolTitle(label: string, key: string | null, hint?: string): string {
+  const name = key ? `${label} (${key})` : label;
+  return hint ? `${name}: ${hint}` : name;
 }
 
 /** The phone's More button: "More tools", or "More tools, Line selected" while the tool in use lives there. */

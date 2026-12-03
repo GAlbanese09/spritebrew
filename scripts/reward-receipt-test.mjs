@@ -122,6 +122,7 @@ check('2c day 13 looks to day 14', r.nextDoubleDay(13, 7) === 14);
     (r.RECEIPT_EDITOR_CANVAS ?? '').includes('grid-area:canvas') && (r.RECEIPT_EDITOR_HEADER ?? '').includes('grid-area:header')
     && (r.RECEIPT_OBSTACLES ?? '').includes('[data-replace-sheet]'));
   check('7g it keeps clear of Remap colors\' sheet too (AUDIT 2026-12-01-193)', (r.RECEIPT_OBSTACLES ?? '').includes('[data-remap-sheet]'));
+  check('7h and of Magic fix\'s bar above the zoom controls', (r.RECEIPT_OBSTACLES ?? '').includes('[data-magic-bar]'));
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');

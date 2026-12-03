@@ -11,7 +11,8 @@ import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
 import { applyLeftover, cachedArtPixelRead, cachedKeyScan, holdsLeftoverColour, scanLeftover, type LeftoverScan } from '@/lib/editorLeftover';
-import { artPixelRead, sheetArtPixel, type KeyName } from '@/lib/keyResidue';
+import { artPixelRead, sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
+import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
 import { applyMapping, colorsIn, type ColorCount, type RemapOptions, type RemapScope } from '@/lib/paletteRemap';
 import { cleanOutline as cleanOutlinePixels, eraseRegion, floodRegion } from '@/lib/outlineClean';
@@ -70,7 +71,7 @@ import {
   type EditorFrame,
 } from '@/lib/editorFrames';
 
-export type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'erasearea' | 'select' | 'fill' | 'line' | 'rect';
+export type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'erasearea' | 'select' | 'fill' | 'line' | 'rect' | 'magicfix';
 /** The shapes the Line and Rectangle tools draw (DESIGN's tools batch, A3). */
 export type ShapeKind = 'line' | 'rect';
 
@@ -407,6 +408,17 @@ export interface PixelEditorState {
    * many key colors it took. No entry when nothing did.
    */
   cleanResidue: () => { cleared: number; despilled: number; colors: number; left: KeyName[] };
+  /**
+   * Magic fix (src/lib/magicFix.ts): what a fix inside the loop's mask would
+   * do to the frame showing, without changing anything; gaps filled only
+   * with `fillGaps`, closed-in key color Clean would leave as art only with
+   * `fixArt`. The speck and gap limits are counted in the frames' art
+   * pixels. Null with no pixels.
+   */
+  magicPlan: (mask: Uint8Array, opts?: { fillGaps?: boolean; fixArt?: boolean }) => MagicPlan | null;
+  /** Makes that fix as one undoable history entry and says what changed. No
+   *  entry when nothing did. */
+  magicFix: (mask: Uint8Array, opts?: { fillGaps?: boolean; fixArt?: boolean }) => { removed: number; filled: number };
   /**
    * ED-06: what Replace color would change, without changing anything: the
    * frame showing's mask (for the preview's marks), and how many pixels in
@@ -1578,6 +1590,28 @@ export const useEditorStore = create<PixelEditorState>()(
         hasAttemptedEdit: !pixelsMatchOriginal(cleaned, originalPixels),
       });
       return { cleared: scan.clear, despilled: scan.despill, colors: scan.colors.length, left: scan.left };
+    },
+
+    magicPlan: (mask, opts = {}) => {
+      const st = get();
+      const { pixels, width, height } = st;
+      if (!pixels || width <= 0 || height <= 0 || mask.length !== width * height) return null;
+      // The key colors Clean would leave as art in this frame (DESIGN
+      // 2026-12-02-075): their closed patches are offered, not filled.
+      const left = leftoverScan(st)?.left ?? [];
+      const artKeys = new Set(left.map((k) => KEY_NAMES.indexOf(k)));
+      return planMagicFix(pixels, width, height, mask, { artPixel: leftoverArtPixel(st), fillGaps: opts.fillGaps, artKeys, fixArt: opts.fixArt });
+    },
+
+    magicFix: (mask, opts = {}) => {
+      get().settleSelection();
+      const plan = get().magicPlan(mask, opts);
+      const { pixels } = get();
+      if (!pixels || !plan || plan.removed + plan.filled === 0) return { removed: 0, filled: 0 };
+      const fixed = new Uint8ClampedArray(pixels);
+      applyMagicFix(fixed, plan);
+      get().commitWhole(fixed);
+      return { removed: plan.removed, filled: plan.filled };
     },
 
     cleanOutline: () => {

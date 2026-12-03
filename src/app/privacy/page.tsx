@@ -12,7 +12,7 @@ export default function PrivacyPage() {
   return (
     <div className="max-w-2xl mx-auto px-6 py-12">
       <h1 className="text-lg font-display text-accent-amber mb-1">Privacy Policy</h1>
-      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 1, 2026</p>
+      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 3, 2026</p>
 
       <div className="space-y-6 text-sm font-mono text-text-secondary leading-relaxed">
         <p>
@@ -79,9 +79,13 @@ export default function PrivacyPage() {
               days.
             </p>
             <p>
-              We also use these generation records to count, in totals only, how many accounts
-              create something, so we can decide what to improve. We do not look at individual
-              accounts for this.
+              We also use these records to count, in totals only, how many accounts create
+              something and what kinds of sprites people ask for: subjects (such as elves or
+              dragons), styles and sizes. For subjects, a script counts keywords in the prompt text
+              saved with your gallery entries. No one reads individual prompts for this, and any
+              group smaller than 10 accounts is counted as &quot;other&quot;. Prompts you delete are
+              not counted. We use these totals to decide what to improve and what to make next, and
+              we share only the totals, never prompts or anything that identifies you.
             </p>
             <p>
               The sprite slicer, preview, export tools and pixel editor run in your browser. Files
@@ -150,8 +154,8 @@ export default function PrivacyPage() {
               remove it.
             </p>
             <p>
-              If you send feedback through our feedback form, it is collected by Tally. If you email
-              us, we keep the conversation.
+              If you send feedback through our feedback and survey forms, it is collected by
+              Tally. If you email us, we keep the conversation.
             </p>
           </div>
         </section>
@@ -182,7 +186,7 @@ export default function PrivacyPage() {
                 includes shortened generation-job identifiers and failure and refund details.
               </li>
               <li>
-                <strong className="text-text-primary">Tally</strong> (tally.so): the feedback form.
+                <strong className="text-text-primary">Tally</strong> (tally.so): our feedback and survey forms.
               </li>
             </ul>
             <p>Each service&apos;s own privacy policy applies to the data it handles.</p>

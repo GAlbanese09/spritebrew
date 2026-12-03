@@ -121,6 +121,7 @@ check('2c day 13 looks to day 14', r.nextDoubleDay(13, 7) === 14);
   check('7f it finds the editor\'s canvas column and top bar, and Replace color\'s sheet',
     (r.RECEIPT_EDITOR_CANVAS ?? '').includes('grid-area:canvas') && (r.RECEIPT_EDITOR_HEADER ?? '').includes('grid-area:header')
     && (r.RECEIPT_OBSTACLES ?? '').includes('[data-replace-sheet]'));
+  check('7g it keeps clear of Remap colors\' sheet too (AUDIT 2026-12-01-193)', (r.RECEIPT_OBSTACLES ?? '').includes('[data-remap-sheet]'));
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');

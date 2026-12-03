@@ -14,6 +14,7 @@ import {
 import Button from '@/components/ui/Button';
 import { prepPictureBox, prepPictureDims } from '@/lib/prepPicture';
 import { DIMMED_GENERATE } from '@/lib/generateTabs';
+import { characterSizeDetail, roomToMoveStepOneLine } from '@/lib/roomToMove';
 import PixelEditor from './PixelEditor';
 import {
   DEFAULT_BG_TOLERANCE,
@@ -55,10 +56,10 @@ interface CharacterAutoPrepProps {
    *  way. */
   onAccept: (preparedDataUrl: string, width: number, height: number, prep: AcceptedPrep) => void;
   onCancel: () => void;
-  paddingEnabled: boolean;
+  /** Room to move's character size, 50 to 100 (100 fills the frame). It is
+   *  set in step 2, under Action (DESIGN 2026-12-03-026); Auto-Prep fits at
+   *  it and shows it here, read only. */
   characterSizePct: number;
-  onPaddingEnabledChange: (enabled: boolean) => void;
-  onCharacterSizePctChange: (pct: number) => void;
   /** When true, AutoPrep skips its bg-removal step and routes the cropped
    *  canvas straight to the fit step. Set by the Send-to-Animator handoff
    *  to honor the user's result-side "Remove background" toggle choice.
@@ -93,10 +94,7 @@ export default function CharacterAutoPrep({
   targetSize,
   onAccept,
   onCancel,
-  paddingEnabled,
   characterSizePct,
-  onPaddingEnabledChange,
-  onCharacterSizePctChange,
   initialSkipBgRemoval,
   initialTolerance,
   replacing,
@@ -159,7 +157,7 @@ export default function CharacterAutoPrep({
   // carries the version it was made from. 0 means no base yet.
   const [baseVersion, setBaseVersion] = useState(0);
 
-  const effectivePct = paddingEnabled ? characterSizePct : 100;
+  const effectivePct = characterSizePct;
   const fitCurrent = preparedIsCurrent(prepared, { size: targetSize, pct: effectivePct, baseVersion });
   const preparedDataUrl = prepared?.dataUrl ?? null;
   const shownSize = prepared?.size ?? targetSize;
@@ -359,10 +357,16 @@ export default function CharacterAutoPrep({
   // one, so what the parent records as the size is the size of the image.
   const handleAccept = useCallback(() => {
     if (!fitCurrent) return;
+    // The base goes with the character, so a new Room to move size can
+    // re-fit it after Use This. Not with pixel edits: they were made at this
+    // size, so a new size asks for a fresh prep instead.
+    const base = editedBaseDataUrl === null ? bgRemovedRef.current?.toDataURL('image/png') : undefined;
     onAccept(prepared.dataUrl, prepared.size, prepared.size, {
       edited: editedBaseDataUrl !== null,
       skipBgRemoval,
       tolerance,
+      pct: prepared.pct,
+      base,
     });
   }, [fitCurrent, prepared, onAccept, editedBaseDataUrl, skipBgRemoval, tolerance]);
 
@@ -508,6 +512,9 @@ export default function CharacterAutoPrep({
           ) : (
             <p className="text-xs font-mono text-accent-amber">Preparing character...</p>
           )}
+          {characterSizePct < 100 && (
+            <p className="text-xs font-mono text-text-secondary">{roomToMoveStepOneLine(characterSizePct)}</p>
+          )}
 
           {/* Today's controls, unchanged in what they do, behind one closed
               disclosure. */}
@@ -597,56 +604,7 @@ export default function CharacterAutoPrep({
               {editedBaseDataUrl && (
                 <DetailRow label="Manual edits" value="Applied" />
               )}
-              <DetailRow
-                label="Character size"
-                value={
-                  paddingEnabled
-                    ? `${characterSizePct}% (${Math.round(targetSize * (characterSizePct / 100))}x${Math.round(targetSize * (characterSizePct / 100))} of ${targetSize}x${targetSize})`
-                    : `100% (fills ${targetSize}x${targetSize})`
-                }
-              />
-            </div>
-
-            {/* Animation Padding control */}
-            <div className="rounded border border-border-default bg-bg-elevated p-3 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <label className="flex items-center gap-2 cursor-pointer"
-                  title="Shrinks character to leave room for weapon swings and motion effects">
-                  <input
-                    type="checkbox"
-                    checked={paddingEnabled}
-                    onChange={(e) => onPaddingEnabledChange(e.target.checked)}
-                    className="accent-[var(--accent-amber)] cursor-pointer"
-                  />
-                  <span className="text-xs font-mono font-semibold text-text-primary">
-                    Animation Padding
-                  </span>
-                  <Info size={11} className="text-text-secondary" />
-                </label>
-                {paddingEnabled && (
-                  <span className="text-xs font-mono text-accent-amber">{characterSizePct}%</span>
-                )}
-              </div>
-              <p className="text-xs font-mono text-text-secondary leading-relaxed">
-                Shrinks character to leave room for weapon swings and motion effects.
-                Recommended for attack, jump, and destroy animations.
-              </p>
-              {paddingEnabled && (
-                <div className="space-y-1">
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-mono text-text-secondary w-16">Character Size</span>
-                    <input
-                      type="range" min={50} max={95} step={5}
-                      value={characterSizePct}
-                      onChange={(e) => onCharacterSizePctChange(Number(e.target.value))}
-                      className="flex-1 accent-[var(--accent-amber)]"
-                    />
-                    <span className="text-xs font-mono text-text-primary w-10 text-right">
-                      {characterSizePct}%
-                    </span>
-                  </div>
-                </div>
-              )}
+              <DetailRow label="Character size" value={characterSizeDetail(characterSizePct)} />
             </div>
             </div>
           )}

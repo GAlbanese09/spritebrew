@@ -57,8 +57,10 @@ export const DEFAULT_ACTION = 'walking';
 const DEFAULT_FRAME_COUNT = 4;
 const DEFAULT_BG_COLOR = '#ff00ff';
 const DEFAULT_CHARACTER_SIZE_PCT = 75;
-const MIN_CHARACTER_SIZE_PCT = 50;
-const MAX_CHARACTER_SIZE_PCT = 95;
+/** The character size slider's range, in steps of 5. 100 fills the frame
+ *  (what "Animation Padding" off meant before Room to move). */
+export const MIN_CHARACTER_SIZE_PCT = 50;
+export const MAX_CHARACTER_SIZE_PCT = 100;
 const MAX_MOTION_PROMPT_LEN = 500;
 
 const KEY = 'spritebrew:animate:latest';
@@ -104,6 +106,57 @@ const FALLBACK_RESOLUTION_MODE: ResolutionMode = {
  */
 export function resolutionModeForAction(action: string): ResolutionMode {
   return getResolutionMode(actionPromptStyle(action)) ?? FALLBACK_RESOLUTION_MODE;
+}
+
+// ── Room to move (design/tickets/animate-headroom.md, Part 1) ───────────────
+
+/**
+ * The size each action starts at, from PILOT's character pack tests 2 and 3
+ * (build/character-pack/test-2.md, test-3.md): room made Attack's swing
+ * happen at 60 to 70; at 60 Idle grew a grey disc behind the figure, and at
+ * 85 it was clean; room did not lift Jump, so Jump and Custom Action keep
+ * today's 75; the other actions fill the frame, as today.
+ */
+const SUGGESTED_SIZE_PCT: Record<string, number> = {
+  attack: 65,
+  destroy: 65,
+  idle: 85,
+  jump: 75,
+  custom_action: 75,
+};
+
+/** The size an action starts at when it is picked. */
+export function suggestedSizePct(action: string): number {
+  return SUGGESTED_SIZE_PCT[action] ?? MAX_CHARACTER_SIZE_PCT;
+}
+
+/** The saved `paddingEnabled` field, kept for older readers of a save: on
+ *  whenever the character is smaller than the frame. */
+export function paddingFromSize(pct: number): boolean {
+  return pct < MAX_CHARACTER_SIZE_PCT;
+}
+
+/** Words that took Jump off the ground in 8 of 16 frames, where plain Jump
+ *  stayed down in all 16 (test 3). */
+const JUMP_START_WORDS = 'jumping high into the air';
+
+/** The motion text an action starts with ('' for every action but Jump). */
+export function startWordsFor(action: string): string {
+  return action === 'jump' ? JUMP_START_WORDS : '';
+}
+
+/**
+ * The motion box's text after the action changes from `prevAction` to
+ * `nextAction`. An empty box, or one still holding the previous action's
+ * starting words unchanged, takes the next action's starting words (so
+ * picking Jump fills it, and leaving Jump clears them); anything the person
+ * typed or edited is kept.
+ */
+export function nextMotionText(prevAction: string, nextAction: string, text: string): string {
+  if (prevAction === nextAction) return text;
+  const prevWords = startWordsFor(prevAction);
+  const untouched = text.trim() === '' || (prevWords !== '' && text === prevWords);
+  return untouched ? startWordsFor(nextAction) : text;
 }
 
 export interface SnapSkips {
@@ -232,12 +285,15 @@ function validateConfig(obj: unknown): SavedAnimateConfig | null {
 
   const bgColor = isValidHexColor(o.bgColor) ? o.bgColor : DEFAULT_BG_COLOR;
 
-  const paddingEnabled = typeof o.paddingEnabled === 'boolean' ? o.paddingEnabled : false;
-
+  // A save from before Room to move with padding off (or no padding field,
+  // which meant off) filled the frame: it restores as 100.
   const characterSizePct =
-    typeof o.characterSizePct === 'number' && Number.isFinite(o.characterSizePct)
-      ? clamp(Math.round(o.characterSizePct), MIN_CHARACTER_SIZE_PCT, MAX_CHARACTER_SIZE_PCT)
-      : DEFAULT_CHARACTER_SIZE_PCT;
+    o.paddingEnabled !== true
+      ? MAX_CHARACTER_SIZE_PCT
+      : typeof o.characterSizePct === 'number' && Number.isFinite(o.characterSizePct)
+        ? clamp(Math.round(o.characterSizePct), MIN_CHARACTER_SIZE_PCT, MAX_CHARACTER_SIZE_PCT)
+        : DEFAULT_CHARACTER_SIZE_PCT;
+  const paddingEnabled = paddingFromSize(characterSizePct);
 
   return {
     v: 1,

@@ -92,14 +92,23 @@ export default function AppShell({ children }: AppShellProps) {
         <GenerationPauseBanner />
         <Header onMenuClick={() => setSidebarOpen(true)} menuOpen={sidebarOpen} menuButtonRef={menuButtonRef} />
 
-        {/* `relative`: <main> is the page's scroller, and it has to be the
-            containing block for what it holds. Without it, an absolutely
-            placed element with no positioned ancestor (every `sr-only`
-            status line is one) is laid out against the document instead,
-            the document grows taller than the window, and a wheel turn or a
-            drag over the sidebar or the header slides the whole app up. */}
+        {/* `relative`: <main> is the page's scroller (on /editor it clips
+            instead), and it has to be the containing block for what it
+            holds. Without it, an absolutely placed element with no
+            positioned ancestor inside it (most `sr-only` status lines) is
+            laid out against the document instead, the document grows
+            taller than the window, and a wheel turn or a drag over the
+            sidebar or the header slides the header and the page up (the
+            fixed sidebar and Generate bar stay). The header has its own
+            level above the page (Header.tsx, z-10). Never a z-index here:
+            the fixed overlays inside <main> (/resize's Other size dialog,
+            the editor's sheets) would go under the header. Nor a transform,
+            filter or `contain`: the fixed Generate bar would scroll with the
+            page. Where <main> itself takes the focus (a scroller with
+            nothing focusable inside, as the Gallery while it loads), its
+            ring is drawn inside it, so the header does not hide it. */}
         <main
-          className={`relative flex-1 pixel-grid overscroll-none ${isEditor ? 'overflow-hidden' : 'overflow-y-auto'}`}
+          className={`relative flex-1 pixel-grid overscroll-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-amber ${isEditor ? 'overflow-hidden' : 'overflow-y-auto'}`}
           style={barHeight === null ? undefined : { scrollPaddingBottom: barHeight + GENERATE_BAR_GAP_PX }}
         >
           <div className={isEditor ? 'h-full' : 'p-6 sm:p-8'}>

@@ -430,8 +430,63 @@ check('AppShell: /editor keeps h-app-vh, every other route takes h-app-shell',
     mains.length === 1 && words.includes('relative') && !/\$\{[^}]*relative[^}]*\}/.test(cls), { mains });
   check('AppShell: <main> is still the scroller (overflow-y-auto, or overflow-hidden on /editor)',
     cls.includes("${isEditor ? 'overflow-hidden' : 'overflow-y-auto'}"), { cls });
+  // AUDIT window-scroll r1, finding 2, and shell-a r1, L2 and L3 (PR 2
+  // follow-up WS-2): <main>'s classes are exactly these, so no word can undo
+  // `relative` or the scroller (`static`, `static!`, `lg:static`, an overflow
+  // word with a variant) or give it a level of its own (`z-*`, `isolate`, a
+  // transform, an arbitrary property). Its focus ring is drawn inside it, so
+  // the header above it does not hide it (shell-a r1, M1).
+  const MAIN_CLASSES = "relative flex-1 pixel-grid overscroll-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-amber ${isEditor ? 'overflow-hidden' : 'overflow-y-auto'}";
+  check('AppShell: <main>\'s classes are exactly the allowed ones, its focus ring inside it (WS-1, WS-2; shell-a r1 M1, L2, L3)',
+    cls.replace(/\s+/g, ' ').trim() === MAIN_CLASSES, { cls });
+  // Its attributes are its classes and its style, nothing else.
+  const attrs = mains.length === 1 ? mains[0].replace(/className=\{`[^`]*`\}/, '').replace(/style=\{[\s\S]*\}/, '').replace(/^<main|>$/g, '').trim() : '?';
+  check('AppShell: <main> has no attribute but its classes and its style', attrs === '', { attrs });
+  // Its style sets only the scroll padding under the Generate bar.
+  const style = mains.length === 1 ? (mains[0].match(/style=\{([\s\S]*?)\}\s*>?$/)?.[1] ?? '') : '';
+  check('AppShell: <main>\'s style sets only the scroll padding (no position, display or z-index)',
+    /^barHeight === null \? undefined : \{ scrollPaddingBottom: barHeight \+ GENERATE_BAR_GAP_PX \}\s*\}?$/.test(style.trim()), { style });
+  // The padded <div> is <main>'s only child, read from the tags' nesting,
+  // not their indentation (shell-a r1, L2).
+  const body = shellSrc.slice(shellSrc.indexOf(mains[0] ?? '<main') + (mains[0] ?? '').length, shellSrc.indexOf('</main>'));
+  const kids = [];
+  let depth = 0;
+  let rest = '';
+  let last = 0;
+  for (const m of body.matchAll(/<(\/?)([A-Za-z][\w.]*)\b((?:[^>{}]|\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})*?)(\/?)>/g)) {
+    if (depth === 0) rest += body.slice(last, m.index);
+    last = m.index + m[0].length;
+    if (m[1] === '/') { depth -= 1; continue; }
+    if (depth === 0) kids.push(m[0]);
+    if (m[4] !== '/') depth += 1;
+  }
+  rest += body.slice(last);
+  check('AppShell: the padded <div> is <main>\'s only child, with no scroller or position of its own',
+    kids.length === 1 && kids[0] === "<div className={isEditor ? 'h-full' : 'p-6 sm:p-8'}>" && depth === 0 && rest.trim() === '' &&
+    /\{children\}/.test(body), { kids, rest: rest.trim() });
+}
+// WS-1 (AUDIT window-scroll r1, finding 1): the header has its own level above
+// the page, so <main> and its scrolled content, which have no level of their
+// own, stay under the header, as before <main> was positioned. The fixed
+// overlays inside <main> keep their own z-index and stay above it.
+{
+  const headerSrc = code('src/components/layout/Header.tsx');
+  const tag = headerSrc.match(/<header\b[^>]*>/)?.[0] ?? '';
+  const HEADER_CLASSES = 'relative z-10 flex h-[var(--header-height)] items-center gap-4 border-b border-border-default bg-bg-secondary/50 px-6 backdrop-blur-sm';
+  check('Header: its classes are exactly the allowed ones: positioned (relative) with z-10 (shell-a r1, L2)',
+    (tag.match(/className="([^"]*)"/)?.[1] ?? '').replace(/\s+/g, ' ').trim() === HEADER_CLASSES && !/style=/.test(tag), { tag });
 }
 const css = code('src/app/globals.css');
+// No rule in globals.css that can match <main> (the tag in any form, as in
+// `:where(main)`, `.pixel-grid`, or `*`) moves it, takes its box away,
+// changes its scroller or gives it a level of its own (WS-2; shell-a r1, L2, L3).
+{
+  const canMatch = (x) => /(^|[^\w.#-])main(?![\w-])|\.pixel-grid(?![\w-])|(^|[\s>+~(,])\*(?![\w-])/.test(x.trim());
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel]) => sel.split(',').some(canMatch));
+  const PROPS = /(^|;|\s)(position|display|z-index|overflow|overflow-x|overflow-y|isolation|transform|translate|scale|rotate|filter|backdrop-filter|perspective|contain|will-change|all)\s*:/;
+  const bad = rules.filter(([, , body]) => PROPS.test(body)).map(([, sel]) => sel.trim());
+  check('globals.css: no rule that can match main sets its position, display, overflow, level or containing block', rules.length >= 2 && bad.length === 0, { bad, selectors: rules.map(([, sel]) => sel.trim()) });
+}
 check('globals.css defines h-app-shell with the --app-vh fallback', /@utility h-app-shell \{\s*height: var\(--app-shell-h, var\(--app-vh, 100dvh\)\);\s*\}/.test(css));
 check('globals.css keeps h-app-vh', /@utility h-app-vh \{\s*height: var\(--app-vh, 100dvh\);\s*\}/.test(css));
 

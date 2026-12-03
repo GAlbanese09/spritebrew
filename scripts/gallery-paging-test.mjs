@@ -771,11 +771,11 @@ check('the page reads the list through one function that follows the cursor',
   !/limit=50/.test(gallery) && gallery.match(/\/api\/gallery\?/g)?.length === 1);
 check('the first read keeps its cursor, its list and the ids it showed, together',
   /const first = await readListPage\(token, null\);/.test(gallery) &&
-  /knownRef\.current = new Set\(fetched\.map\(\(e\) => e\.jobId\)\);\s*cursorRef\.current = first\.cursor;\s*entriesRef\.current = fetched;\s*listOwnerRef\.current = userId;\s*setListOwner\(userId\);\s*loadingRef\.current = false;\s*setEntries\(fetched\);/.test(gallery) &&
+  /knownRef\.current = new Set\(fetched\.map\(\(e\) => e\.jobId\)\);\s*cursorRef\.current = first\.cursor;\s*entriesRef\.current = fetched;\s*(?:\/\/[^\n]*\s*)*if \(afterPartway && fetched\.length === 0 && first\.cursor === null\) setClearNote\(clearUnconfirmedLine\(\)\);\s*listOwnerRef\.current = userId;\s*setListOwner\(userId\);\s*loadingRef\.current = false;\s*setEntries\(fetched\);/.test(gallery) &&
   /setCursor\(first\.cursor\);/.test(gallery));
 check('a new account, a fresh read or a reload starts the paging, Clear and the cards\' own states over',
   /setCursor\(null\);\s*cursorRef\.current = null;\s*knownRef\.current = new Set\(\);\s*goneRef\.current = new Set\(\);/.test(gallery) &&
-  /setClearing\(null\);\s*setClearNote\(reloadNoteRef\.current\);\s*reloadNoteRef\.current = '';\s*setCleared\(''\);\s*setLandingHeld\(false\);\s*setEmptied\(\[\]\);\s*emptiedRef\.current = \[\];\s*setTotal\(null\);\s*totalRef\.current = null;\s*setCardState\(\{\}\);\s*cardBusyRef\.current = new Set\(\);\s*clearBusyRef\.current = false;\s*clearDeletingRef\.current = false;\s*failedRef\.current = false;\s*setNoneNext\(''\);\s*blobsRef\.current = \{\};\s*pagesRef\.current = \[\];\s*setLoading\(true\);\s*setError\(null\);/.test(gallery) &&
+  /setClearing\(null\);\s*setClearNote\(reloadNoteRef\.current\);\s*reloadNoteRef\.current = '';\s*const afterPartway = partwayReadRef\.current;\s*partwayReadRef\.current = false;\s*setCleared\(''\);\s*setLandingHeld\(false\);\s*setEmptied\(\[\]\);\s*emptiedRef\.current = \[\];\s*setTotal\(null\);\s*totalRef\.current = null;\s*setCardState\(\{\}\);\s*cardBusyRef\.current = new Set\(\);\s*clearBusyRef\.current = false;\s*clearDeletingRef\.current = false;\s*failedRef\.current = false;\s*setNoneNext\(''\);\s*blobsRef\.current = \{\};\s*pagesRef\.current = \[\];\s*setLoading\(true\);\s*setError\(null\);/.test(gallery) &&
   /const kept = reloads === 0 \? restoredRef\.current : null;\s*restoredRef\.current = null;\s*if \(kept\) \{/.test(gallery) &&
   /\}, \[userId, reloads\]\);/.test(gallery));
 check('leaving the page or changing account ends the visit for every read and every count in flight, in the commit itself (a layout cleanup) as well as after it',
@@ -790,8 +790,8 @@ check('GP-B: a pass says when it has ended, whatever its end, so Clear can wait 
   /let ended: \(\) => void = \(\) => \{\};\s*passEndRef\.current = new Promise<void>\(\(resolve\) => \{ ended = resolve; \}\);/.test(pass) &&
   /\} finally \{\s*ended\(\);\s*\}/.test(pass) && /settled: \(\) => passEndRef\.current,/.test(clear));
 check('a pass fetches its sign-in token at each read, not once at its start',
-  /read: async \(after\) => \{\s*const token = await getToken\(\);\s*if \(!token\) throw new Error\('signed out'\);\s*return readListPage\(token, after\);\s*\},/.test(pass) &&
-  /pictures: async \(fresh\) => \{\s*const token = await getToken\(\);/.test(pass));
+  /read: async \(after\) => \{\s*const token = ownToken\(await getToken\(\), listOwnerRef\.current\);\s*if \(!token\) throw new Error\('signed out'\);\s*return readListPage\(token, after\);\s*\},/.test(pass) &&
+  /pictures: async \(fresh\) => \{\s*const token = ownToken\(await getToken\(\), listOwnerRef\.current\);/.test(pass));
 check('M1: a page goes in after the cards shown, and the list and its cursor move together in the commit',
   /entriesRef\.current = \[\.\.\.entriesRef\.current, \.\.\.fresh\];\s*cursorRef\.current = next;/.test(pass) &&
   /setEntries\(\(prev\) => \[\.\.\.prev, \.\.\.fresh\]\);\s*setImageUrls\(\(prev\) => \(\{ \.\.\.prev, \.\.\.urls \}\)\);\s*setCursor\(next\);/.test(pass) &&
@@ -866,7 +866,7 @@ check('G2-11: a Send to Slicer set aside at a yes is sent again when its generat
   /const setSlicerAside = useCallback\(\(\) => \{\s*const id = slicerJobRef\.current;\s*heldSlicerRef\.current = id \? entriesRef\.current\.find\(\(e\) => e\.jobId === id\) \?\? null : null;\s*slicerJobRef\.current = null;\s*ownership\.slicer\(\);\s*\}, \[ownership\]\);/.test(gallery) &&
   /const entry = heldSlicerRef\.current;\s*heldSlicerRef\.current = null;\s*if \(!entry \|\| goneRef\.current\.has\(entry\.jobId\) \|\| slicerJobRef\.current !== null\) return;\s*slicerJobRef\.current = entry\.jobId;\s*void handleSendToSlicer\(entry\);/.test(gallery) &&
   /ended\(\);\s*if \(alive\(\)\) sendSlicerAgain\(\);/.test(clear) &&
-  /else if \(result\.state === 'unconfirmed'\) \{\s*heldSlicerRef\.current = null;\s*reload\(clearUnconfirmedLine\(\)\);/.test(clear) &&
+  /else if \(result\.state === 'unconfirmed'\) \{\s*heldSlicerRef\.current = null;\s*partwayReadRef\.current = kind === 'all' && clearStopRef\.current\?\.kind === 'partway';\s*reload\(kind === 'all' && clearStopRef\.current\?\.kind === 'partway' \? clearStoppedLine\(deletedAllRef\.current, result\.asked\) : clearUnconfirmedLine\(\)\);/.test(clear) &&
   /\} else if \(outcome === 'unknown' \|\| outcome === 'stale'\) \{\s*heldSlicerRef\.current = null;/.test(single));
 // Clear in the page: the module does it; the page only hands it its calls.
 check('M6: Clear is the module\'s, whole: the page counts nothing, asks nothing and deletes nothing outside it',
@@ -876,7 +876,7 @@ check('M6: Clear is the module\'s, whole: the page counts nothing, asks nothing 
 check('GP-A: each delete fetches its sign-in token at the call, inside the port; its answer is read by the module\'s rule; ids are encoded and an empty id is never sent (G2-9)',
   // Clear all's calls are the module's clearAllPages (G-8); each fetches its token at the call.
   /deleteAll: async \(\) => \{[\s\S]*?const out = await clearAllPages\(\s*async \(cursor\) => \{\s*const token = await getToken\(\);\s*if \(!token\) return \{ ok: false, status: 401, body: null \};[\s\S]*?return out\.outcome;\s*\},/.test(clear) &&
-  /deleteOne: async \(jobId, kind\) => \{\s*(?:\/\/[^\n]*\s*)*if \(!jobId \|\| jobId === '\.' \|\| jobId === '\.\.'\) return 'refused';\s*const token = await getToken\(\);\s*if \(!token\) return 'refused';\s*(?:\/\/[^\n]*\s*)*const resp = await fetch\(`\/api\/gallery\/\$\{encodeURIComponent\(jobId\)\}\?kind=\$\{encodeURIComponent\(kind\)\}`, \{ method: 'DELETE', headers: \{ Authorization: `Bearer \$\{token\}` \} \}\);\s*return deleteOutcome\(\{ ok: resp\.ok, status: resp\.status, body: resp\.ok \? null : await resp\.json\(\)\.catch\(\(\) => null\) \}, true\);\s*\},/.test(clear) &&
+  /deleteOne: async \(jobId, kind\) => \{\s*(?:\/\/[^\n]*\s*)*if \(!jobId \|\| jobId === '\.' \|\| jobId === '\.\.'\) return 'refused';\s*const token = ownToken\(await getToken\(\), owner\);\s*if \(!token\) return 'refused';\s*(?:\/\/[^\n]*\s*)*const resp = await fetch\(`\/api\/gallery\/\$\{encodeURIComponent\(jobId\)\}\?kind=\$\{encodeURIComponent\(kind\)\}`, \{ method: 'DELETE', headers: \{ Authorization: `Bearer \$\{token\}` \} \}\);\s*return deleteOutcome\(\{ ok: resp\.ok, status: resp\.status, body: resp\.ok \? null : await resp\.json\(\)\.catch\(\(\) => null\) \}, true\);\s*\},/.test(clear) &&
   clear.match(/await getToken\(\)/g)?.length === 3 && clear.indexOf('await getToken()') > clear.indexOf('const result = await clearGallery({') &&
   !/resp\.status === 404/.test(gallery));
 check('GP-A, G2-1: nothing leaves the page before the server has deleted it: cards go only through dropCards, called from the module\'s "removed" for Clear and for a single Delete',
@@ -899,7 +899,7 @@ check('M3, G2-2: the button is busy from the press to the last answer; what the 
   /if \(passRef\.current \|\| cursorRef\.current !== null \|\| quietRef\.current\) setClearing\(\{ phase: 'reading', filter: kind, count: 0 \}\);/.test(clear) &&
   /aria-disabled=\{clearing \|\| nothingToClear \? true : undefined\}\s*aria-busy=\{clearing \? true : undefined\}/.test(gallery) &&
   /else if \(result\.state === 'partial' \|\| result\.state === 'failed'\) setClearNote\(clearKeptLine\(result\.kept, result\.asked, kind\)\);/.test(clear) &&
-  /else if \(result\.state === 'unconfirmed'\) \{\s*heldSlicerRef\.current = null;\s*reload\(clearUnconfirmedLine\(\)\);/.test(clear) &&
+  /else if \(result\.state === 'unconfirmed'\) \{\s*heldSlicerRef\.current = null;\s*partwayReadRef\.current = kind === 'all' && clearStopRef\.current\?\.kind === 'partway';\s*reload\(kind === 'all' && clearStopRef\.current\?\.kind === 'partway' \? clearStoppedLine\(deletedAllRef\.current, result\.asked\) : clearUnconfirmedLine\(\)\);/.test(clear) &&
   /if \(result\.state === 'count-failed'\) setClearNote\(clearFailedLine\(kind\)\);\s*else if \(result\.state === 'none'\) setClearNote\(clearNoneLine\(kind\)\);/.test(clear) &&
   /const reload = useCallback\(\(note: string\) => \{\s*reloadNoteRef\.current = note;/.test(gallery) && /setReloads\(\(n\) => n \+ 1\);/.test(gallery));
 check('G2-10: with nothing of that kind to clear, shown or unread, the Clear button is dimmed and does nothing, and keeps the focus: aria-disabled, never the disabled attribute',
@@ -908,7 +908,7 @@ check('G2-10: with nothing of that kind to clear, shown or unread, the Clear but
   !/onClick=\{handleClearAll\}/.test(gallery) && /aria-disabled:opacity-50 aria-disabled:cursor-not-allowed/.test(gallery));
 check('G2-1: a single Delete is the module\'s, whole: it asks first, its token is fetched at the call, it sends one DELETE for that generation, and the card waits, then leaves or says it was not deleted',
   /if \(!jobId \|\| cardBusyRef\.current\.has\(jobId\)\) return;/.test(single) && /const outcome = await deleteEntry\(\{/.test(single) && gallery.match(/deleteEntry\(/g)?.length === 1 &&
-  /send: async \(\) => \{\s*const token = await getToken\(\);\s*if \(!token\) return 'refused';\s*const resp = await fetch\(`\/api\/gallery\/\$\{encodeURIComponent\(jobId\)\}`, \{ method: 'DELETE', headers: \{ Authorization: `Bearer \$\{token\}` \} \}\);\s*return deleteOutcome\(\{ ok: resp\.ok, status: resp\.status, body: resp\.ok \? null : await resp\.json\(\)\.catch\(\(\) => null\) \}, true\);\s*\},/.test(single) &&
+  /send: async \(\) => \{\s*const token = ownToken\(await getToken\(\), listOwnerRef\.current\);\s*if \(!token\) return 'refused';\s*const resp = await fetch\(`\/api\/gallery\/\$\{encodeURIComponent\(jobId\)\}`, \{ method: 'DELETE', headers: \{ Authorization: `Bearer \$\{token\}` \} \}\);\s*return deleteOutcome\(\{ ok: resp\.ok, status: resp\.status, body: resp\.ok \? null : await resp\.json\(\)\.catch\(\(\) => null\) \}, true\);\s*\},/.test(single) &&
   single.indexOf("confirm('Delete this generation?") < single.indexOf('await getToken()') &&
   /if \(outcome === 'refused'\) \{\s*mark\('failed'\);\s*setAnnounce\(DELETE_FAILED_LINE\);\s*sendSlicerAgain\(\);\s*\} else if \(outcome === 'unknown' \|\| outcome === 'stale'\) \{\s*heldSlicerRef\.current = null;\s*(?:\/\/[^\n]*\s*)*if \(clearBusyRef\.current\) await clearEndRef\.current;\s*if \(alive\(\)\) reload\(clearUnconfirmedLine\(\)\);\s*\} else \{\s*sendSlicerAgain\(\);\s*\}/.test(single) &&
   /state=\{cardState\[entry\.jobId\]\}/.test(gallery) && /const busy = state === 'busy';/.test(gallery) &&
@@ -921,7 +921,7 @@ check('Clear\'s label never wraps, under 640 px the button has its own row under
   /<Trash2 className="mr-2 h-4 w-4 sm:h-3\.5 sm:w-3\.5" aria-hidden="true" \/>\} \{clearLabel\(filter\)\}/.test(gallery));
 check('Clear\'s lines are the module\'s, for the filter the Clear was pressed on, said once in a row of their own under the title',
   /const clearLine = clearing \? \(clearing\.phase === 'reading' \? clearCountingLine\(clearing\.filter\) : clearDeletingLine\(clearing\.filter, clearing\.count\)\) : clearNote;/.test(gallery) &&
-  /<p role="status" className=\{`text-\[13px\] text-text-secondary sm:text-right \$\{clearLine \? 'mt-1 sm:mt-2' : ''\}`\}>\s*\{clearLine\}\s*<\/p>/.test(gallery) &&
+  /<p role="status" className=\{`text-\[13px\] text-text-secondary sm:text-right sm:text-balance \$\{clearLine \? 'mt-1 sm:mt-2' : ''\}`\}>\s*\{clearLine\}\s*<\/p>/.test(gallery) &&
   gallery.match(/role="status"/g)?.length === 5);
 check('Clear all that empties the Gallery: "Gallery cleared" and the deleted line in place of the usual words, the more line when the server deleted more (DESIGN 2026-11-14-243)',
   CLEARED_HEADING === 'Gallery cleared' && clearedLine(178, 178) === 'Deleted 178 generations.' && clearedLine(1, 1) === 'Deleted 1 generation.' &&

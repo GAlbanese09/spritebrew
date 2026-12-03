@@ -393,7 +393,17 @@ export interface ClearAllAnswer {
   ok: boolean;
   status: number;
   body: unknown;
+  /** The page's own guard refused before sending: the token was for
+   *  another account (AUDIT 2026-12-02-024 N1). Nothing was sent. */
+  notSent?: boolean;
 }
+
+/** How a Clear all stopped, for the page's line (AUDIT 2026-12-02-022 L3,
+ *  -024 N1): `account` when the page's guard refused before sending
+ *  (`first` when nothing was sent at all), `partway` when an earlier call
+ *  deleted and said there was more and a later one did not finish, `none`
+ *  otherwise. */
+export type ClearAllStop = { kind: 'none' } | { kind: 'partway' } | { kind: 'account'; first: boolean };
 
 /** Clear all's calls (G-8). Since ENG's #63 the route deletes up to 3,400
  *  entries a call and answers `{ deleted, remaining, done, cursor }`, so the
@@ -409,25 +419,39 @@ export interface ClearAllAnswer {
 export async function clearAllPages(
   call: (cursor: string | null) => Promise<ClearAllAnswer>,
   current: () => boolean = () => true,
-): Promise<{ outcome: DeleteOutcome; deleted: number | null }> {
+): Promise<{ outcome: DeleteOutcome; deleted: number | null; stop: ClearAllStop }> {
   let cursor: string | null = null;
   let deleted: number | null = 0;
+  const none: ClearAllStop = { kind: 'none' };
+  const stopped = (n: number): ClearAllStop => (n > 0 ? { kind: 'partway' } : none);
   for (let n = 0; n < CLEAR_ALL_MAX_CALLS; n += 1) {
-    if (n > 0 && !current()) return { outcome: 'unknown', deleted };
+    if (n > 0 && !current()) return { outcome: 'unknown', deleted, stop: none };
     let answer: ClearAllAnswer;
     try {
       answer = await call(cursor);
     } catch {
-      return { outcome: 'unknown', deleted };
+      // A lost answer: the call may have deleted, so after the first no
+      // count is given (AUDIT clear-all-follow r1, M1).
+      return { outcome: 'unknown', deleted: n === 0 ? deleted : null, stop: stopped(n) };
     }
-    if (!answer.ok) return { outcome: n === 0 ? deleteOutcome(answer, false) : 'unknown', deleted };
+    if (answer.notSent) return { outcome: 'unknown', deleted, stop: { kind: 'account', first: n === 0 } };
+    if (!answer.ok) {
+      if (n === 0) return { outcome: deleteOutcome(answer, false), deleted, stop: none };
+      // A later call that did not finish: the route's own answer says how
+      // many it deleted first; an error with no count is one the route gives
+      // before deleting; a body it cannot read gives no count (M1).
+      const failed = typeof answer.body === 'object' && answer.body !== null ? (answer.body as { deleted?: unknown }) : null;
+      const own = failed === null ? null : !('deleted' in failed) ? 0 : failed.deleted;
+      const counted = deleted !== null && typeof own === 'number' && Number.isInteger(own) && own >= 0 ? deleted + own : null;
+      return { outcome: 'unknown', deleted: counted, stop: stopped(n) };
+    }
     const body = typeof answer.body === 'object' && answer.body !== null
       ? (answer.body as { deleted?: unknown; done?: unknown; cursor?: unknown })
       : null;
     const got = body?.deleted;
     deleted = deleted !== null && typeof got === 'number' && Number.isInteger(got) && got >= 0 ? deleted + got : null;
-    if (body?.done === true) return { outcome: 'deleted', deleted };
-    if (body?.done !== false) return { outcome: 'unknown', deleted };
+    if (body?.done === true) return { outcome: 'deleted', deleted, stop: none };
+    if (body?.done !== false) return { outcome: 'unknown', deleted, stop: stopped(n) };
     if (typeof body.cursor === 'string' && body.cursor !== '') {
       cursor = body.cursor;
     } else {
@@ -435,7 +459,21 @@ export async function clearAllPages(
       deleted = null;
     }
   }
-  return { outcome: 'unknown', deleted };
+  return { outcome: 'unknown', deleted, stop: { kind: 'partway' } };
+}
+
+/** The token for a Gallery read or delete made for `owner`, the account
+ *  whose gallery the page shows. A token that is readably for another account
+ *  is not used (null): the session has changed and React has not caught up,
+ *  and when it does the page starts over for the new account (AUDIT
+ *  2026-12-02-024 N1; clear-all-follow r1 L1, L2). One it cannot read is left
+ *  to the route, which checks every token; with no account shown yet, the
+ *  token is used. */
+export function ownToken(token: string | null | undefined, owner: string | null | undefined): string | null {
+  if (!token) return null;
+  if (!owner) return token;
+  const account = tokenAccount(token);
+  return account !== null && account !== owner ? null : token;
 }
 
 /** The account a sign-in token is for: its payload's `sub`, read without a
@@ -456,6 +494,27 @@ export function tokenAccount(token: string): string | null {
  *  page then reads the gallery again and shows what is there. */
 export function clearUnconfirmedLine(): string {
   return 'The delete may have gone through, so your gallery was loaded again to show what is there.';
+}
+
+/** What Clear all says when it stopped part way (AUDIT 2026-12-02-022 L3;
+ *  DESIGN -047, read by HQ -089): what was deleted, then how to finish. The
+ *  gallery is read again, so the cards show what is left. */
+export function clearStoppedLine(deleted: number | null, asked: number): string {
+  const tail = ', then Clear all stopped. Press Clear all again to delete the rest.';
+  if (deleted === null || deleted <= 0) return 'Clear all stopped part way. Press Clear all again to delete the rest.';
+  // As many as were counted, or more (made after the press): no "of", so
+  // it never reads "40 of 40 ... the rest" (AUDIT clear-all-follow r1, L3).
+  if (deleted >= asked) return `Deleted ${deleted} generation${deleted === 1 ? '' : 's'}${tail}`;
+  return `Deleted ${deleted} of ${asked} generations${tail}`;
+}
+
+/** What Clear all says when the signed-in account changed and the page
+ *  sent nothing more (AUDIT 2026-12-02-024 N1; DESIGN -047). Only on that
+ *  path, where it is true (HQ -089). */
+export function clearAccountChangedLine(first: boolean): string {
+  return first
+    ? "You're signed in to a different account now, so nothing was deleted."
+    : "You're signed in to a different account now, so Clear all stopped. Nothing more was deleted.";
 }
 
 /** What a card says when its own Delete did not go through. */

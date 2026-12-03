@@ -28,8 +28,11 @@ import {
   deleteOutcome,
   DELETE_FAILED_LINE,
   clearFailedLine,
+  clearAccountChangedLine,
   clearAllPages,
   clearGallery,
+  clearStoppedLine,
+  ownToken,
   tokenAccount,
   clearKeptLine,
   clearStaleLine,
@@ -50,6 +53,7 @@ import {
   passEndLine,
   passGoal,
   runGalleryPass,
+  type ClearAllStop,
   type GalleryFilter,
   type GalleryListPage,
 } from '@/lib/galleryPaging';
@@ -222,6 +226,12 @@ export default function GalleryPage() {
   const heldSlicerRef = useRef<GalleryEntryV1 | null>(null);
   // How many the server says Clear all deleted.
   const deletedAllRef = useRef<number | null>(null);
+  // How the last Clear all stopped, for its line (AUDIT 2026-12-02-022 L3, -024 N1).
+  const clearStopRef = useRef<ClearAllStop | null>(null);
+  // The gallery is being read again after Clear all stopped part way: if it
+  // holds nothing, the line does not say to press Clear all again (AUDIT
+  // clear-all-follow r1, M1).
+  const partwayReadRef = useRef(false);
   // Settles when the running Clear ends: a lost Delete answer waits for it
   // before the gallery is read again (AUDIT gallery-paging-r3, L3-1).
   const clearEndRef = useRef<Promise<void>>(Promise.resolve());
@@ -569,6 +579,8 @@ export default function GalleryPage() {
       setClearing(null);
       setClearNote(reloadNoteRef.current);
       reloadNoteRef.current = '';
+      const afterPartway = partwayReadRef.current;
+      partwayReadRef.current = false;
       setCleared('');
       setLandingHeld(false);
       setEmptied([]);
@@ -586,14 +598,17 @@ export default function GalleryPage() {
       setLoading(true);
       setError(null);
       try {
-        const token = await getToken();
-        if (!token) {
+        const raw = await getToken();
+        if (!raw) {
           if (!cancelled) {
             setError('Please sign in to view your gallery.');
             setLoading(false);
           }
           return;
         }
+        // Not another account's token (AUDIT clear-all-follow r1, L1).
+        const token = ownToken(raw, userId);
+        if (!token) throw new Error('another account');
 
         // 1. The first page of the list, then its pictures in parallel.
         const first = await readListPage(token, null);
@@ -623,6 +638,9 @@ export default function GalleryPage() {
         knownRef.current = new Set(fetched.map((e) => e.jobId));
         cursorRef.current = first.cursor;
         entriesRef.current = fetched;
+        // Read again after a part-way stop, and nothing is left: the line
+        // that says what may have happened, not one that says to press again.
+        if (afterPartway && fetched.length === 0 && first.cursor === null) setClearNote(clearUnconfirmedLine());
         listOwnerRef.current = userId;
         setListOwner(userId);
         loadingRef.current = false;
@@ -692,13 +710,16 @@ export default function GalleryPage() {
         shown: () => (kindDone() ? Number.MAX_SAFE_INTEGER : shown()),
         // A token for each read: a pass can outlast one.
         read: async (after) => {
-          const token = await getToken();
+          const token = ownToken(await getToken(), listOwnerRef.current);
           if (!token) throw new Error('signed out');
           return readListPage(token, after);
         },
         pictures: async (fresh) => {
-          const token = await getToken();
-          return readPictures(token ?? '', fresh);
+          const token = ownToken(await getToken(), listOwnerRef.current);
+          // As the list read: no picture is asked for without this
+          // account's token (AUDIT clear-all-follow r2, L8).
+          if (!token) throw new Error('signed out');
+          return readPictures(token, fresh);
         },
         current,
         // A kind a Clear has emptied: no further read (AUDIT r3, L3-2).
@@ -1065,7 +1086,7 @@ export default function GalleryPage() {
     const visit = visitRef.current;
     const alive = () => visitRef.current === visit;
     try {
-      const token = await getToken();
+      const token = ownToken(await getToken(), listOwnerRef.current);
       if (!token) return 'failed';
       const first = await readListPage(token, null);
       if (!alive()) return 'ok';
@@ -1148,7 +1169,7 @@ export default function GalleryPage() {
         if (alive()) mark(on ? 'busy' : null);
       },
       send: async () => {
-        const token = await getToken();
+        const token = ownToken(await getToken(), listOwnerRef.current);
         if (!token) return 'refused';
         const resp = await fetch(`/api/gallery/${encodeURIComponent(jobId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
         return deleteOutcome({ ok: resp.ok, status: resp.status, body: resp.ok ? null : await resp.json().catch(() => null) }, true);
@@ -1222,7 +1243,7 @@ export default function GalleryPage() {
         snapshot: () => ({ entries: entriesRef.current, cursor: cursorRef.current }),
         gone: () => goneRef.current,
         read: async (after) => {
-          const token = await getToken();
+          const token = ownToken(await getToken(), owner);
           if (!token) throw new Error('signed out');
           return readListPage(token, after);
         },
@@ -1245,6 +1266,7 @@ export default function GalleryPage() {
         // Dropped by the visit's end, or by another filter chosen while it counted.
         current: () => alive() && clearRunRef.current === run,
         deleteAll: async () => {
+          clearStopRef.current = null;
           // Every call the route needs (G-8): up to 3,400 entries a call
           // since ENG's #63. Each call asks for its own sign-in token.
           const out = await clearAllPages(
@@ -1255,7 +1277,8 @@ export default function GalleryPage() {
               // once the token is here (AUDIT 2026-12-02-022 L2). A token it
               // cannot read is left to the route, which checks every token.
               const account = tokenAccount(token);
-              if (!(alive() && clearRunRef.current === run) || (account !== null && account !== owner)) throw new Error('not this run');
+              if (!(alive() && clearRunRef.current === run)) throw new Error('not this run');
+              if (account !== null && account !== owner) return { ok: false, status: 0, body: null, notSent: true };
               const resp = await fetch(`/api/gallery${cursor === null ? '' : `?cursor=${encodeURIComponent(cursor)}`}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
               const body: unknown = await resp.json().catch(() => null);
               return { ok: resp.ok, status: resp.status, body };
@@ -1264,14 +1287,19 @@ export default function GalleryPage() {
           );
           // How many it deleted: more than were counted when generations
           // were made after the press (AUDIT r1, L1).
-          if (out.deleted !== null) deletedAllRef.current = out.deleted;
+          // Only while this run is current: a late answer from an earlier
+          // run never sets the next run's line (AUDIT clear-all-follow r1, L5).
+          if (clearRunRef.current === run) {
+            if (out.deleted !== null) deletedAllRef.current = out.deleted;
+            clearStopRef.current = out.stop;
+          }
           return out.outcome;
         },
         deleteOne: async (jobId, kind) => {
           // An empty id, or "." or "..", would address "delete everything"
           // (AUDIT ext-mediums r2 L7).
           if (!jobId || jobId === '.' || jobId === '..') return 'refused';
-          const token = await getToken();
+          const token = ownToken(await getToken(), owner);
           if (!token) return 'refused';
           // With the kind this Clear counted it as: the server refuses an
           // entry of another kind (HQ 2026-11-25-079).
@@ -1302,11 +1330,19 @@ export default function GalleryPage() {
       else if (result.state === 'none') setClearNote(clearNoneLine(kind));
       else if (result.state === 'partial' || result.state === 'failed') setClearNote(clearKeptLine(result.kept, result.asked, kind));
       else if (result.state === 'stale') setClearNote(clearStaleLine(result, kind));
+      // The page's guard refused a token for another account before
+      // sending: say so, and read nothing with that token (N1).
+      else if (result.state === 'unconfirmed' && kind === 'all' && clearStopRef.current?.kind === 'account') {
+        heldSlicerRef.current = null;
+        setClearNote(clearAccountChangedLine(clearStopRef.current.first));
+      }
       // An answer was lost: "nothing was deleted" would be a guess. Read
-      // the gallery again and show what is there.
+      // the gallery again and show what is there; after a stop part way,
+      // say what is known and how to finish (L3).
       else if (result.state === 'unconfirmed') {
         heldSlicerRef.current = null;
-        reload(clearUnconfirmedLine());
+        partwayReadRef.current = kind === 'all' && clearStopRef.current?.kind === 'partway';
+        reload(kind === 'all' && clearStopRef.current?.kind === 'partway' ? clearStoppedLine(deletedAllRef.current, result.asked) : clearUnconfirmedLine());
       } else if (result.state === 'done' && kind === 'all') {
         const deleted = deletedAllRef.current ?? result.asked;
         if (deleted > 0) setCleared(clearedLine(deleted, result.asked));
@@ -1493,7 +1529,7 @@ export default function GalleryPage() {
         </div>
         {/* Always rendered, so each line is said once. Its own row under the
             title, so a long line never squeezes the header on a phone. */}
-        <p role="status" className={`text-[13px] text-text-secondary sm:text-right ${clearLine ? 'mt-1 sm:mt-2' : ''}`}>
+        <p role="status" className={`text-[13px] text-text-secondary sm:text-right sm:text-balance ${clearLine ? 'mt-1 sm:mt-2' : ''}`}>
           {clearLine}
         </p>
       </div>

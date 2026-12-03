@@ -73,17 +73,26 @@ check('4: changelog, landing and muted-text tests hold no em dash character',
 //    offer (AUDIT 2026-11-30-043 L6).
 check('5: the README roadmap names no "existing isometric style"', !/existing isometric style/i.test(read('README.md')));
 
-// 6. The privacy page's counting line, word for word (HQ 2026-11-30-063,
-//    George's "approved"), beside the generation records, with a new date.
+// 6. The privacy page's counting paragraph, word for word (DESIGN
+//    2026-12-03-006 with "views" dropped, George's word in HQ -040; first
+//    HQ 2026-11-30-063), beside the generation records, with a new date.
+//    It replaces the older counting line.
 {
   const pv = read('src/app/privacy/page.tsx');
-  const LINE = 'We also use these generation records to count, in totals only, how many accounts create something, so we can decide what to improve. We do not look at individual accounts for this.';
   const flat = pv.replace(/\s+/g, ' ');
-  const at = flat.indexOf(LINE);
+  const PARA = 'We also use these records to count, in totals only, how many accounts create something and what kinds of sprites people ask for: subjects (such as elves or dragons), styles and sizes. For subjects, a script counts keywords in the prompt text saved with your gallery entries. No one reads individual prompts for this, and any group smaller than 10 accounts is counted as &quot;other&quot;. Prompts you delete are not counted. We use these totals to decide what to improve and what to make next, and we share only the totals, never prompts or anything that identifies you.';
+  const OLD = 'We also use these generation records to count, in totals only, how many accounts create something, so we can decide what to improve. We do not look at individual accounts for this.';
+  const at = flat.indexOf(PARA);
   const records = flat.indexOf('To find and fix failures, we record each generation&apos;s progress');
-  check('6a: the privacy page holds the counting line word for word', at > 0);
+  check('6a: the privacy page holds the counting paragraph word for word, in its own <p>', at > 0 && flat.slice(at - 4, at) === '<p> ' && flat.slice(at + PARA.length, at + PARA.length + 5) === ' </p>');
   check('6b: it follows the generation records paragraph', records > 0 && at > records && at - records < 700);
-  check('6c: the page\'s last updated date moved', !/Last updated: October 15, 2026/.test(pv) && /Last updated: December 1, 2026/.test(pv));
+  check('6c: the older counting line is gone, and the page claims no "views"', !flat.includes(OLD) && !/\bviews\b/i.test(flat));
+  check('6d: the page\'s last updated date moved', !/Last updated: December 1, 2026/.test(pv) && /Last updated: December 3, 2026/.test(pv));
+  // The follow-ons (DESIGN -006): Tally runs the feedback and survey forms.
+  check('6e: section 4 names the feedback and survey forms', flat.includes('If you send feedback through our feedback and survey forms, it is collected by Tally.') && !flat.includes('through our feedback form,'));
+  check('6f: the services list names them too', flat.includes('<strong className="text-text-primary">Tally</strong> (tally.so): our feedback and survey forms.') && !flat.includes('(tally.so): the feedback form.'));
+  check('6g: section 6 still says prompts and images do not train AI models', flat.includes('We do not use your prompts or images to train AI models'));
+  check('6h: no em dash on the page', !pv.includes(DASH));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

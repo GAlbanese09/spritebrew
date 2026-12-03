@@ -291,7 +291,10 @@ async function call(h, mode, user) {
   else if (mode === 'cleared') { installContext(); promise = h.call(t, user); }
   else { delete globalThis[CONTEXT]; promise = h.call(t, user); }
   const syncCalls = calls.length;
-  const settled = promise.then(() => { state.answered = true; }, () => { state.answered = true; });
+  // The store calls made by the time the answer settled (AUDIT g5 r1 L2).
+  let answerAt = null;
+  const answered = () => { state.answered = true; answerAt = timeline.length; };
+  const settled = promise.then(answered, answered);
   let res = null, error = null;
   try { res = await promise; } catch (err) { error = err; }
   await settled;
@@ -299,7 +302,7 @@ async function call(h, mode, user) {
   await Promise.race([Promise.all(calls.map((c) => c.p.then(noop, noop))), new Promise((r) => setTimeout(r, 3_000))]);
   await tick();
   const body = res ? await res.clone().text() : null;
-  return { mode, res, status: res?.status ?? null, body, error, syncCalls, calls, timeline: [...timeline], reads: requestReads,
+  return { mode, res, status: res?.status ?? null, body, error, syncCalls, calls, timeline: [...timeline], answerAt, reads: requestReads,
     admissions: admissionRows(), lines: admissionLines(), warns: unavailableLines(), state: finalState() };
 }
 
@@ -353,6 +356,11 @@ async function both(label, h, { user = USER, setup = () => {}, admissions, route
     && (!routes || JSON.stringify(reg.admissions.map((a) => a.route).sort()) === JSON.stringify([...routes].sort())));
   check(`${label}: the registered promise settled after the last store call (nothing ran after it)`,
     reg?.timelineAt === withCtx.timeline.length);
+  // AUDIT g5 r1 L2: an answer given early, with work left for waitUntil,
+  // would lose Stripe's retry on a cut. Nothing may run after the answer.
+  check(`${label}: the answer settled after the last store call, with the context and without`,
+    withCtx.answerAt !== null && withCtx.answerAt === withCtx.timeline.length
+    && without.answerAt !== null && without.answerAt === without.timeline.length);
   check(`${label}: no second execution: the request read as often, and the same admissions, KV writes, tx rows and alarm rows, as with no context`,
     withCtx.reads === without.reads && withCtx.reads > 0 && withCtx.state === without.state && withCtx.admissions.length === admissions);
   check(`${label}: the same store calls in the same order as with no context`,
@@ -520,6 +528,42 @@ for (const [key, h] of Object.entries(H)) {
   await tick();
   check('a run that rejects: the answer rejects with its error, the registered promise fulfils, no unhandled rejection',
     caught?.message === 'the route failed' && three.calls[0]?.outcome === 'fulfilled' && unhandled.length === before5);
+}
+
+// ── Production: a queue send that really rejects (AUDIT g5 r1 M2) ──
+//
+// Outside dev every dev fault is inert, so in production the generate route's
+// refund path is reached only by a send that really rejects. It must refund as
+// on main: 503, the balance restored, the job record refunded, the admission
+// completed. A hold set in the fault row must not be read or held.
+
+{
+  const setFault = (value) => ledger.prepare(
+    "INSERT INTO control (key, value, updated_at_ms, updated_by) VALUES ('dev_fault', ?, ?, 'test') "
+    + 'ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(value, Date.now());
+  const balanceOf = (u) => JSON.parse(kvMap.get(`token_balance:${u}`)).balance;
+  const refundedRecord = () => {
+    const rec = [...kvMap.entries()].find(([k]) => k.startsWith('job:'));
+    const v = rec ? JSON.parse(rec[1]) : null;
+    return v?.status === 'error' && v?.refunded === true;
+  };
+  // A token shaped for production's pins (edgeAuth's PINS).
+  const now = Math.floor(Date.now() / 1000);
+  const prodInput = `${enc({ alg: 'RS256', typ: 'JWT', kid: 'test_kid' })}.${enc({
+    iss: 'https://clerk.spritebrew.com', sub: USER, sid: 'sess_test',
+    azp: 'https://spritebrew.com', iat: now - 10, nbf: now - 10, exp: now + 300,
+  })}`;
+  const prodTok = `${prodInput}.${b64u(await subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, Buffer.from(prodInput)))}`;
+
+  reset(); seedBalance(USER, 100); setFault('delay_after_debit:0.05,delay_before_send:0.05');
+  process.env.RD_QUEUE = { send: async () => { timeline.push('queue.send'); throw new Error('stub: send rejected'); } };
+  process.env.APP_ENV = 'production';
+  const t0 = Date.now();
+  const res = await R.generate.POST(genReq(prodTok));
+  check('outside dev, a send that rejects: refunded (503) within 1 s, the balance restored, the job record refunded, the admission completed, no read of the fault row, no hold',
+    res.status === 503 && Date.now() - t0 < 1_000 && timeline.includes('queue.send')
+    && balanceOf(USER) === 100 && refundedRecord() && admissionRows()[0]?.completed_at_ms !== null
+    && !jsonLines(logs).some((l) => l.source === 'dev-fault') && !timeline.some((l) => l.includes("key = 'dev_fault'")));
 }
 
 check('no unhandled rejection in the whole run', unhandled.length === 0);

@@ -281,7 +281,12 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
   // Before G4: 0a72086f9c364f292d2a2d43c74652b6f4b32c68 (the file at the freeze
   // e2eb4625e398df77ca094991d780c282fd04d2bd, with the rd_ swap's three changes
   // and the display regions of Prompt help, REV-M1 and the em dash rows).
-  const BASE_BLOB = 'e8265dece26b7b751696d4e4d2d6c9d997e63724';
+  // Room to move (headroom Part 1; HQ 2026-12-03-024, DESIGN -026): the size
+  // in step 2, the re-fit after Use This, Jump's starting words and the
+  // card's fresh-prep line; the request callback (D1) and the parts around it
+  // (D22) are unchanged. G4's reviewed blob was
+  // e8265dece26b7b751696d4e4d2d6c9d997e63724.
+  const BASE_BLOB = '1358664f6715b0fac14e22fabed2077a0912b84f';
   const REGIONS = [];
   const sha256 = (t) => createHash('sha256').update(t).digest('hex');
   const gitBlob = (t) => { const b = Buffer.from(t, 'utf8'); return createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'); };
@@ -319,7 +324,9 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
   for (const [now, was] of CALLBACK_WORDS) callback = callback.split(now).join(was);
   const hash = sha256(callback);
   check('D1: the callback that builds and sends the request is byte for byte the baseline\'s, once its two approved messages are put back as they were; each stands in it once', a > 0 && wordsOnce.every((n) => n === 1) && hash === 'b8c0a475506358935c3d0f8124b8aa7d06d2212048e8c1651b88f573df2bc95d', [wordsOnce, hash]);
-  check('D2: the motion text is still written in three places only (a restore, a template, the box), and sent trimmed; a key counts, a paste, a drop or a cut does not', (src.match(/setMotionPrompt\(/g) ?? []).length === 3 && /motionPrompt: motionPrompt\.trim\(\),/.test(src) && has(`onChange={(e) => { setMotionPrompt(e.target.value); const how = (e.nativeEvent as InputEvent).inputType ?? ''; if (!/^(?:insertFrom|deleteBy)/.test(how)) setMotionKeys((n) => n + 1); }}`) && (src.match(/setMotionKeys\(/g) ?? []).length === 1);
+  // Room to move (headroom Part 1, HQ 2026-12-03-024): a fourth place, the
+  // action's starting words (Jump's), through nextMotionText only.
+  check('D2: the motion text is written in four places only (a restore, a template, the box, and the action\'s starting words through nextMotionText), and sent trimmed; a key counts, a paste, a drop or a cut does not', (src.match(/setMotionPrompt\(/g) ?? []).length === 4 && has('setMotionPrompt((text) => nextMotionText(prevAction, selectedAction, text));') && /motionPrompt: motionPrompt\.trim\(\),/.test(src) && has(`onChange={(e) => { setMotionPrompt(e.target.value); const how = (e.nativeEvent as InputEvent).inputType ?? ''; if (!/^(?:insertFrom|deleteBy)/.test(how)) setMotionKeys((n) => n + 1); }}`) && (src.match(/setMotionKeys\(/g) ?? []).length === 1);
   check('D3: only a key waits a moment after the last key; any other change of the text (even to a text typed before), and a change of action, are taken at once; the request never reads any of it', has(`
     const [motionKeys, setMotionKeys] = useState(0);
     const [motionSeen, setMotionSeen] = useState({ text: motionPrompt, keys: 0, typed: false });
@@ -397,9 +404,9 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
   const card = src.slice(src.indexOf('Character ready'), src.indexOf('aria-label="Remove character"'));
   // L5 (AUDIT prompt-help-v1a-s2 r1; DESIGN, room 2026-11-14-320): the muted colour is 2.0 to 2.6:1 on every background; the secondary is 4.8:1 and up.
   const prep = fs.readFileSync(path.join(ROOT, 'src/components/sprites/CharacterAutoPrep.tsx'), 'utf8');
-  check('D20: nothing on the form is in the muted colour (under 4.5:1 on every background), at any opacity, text, placeholder or icon, the picture being prepared (CharacterAutoPrep, drawn inside the form) included; the secondary colour takes its place, at full strength there and on the form (no opacity on the secondary or primary text colour), and on the selected action card (its amber glow leaves the secondary at 4.42:1) the cost and description take the primary', !/text-text-muted|text-muted\//.test(raw) && !/text-text-muted|text-muted\//.test(prep) && ![raw, prep].some((f) => /text-text-(?:secondary|primary)\//.test(f)) && (prep.match(/text-text-secondary/g) ?? []).length === 11 && (raw.match(/text-text-secondary/g) ?? []).length === 29 && /placeholder:text-text-secondary/.test(raw) && (raw.match(/\$\{active \? 'text-text-primary' : 'text-text-secondary'\}/g) ?? []).length === 2);
+  check('D20: nothing on the form is in the muted colour (under 4.5:1 on every background), at any opacity, text, placeholder or icon, the picture being prepared (CharacterAutoPrep, drawn inside the form) included; the secondary colour takes its place, at full strength there and on the form (no opacity on the secondary or primary text colour), and on the selected action card (its amber glow leaves the secondary at 4.42:1) the cost and description take the primary', !/text-text-muted|text-muted\//.test(raw) && !/text-text-muted|text-muted\//.test(prep) && ![raw, prep].some((f) => /text-text-(?:secondary|primary)\//.test(f)) && (prep.match(/text-text-secondary/g) ?? []).length === 9 && (raw.match(/text-text-secondary/g) ?? []).length === 31 && /placeholder:text-text-secondary/.test(raw) && (raw.match(/\$\{active \? 'text-text-primary' : 'text-text-secondary'\}/g) ?? []).length === 2);
   check('D21: the Resolution note has a full stop where its em dash was (DESIGN, room 2026-11-15-091)', !/per generation \u2014/.test(raw) && raw.includes('Cost is flat per generation. No resolution surcharge.'));
-  check('D19: the loaded character card has no text under 12 px, and under 480 px its text takes a row of its own under the picture', card.length > 200 && !/text-\[/.test(card) && (card.match(/text-xs font-mono/g) ?? []).length === 3 && has(`<p className="text-xs font-mono text-text-secondary mt-1"> {charWidth}x{charHeight}`) && has(`<p className="text-xs font-mono text-red-400 mt-1"> Prepared at`) && has(`<p className="text-xs font-mono text-green-400 mt-1"> Ready for animation`) && has(`<div className="flex flex-wrap items-start gap-4">`) && has(`<div className="flex-1 min-w-0 max-[480px]:order-last max-[480px]:basis-full"> <p className="text-xs font-mono text-text-primary">Character ready</p>`) && has(`aria-label="Remove character" className="ml-auto flex-shrink-0 p-1.5 rounded`));
+  check('D19: the loaded character card has no text under 12 px, and under 480 px its text takes a row of its own under the picture', card.length > 200 && !/text-\[/.test(card) && (card.match(/text-xs font-mono/g) ?? []).length === 4 && has(`<p data-room-card-line className="text-xs font-mono text-text-secondary mt-1"> {cardSizeLine(character?.pct, characterSizePct)}`) && has(`<p className="text-xs font-mono text-text-secondary mt-1"> {charWidth}x{charHeight}`) && has(`<p className="text-xs font-mono text-red-400 mt-1"> Prepared at`) && has(`<p className="text-xs font-mono text-green-400 mt-1"> Ready for animation`) && has(`<div className="flex flex-wrap items-start gap-4">`) && has(`<div className="flex-1 min-w-0 max-[480px]:order-last max-[480px]:basis-full"> <p className="text-xs font-mono text-text-primary">Character ready</p>`) && has(`aria-label="Remove character" className="ml-auto flex-shrink-0 p-1.5 rounded`));
 
   // AUDIT g4-animate-r1 M6: the parts that make the picture sent and finish
   // the job, each byte for byte as before G4 (main 27d26ec8, the file before
@@ -416,7 +423,10 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     ["af", "Use This", "  const handleAutoPrepAccept = useCallback(", "  );", undefined, "8317cf994c15a0cc8574d06fbe826bf7c2a46c011b503998b20a997e48de7a62"],
     ["cap", "stage 1", "  useEffect(() => {", "  }, [sourceDataUrl]);", "    if (lastSourceRef.current === sourceDataUrl) return;", "01e901bf517ed13440a8491532c625af446dbd444cab3226fe6771cfe7dd25ab"],
     ["cap", "stage 2", "  useEffect(() => {", "  }, [baseVersion, targetSize, effectivePct]);", "    if (baseVersion === 0) return;", "f8bf557e0f8a0257cb458d1643977b34df1e337c879b68e6adf2f7a3d8e58ec2"],
-    ["cap", "the accept", "  const handleAccept = useCallback(() => {", "  }, [fitCurrent, prepared, onAccept, editedBaseDataUrl, skipBgRemoval, tolerance]);", undefined, "068dd92365be089389f7d4d8dc3d50d5a8a08d53701e2d386acedda006428561"],
+    // Room to move (HQ 2026-12-03-024): the accept also reports the size and
+    // Auto-Prep's base, so a new size can re-fit the character after Use This.
+    // Before: 068dd92365be089389f7d4d8dc3d50d5a8a08d53701e2d386acedda006428561.
+    ["cap", "the accept", "  const handleAccept = useCallback(() => {", "  }, [fitCurrent, prepared, onAccept, editedBaseDataUrl, skipBgRemoval, tolerance]);", undefined, "b348ddb117ef55f27a795a703c8199a4707f5f237c611113767dff941968e9d8"],
   ];
   const files = { af: raw, cap: prep };
   const partOf = (text, start, end, second) => {
@@ -440,7 +450,7 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     && has(`useEffect(() => { const before = formAccountRef.current; formAccountRef.current = userId; if (!before || before === userId) return; accountChangedRef.current = true; handleRemoveChar(); }, [userId, handleRemoveChar]);`)
     && has(`useEffect(() => { if (!keptRestoredRef.current) return; if (accountChangedRef.current) { accountChangedRef.current = false; return; } keepCharacter(userId, character); }, [userId, character, keepCharacter]);`)
     && src.indexOf('const formAccountRef = useRef(userId);') < src.indexOf('keepCharacter(userId, character);')
-    && has(`const canGenerate = !GENERATION_PAUSED && gate.canGenerate && !pendingPrep;`)
+    && has(`const canGenerate = !GENERATION_PAUSED && gate.canGenerate && !pendingPrep && !refitPending(character, characterSizePct);`)
     && /data-generate-bar=""\s*className="fixed bottom-0/.test(src)
     && has(`const handleChangeSize = useCallback(() => { if (moreOpen) { focusResolutionRef.current = false; focusResolution(); return; } focusResolutionRef.current = true; setMoreOpen(true); }, [moreOpen, focusResolution]);`)
     && has(`useEffect(() => () => setAnimatePrepPending(false), [setAnimatePrepPending]);`));

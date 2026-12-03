@@ -18,6 +18,9 @@ import { useAuth } from '@clerk/react';
 import { useSpriteStore, type RescueInfo } from '@/stores/spriteStore';
 import Button from '@/components/ui/Button';
 import CharacterAutoPrep from './CharacterAutoPrep';
+import RoomToMove from './RoomToMove';
+import { refitPending, useCharacterRefit } from './useCharacterRefit';
+import { cardSizeLine, prepareAtLabel, JUMP_FILLED_LINE } from '@/lib/roomToMove';
 import StepBadge, { StepWord } from './StepBadge';
 import { despillIfTransparent, decodedSize, imageCharacterColours } from '@/lib/spriteUtils';
 import {
@@ -48,6 +51,7 @@ import {
   beginUpload,
   removeAll,
   generateGate,
+  sizePlan,
   type CharacterState,
   type AcceptedPrep,
   type DecodeImage,
@@ -70,6 +74,10 @@ import {
   DEFAULT_ACTION,
   resolutionModeForAction,
   snapSkips,
+  suggestedSizePct,
+  paddingFromSize,
+  nextMotionText,
+  startWordsFor,
   type AnimateTemplate,
 } from '@/lib/animateConfig';
 
@@ -83,14 +91,6 @@ const ACTIONS = [
   { id: 'subtle_motion', name: 'Subtle Motion', desc: 'Wind, cape flutter, ambient' },
   { id: 'custom_action', name: 'Custom Action', desc: 'Describe any action' },
 ] as const;
-
-/** Actions where the character needs margin for weapon swings / motion FX. */
-const PADDING_ON_ACTIONS = new Set([
-  'attack',
-  'jump',
-  'destroy',
-  'custom_action',
-]);
 
 const FRAME_COUNTS = [4, 6, 8, 10, 12, 16] as const;
 
@@ -252,11 +252,11 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
   const lastGenerateAtRef = useRef<number>(0);
 
   // Snap-effect guards for the auto-restore flow. Two existing useEffects
-  // (PADDING_ON_ACTIONS auto-toggle and the resolution snap) watch action /
-  // currentMode changes and overwrite paddingEnabled / selectedResolution
-  // with the action's defaults. Without these guards, auto-restore would
-  // set selectedAction to the saved value, then the snap effects would
-  // fire in the next commit and clobber paddingEnabled / selectedResolution
+  // (the action's size and starting words, and the resolution snap) watch
+  // action / currentMode changes and overwrite characterSizePct, motionPrompt
+  // and selectedResolution with the action's defaults. Without these guards,
+  // auto-restore would set selectedAction to the saved value, then the snap
+  // effects would fire in the next commit and clobber the size / resolution
   // back to the action's defaults — half-fixed bug.
   //
   // Strategy: TWO refs, one per snap effect, each consumed by its own
@@ -304,8 +304,12 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
   // unconditional on every animate request. SavedAnimateConfig still
   // carries a bgColor field for schema stability (see saveLatestConfig
   // calls below, which now always pass DEFAULT_BG_COLOR).
-  const [paddingEnabled, setPaddingEnabled] = useState(false);
-  const [characterSizePct, setCharacterSizePct] = useState(75);
+  // Room to move (design/tickets/animate-headroom.md, Part 1): one size, 50
+  // to 100, where 100 fills the frame; the saved padding field follows it.
+  const [characterSizePct, setCharacterSizePct] = useState(() => suggestedSizePct(DEFAULT_ACTION));
+  const paddingEnabled = paddingFromSize(characterSizePct);
+  // Room to move re-fits the accepted character when its size changes.
+  useCharacterRefit(character, characterSizePct, setCharState);
   const [selectedAction, setSelectedAction] = useState(DEFAULT_ACTION);
   const [frameCount, setFrameCount] = useState<number>(4);
   const [motionPrompt, setMotionPrompt] = useState('');
@@ -333,17 +337,23 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
   // changes, and the resolution snap effect below fires only then.
   const currentMode = useMemo(() => resolutionModeForAction(selectedAction), [selectedAction]);
 
-  // Auto-toggle animation padding based on selected action.
-  // Skip exactly once when auto-restore or a template load changed
-  // selectedAction: the saved paddingEnabled should win over the action's
-  // default. The ref is armed only when the action really changed (see
-  // snapSkips), so this effect always consumes it in the next commit.
+  // Picking an action moves the size to its suggestion and gives the motion
+  // box that action's starting words (Jump's), unless the person typed
+  // there (nextMotionText). Skip exactly once when auto-restore or a
+  // template load changed selectedAction: the saved size and motion text
+  // win over the action's defaults. The ref is armed only when the action
+  // really changed (see snapSkips), so this effect always consumes it in
+  // the next commit.
+  const shownActionRef = useRef(selectedAction);
   useEffect(() => {
+    const prevAction = shownActionRef.current;
+    shownActionRef.current = selectedAction;
     if (restoringPaddingRef.current) {
       restoringPaddingRef.current = false;
       return;
     }
-    setPaddingEnabled(PADDING_ON_ACTIONS.has(selectedAction));
+    setCharacterSizePct(suggestedSizePct(selectedAction));
+    setMotionPrompt((text) => nextMotionText(prevAction, selectedAction, text));
   }, [selectedAction]);
 
   // When the selected action's mode changes, snap selectedResolution to its default/locked size.
@@ -381,7 +391,6 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
     // saved.bgColor intentionally ignored — bgColor state was removed
     // July 15 (fill is now DEFAULT_BG_COLOR). Field still lives on
     // SavedAnimateConfig for schema stability with older writes.
-    setPaddingEnabled(saved.paddingEnabled);
     setCharacterSizePct(saved.characterSizePct);
     // Tell the snap effects that will fire to skip their next run (the
     // post-restore commit). Set AFTER the setters so the refs aren't
@@ -732,7 +741,6 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
     setSelectedResolution(c.selectedResolution);
     // c.bgColor intentionally ignored — bgColor state was removed
     // July 15. Field is still on AnimateTemplate for schema stability.
-    setPaddingEnabled(c.paddingEnabled);
     setCharacterSizePct(c.characterSizePct);
     const skips = snapSkips(c.selectedAction, selectedAction);
     restoringPaddingRef.current = skips.padding;
@@ -1309,9 +1317,12 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
     isGenerating,
   });
   const { sizeWarning } = gate;
+  // A character with pixel edits, or kept from before Room to move, is not
+  // re-fitted: the card offers a fresh prep at the new size instead.
+  const roomReprep = sizePlan(character, characterSizePct) === 'reprep';
   // Generate is off while Auto-Prep is open, as the bar's hint says: the
   // card's character is not the one being checked (AUDIT g4-animate-r1 L1).
-  const canGenerate = !GENERATION_PAUSED && gate.canGenerate && !pendingPrep;
+  const canGenerate = !GENERATION_PAUSED && gate.canGenerate && !pendingPrep && !refitPending(character, characterSizePct);
 
   // The steps and the bar (generate-pass.md section 1, Animate rows), with
   // G1's rules (badgeStates): step 1 is done once a character is accepted
@@ -1412,6 +1423,11 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
                     Ready for animation
                   </p>
                 )}
+                {!sizeWarning && roomReprep && (
+                  <p data-room-card-line className="text-xs font-mono text-text-secondary mt-1">
+                    {cardSizeLine(character?.pct, characterSizePct)}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -1433,6 +1449,17 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
                 onClick={handleReprep}
               >
                 Prepare at {selectedResolution}x{selectedResolution}
+              </Button>
+            )}
+            {!sizeWarning && roomReprep && !pendingPrep && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="mt-3 whitespace-nowrap pointer-coarse:min-h-11"
+                onClick={handleReprep}
+              >
+                {prepareAtLabel(characterSizePct)}
               </Button>
             )}
           </div>
@@ -1484,10 +1511,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
             targetSize={selectedResolution}
             onAccept={handleAutoPrepAccept}
             onCancel={handleAutoPrepCancel}
-            paddingEnabled={paddingEnabled}
             characterSizePct={characterSizePct}
-            onPaddingEnabledChange={setPaddingEnabled}
-            onCharacterSizePctChange={setCharacterSizePct}
             initialSkipBgRemoval={pendingPrep.skipBgRemoval}
             initialTolerance={pendingPrep.tolerance}
             replacing={character ? { width: charWidth, height: charHeight, edited: character.edited } : null}
@@ -1537,6 +1561,15 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
             );
           })}
         </div>
+        {/* Room to move (DESIGN 2026-12-03-026): under Action, since the
+            size follows the action. */}
+        <RoomToMove
+          characterSizePct={characterSizePct}
+          onCharacterSizePctChange={setCharacterSizePct}
+          suggestion={{ action: ACTIONS.find((a) => a.id === selectedAction)?.name ?? selectedAction, pct: suggestedSizePct(selectedAction) }}
+          previewDataUrl={characterDataUrl}
+          frameSize={selectedResolution}
+        />
       </div>
 
       {/* Motion prompt. "relative" keeps the hidden read-out paragraph inside
@@ -1568,6 +1601,9 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
         <p id={motionHelpId} className="text-xs font-mono text-text-secondary mt-1">
           {MOTION_HELP}
         </p>
+        {startWordsFor(selectedAction) !== '' && motionPrompt === startWordsFor(selectedAction) && (
+          <p data-jump-filled className="text-xs font-mono text-text-secondary mt-1">{JUMP_FILLED_LINE}</p>
+        )}
         {/* The line and its button (4.2). Empty when the text asks for
             nothing an animation cannot do; its room stays once a line has
             shown (motionLineRoom). It holds a button, so it is not a status

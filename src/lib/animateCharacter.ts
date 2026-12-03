@@ -30,6 +30,11 @@ export interface PrepSource extends PrepSettings {
 export interface AcceptedPrep extends PrepSettings {
   /** The user saved pixel edits in Auto-Prep's editor. */
   edited: boolean;
+  /** The character size (Room to move) the image was fitted at, 50 to 100. */
+  pct?: number;
+  /** Auto-Prep's base before the fit (background removed, cropped), as a
+   *  data URL, so a new size can re-fit the character without a new prep. */
+  base?: string;
 }
 
 export interface AcceptedCharacter {
@@ -41,6 +46,13 @@ export interface AcceptedCharacter {
   /** What it was prepared from, with the settings in force at Use This, so
    *  "Prepare at N" reopens Auto-Prep the same way at the new size. */
   source: PrepSource;
+  /** The character size it is fitted at (Room to move). Absent on a
+   *  character kept from before Room to move. */
+  pct?: number;
+  /** The base it was fitted from (AcceptedPrep.base). Absent when it has
+   *  pixel edits (edits were made at their own size) or was kept from
+   *  before Room to move: then a new size needs a fresh prep. */
+  base?: string;
 }
 
 export interface CharacterState {
@@ -214,6 +226,8 @@ export function acceptPrep(
         skipBgRemoval: prepared.skipBgRemoval,
         tolerance: prepared.tolerance,
       },
+      ...(prepared.pct === undefined ? {} : { pct: prepared.pct }),
+      ...(prepared.edited || prepared.base === undefined ? {} : { base: prepared.base }),
     },
     pending: null,
   };
@@ -232,6 +246,82 @@ export function removeCharacter(): CharacterState {
 }
 
 /** True when a character is present and is not the selected size. */
+/** What a change of Room to move's size asks of the accepted character
+ *  (DESIGN 2026-12-03-026): nothing; a re-fit from its base; or a fresh
+ *  prep ("Prepare at {pct}%"), for a character with pixel edits or one kept
+ *  from before Room to move, whose size is not known (it is left alone at
+ *  100, today's default). */
+export type SizePlan = 'none' | 'same' | 'refit' | 'reprep';
+
+export function sizePlan(character: AcceptedCharacter | null, pct: number): SizePlan {
+  if (!character) return 'none';
+  if (character.pct === undefined) return pct < 100 ? 'reprep' : 'same';
+  if (character.pct === pct) return 'same';
+  return character.base ? 'refit' : 'reprep';
+}
+
+/** A re-fit made from `base` at `pct`. It lands only on the character it was
+ *  made for (the same base), so a late one for a character since replaced
+ *  or removed changes nothing. Only the image and its size change. */
+export function applyRefit(
+  state: CharacterState,
+  refit: { base: string; pct: number; dataUrl: string }
+): CharacterState {
+  const c = state.character;
+  if (!c || c.base !== refit.base) return state;
+  return { ...state, character: { ...c, dataUrl: refit.dataUrl, pct: refit.pct } };
+}
+
+/** A re-fit from `base` failed: the character keeps its image and size but
+ *  loses the base, so sizePlan says 'reprep' and the card offers "Prepare at
+ *  {pct}%", as for an edited character, and Generate is on again (AUDIT
+ *  headroom r1 L1). Like applyRefit, it lands only on that character. */
+export function dropRefitBase(state: CharacterState, base: string): CharacterState {
+  const c = state.character;
+  if (!c || c.base !== base) return state;
+  const next: AcceptedCharacter = { ...c };
+  delete next.base;
+  return { ...state, character: next };
+}
+
+/** Generate waits while a re-fit is due, so the image sent is the one the
+ *  preview shows. */
+export function refitPending(character: AcceptedCharacter | null, pct: number): boolean {
+  return sizePlan(character, pct) === 'refit';
+}
+
+/** The decode and the fit, passed in so the offline test can run the re-fit
+ *  (the app passes loadImage and fitToTransparentSquarePadded). */
+export interface RefitDeps<I> {
+  load: (src: string) => Promise<I>;
+  fit: (img: I, size: number, pct: number) => string;
+}
+
+/** The re-fit useCharacterRefit runs on every size change: when sizePlan
+ *  says 'refit', decode the base, fit it at the character's width and `pct`
+ *  (Auto-Prep's own fit) and apply it; if the decode or the fit fails, drop
+ *  the base. A re-fit cancelled meanwhile changes nothing. */
+export async function runRefit<I>(
+  character: AcceptedCharacter,
+  pct: number,
+  deps: RefitDeps<I>,
+  update: UpdateCharacterState,
+  isCancelled: () => boolean
+): Promise<void> {
+  const base = character.base;
+  if (!base || sizePlan(character, pct) !== 'refit') return;
+  let dataUrl: string;
+  try {
+    const img = await deps.load(base);
+    if (isCancelled()) return;
+    dataUrl = deps.fit(img, character.width, pct);
+  } catch {
+    if (!isCancelled()) update((state) => dropRefitBase(state, base));
+    return;
+  }
+  update((state) => applyRefit(state, { base, pct, dataUrl }));
+}
+
 export function sizeMismatch(character: AcceptedCharacter | null, selectedResolution: number): boolean {
   return (
     !!character &&

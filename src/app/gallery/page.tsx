@@ -12,6 +12,7 @@ import { loadHistory, type GenerationHistoryEntry } from '@/lib/generationHistor
 import { useSpriteStore } from '@/stores/spriteStore';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
+import SurveyLink from '@/components/gallery/SurveyLink';
 import SheetLoop from '@/components/sprites/SheetLoop';
 import { sheetGeometry, galleryFrameSizeGuess } from '@/lib/animationGeometry';
 import { cleanGallerySheet } from '@/lib/spriteUtils';
@@ -1393,6 +1394,7 @@ export default function GalleryPage() {
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-text-primary">Your Gallery</h1>
           <p className="text-sm text-text-secondary mt-1" aria-hidden="true">&nbsp;</p>
+          <SurveyLink />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" aria-busy="true">
           <p className="sr-only" role="status">Loading your gallery</p>
@@ -1460,6 +1462,7 @@ export default function GalleryPage() {
               <Sparkles size={16} className="mr-2" /> Go to Generate
             </Button>
           </Link>
+          <SurveyLink className="justify-center text-center" />
         </div>
       </div>
     );
@@ -1508,6 +1511,7 @@ export default function GalleryPage() {
             <p className="text-sm text-text-secondary mt-1">
               {countLine(entries.length, cursor !== null, total)}
             </p>
+            <SurveyLink />
             {/* In the top bar; here only if the bar has no slot. */}
             {showNewButton && (headerSlot ? createPortal(showNewButton, headerSlot) : showNewButton)}
           </div>

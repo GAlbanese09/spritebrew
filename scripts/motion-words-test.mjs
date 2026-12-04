@@ -286,7 +286,10 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
   // card's fresh-prep line; the request callback (D1) and the parts around it
   // (D22) are unchanged. G4's reviewed blob was
   // e8265dece26b7b751696d4e4d2d6c9d997e63724.
-  const BASE_BLOB = '1358664f6715b0fac14e22fabed2077a0912b84f';
+  // Whole pixels (HQ 2026-12-03-111, (i)): one display line, the accepted
+  // character's fit passed to <RoomToMove>; nothing else in the form. Room
+  // to move's blob (#117) was 1358664f6715b0fac14e22fabed2077a0912b84f.
+  const BASE_BLOB = '3e1d61374075bd610e55384375e1eba52165f2d0';
   const REGIONS = [];
   const sha256 = (t) => createHash('sha256').update(t).digest('hex');
   const gitBlob = (t) => { const b = Buffer.from(t, 'utf8'); return createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'); };
@@ -422,11 +425,18 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     ["af", "the gate", "  const gate = generateGate({", "  });", undefined, "bc06252384fc9e08de90962e0a05995f1640f907163be71e0762dfa5b363454a"],
     ["af", "Use This", "  const handleAutoPrepAccept = useCallback(", "  );", undefined, "8317cf994c15a0cc8574d06fbe826bf7c2a46c011b503998b20a997e48de7a62"],
     ["cap", "stage 1", "  useEffect(() => {", "  }, [sourceDataUrl]);", "    if (lastSourceRef.current === sourceDataUrl) return;", "01e901bf517ed13440a8491532c625af446dbd444cab3226fe6771cfe7dd25ab"],
-    ["cap", "stage 2", "  useEffect(() => {", "  }, [baseVersion, targetSize, effectivePct]);", "    if (baseVersion === 0) return;", "f8bf557e0f8a0257cb458d1643977b34df1e337c879b68e6adf2f7a3d8e58ec2"],
+    // Whole pixels (HQ 2026-12-03-111): stage 2 fits with the whole-pixel fit
+    // and keeps its plan. Before: f8bf557e0f8a0257cb458d1643977b34df1e337c879b68e6adf2f7a3d8e58ec2.
+    // Whole-pixels follow-up (HQ 2026-12-04-018, AUDIT -005 L1): a fit of an
+    // edited copy carries the copy's mark. Before (#120):
+    // 80349cdf905d99adff9608a5ca8e1100281add701ec97d2d8bf965521caaf36d.
+    ["cap", "stage 2", "  useEffect(() => {", "  }, [baseVersion, targetSize, effectivePct]);", "    if (baseVersion === 0) return;", "3dc962b2915c509ad1487c0e76cd2816332fae5f1e1db39fbbd2ec50f9584d7b"],
     // Room to move (HQ 2026-12-03-024): the accept also reports the size and
     // Auto-Prep's base, so a new size can re-fit the character after Use This.
     // Before: 068dd92365be089389f7d4d8dc3d50d5a8a08d53701e2d386acedda006428561.
-    ["cap", "the accept", "  const handleAccept = useCallback(() => {", "  }, [fitCurrent, prepared, onAccept, editedBaseDataUrl, skipBgRemoval, tolerance]);", undefined, "b348ddb117ef55f27a795a703c8199a4707f5f237c611113767dff941968e9d8"],
+    // Whole pixels: the accept also reports the fit's plan. Before (#117):
+    // b348ddb117ef55f27a795a703c8199a4707f5f237c611113767dff941968e9d8.
+    ["cap", "the accept", "  const handleAccept = useCallback(() => {", "  }, [fitCurrent, prepared, onAccept, editedBaseDataUrl, skipBgRemoval, tolerance]);", undefined, "7f35d07c3446a6078c975396df83ba0fd92307350c93110a6af29ad8573d8163"],
   ];
   const files = { af: raw, cap: prep };
   const partOf = (text, start, end, second) => {

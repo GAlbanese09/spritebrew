@@ -477,34 +477,6 @@ export function resizePixelArt(
 }
 
 /**
- * Fit an image into a square canvas, preserving aspect ratio, leaving the
- * padded area fully transparent. Same geometry as `fitToSquare` but skips
- * the background fill — used by the animation auto-prep pipeline where the
- * API call will composite onto a solid color later.
- */
-export function fitToTransparentSquare(
-  image: HTMLCanvasElement | HTMLImageElement,
-  targetSize: number
-): string {
-  return fitToTransparentSquarePadded(image, targetSize, 100);
-}
-
-/**
- * Like `fitToTransparentSquare`, but the character occupies only about
- * `characterSizePct` percent of the canvas, leaving a transparent margin
- * around it for weapon swings, motion effects, etc. (Room to move). Draws by
- * the whole-pixel plan (`fitToTransparentSquareWhole`), so the figure is
- * never rescaled by a fraction.
- */
-export function fitToTransparentSquarePadded(
-  image: HTMLCanvasElement | HTMLImageElement,
-  targetSize: number,
-  characterSizePct: number
-): string {
-  return fitToTransparentSquareWhole(image, targetSize, characterSizePct).dataUrl;
-}
-
-/**
  * Auto-Prep's fit, in whole pixels (build/autoprep-whole-pixels-spec-d2.md;
  * HQ 2026-12-03-107, -111): the figure at its own pixel size, drawn at the
  * largest whole scale that fits Room to move's size plus one step, never

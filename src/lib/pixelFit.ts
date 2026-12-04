@@ -33,6 +33,11 @@ export interface PixelFit {
    *  Room to move, one that reaches the setting with no shrink; for a shrink,
    *  one that keeps every pixel. Null when none does or none is needed. */
   betterFrame: number | null;
+  /** Set when the figure is a copy with pixel edits made on a shrunk fit
+   *  (AUDIT 2026-12-04-005 L1): the copy is 1/k of the upload's own size,
+   *  and keepFrame is the smallest frame that holds the upload (null when
+   *  none does). Every later fit of the copy carries it. */
+  copy?: { k: number; keepFrame: number | null };
 }
 
 export interface Pixels {
@@ -169,6 +174,28 @@ export function fitPixels(src: Pixels, frame: number, pct: number): { data: Uint
     }
   }
   return { data: out, fit };
+}
+
+/** The mark an edit made on this fit carries: the fit's own shrink, or the
+ *  copy's mark it already had (times a further shrink of that copy).
+ *  Nothing for an edit on a whole fit, which drops no pixel. */
+export function copyMark(fit: PixelFit | undefined): PixelFit['copy'] {
+  if (!fit) return undefined;
+  if (fit.copy) return { k: fit.copy.k * (fit.mode === 'down' ? fit.k : 1), keepFrame: fit.copy.keepFrame };
+  if (fit.mode === 'down') return { k: fit.k, keepFrame: fit.betterFrame };
+  return undefined;
+}
+
+/** A fit of an edited copy, with the copy's mark on it. */
+export function withCopy(fit: PixelFit, mark: PixelFit['copy']): PixelFit {
+  return mark ? { ...fit, copy: mark } : fit;
+}
+
+/** "a half-size copy", "a third-size copy", "a quarter-size copy", then
+ *  "a copy at 1/5 size" (DESIGN 2026-12-04-020). */
+export function copyWords(k: number): string {
+  const named: Record<number, string> = { 2: 'half', 3: 'third', 4: 'quarter' };
+  return named[k] ? `a ${named[k]}-size copy` : `a copy at 1/${k} size`;
 }
 
 /** "by half", "to a third" and so on, for a shrink to 1/k. */

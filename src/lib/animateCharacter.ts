@@ -12,6 +12,8 @@
 // accepted character. An upload's or a handoff's late image decode can act
 // only for the latest choice (IntentClock, below; Second 055).
 
+import type { PixelFit } from './pixelFit';
+
 /** Auto-Prep's background-removal settings. */
 export interface PrepSettings {
   skipBgRemoval: boolean;
@@ -35,6 +37,9 @@ export interface AcceptedPrep extends PrepSettings {
   /** Auto-Prep's base before the fit (background removed, cropped), as a
    *  data URL, so a new size can re-fit the character without a new prep. */
   base?: string;
+  /** How the fit drew the figure (whole pixels): its scale and the size
+   *  used, which Room to move puts into words. */
+  fit?: PixelFit;
 }
 
 export interface AcceptedCharacter {
@@ -53,6 +58,8 @@ export interface AcceptedCharacter {
    *  pixel edits (edits were made at their own size) or was kept from
    *  before Room to move: then a new size needs a fresh prep. */
   base?: string;
+  /** How its image was fitted (AcceptedPrep.fit, or the re-fit's). */
+  fit?: PixelFit;
 }
 
 export interface CharacterState {
@@ -228,6 +235,7 @@ export function acceptPrep(
       },
       ...(prepared.pct === undefined ? {} : { pct: prepared.pct }),
       ...(prepared.edited || prepared.base === undefined ? {} : { base: prepared.base }),
+      ...(prepared.fit === undefined ? {} : { fit: prepared.fit }),
     },
     pending: null,
   };
@@ -245,7 +253,6 @@ export function removeCharacter(): CharacterState {
   return EMPTY_CHARACTER_STATE;
 }
 
-/** True when a character is present and is not the selected size. */
 /** What a change of Room to move's size asks of the accepted character
  *  (DESIGN 2026-12-03-026): nothing; a re-fit from its base; or a fresh
  *  prep ("Prepare at {pct}%"), for a character with pixel edits or one kept
@@ -262,14 +269,17 @@ export function sizePlan(character: AcceptedCharacter | null, pct: number): Size
 
 /** A re-fit made from `base` at `pct`. It lands only on the character it was
  *  made for (the same base), so a late one for a character since replaced
- *  or removed changes nothing. Only the image and its size change. */
+ *  or removed changes nothing. Only the image, its size and its plan change. */
 export function applyRefit(
   state: CharacterState,
-  refit: { base: string; pct: number; dataUrl: string }
+  refit: { base: string; pct: number; dataUrl: string; fit?: PixelFit }
 ): CharacterState {
   const c = state.character;
   if (!c || c.base !== refit.base) return state;
-  return { ...state, character: { ...c, dataUrl: refit.dataUrl, pct: refit.pct } };
+  const next: AcceptedCharacter = { ...c, dataUrl: refit.dataUrl, pct: refit.pct };
+  if (refit.fit) next.fit = refit.fit;
+  else delete next.fit;
+  return { ...state, character: next };
 }
 
 /** A re-fit from `base` failed: the character keeps its image and size but
@@ -291,10 +301,10 @@ export function refitPending(character: AcceptedCharacter | null, pct: number): 
 }
 
 /** The decode and the fit, passed in so the offline test can run the re-fit
- *  (the app passes loadImage and fitToTransparentSquarePadded). */
+ *  (the app passes loadImage and fitToTransparentSquareWhole). */
 export interface RefitDeps<I> {
   load: (src: string) => Promise<I>;
-  fit: (img: I, size: number, pct: number) => string;
+  fit: (img: I, size: number, pct: number) => { dataUrl: string; fit: PixelFit };
 }
 
 /** The re-fit useCharacterRefit runs on every size change: when sizePlan
@@ -310,18 +320,19 @@ export async function runRefit<I>(
 ): Promise<void> {
   const base = character.base;
   if (!base || sizePlan(character, pct) !== 'refit') return;
-  let dataUrl: string;
+  let made: { dataUrl: string; fit: PixelFit };
   try {
     const img = await deps.load(base);
     if (isCancelled()) return;
-    dataUrl = deps.fit(img, character.width, pct);
+    made = deps.fit(img, character.width, pct);
   } catch {
     if (!isCancelled()) update((state) => dropRefitBase(state, base));
     return;
   }
-  update((state) => applyRefit(state, { base, pct, dataUrl }));
+  update((state) => applyRefit(state, { base, pct, dataUrl: made.dataUrl, fit: made.fit }));
 }
 
+/** True when a character is present and is not the selected size. */
 export function sizeMismatch(character: AcceptedCharacter | null, selectedResolution: number): boolean {
   return (
     !!character &&
@@ -340,6 +351,9 @@ export interface PreparedFit {
   size: number;
   pct: number;
   baseVersion: number;
+  /** How the figure was drawn (whole pixels); kept through a pixel edit,
+   *  which changes no scale. */
+  fit?: PixelFit;
 }
 
 /** True when the fitted image matches the current size, padding and base.

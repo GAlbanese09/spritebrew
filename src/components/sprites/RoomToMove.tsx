@@ -10,7 +10,8 @@
 
 import { useId, useRef } from 'react';
 import { MAX_CHARACTER_SIZE_PCT, MIN_CHARACTER_SIZE_PCT } from '@/lib/animateConfig';
-import { ROOM_TO_MOVE_HELP, ROOM_TO_MOVE_LABEL, sizeValueText, suggestedLine, suggestionButtonLabel } from '@/lib/roomToMove';
+import { ROOM_TO_MOVE_HELP, ROOM_TO_MOVE_LABEL, sizeValueText, suggestedLine, suggestionButtonLabel, usedLine } from '@/lib/roomToMove';
+import type { PixelFit } from '@/lib/pixelFit';
 
 /** The preview's box, in CSS pixels: a whole-number zoom of a 32, 64 or 128
  *  frame, and a half of a 256 one. */
@@ -25,6 +26,9 @@ interface RoomToMoveProps {
   previewDataUrl: string | null;
   /** The frame size, selectedResolution. */
   frameSize: number;
+  /** How the accepted character was fitted (whole pixels), or null: the
+   *  Used line says any size other than the setting, and a shrink. */
+  fit: PixelFit | null;
 }
 
 export default function RoomToMove({
@@ -33,6 +37,7 @@ export default function RoomToMove({
   suggestion,
   previewDataUrl,
   frameSize,
+  fit,
 }: RoomToMoveProps) {
   const id = useId();
   const sliderId = `${id}-size`;
@@ -40,6 +45,7 @@ export default function RoomToMove({
   const suggestedId = `${id}-suggested`;
   const sliderRef = useRef<HTMLInputElement>(null);
   const atSuggestion = characterSizePct === suggestion.pct;
+  const used = usedLine(fit, characterSizePct, frameSize);
   const inner = Math.max(1, Math.round(ROOM_PREVIEW_BOX * (characterSizePct / 100)));
 
   return (
@@ -122,6 +128,11 @@ export default function RoomToMove({
               </>
             )}
           </p>
+          {used && (
+            <p data-room-used className={`text-xs font-mono ${used.amber ? 'text-accent-amber' : 'text-text-secondary'}`}>
+              {used.text}
+            </p>
+          )}
         </div>
       </div>
     </div>

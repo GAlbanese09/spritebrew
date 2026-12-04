@@ -3,6 +3,8 @@
 // what Auto-Prep and the character card say about it. Pure strings, so the
 // offline test (scripts/animate-headroom-test.mjs) pins every one.
 
+import { shrinkWords, type PixelFit } from './pixelFit';
+
 export const ROOM_TO_MOVE_LABEL = 'Room to move';
 
 export const ROOM_TO_MOVE_HELP =
@@ -13,9 +15,37 @@ export function sizeValueText(pct: number): string {
   return pct >= 100 ? '100%, fills the frame' : `${pct}% of the frame`;
 }
 
-/** Auto-Prep's "Character size" detail row, read only. */
-export function characterSizeDetail(pct: number): string {
-  return pct >= 100 ? '100%, fills the frame' : `${pct}% of the frame, set in step 2`;
+/** Auto-Prep's "Character size" detail row, read only: the size the figure
+ *  is drawn at and how it got there (whole pixels, DESIGN 2026-12-03-109
+ *  3.2), with the setting when they differ. Before any fit, the setting. */
+export function characterSizeDetail(fit: PixelFit | null, pct: number): string {
+  if (!fit) return pct >= 100 ? '100%, fills the frame' : `${pct}% of the frame, set in step 2`;
+  const how = fit.mode === 'down' ? `shrunk ${shrinkWords(fit.k)}` : fit.k === 1 ? 'at its own pixel size' : `at ${fit.k}x`;
+  const base = `${fit.usedPct}% of the frame, ${how}`;
+  return fit.usedPct === pct ? base : `${base}. Room to move is ${pct}%.`;
+}
+
+/** Under Room to move's value, after Use This, when the figure is drawn at a
+ *  size other than the setting, or shrunk (DESIGN -109 3.1). Amber for a
+ *  shrink, which drops pixels: said whenever the image that will be sent is
+ *  one (HQ -111), even after a size change it was not re-fitted for (a
+ *  character with pixel edits, whose card offers Prepare at). Nothing for a
+ *  character of another frame size (the bar's size warning says it), and no
+ *  other line while the plan belongs to another setting (a re-fit on its way,
+ *  or a fresh prep the card asks for), since "the largest size" would no
+ *  longer be true. */
+export function usedLine(fit: PixelFit | null, pct: number, frame: number): { text: string; amber: boolean } | null {
+  if (!fit || fit.frame !== frame) return null;
+  if (fit.mode === 'down') {
+    const keep = fit.betterFrame ? ` Pick ${fit.betterFrame} under More settings to keep every pixel.` : '';
+    return {
+      text: `Used: ${fit.usedPct}%. This picture is bigger than the ${fit.frame} frame, so it is shrunk ${shrinkWords(fit.k)} and some pixels are dropped.${keep}`,
+      amber: true,
+    };
+  }
+  if (fit.pct !== pct || fit.usedPct === pct) return null;
+  const room = fit.usedPct > pct && fit.betterFrame ? ` For more room, pick ${fit.betterFrame} under More settings.` : '';
+  return { text: `Used: ${fit.usedPct}%, the largest size that keeps every pixel whole.${room}`, amber: false };
 }
 
 /** Under Auto-Prep's size line, when the size is under 100. */

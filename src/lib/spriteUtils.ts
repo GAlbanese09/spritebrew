@@ -3,6 +3,7 @@ import { countGridCuts, detectCleanGrid, findCleanGrid } from '@/lib/gridDetect'
 import { MAGENTA_FILL, characterColours, cornersOpaque, despillRim } from '@/lib/fillCleanup';
 import { cleanAnimationSheet, cleanupChanged } from '@/lib/animationCleanup';
 import type { JobGuards } from '@/lib/jobGuards';
+import { fitPixels, type PixelFit } from '@/lib/pixelFit';
 
 // Square-only canonical sizes derived from the single-source-of-truth presets.
 // Used by detectFrameGrid's findBestStandardSize fallback.
@@ -489,45 +490,48 @@ export function fitToTransparentSquare(
 }
 
 /**
- * Like `fitToTransparentSquare`, but the character occupies only
+ * Like `fitToTransparentSquare`, but the character occupies only about
  * `characterSizePct` percent of the canvas, leaving a transparent margin
- * around it for weapon swings, motion effects, etc. Used by the Animation
- * Padding feature on the Animate My Character tab.
- *
- * At 100 this is identical to `fitToTransparentSquare`. At 75 the character
- * fills a centered 48×48 region of a 64×64 canvas (48 = round(64 * 0.75)),
- * with 8px of transparent margin on each side.
+ * around it for weapon swings, motion effects, etc. (Room to move). Draws by
+ * the whole-pixel plan (`fitToTransparentSquareWhole`), so the figure is
+ * never rescaled by a fraction.
  */
 export function fitToTransparentSquarePadded(
   image: HTMLCanvasElement | HTMLImageElement,
   targetSize: number,
   characterSizePct: number
 ): string {
+  return fitToTransparentSquareWhole(image, targetSize, characterSizePct).dataUrl;
+}
+
+/**
+ * Auto-Prep's fit, in whole pixels (build/autoprep-whole-pixels-spec-d2.md;
+ * HQ 2026-12-03-107, -111): the figure at its own pixel size, drawn at the
+ * largest whole scale that fits Room to move's size plus one step, never
+ * below 1x when it fits the frame, or shrunk by whole steps when it is bigger
+ * than the frame. Centred on a clear square canvas. Returns the PNG and the
+ * plan, which Auto-Prep and Room to move put into words.
+ */
+export function fitToTransparentSquareWhole(
+  image: HTMLCanvasElement | HTMLImageElement,
+  targetSize: number,
+  characterSizePct: number
+): { dataUrl: string; fit: PixelFit } {
+  const srcW = 'naturalWidth' in image ? image.naturalWidth : image.width;
+  const srcH = 'naturalHeight' in image ? image.naturalHeight : image.height;
+  const source = document.createElement('canvas');
+  source.width = Math.max(1, srcW);
+  source.height = Math.max(1, srcH);
+  const sctx = source.getContext('2d')!;
+  sctx.drawImage(image, 0, 0);
+  const pixels = sctx.getImageData(0, 0, source.width, source.height);
+  const { data, fit } = fitPixels({ width: source.width, height: source.height, data: pixels.data }, targetSize, characterSizePct);
+
   const canvas = document.createElement('canvas');
   canvas.width = targetSize;
   canvas.height = targetSize;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  // Canvas is transparent by default — no fill
-
-  const srcW = 'naturalWidth' in image ? image.naturalWidth : image.width;
-  const srcH = 'naturalHeight' in image ? image.naturalHeight : image.height;
-
-  // Inner box the character fits into
-  const clampedPct = Math.max(1, Math.min(100, characterSizePct));
-  const innerSize = Math.max(1, Math.round(targetSize * (clampedPct / 100)));
-
-  // Scale to fit inside innerSize preserving aspect ratio
-  const scale = Math.min(innerSize / srcW, innerSize / srcH);
-  const scaledW = Math.max(1, Math.round(srcW * scale));
-  const scaledH = Math.max(1, Math.round(srcH * scale));
-
-  // Center on the full target canvas (not just the inner region)
-  const offsetX = Math.round((targetSize - scaledW) / 2);
-  const offsetY = Math.round((targetSize - scaledH) / 2);
-
-  ctx.drawImage(image, offsetX, offsetY, scaledW, scaledH);
-  return canvas.toDataURL('image/png');
+  canvas.getContext('2d')!.putImageData(new ImageData(data, targetSize, targetSize), 0, 0);
+  return { dataUrl: canvas.toDataURL('image/png'), fit };
 }
 
 /**

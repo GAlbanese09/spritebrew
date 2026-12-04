@@ -8,13 +8,14 @@ import {
   detectSprites,
   extractSpriteRegion,
   removeBackgroundColor,
-  fitToTransparentSquarePadded,
+  fitToTransparentSquareWhole,
   type DetectedSprite,
 } from '@/lib/spriteUtils';
 import Button from '@/components/ui/Button';
 import { prepPictureBox, prepPictureDims } from '@/lib/prepPicture';
 import { DIMMED_GENERATE } from '@/lib/generateTabs';
 import { characterSizeDetail, roomToMoveStepOneLine } from '@/lib/roomToMove';
+import type { PixelFit } from '@/lib/pixelFit';
 import PixelEditor from './PixelEditor';
 import {
   DEFAULT_BG_TOLERANCE,
@@ -321,8 +322,8 @@ export default function CharacterAutoPrep({
     const size = targetSize;
     const pct = effectivePct;
     const editedBase = editedBaseRef.current;
-    const show = (dataUrl: string) => {
-      setPrepared({ dataUrl, size, pct, baseVersion });
+    const show = ({ dataUrl, fit }: { dataUrl: string; fit: PixelFit }) => {
+      setPrepared({ dataUrl, size, pct, baseVersion, fit });
       setError(null);
       setStage('ready');
     };
@@ -334,7 +335,7 @@ export default function CharacterAutoPrep({
       const base = bgRemovedRef.current;
       if (!base) return;
       try {
-        show(fitToTransparentSquarePadded(base, size, pct));
+        show(fitToTransparentSquareWhole(base, size, pct));
       } catch (err) {
         fail(err);
       }
@@ -345,7 +346,7 @@ export default function CharacterAutoPrep({
       try {
         const img = await loadImage(editedBase);
         if (cancelled) return;
-        show(fitToTransparentSquarePadded(img, size, pct));
+        show(fitToTransparentSquareWhole(img, size, pct));
       } catch (err) {
         if (!cancelled) fail(err);
       }
@@ -367,6 +368,7 @@ export default function CharacterAutoPrep({
       tolerance,
       pct: prepared.pct,
       base,
+      fit: prepared.fit,
     });
   }, [fitCurrent, prepared, onAccept, editedBaseDataUrl, skipBgRemoval, tolerance]);
 
@@ -380,6 +382,7 @@ export default function CharacterAutoPrep({
         size: p?.size ?? targetSize,
         pct: p?.pct ?? effectivePct,
         baseVersion,
+        fit: p?.fit,
       }));
       setEditorOpen(false);
     },
@@ -604,7 +607,7 @@ export default function CharacterAutoPrep({
               {editedBaseDataUrl && (
                 <DetailRow label="Manual edits" value="Applied" />
               )}
-              <DetailRow label="Character size" value={characterSizeDetail(characterSizePct)} />
+              <DetailRow label="Character size" value={characterSizeDetail(prepared?.fit ?? null, characterSizePct)} />
             </div>
             </div>
           )}

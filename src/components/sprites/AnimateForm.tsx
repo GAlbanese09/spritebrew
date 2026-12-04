@@ -1569,6 +1569,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
           suggestion={{ action: ACTIONS.find((a) => a.id === selectedAction)?.name ?? selectedAction, pct: suggestedSizePct(selectedAction) }}
           previewDataUrl={characterDataUrl}
           frameSize={selectedResolution}
+          fit={character?.fit ?? null}
         />
       </div>
 

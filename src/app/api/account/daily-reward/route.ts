@@ -15,6 +15,7 @@ import { consumeSignupGrant, getTokenBalance, hasClaimedEmailList } from '@/lib/
 import { checkAndGrantDailyReward, getStreakSnapshot, type DailyRewardTrace } from '@/lib/dailyReward';
 import { MoneyPausedError, UPDATING_MESSAGE } from '@/lib/moneyPause';
 import { admitMoney } from '@/lib/moneyAdmission';
+import { registerPipeline } from '@/lib/continuation';
 
 export type RewardPayload =
   | { type: 'signup'; amount: number }
@@ -31,7 +32,12 @@ interface DailyRewardResponse {
   paused?: true;
 }
 
-export async function POST(request: Request): Promise<Response> {
+// The whole request, registered with waitUntil and still awaited (wait-until 001).
+export function POST(request: Request): Promise<Response> {
+  return registerPipeline('daily_reward', () => handlePost(request));
+}
+
+async function handlePost(request: Request): Promise<Response> {
   const auth = await getAuthedUserId(request);
   if ('error' in auth) {
     return Response.json({ success: false, error: auth.error }, { status: auth.status });

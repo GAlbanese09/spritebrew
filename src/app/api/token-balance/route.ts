@@ -5,6 +5,7 @@ import { getTokenBalance, hasUserPaid, readBalanceStrict } from '@/lib/tokenBala
 import { getAccountStatus } from '@/lib/accountLock';
 import { MoneyPausedError, UPDATING_MESSAGE, isMoneyPaused } from '@/lib/moneyPause';
 import { isAdminUserServer } from '@/lib/adminIds';
+import { registerPipeline } from '@/lib/continuation';
 
 // This route's wording for the shared helper's four failure cases.
 const AUTH_MESSAGES: AuthMessages = {
@@ -23,8 +24,14 @@ const AUTH_MESSAGES: AuthMessages = {
 // money pause, as `moneyPaused`, failing closed (a failed read answers true).
 // Neither changes anything, and no money path reads them. Without the flag
 // the route answers the balance, the caller's admin flag and `hasPaid`.
+// An opening inside it is a money write, so the whole request is registered
+// with waitUntil and still awaited (wait-until 001).
 
-export async function GET(request: Request) {
+export function GET(request: Request): Promise<Response> {
+  return registerPipeline('token_balance', () => handleGet(request));
+}
+
+async function handleGet(request: Request) {
   const authResult = await getAuthedUserId(request, AUTH_MESSAGES);
   if ('error' in authResult) {
     return Response.json({ success: false, error: authResult.error }, { status: 401 });

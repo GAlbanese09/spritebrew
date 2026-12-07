@@ -193,6 +193,10 @@ attempt('4j: back to the first size gives the first fit\'s size again', () => {
   const st = ch.applyRefit(ch.applyRefit(accept(), { base: 'data:base', pct: 65, dataUrl: 'data:fit65' }), { base: 'data:base', pct: 100, dataUrl: 'data:fit100' });
   return st.character.pct === 100 && st.character.dataUrl === 'data:fit100' && ch.sizePlan(st.character, 100) === 'same';
 });
+attempt('4l: Use This carries the fit\'s plan with the character, with pixel edits too (whole pixels)', () => {
+  const f = { mode: 'up', k: 2 };
+  return accept({ fit: f }).character.fit === f && accept({ fit: f, edited: true }).character.fit === f && !('fit' in accept().character);
+});
 attempt('4k: a re-prep opens on the character\'s source, as "Prepare at N" does', () => {
   const st = ch.startReprep(accept({ edited: true }));
   return st.pending && st.pending.dataUrl === 'data:src' && st.character && st.character.edited === true;
@@ -204,8 +208,8 @@ attempt('5a: the label is "Room to move"', () => rm.ROOM_TO_MOVE_LABEL === 'Room
 attempt('5b: the help line', () => rm.ROOM_TO_MOVE_HELP === 'Leave room for jumps, swings and effects. The frame size and the cost stay the same.');
 attempt('5c: the slider\'s value: "{65}% of the frame", and at 100 "100%, fills the frame"', () =>
   rm.sizeValueText(65) === '65% of the frame' && rm.sizeValueText(100) === '100%, fills the frame');
-attempt('5d: Auto-Prep\'s detail row: "{65}% of the frame, set in step 2", or "100%, fills the frame"', () =>
-  rm.characterSizeDetail(65) === '65% of the frame, set in step 2' && rm.characterSizeDetail(100) === '100%, fills the frame');
+attempt('5d: Auto-Prep\'s detail row before a fit: "{65}% of the frame, set in step 2", or "100%, fills the frame" (after a fit, scripts/pixel-fit-test.mjs 4)', () =>
+  rm.characterSizeDetail(null, 65) === '65% of the frame, set in step 2' && rm.characterSizeDetail(null, 100) === '100%, fills the frame');
 attempt('5e: the step 1 line under the size line', () =>
   rm.roomToMoveStepOneLine(65) === 'Room to move: 65% of the frame. Change it in step 2.');
 attempt('5f: the Suggested line and its Use', () =>
@@ -235,7 +239,7 @@ function harness(st, { failLoad = false, failFit = false } = {}) {
   const h = { state: st, loads: [], fits: [], updates: 0 };
   h.deps = {
     load: async (src) => { h.loads.push(src); if (failLoad) throw new Error('decode'); return { img: src }; },
-    fit: (img, size, pct) => { h.fits.push([img.img, size, pct]); if (failFit) throw new Error('fit'); return `data:fit${pct}`; },
+    fit: (img, size, pct) => { h.fits.push([img.img, size, pct]); if (failFit) throw new Error('fit'); return { dataUrl: `data:fit${pct}`, fit: { mode: 'up', k: 1, frame: size, pct } }; },
   };
   h.update = (fn) => { h.updates++; h.state = fn(h.state); };
   return h;
@@ -245,13 +249,14 @@ attempt('6a: Generate waits exactly while a re-fit is due (refitPending is sizeP
   typeof ch.refitPending === 'function' &&
   ch.refitPending(accept().character, 65) === true && ch.refitPending(accept().character, 100) === false &&
   ch.refitPending(accept({ edited: true }).character, 65) === false && ch.refitPending(null, 65) === false);
-await attemptAsync('6b: the re-fit fits the base at the character\'s width and the new size, then applies it', async () => {
+await attemptAsync('6b: the re-fit fits the base at the character\'s width and the new size, then applies it with its plan', async () => {
   const h = harness(accept());
   await ch.runRefit(h.state.character, 65, h.deps, h.update, () => false);
   const c = h.state.character;
   return h.loads.length === 1 && h.loads[0] === 'data:base' && h.fits.length === 1 &&
     h.fits[0][0] === 'data:base' && h.fits[0][1] === 128 && h.fits[0][2] === 65 &&
-    c.pct === 65 && c.dataUrl === 'data:fit65' && c.base === 'data:base' && ch.refitPending(c, 65) === false;
+    c.pct === 65 && c.dataUrl === 'data:fit65' && c.base === 'data:base' && ch.refitPending(c, 65) === false &&
+    c.fit && c.fit.pct === 65 && c.fit.frame === 128; // whole pixels: the re-fit's plan goes with the character
 });
 await attemptAsync('6c: a re-fit cancelled while it decodes changes nothing', async () => {
   const h = harness(accept());
@@ -295,8 +300,8 @@ const readSrc = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const hook = readSrc('src/components/sprites/useCharacterRefit.ts');
 const form = readSrc('src/components/sprites/AnimateForm.tsx');
 const prep = readSrc('src/components/sprites/CharacterAutoPrep.tsx');
-check('7a: the hook runs the re-fit at the form\'s size with the real decode and fit',
-  hook.includes('void runRefit(character, characterSizePct, { load: loadImage, fit: fitToTransparentSquarePadded }, update, () => cancelled);'));
+check('7a: the hook runs the re-fit at the form\'s size with the real decode and the whole-pixel fit',
+  hook.includes('void runRefit(character, characterSizePct, { load: loadImage, fit: fitToTransparentSquareWhole }, update, () => cancelled);'));
 check('7b: the hook cancels a re-fit on any change', /return \(\) => \{\s*cancelled = true;\s*\};/.test(hook));
 check('7c: the form runs the hook on the accepted character and the size',
   form.includes('useCharacterRefit(character, characterSizePct, setCharState);'));
@@ -307,8 +312,8 @@ check('7e: an action picked sets its suggested size, except while a saved config
 check('7f: the preview shows the accepted character', form.includes('previewDataUrl={characterDataUrl}'));
 check('7g: the card offers "Prepare at {pct}%" when a fresh prep is needed',
   /\{!sizeWarning && roomReprep && !pendingPrep && \([\s\S]{0,400}?onClick=\{handleReprep\}[\s\S]{0,80}?\{prepareAtLabel\(characterSizePct\)\}/.test(form));
-check('7h: Use This passes the fitted size and the base from Auto-Prep',
-  /pct: prepared\.pct,\s*base,\s*\}\);/.test(prep));
+check('7h: Use This passes the fitted size, the base and the fit\'s plan from Auto-Prep',
+  /pct: prepared\.pct,\s*base,\s*fit: prepared\.fit,\s*\}\);/.test(prep));
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

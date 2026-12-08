@@ -136,9 +136,8 @@ export function tipsFor(tab: GenerateTab, textStyleId?: string | null): { lead: 
     return {
       lead: 'Your sprite will appear here',
       heading: 'Tips for good descriptions',
-      // Today's button is Send to Animator; G3 renames it Animate this and
-      // this tip with it (DESIGN room 2026-11-18-072).
-      tips: ['Say what it wears and holds.', 'Name the colors.', 'Keep it to one character.', 'Actions come later: use Send to Animator on your sprite.'],
+      // The result card's Animate this (G3; DESIGN room 2026-11-18-072).
+      tips: ['Say what it wears and holds.', 'Name the colors.', 'Keep it to one character.', 'Actions come later: use Animate this on your sprite.'],
     };
   }
   if (tab === 'text') {

@@ -93,8 +93,8 @@ check('1l: badges: the first required step not done is next; a default is done; 
   && same(T.badgeStates([{ required: false, done: false }, { required: true, done: false }], false), ['plain', 'next'])
   && same(T.badgeStates([{ required: true, done: false }, { required: true, done: true }], true), ['plain', 'plain']));
 const tc = T.tipsFor('create'), tt = T.tipsFor('text', 'anim-4angle-walking'), tany = T.tipsFor('text', 'anim-any'), ta = T.tipsFor('animate');
-check('1m: tips by tab (2.6, 3, 4.6)', tc.lead === 'Your sprite will appear here' && tc.heading === 'Tips for good descriptions'
-  && same(tc.tips, ['Say what it wears and holds.', 'Name the colors.', 'Keep it to one character.', 'Actions come later: use Send to Animator on your sprite.'])
+check('1m: tips by tab (2.6, 3, 4.6); the Create Sprite tip names G3\'s Animate this (g3-ticket.md 1.7)', tc.lead === 'Your sprite will appear here' && tc.heading === 'Tips for good descriptions'
+  && same(tc.tips, ['Say what it wears and holds.', 'Name the colors.', 'Keep it to one character.', 'Actions come later: use Animate this on your sprite.'])
   && tt.lead === 'Your animation will appear here'
   && same(tt.tips, ['Describe the character, not the motion: the card you pick is the motion.', 'One character per animation.', 'Want your own picture to move? Use Animate My Character.'])
   && tany.tips[0] === 'For Custom Animation, describe the character and what it does.' && same(tany.tips.slice(1), tt.tips.slice(1))

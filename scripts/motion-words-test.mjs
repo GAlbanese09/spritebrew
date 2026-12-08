@@ -427,7 +427,10 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     ["cap", "stage 1", "  useEffect(() => {", "  }, [sourceDataUrl]);", "    if (lastSourceRef.current === sourceDataUrl) return;", "01e901bf517ed13440a8491532c625af446dbd444cab3226fe6771cfe7dd25ab"],
     // Whole pixels (HQ 2026-12-03-111): stage 2 fits with the whole-pixel fit
     // and keeps its plan. Before: f8bf557e0f8a0257cb458d1643977b34df1e337c879b68e6adf2f7a3d8e58ec2.
-    ["cap", "stage 2", "  useEffect(() => {", "  }, [baseVersion, targetSize, effectivePct]);", "    if (baseVersion === 0) return;", "80349cdf905d99adff9608a5ca8e1100281add701ec97d2d8bf965521caaf36d"],
+    // Whole-pixels follow-up (HQ 2026-12-04-018, AUDIT -005 L1): a fit of an
+    // edited copy carries the copy's mark. Before (#120):
+    // 80349cdf905d99adff9608a5ca8e1100281add701ec97d2d8bf965521caaf36d.
+    ["cap", "stage 2", "  useEffect(() => {", "  }, [baseVersion, targetSize, effectivePct]);", "    if (baseVersion === 0) return;", "3dc962b2915c509ad1487c0e76cd2816332fae5f1e1db39fbbd2ec50f9584d7b"],
     // Room to move (HQ 2026-12-03-024): the accept also reports the size and
     // Auto-Prep's base, so a new size can re-fit the character after Use This.
     // Before: 068dd92365be089389f7d4d8dc3d50d5a8a08d53701e2d386acedda006428561.

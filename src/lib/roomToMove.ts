@@ -3,7 +3,7 @@
 // what Auto-Prep and the character card say about it. Pure strings, so the
 // offline test (scripts/animate-headroom-test.mjs) pins every one.
 
-import { shrinkWords, type PixelFit } from './pixelFit';
+import { copyWords, shrinkWords, type PixelFit } from './pixelFit';
 
 export const ROOM_TO_MOVE_LABEL = 'Room to move';
 
@@ -20,8 +20,11 @@ export function sizeValueText(pct: number): string {
  *  3.2), with the setting when they differ. Before any fit, the setting. */
 export function characterSizeDetail(fit: PixelFit | null, pct: number): string {
   if (!fit) return pct >= 100 ? '100%, fills the frame' : `${pct}% of the frame, set in step 2`;
-  const how = fit.mode === 'down' ? `shrunk ${shrinkWords(fit.k)}` : fit.k === 1 ? 'at its own pixel size' : `at ${fit.k}x`;
-  const base = `${fit.usedPct}% of the frame, ${how}`;
+  // An edited copy of a shrunk picture says the shrink first, then the
+  // scale (DESIGN 2026-12-04-020).
+  const base = fit.copy
+    ? `${fit.usedPct}% of the frame: ${copyWords(fit.copy.k)}${fit.mode === 'down' ? `, shrunk ${shrinkWords(fit.k)}` : ` at ${fit.k}x`}`
+    : `${fit.usedPct}% of the frame, ${fit.mode === 'down' ? `shrunk ${shrinkWords(fit.k)}` : fit.k === 1 ? 'at its own pixel size' : `at ${fit.k}x`}`;
   return fit.usedPct === pct ? base : `${base}. Room to move is ${pct}%.`;
 }
 
@@ -36,6 +39,19 @@ export function characterSizeDetail(fit: PixelFit | null, pct: number): string {
  *  longer be true. */
 export function usedLine(fit: PixelFit | null, pct: number, frame: number): { text: string; amber: boolean } | null {
   if (!fit || fit.frame !== frame) return null;
+  // Pixel edits made on a shrunk picture: the upload's pixels are gone
+  // whatever this fit does (AUDIT 2026-12-04-005 L1; DESIGN -020). The
+  // frame that holds the upload is picked under More settings, and the
+  // card then offers "Prepare at FxF" on the upload.
+  if (fit.copy) {
+    const keep = fit.copy.keepFrame;
+    const how = keep === null
+      ? ''
+      : keep <= fit.frame
+        ? ' To keep every pixel, start again from the upload. Your edits will not carry over.'
+        : ` To keep every pixel, pick ${keep} under More settings, then press Prepare at ${keep}x${keep}. Your edits will not carry over.`;
+    return { text: `Used: ${fit.usedPct}%. Your edits are on ${copyWords(fit.copy.k)}, so some of the upload's pixels are gone.${how}`, amber: true };
+  }
   if (fit.mode === 'down') {
     const keep = fit.betterFrame ? ` Pick ${fit.betterFrame} under More settings to keep every pixel.` : '';
     return {

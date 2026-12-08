@@ -278,6 +278,50 @@ attempt('4r: smaller than the setting never names a frame, whatever the plan car
 });
 check('4o: shrink words for 2 to 5', ['by half', 'to a third', 'to a quarter', 'to a fifth'].every((w, i) => pf.shrinkWords(i + 2) === w));
 
+// ── 6. Pixel edits on a shrunk picture (AUDIT 2026-12-04-005 L1; DESIGN -020
+// words). The edit carries the shrink, so every later fit of it says the
+// upload's pixels are gone. ──
+// AUDIT's path: a 104 by 140 figure at 128 is shrunk by half (52 by 70);
+// the edit is then re-fitted at 256, Room to move 85: 3x, 82%.
+const shrunk = plan(104, 140, 128, 100);
+attempt('6a: an edit on a shrink carries it: 1/2, and the smallest frame that holds the upload (256)', () => {
+  const m = pf.copyMark(shrunk);
+  return shrunk.mode === 'down' && shrunk.k === 2 && m !== undefined && m.k === 2 && m.keepFrame === 256;
+});
+check('6b: an edit on a whole fit carries nothing', pf.copyMark(plan(25, 54, 128, 100)) === undefined && pf.copyMark(undefined) === undefined);
+attempt('6c: an edit on an edited copy keeps its mark; a copy shrunk again multiplies it', () => {
+  const copy = pf.withCopy(plan(52, 70, 256, 85), { k: 2, keepFrame: 256 });
+  const again = pf.withCopy(plan(52, 70, 32, 100), { k: 2, keepFrame: 256 });
+  const a = pf.copyMark(copy), b = pf.copyMark(again);
+  return copy.k === 3 && a.k === 2 && a.keepFrame === 256 && again.mode === 'down' && again.k === 3 && b.k === 6 && b.keepFrame === 256;
+});
+check('6d: withCopy with no mark is the fit itself', (() => { const f = plan(25, 54, 128, 100); return pf.withCopy(f, undefined) === f; })());
+const copy256 = pf.withCopy(plan(52, 70, 256, 85), { k: 2, keepFrame: 256 });
+check("6e: Auto-Prep's row for the copy, as DESIGN set it", words.characterSizeDetail(copy256, 85) === '82% of the frame: a half-size copy at 3x. Room to move is 85%.'
+  && words.characterSizeDetail({ ...copy256, usedPct: 85 }, 85) === '85% of the frame: a half-size copy at 3x');
+attempt('6f: the Used line, amber, when the frame already holds the upload: start again from it', () => {
+  const l = words.usedLine(copy256, 85, 256);
+  return l !== null && l.amber === true && l.text === "Used: 82%. Your edits are on a half-size copy, so some of the upload's pixels are gone. To keep every pixel, start again from the upload. Your edits will not carry over.";
+});
+attempt('6g: in a frame too small for the upload, it names the frame and the card\'s button', () => {
+  const c = pf.withCopy(plan(52, 70, 128, 65), { k: 2, keepFrame: 256 });
+  const l = words.usedLine(c, 65, 128);
+  return c.mode === 'up' && c.k === 1 && l !== null && l.amber === true
+    && l.text === "Used: 55%. Your edits are on a half-size copy, so some of the upload's pixels are gone. To keep every pixel, pick 256 under More settings, then press Prepare at 256x256. Your edits will not carry over.";
+});
+attempt('6h: when no frame holds the upload, the line ends after "gone."', () => {
+  const l = words.usedLine(pf.withCopy(plan(52, 70, 128, 100), { k: 6, keepFrame: null }), 100, 128);
+  return l !== null && l.amber === true && l.text.endsWith("so some of the upload's pixels are gone.") && l.text.includes('a copy at 1/6 size');
+});
+check('6i: like any shrink line, it shows whatever the setting, and not for a character of another frame size',
+  words.usedLine(copy256, 65, 256)?.amber === true && words.usedLine(copy256, 85, 128) === null);
+check('6j: a third-size and a quarter-size copy; from 1/5 on, a copy at 1/5 size',
+  ['a half-size copy', 'a third-size copy', 'a quarter-size copy', 'a copy at 1/5 size'].every((w, i) => pf.copyWords(i + 2) === w));
+attempt('6k: a copy shrunk again says both, in that order', () => {
+  const again = pf.withCopy(plan(52, 70, 32, 100), { k: 2, keepFrame: 256 });
+  return words.characterSizeDetail(again, 100) === `${again.usedPct}% of the frame: a half-size copy, shrunk to a third. Room to move is 100%.`;
+});
+
 // ── 5. The wiring (source pins; HQ -111: one line in AnimateForm.tsx) ──
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const form = read('src/components/sprites/AnimateForm.tsx');
@@ -289,7 +333,14 @@ check('5b: Room to move shows the Used line from that plan, amber for a shrink',
 check('5c: Auto-Prep fits whole and its row says how', prep.includes('fitToTransparentSquareWhole(') && prep.includes('characterSizeDetail(prepared?.fit ?? null, characterSizePct)'));
 check('5d: Use This carries the plan with the character', /pct: prepared\.pct,\s*base,\s*fit: prepared\.fit,\s*\}\);/.test(prep));
 check('5f: a pixel edit in Auto-Prep keeps the plan of the image it was made on', /const handleEditorSave = useCallback\([\s\S]*?fit: p\?\.fit,\s*\}\)\);/.test(prep));
-check('5e: the old fractional fit is gone from spriteUtils: every Auto-Prep fit draws by the plan', /export function fitToTransparentSquarePadded[\s\S]*?return fitToTransparentSquareWhole\(image, targetSize, characterSizePct\)\.dataUrl;/.test(utils) && !/Math\.min\(innerSize \/ srcW, innerSize \/ srcH\)/.test(utils));
+// REV 2026-12-04-015: nothing called the two old wrappers, so they go.
+const srcFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? srcFiles(path.join(dir, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [path.join(dir, e.name)] : []);
+const oldFits = srcFiles(path.join(ROOT, 'src')).filter((f) => /fitToTransparentSquare(Padded)?\b(?!Whole)/.test(fs.readFileSync(f, 'utf8')));
+check('5g: an edit on a shrunk fit marks the copy, and the copy\'s re-fits carry the mark',
+  /const handleEditorSave = useCallback\([\s\S]*?copyMarkRef\.current = copyMark\(prepared\?\.fit\);/.test(prep)
+  && /const mark = copyMarkRef\.current;[\s\S]*?show\(\{ \.\.\.made, fit: withCopy\(made\.fit, mark\) \}\)/.test(prep));
+check('5h: a new base (source, tolerance, the skip toggle) clears the mark with the edits', /const setEditedBase = useCallback\(\(url: string \| null\) => \{[\s\S]*?if \(url === null\) copyMarkRef\.current = undefined;/.test(prep));
+check('5e: the old fit functions are gone: only the whole-pixel fit is left in src', oldFits.length === 0 && /export function fitToTransparentSquareWhole\(/.test(utils) && !/Math\.min\(innerSize \/ srcW, innerSize \/ srcH\)/.test(utils), oldFits.map((f) => path.relative(ROOT, f)));
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

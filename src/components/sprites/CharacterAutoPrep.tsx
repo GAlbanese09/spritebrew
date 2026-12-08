@@ -15,7 +15,7 @@ import Button from '@/components/ui/Button';
 import { prepPictureBox, prepPictureDims } from '@/lib/prepPicture';
 import { DIMMED_GENERATE } from '@/lib/generateTabs';
 import { characterSizeDetail, roomToMoveStepOneLine } from '@/lib/roomToMove';
-import type { PixelFit } from '@/lib/pixelFit';
+import { copyMark, withCopy, type PixelFit } from '@/lib/pixelFit';
 import PixelEditor from './PixelEditor';
 import {
   DEFAULT_BG_TOLERANCE,
@@ -142,8 +142,13 @@ export default function CharacterAutoPrep({
   // save does not re-fit the edited image at the size it was saved at.
   const [editedBaseDataUrl, setEditedBaseDataUrl] = useState<string | null>(null);
   const editedBaseRef = useRef<string | null>(null);
+  // When the edits were made on a shrunk fit: the copy's mark, which every
+  // later fit of the edited image carries (AUDIT 2026-12-04-005 L1), so the
+  // words keep saying the upload's pixels are gone. It goes with the edits.
+  const copyMarkRef = useRef<PixelFit['copy']>(undefined);
   const setEditedBase = useCallback((url: string | null) => {
     editedBaseRef.current = url;
+    if (url === null) copyMarkRef.current = undefined;
     setEditedBaseDataUrl(url);
   }, []);
 
@@ -322,6 +327,7 @@ export default function CharacterAutoPrep({
     const size = targetSize;
     const pct = effectivePct;
     const editedBase = editedBaseRef.current;
+    const mark = copyMarkRef.current;
     const show = ({ dataUrl, fit }: { dataUrl: string; fit: PixelFit }) => {
       setPrepared({ dataUrl, size, pct, baseVersion, fit });
       setError(null);
@@ -346,7 +352,8 @@ export default function CharacterAutoPrep({
       try {
         const img = await loadImage(editedBase);
         if (cancelled) return;
-        show(fitToTransparentSquareWhole(img, size, pct));
+        const made = fitToTransparentSquareWhole(img, size, pct);
+        show({ ...made, fit: withCopy(made.fit, mark) });
       } catch (err) {
         if (!cancelled) fail(err);
       }
@@ -376,6 +383,8 @@ export default function CharacterAutoPrep({
    *  display, at the size and padding of the image it was made from. */
   const handleEditorSave = useCallback(
     (editedDataUrl: string) => {
+      // Edits on a shrunk fit (or on a copy already marked) mark the copy.
+      copyMarkRef.current = copyMark(prepared?.fit);
       setEditedBase(editedDataUrl);
       setPrepared((p) => ({
         dataUrl: editedDataUrl,
@@ -386,7 +395,7 @@ export default function CharacterAutoPrep({
       }));
       setEditorOpen(false);
     },
-    [setEditedBase, targetSize, effectivePct, baseVersion]
+    [setEditedBase, targetSize, effectivePct, baseVersion, prepared]
   );
 
   /** Tolerance slider change with edit protection. */

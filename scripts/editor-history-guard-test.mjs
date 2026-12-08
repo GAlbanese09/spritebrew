@@ -9,18 +9,30 @@
 // pass or fail.
 //
 // The hook is bundled with esbuild into local/.editor-history-guard-test/
-// (gitignored) with react swapped for a small stand-in that runs layout
-// then passive effects and can replay them as StrictMode does. The history
-// is a stand-in too: a stack of entries, where back() moves one entry down
-// in a later task and fires popstate, as browsers do.
+// <pid>/ (gitignored, removed after the run) with react swapped for a
+// small stand-in that runs layout then passive effects and can replay them
+// as StrictMode does. The history is a stand-in too: a stack of entries,
+// where back() moves one entry down in a later task and fires popstate, as
+// browsers do.
 
 import { build } from 'esbuild';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// A busy machine (REV 2026-12-01-083: one failure with three runs side by
+// side). With EHG_STALL set, every timer's callback starts 6 ms late, as on
+// a loaded event loop; the last check runs this file again that way.
+const STALLED = process.env.EHG_STALL === '1';
+if (STALLED) {
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...args) => real(() => { const end = Date.now() + 6; while (Date.now() < end); fn(...args); }, ms);
+}
 
 const ROOT = process.cwd();
-const DIR = path.join(ROOT, 'local', '.editor-history-guard-test');
+// One folder per run, so runs side by side never read each other's bundle.
+const DIR = path.join(ROOT, 'local', '.editor-history-guard-test', String(process.pid));
 fs.mkdirSync(DIR, { recursive: true });
 const lines = (...l) => l.join(String.fromCharCode(10)) + String.fromCharCode(10);
 fs.writeFileSync(path.join(DIR, 'fake-react.mjs'), lines(
@@ -80,7 +92,12 @@ Object.defineProperty(win, 'location', { get: () => ({ pathname: (hist.state && 
 win.setTimeout = setTimeout;
 win.clearTimeout = clearTimeout;
 globalThis.window = win;
-const tick = () => new Promise((r) => setTimeout(r, 5));
+// Waits for the history's tasks: back() moves in a later task, and a guard
+// that goes takes its entry off one task after that. Timers of one length
+// run in the order they were set, however late, so a few 0 ms turns let any
+// such chain finish first. (A 5 ms wait could run before a 0 ms task set
+// late on a busy machine, and leave a pop to land in the next case.)
+const tick = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); };
 
 const OUT = path.join(DIR, 'bundle.mjs');
 await build({
@@ -357,6 +374,23 @@ function leaver(key = 'page:a') {
   a.c.unmount();
 }
 
+// 11. The same cases on a busy machine, three runs side by side (REV's
+// setup): each wait above must let the history's chained tasks finish,
+// however late they run, and no run may read another's bundle.
+if (!STALLED) {
+  const runOne = () => new Promise((done) => {
+    const p = spawn(process.execPath, [fileURLToPath(import.meta.url)], { cwd: ROOT, env: { ...process.env, EHG_STALL: '1' } });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('close', (status) => done({ status, failed: out.split('\n').filter((l) => l.startsWith('FAIL')), err: err.split('\n').find((l) => /Error/.test(l)) ?? null }));
+  });
+  const runs = await Promise.all([runOne(), runOne(), runOne()]);
+  check('on a busy machine (each timer 6 ms late), three runs side by side: every case above still holds in each',
+    runs.every((r) => r.status === 0 && r.failed.length === 0), runs.filter((r) => r.status !== 0 || r.failed.length));
+}
+
+fs.rmSync(DIR, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
 console.log('all pass');

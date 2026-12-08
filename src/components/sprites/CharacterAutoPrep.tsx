@@ -15,7 +15,7 @@ import Button from '@/components/ui/Button';
 import { prepPictureBox, prepPictureDims } from '@/lib/prepPicture';
 import { DIMMED_GENERATE } from '@/lib/generateTabs';
 import { characterSizeDetail, roomToMoveStepOneLine } from '@/lib/roomToMove';
-import { copyMark, withCopy, type PixelFit } from '@/lib/pixelFit';
+import { copyMark, withCopy, type Anchor, type PixelFit } from '@/lib/pixelFit';
 import PixelEditor from './PixelEditor';
 import {
   DEFAULT_BG_TOLERANCE,
@@ -61,6 +61,10 @@ interface CharacterAutoPrepProps {
    *  set in step 2, under Action (DESIGN 2026-12-03-026); Auto-Prep fits at
    *  it and shows it here, read only. */
   characterSizePct: number;
+  /** "Where it stands" (headroom Part 2), set in step 2 under Room to move:
+   *  Auto-Prep fits the figure there, and its row says when it stands on the
+   *  ground. */
+  anchor: Anchor;
   /** When true, AutoPrep skips its bg-removal step and routes the cropped
    *  canvas straight to the fit step. Set by the Send-to-Animator handoff
    *  to honor the user's result-side "Remove background" toggle choice.
@@ -96,6 +100,7 @@ export default function CharacterAutoPrep({
   onAccept,
   onCancel,
   characterSizePct,
+  anchor,
   initialSkipBgRemoval,
   initialTolerance,
   replacing,
@@ -164,7 +169,7 @@ export default function CharacterAutoPrep({
   const [baseVersion, setBaseVersion] = useState(0);
 
   const effectivePct = characterSizePct;
-  const fitCurrent = preparedIsCurrent(prepared, { size: targetSize, pct: effectivePct, baseVersion });
+  const fitCurrent = preparedIsCurrent(prepared, { size: targetSize, pct: effectivePct, baseVersion, anchor });
   const preparedDataUrl = prepared?.dataUrl ?? null;
   const shownSize = prepared?.size ?? targetSize;
 
@@ -310,7 +315,8 @@ export default function CharacterAutoPrep({
   }, [skipBgRemoval, sourceDataUrl]);
 
   // ── Stage 2, the fit: the base, or the edited image when there is one, at
-  // the current target size and padding. Re-runs when any of those change
+  // the current target size, padding and placement ("Where it stands",
+  // headroom Part 2). Re-runs when any of those change
   // and whenever the base changes, always with the values in force now. The
   // latest run cancels the earlier one, so two quick changes cannot land out
   // of order. The edited image is read from its ref, not a dependency: a
@@ -329,7 +335,7 @@ export default function CharacterAutoPrep({
     const editedBase = editedBaseRef.current;
     const mark = copyMarkRef.current;
     const show = ({ dataUrl, fit }: { dataUrl: string; fit: PixelFit }) => {
-      setPrepared({ dataUrl, size, pct, baseVersion, fit });
+      setPrepared({ dataUrl, size, pct, baseVersion, anchor, fit });
       setError(null);
       setStage('ready');
     };
@@ -341,7 +347,7 @@ export default function CharacterAutoPrep({
       const base = bgRemovedRef.current;
       if (!base) return;
       try {
-        show(fitToTransparentSquareWhole(base, size, pct));
+        show(fitToTransparentSquareWhole(base, size, pct, anchor));
       } catch (err) {
         fail(err);
       }
@@ -352,14 +358,14 @@ export default function CharacterAutoPrep({
       try {
         const img = await loadImage(editedBase);
         if (cancelled) return;
-        const made = fitToTransparentSquareWhole(img, size, pct);
+        const made = fitToTransparentSquareWhole(img, size, pct, anchor);
         show({ ...made, fit: withCopy(made.fit, mark) });
       } catch (err) {
         if (!cancelled) fail(err);
       }
     })();
     return () => { cancelled = true; };
-  }, [baseVersion, targetSize, effectivePct]);
+  }, [baseVersion, targetSize, effectivePct, anchor]);
 
   // Use This takes the fit on display, and only while it is the current
   // one, so what the parent records as the size is the size of the image.
@@ -391,11 +397,12 @@ export default function CharacterAutoPrep({
         size: p?.size ?? targetSize,
         pct: p?.pct ?? effectivePct,
         baseVersion,
+        anchor: p?.anchor ?? anchor,
         fit: p?.fit,
       }));
       setEditorOpen(false);
     },
-    [setEditedBase, targetSize, effectivePct, baseVersion, prepared]
+    [setEditedBase, targetSize, effectivePct, baseVersion, anchor, prepared]
   );
 
   /** Tolerance slider change with edit protection. */

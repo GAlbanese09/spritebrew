@@ -289,7 +289,13 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
   // Whole pixels (HQ 2026-12-03-111, (i)): one display line, the accepted
   // character's fit passed to <RoomToMove>; nothing else in the form. Room
   // to move's blob (#117) was 1358664f6715b0fac14e22fabed2077a0912b84f.
-  const BASE_BLOB = '3e1d61374075bd610e55384375e1eba52165f2d0';
+  // Where it stands (headroom Part 2; HQ 2026-12-08-017 under -036's
+  // condition): the placement's state, its save, restore and template, the
+  // anchor passed to the re-fit hook, <CharacterAutoPrep> and <RoomToMove>,
+  // and the re-fit wait; scripts/where-it-stands-test.mjs 6g undoes exactly
+  // those lines back to whole pixels' blob (#121),
+  // 3e1d61374075bd610e55384375e1eba52165f2d0.
+  const BASE_BLOB = '10297ce82ac05a1b39a7b70099b16cb605bfad1f';
   const REGIONS = [];
   const sha256 = (t) => createHash('sha256').update(t).digest('hex');
   const gitBlob = (t) => { const b = Buffer.from(t, 'utf8'); return createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'); };
@@ -430,7 +436,10 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     // Whole-pixels follow-up (HQ 2026-12-04-018, AUDIT -005 L1): a fit of an
     // edited copy carries the copy's mark. Before (#120):
     // 80349cdf905d99adff9608a5ca8e1100281add701ec97d2d8bf965521caaf36d.
-    ["cap", "stage 2", "  useEffect(() => {", "  }, [baseVersion, targetSize, effectivePct]);", "    if (baseVersion === 0) return;", "3dc962b2915c509ad1487c0e76cd2816332fae5f1e1db39fbbd2ec50f9584d7b"],
+    // Where it stands (headroom Part 2, HQ 2026-12-08-017): stage 2 also fits
+    // at the placement and keeps it with the fit. Before (#121):
+    // 3dc962b2915c509ad1487c0e76cd2816332fae5f1e1db39fbbd2ec50f9584d7b.
+    ["cap", "stage 2", "  useEffect(() => {", "  }, [baseVersion, targetSize, effectivePct, anchor]);", "    if (baseVersion === 0) return;", "c9677c72fb8101133d95a6d2557fe30f7d5b47f0b281e7e489d91fc6a963c3e9"],
     // Room to move (HQ 2026-12-03-024): the accept also reports the size and
     // Auto-Prep's base, so a new size can re-fit the character after Use This.
     // Before: 068dd92365be089389f7d4d8dc3d50d5a8a08d53701e2d386acedda006428561.
@@ -460,7 +469,7 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     && has(`useEffect(() => { const before = formAccountRef.current; formAccountRef.current = userId; if (!before || before === userId) return; accountChangedRef.current = true; handleRemoveChar(); }, [userId, handleRemoveChar]);`)
     && has(`useEffect(() => { if (!keptRestoredRef.current) return; if (accountChangedRef.current) { accountChangedRef.current = false; return; } keepCharacter(userId, character); }, [userId, character, keepCharacter]);`)
     && src.indexOf('const formAccountRef = useRef(userId);') < src.indexOf('keepCharacter(userId, character);')
-    && has(`const canGenerate = !GENERATION_PAUSED && gate.canGenerate && !pendingPrep && !refitPending(character, characterSizePct);`)
+    && has(`const canGenerate = !GENERATION_PAUSED && gate.canGenerate && !pendingPrep && !refitPending(character, characterSizePct, characterAnchor);`)
     && /data-generate-bar=""\s*className="fixed bottom-0/.test(src)
     && has(`const handleChangeSize = useCallback(() => { if (moreOpen) { focusResolutionRef.current = false; focusResolution(); return; } focusResolutionRef.current = true; setMoreOpen(true); }, [moreOpen, focusResolution]);`)
     && has(`useEffect(() => () => setAnimatePrepPending(false), [setAnimatePrepPending]);`));

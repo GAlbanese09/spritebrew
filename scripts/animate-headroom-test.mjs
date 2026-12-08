@@ -300,13 +300,16 @@ const readSrc = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const hook = readSrc('src/components/sprites/useCharacterRefit.ts');
 const form = readSrc('src/components/sprites/AnimateForm.tsx');
 const prep = readSrc('src/components/sprites/CharacterAutoPrep.tsx');
+// Where it stands (headroom Part 2, HQ 2026-12-08-017): the hook also takes
+// the placement and the move for a character with no base
+// (scripts/where-it-stands-test.mjs 6c).
 check('7a: the hook runs the re-fit at the form\'s size with the real decode and the whole-pixel fit',
-  hook.includes('void runRefit(character, characterSizePct, { load: loadImage, fit: fitToTransparentSquareWhole }, update, () => cancelled);'));
+  hook.includes('void runRefit(character, characterSizePct, { load: loadImage, fit: fitToTransparentSquareWhole, place: placeWhole }, update, () => cancelled, anchor);'));
 check('7b: the hook cancels a re-fit on any change', /return \(\) => \{\s*cancelled = true;\s*\};/.test(hook));
 check('7c: the form runs the hook on the accepted character and the size',
-  form.includes('useCharacterRefit(character, characterSizePct, setCharState);'));
+  form.includes('useCharacterRefit(character, characterSizePct, characterAnchor, setCharState);'));
 check('7d: Generate is off while a re-fit is due',
-  form.includes('&& !refitPending(character, characterSizePct);') && /const canGenerate = [^\n]*!refitPending\(character, characterSizePct\)/.test(form));
+  form.includes('&& !refitPending(character, characterSizePct, characterAnchor);') && /const canGenerate = [^\n]*!refitPending\(character, characterSizePct, characterAnchor\)/.test(form));
 check('7e: an action picked sets its suggested size, except while a saved config is restored',
   /if \(restoringPaddingRef\.current\) \{\s*restoringPaddingRef\.current = false;\s*return;\s*\}\s*setCharacterSizePct\(suggestedSizePct\(selectedAction\)\);/.test(form));
 check('7f: the preview shows the accepted character', form.includes('previewDataUrl={characterDataUrl}'));

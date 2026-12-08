@@ -30,6 +30,7 @@ import {
   getResolutionMode,
   type ResolutionMode,
 } from '@/lib/styleRegistry';
+import type { Anchor } from '@/lib/pixelFit';
 
 // ── Validation lists ─────────────────────────────────────────────────────────
 // Keep in sync with AnimateForm.tsx (ACTIONS, FRAME_COUNTS). Intentional
@@ -61,6 +62,9 @@ const DEFAULT_CHARACTER_SIZE_PCT = 75;
  *  (what "Animation Padding" off meant before Room to move). */
 export const MIN_CHARACTER_SIZE_PCT = 50;
 export const MAX_CHARACTER_SIZE_PCT = 100;
+/** "Where it stands" (headroom Part 2) starts Centered, today's placement,
+ *  for every action. */
+export const DEFAULT_ANCHOR: Anchor = 'center';
 const MAX_MOTION_PROMPT_LEN = 500;
 
 const KEY = 'spritebrew:animate:latest';
@@ -225,6 +229,8 @@ export interface SavedAnimateConfig {
   bgColor: string;
   paddingEnabled: boolean;
   characterSizePct: number;
+  /** Where it stands. A save from before has none and reads Centered. */
+  anchor: Anchor;
 }
 
 export interface AnimateTemplate {
@@ -295,6 +301,10 @@ function validateConfig(obj: unknown): SavedAnimateConfig | null {
         : DEFAULT_CHARACTER_SIZE_PCT;
   const paddingEnabled = paddingFromSize(characterSizePct);
 
+  // A save from before "Where it stands", or a value it does not know,
+  // reads Centered, today's placement.
+  const anchor: Anchor = o.anchor === 'ground' ? 'ground' : DEFAULT_ANCHOR;
+
   return {
     v: 1,
     selectedAction,
@@ -304,6 +314,7 @@ function validateConfig(obj: unknown): SavedAnimateConfig | null {
     bgColor,
     paddingEnabled,
     characterSizePct,
+    anchor,
   };
 }
 

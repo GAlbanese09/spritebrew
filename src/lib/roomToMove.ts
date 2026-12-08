@@ -3,12 +3,29 @@
 // what Auto-Prep and the character card say about it. Pure strings, so the
 // offline test (scripts/animate-headroom-test.mjs) pins every one.
 
-import { copyWords, shrinkWords, type PixelFit } from './pixelFit';
+import { copyWords, shrinkWords, type Anchor, type PixelFit } from './pixelFit';
 
 export const ROOM_TO_MOVE_LABEL = 'Room to move';
 
 export const ROOM_TO_MOVE_HELP =
   'Leave room for jumps, swings and effects. The frame size and the cost stay the same.';
+
+/** "Where it stands" (headroom Part 2; DESIGN 2026-12-08-012): the switch
+ *  under Room to move, and its two parts in order. */
+export const WHERE_IT_STANDS_LABEL = 'Where it stands';
+
+export const WHERE_IT_STANDS_OPTIONS: readonly (readonly [Anchor, string])[] = [
+  ['center', 'Centered'],
+  ['ground', 'On the ground'],
+];
+
+/** Under the switch, amber, after a move of a character with no base could
+ *  not be made (its picture could not be decoded): the switch keeps its
+ *  setting and this says where the picture still stands (DESIGN
+ *  2026-12-08-030 2). */
+export function unmovedLine(wanted: Anchor): string {
+  return `The picture could not be moved, so it is still ${wanted === 'ground' ? 'centred' : 'on the ground'}. Try the switch again.`;
+}
 
 /** The slider's value. */
 export function sizeValueText(pct: number): string {
@@ -17,14 +34,16 @@ export function sizeValueText(pct: number): string {
 
 /** Auto-Prep's "Character size" detail row, read only: the size the figure
  *  is drawn at and how it got there (whole pixels, DESIGN 2026-12-03-109
- *  3.2), with the setting when they differ. Before any fit, the setting. */
+ *  3.2), ", on the ground" when it stands there (DESIGN 2026-12-08-012),
+ *  then the setting when they differ. Before any fit, the setting. */
 export function characterSizeDetail(fit: PixelFit | null, pct: number): string {
   if (!fit) return pct >= 100 ? '100%, fills the frame' : `${pct}% of the frame, set in step 2`;
   // An edited copy of a shrunk picture says the shrink first, then the
   // scale (DESIGN 2026-12-04-020).
-  const base = fit.copy
+  const drawn = fit.copy
     ? `${fit.usedPct}% of the frame: ${copyWords(fit.copy.k)}${fit.mode === 'down' ? `, shrunk ${shrinkWords(fit.k)}` : ` at ${fit.k}x`}`
     : `${fit.usedPct}% of the frame, ${fit.mode === 'down' ? `shrunk ${shrinkWords(fit.k)}` : fit.k === 1 ? 'at its own pixel size' : `at ${fit.k}x`}`;
+  const base = fit.grounded ? `${drawn}, on the ground` : drawn;
   return fit.usedPct === pct ? base : `${base}. Room to move is ${pct}%.`;
 }
 

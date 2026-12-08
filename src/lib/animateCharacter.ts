@@ -12,7 +12,7 @@
 // accepted character. An upload's or a handoff's late image decode can act
 // only for the latest choice (IntentClock, below; Second 055).
 
-import type { PixelFit } from './pixelFit';
+import type { Anchor, PixelFit } from './pixelFit';
 
 /** Auto-Prep's background-removal settings. */
 export interface PrepSettings {
@@ -58,8 +58,24 @@ export interface AcceptedCharacter {
    *  pixel edits (edits were made at their own size) or was kept from
    *  before Room to move: then a new size needs a fresh prep. */
   base?: string;
-  /** How its image was fitted (AcceptedPrep.fit, or the re-fit's). */
+  /** How its image was fitted (AcceptedPrep.fit, or the re-fit's). A move
+   *  (below) changes where it stands, not how it was fitted. */
   fit?: PixelFit;
+  /** Where it stands ("Where it stands", headroom Part 2): taken from the
+   *  fit at Use This, then from each re-fit or move. Absent reads Centered
+   *  (anchorOf). */
+  anchor?: Anchor;
+  /** A character with no base (pixel edits, or kept from before): its
+   *  picture as accepted and where it stood then. A change of where it
+   *  stands moves this picture as it stands (placeFigure), so moves never
+   *  add up and going back gives it byte for byte. Set at Use This, or by
+   *  the first move of a character that had none. */
+  original?: { dataUrl: string; anchor: Anchor };
+}
+
+/** Where the character stands; Centered when nothing says otherwise. */
+export function anchorOf(character: AcceptedCharacter): Anchor {
+  return character.anchor ?? 'center';
 }
 
 export interface CharacterState {
@@ -236,6 +252,10 @@ export function acceptPrep(
       ...(prepared.pct === undefined ? {} : { pct: prepared.pct }),
       ...(prepared.edited || prepared.base === undefined ? {} : { base: prepared.base }),
       ...(prepared.fit === undefined ? {} : { fit: prepared.fit }),
+      ...(prepared.fit?.anchor === undefined ? {} : { anchor: prepared.fit.anchor }),
+      ...(prepared.edited || prepared.base === undefined
+        ? { original: { dataUrl: prepared.dataUrl, anchor: prepared.fit?.anchor ?? 'center' } }
+        : {}),
     },
     pending: null,
   };
@@ -272,13 +292,50 @@ export function sizePlan(character: AcceptedCharacter | null, pct: number): Size
  *  or removed changes nothing. Only the image, its size and its plan change. */
 export function applyRefit(
   state: CharacterState,
-  refit: { base: string; pct: number; dataUrl: string; fit?: PixelFit }
+  refit: { base: string; pct: number; dataUrl: string; fit?: PixelFit; anchor?: Anchor }
 ): CharacterState {
   const c = state.character;
   if (!c || c.base !== refit.base) return state;
   const next: AcceptedCharacter = { ...c, dataUrl: refit.dataUrl, pct: refit.pct };
   if (refit.fit) next.fit = refit.fit;
   else delete next.fit;
+  if (refit.anchor) next.anchor = refit.anchor;
+  return { ...state, character: next };
+}
+
+/** What a change of "Where it stands" asks of the accepted character
+ *  (build/headroom-part2-spec.md 2): nothing; a re-fit from its base; or,
+ *  with no base (pixel edits, or kept from before), a move of its picture
+ *  as it stands, which keeps every pixel and asks for no fresh prep. */
+export type PlacePlan = 'none' | 'same' | 'refit' | 'move';
+
+export function placePlan(character: AcceptedCharacter | null, anchor: Anchor): PlacePlan {
+  if (!character) return 'none';
+  if (anchorOf(character) === anchor) return 'same';
+  return character.base ? 'refit' : 'move';
+}
+
+/** A move made from `from`, the picture as accepted. It lands only on the
+ *  character it was made for (no base, the same picture as accepted), so a
+ *  late one for a character since replaced or removed changes nothing. Only
+ *  the picture and where it stands change; the picture as accepted is kept,
+ *  so every later move starts from it. A move not made (`unmoved`) keeps the
+ *  picture and marks the fit, so Room to move says so; a move made clears
+ *  the mark (DESIGN 2026-12-08-030 2). */
+export function applyMove(
+  state: CharacterState,
+  from: { dataUrl: string; anchor: Anchor },
+  to: { anchor: Anchor; dataUrl: string; unmoved?: boolean }
+): CharacterState {
+  const c = state.character;
+  if (!c || c.base || (c.original?.dataUrl ?? c.dataUrl) !== from.dataUrl) return state;
+  const next: AcceptedCharacter = { ...c, dataUrl: to.dataUrl, anchor: to.anchor, original: c.original ?? from };
+  if (c.fit && to.unmoved) next.fit = { ...c.fit, unmoved: to.anchor };
+  else if (c.fit?.unmoved !== undefined) {
+    const fit = { ...c.fit };
+    delete fit.unmoved;
+    next.fit = fit;
+  }
   return { ...state, character: next };
 }
 
@@ -294,42 +351,73 @@ export function dropRefitBase(state: CharacterState, base: string): CharacterSta
   return { ...state, character: next };
 }
 
-/** Generate waits while a re-fit is due, so the image sent is the one the
- *  preview shows. */
-export function refitPending(character: AcceptedCharacter | null, pct: number): boolean {
-  return sizePlan(character, pct) === 'refit';
+/** Generate waits while a re-fit or a move is due, so the image sent is the
+ *  one the preview shows. Centered unless told otherwise, as before "Where
+ *  it stands". */
+export function refitPending(character: AcceptedCharacter | null, pct: number, anchor: Anchor = 'center'): boolean {
+  if (sizePlan(character, pct) === 'refit') return true;
+  const place = placePlan(character, anchor);
+  return place === 'refit' || place === 'move';
 }
 
-/** The decode and the fit, passed in so the offline test can run the re-fit
- *  (the app passes loadImage and fitToTransparentSquareWhole). */
+/** The decode, the fit and the move, passed in so the offline test can run
+ *  them (the app passes loadImage, fitToTransparentSquareWhole and
+ *  placeWhole). */
 export interface RefitDeps<I> {
   load: (src: string) => Promise<I>;
-  fit: (img: I, size: number, pct: number) => { dataUrl: string; fit: PixelFit };
+  fit: (img: I, size: number, pct: number, anchor: Anchor) => { dataUrl: string; fit: PixelFit };
+  place: (img: I, size: number, anchor: Anchor) => { dataUrl: string; grounded: boolean };
 }
 
-/** The re-fit useCharacterRefit runs on every size change: when sizePlan
- *  says 'refit', decode the base, fit it at the character's width and `pct`
- *  (Auto-Prep's own fit) and apply it; if the decode or the fit fails, drop
- *  the base. A re-fit cancelled meanwhile changes nothing. */
+/** The re-fit useCharacterRefit runs on every change of size or of where
+ *  it stands. With a base, when either asks for it: decode the base, fit it
+ *  at the character's width, `pct` and `anchor` (Auto-Prep's own fit) and
+ *  apply it; if the decode or the fit fails, drop the base. With no base,
+ *  when where it stands changes: move the picture as accepted (placeWhole),
+ *  or take it back as it was when it returns to where it stood. A picture
+ *  that cannot be decoded is left where it stands, the setting is taken, so
+ *  Generate is not held for good, and the fit is marked so Room to move
+ *  says so (DESIGN 2026-12-08-030 2). Anything cancelled meanwhile changes
+ *  nothing. */
 export async function runRefit<I>(
   character: AcceptedCharacter,
   pct: number,
   deps: RefitDeps<I>,
   update: UpdateCharacterState,
-  isCancelled: () => boolean
+  isCancelled: () => boolean,
+  anchor: Anchor = 'center'
 ): Promise<void> {
   const base = character.base;
-  if (!base || sizePlan(character, pct) !== 'refit') return;
-  let made: { dataUrl: string; fit: PixelFit };
-  try {
-    const img = await deps.load(base);
-    if (isCancelled()) return;
-    made = deps.fit(img, character.width, pct);
-  } catch {
-    if (!isCancelled()) update((state) => dropRefitBase(state, base));
+  if (base && (sizePlan(character, pct) === 'refit' || placePlan(character, anchor) === 'refit')) {
+    let made: { dataUrl: string; fit: PixelFit };
+    try {
+      const img = await deps.load(base);
+      if (isCancelled()) return;
+      made = deps.fit(img, character.width, pct, anchor);
+    } catch {
+      if (!isCancelled()) update((state) => dropRefitBase(state, base));
+      return;
+    }
+    update((state) => applyRefit(state, { base, pct, dataUrl: made.dataUrl, fit: made.fit, anchor }));
     return;
   }
-  update((state) => applyRefit(state, { base, pct, dataUrl: made.dataUrl, fit: made.fit }));
+  if (placePlan(character, anchor) !== 'move') return;
+  const from = character.original ?? { dataUrl: character.dataUrl, anchor: anchorOf(character) };
+  if (from.anchor === anchor) {
+    update((state) => applyMove(state, from, { anchor, dataUrl: from.dataUrl }));
+    return;
+  }
+  let dataUrl = character.dataUrl;
+  let unmoved = false;
+  try {
+    const img = await deps.load(from.dataUrl);
+    if (isCancelled()) return;
+    dataUrl = deps.place(img, character.width, anchor).dataUrl;
+  } catch {
+    if (isCancelled()) return;
+    unmoved = true;
+  }
+  update((state) => applyMove(state, from, { anchor, dataUrl, unmoved }));
 }
 
 /** True when a character is present and is not the selected size. */
@@ -351,24 +439,28 @@ export interface PreparedFit {
   size: number;
   pct: number;
   baseVersion: number;
+  /** Where it was fitted to stand (absent: Centered). */
+  anchor?: Anchor;
   /** How the figure was drawn (whole pixels); kept through a pixel edit,
    *  which changes no scale. */
   fit?: PixelFit;
 }
 
-/** True when the fitted image matches the current size, padding and base.
+/** True when the fitted image matches the current size, padding, base and
+ *  placement (absent on either side: Centered).
  *  While it does not (a fit is pending), Use This and Edit are disabled, so
  *  a size change during processing can never ship an image fitted at the
  *  old size under the new one (audit r1, Oct 18, 2026). */
 export function preparedIsCurrent(
   prepared: PreparedFit | null,
-  want: { size: number; pct: number; baseVersion: number }
+  want: { size: number; pct: number; baseVersion: number; anchor?: Anchor }
 ): prepared is PreparedFit {
   return (
     prepared !== null &&
     prepared.size === want.size &&
     prepared.pct === want.pct &&
-    prepared.baseVersion === want.baseVersion
+    prepared.baseVersion === want.baseVersion &&
+    (prepared.anchor ?? 'center') === (want.anchor ?? 'center')
   );
 }
 

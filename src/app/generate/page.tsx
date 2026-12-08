@@ -26,6 +26,8 @@ import {
 import { useSpriteStore } from '@/stores/spriteStore';
 import type { AnimateGeneratedContext } from '@/components/sprites/AnimateForm';
 import { useGenerateTab } from '@/hooks/useGenerateTab';
+import { useBelowLg } from '@/hooks/useBelowLg';
+import { inPhoneOrder, resultCardFirst } from '@/lib/resultKind';
 import {
   PURCHASE_BANNER_COPY,
   clearBaseline,
@@ -254,6 +256,7 @@ export default function GeneratePage() {
   const generatedImageDataUrl = useSpriteStore((s) => s.generatedImageDataUrl);
   const setAnimateMode = useSpriteStore((s) => s.setAnimateMode);
   const setCurrentSheetMetadata = useSpriteStore((s) => s.setCurrentSheetMetadata);
+  const setResultKind = useSpriteStore((s) => s.setResultKind);
 
   // The tab, and which form finishes a saved generation: the Animate form
   // despills an animation and shows its rescue notice, which the Create form
@@ -427,6 +430,9 @@ export default function GeneratePage() {
     // Carry the hints to the slicer on the result card's Send to Slicer.
     // Create results clear any hints left from an earlier animation.
     setCurrentSheetMetadata(slicerHints ?? null);
+    // The result card tells its kind from the style and the mode (G3,
+    // g3-ticket.md 1.1). Display only: kept beside the card's image.
+    setResultKind(style, isAnimate ? 'animate' : 'create');
 
     // The job's id keeps it to one Recent entry when two tabs of this
     // browser finish the same job.
@@ -440,11 +446,27 @@ export default function GeneratePage() {
       slicerHints,
       jobId,
     });
-  }, [userId, setCurrentSheetMetadata]);
+  }, [userId, setCurrentSheetMetadata, setResultKind]);
 
   const handleReset = useCallback(() => {
     setShowForm(true);
   }, []);
+
+  // The phone order (G3, g3-ticket.md 1.6): under 1024 px the result card
+  // is the first block after a result, until the form shows again or while
+  // Auto-Prep waits in step 1. After a new result <main> scrolls to the top,
+  // where the card is; an editor save or a handoff keeps the same result
+  // and moves nothing.
+  const narrow = useBelowLg();
+  const animatePrepPending = useSpriteStore((s) => s.animatePrepPending);
+  const cardFirst = resultCardFirst({ narrow, hasResult: !!generatedImageDataUrl, showForm, prepPending: animatePrepPending });
+  const resultKey = useSpriteStore((s) => s.originalGeneratedImageDataUrl ?? s.generatedImageDataUrl);
+  const prevResultKey = useRef(resultKey);
+  useEffect(() => {
+    const isNew = resultKey !== null && resultKey !== prevResultKey.current;
+    prevResultKey.current = resultKey;
+    if (isNew && narrow) document.querySelector('main')?.scrollTo({ top: 0 });
+  }, [resultKey, narrow]);
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -499,9 +521,14 @@ export default function GeneratePage() {
           on an earlier visit, and never shows beside it. */}
       {earlyNoticeMayShow({ guideKnown: guide !== null && guide.userId === userId, guideShowing, guideShownThisLoad: guideLoad.shown }) && <LimitNoticeBanner />}
       {guideShowing && <FirstVisitGuide onChoose={chooseFromGuide} onClose={dismissGuide} />}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        {/* Form — left 3/5 */}
-        <div className="lg:col-span-3 space-y-4 min-w-0">
+      {/* The tabs, the form and the result card are keyed siblings, so the
+          card keeps its state when it moves: under 1024 px it comes first
+          after a result (G3, g3-ticket.md 1.6). From 1024 px up the grid
+          places them as before: the tabs and the form left 3/5, the card
+          right 2/5. */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 lg:grid-rows-[auto_1fr] gap-x-6">
+        {inPhoneOrder(cardFirst, [
+        <div key="tabs" className="min-w-0 lg:col-span-3 lg:col-start-1 lg:row-start-1">
           {/* The three tabs: a 3-column grid, icon over label, under 1024 px. */}
           <div
             role="tablist"
@@ -537,7 +564,9 @@ export default function GeneratePage() {
               );
             })}
           </div>
+        </div>,
 
+        <div key="panel" className={`min-w-0 lg:col-span-3 lg:col-start-1 lg:row-start-2 lg:mt-4 ${cardFirst ? 'mt-6' : 'mt-4'}`}>
           {/* Form content */}
           <div
             id="generate-tab-panel"
@@ -576,14 +605,14 @@ export default function GeneratePage() {
               </div>
             )}
           </div>
-        </div>
+        </div>,
 
-        {/* Result — right 2/5 */}
-        <div className="lg:col-span-2 min-w-0">
+        <div key="result" className={`min-w-0 lg:col-span-2 lg:col-start-4 lg:row-span-2 lg:row-start-1 lg:mt-0 ${cardFirst ? 'mt-4' : 'mt-6'}`}>
           <div className="rounded-lg border border-border-default bg-bg-surface p-6">
             <GenerationResult onReset={handleReset} tab={tab} textStyleId={textStyleId} />
           </div>
-        </div>
+        </div>,
+        ])}
       </div>
       </Show>
     </div>

@@ -232,6 +232,14 @@ const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'
   check('4: neither Download GIF nor Send to Editor carries a native disabled; both aria-disabled',
     gif !== '' && editor !== '' && !/\sdisabled=/.test(gif) && !/\sdisabled=/.test(editor)
     && /aria-disabled=\{gifEncoding \|\| undefined\}/.test(gif) && /aria-disabled=\{openingEditor \|\| undefined\}/.test(editor));
+  // G3's rows (kinds A to E) draw Download GIF, Edit and Edit frames from
+  // the card's actionButton; the same holds for them.
+  const rowCase = (name) => { const at = result.indexOf(`case '${name}':`); return at < 0 ? '' : result.slice(at, result.indexOf('</Button>', at)); };
+  const rowGif = rowCase('download-gif'), rowEdit = rowCase('edit-frames');
+  check('4: in G3\'s rows too, Download GIF and Edit carry aria-disabled and no native disabled',
+    rowGif !== '' && rowEdit !== '' && !/\sdisabled=/.test(rowGif) && !/\sdisabled=/.test(rowEdit)
+    && /aria-disabled=\{gifEncoding \|\| undefined\}/.test(rowGif) && /onClick=\{handleDownloadGif\}/.test(rowGif)
+    && /aria-disabled=\{openingEditor \|\| undefined\}/.test(rowEdit) && /onClick=\{handleSendToEditor\}/.test(rowEdit));
   check('4: busy guards and polite status for the GIF and the editor; the GIF spinner stops under reduced motion',
     /if \(!src \|\| !generatedImageDataUrl \|\| !loopGeometry \|\| gifEncoding\) return;/.test(result) && /if \(!url \|\| openingEditor\) return;/.test(result)
     && /<p className="sr-only" role="status">\{gifStatus\}<\/p>/.test(result) && /role="status">\{openingEditor \? 'Opening the editor\.' : ''\}<\/p>/.test(result)

@@ -225,11 +225,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const slicer = fn(cardSrc, 'handleSendToSlicer');
   const animator = fn(cardSrc, 'handleSendToAnimator');
   // The version shown: background removal and the outline clean applied
-  // when they are on (BUILD-2's outline clean; scripts/outline-clean-test.mjs W2).
-  const handed = /const handed = displayImageDataUrl;\s*if \(handed\) setWorkingImage\(handed\);/;
+  // when they are on (BUILD-2's outline clean; scripts/outline-clean-test.mjs
+  // W2), and on a still G3's mirror while it is on (result-card-test.mjs).
+  const handed = /const handed = actionUrl;\s*if \(!handed\) return;\s*setWorkingImage\(handed\);/;
   check('E7: Send to Slicer and Send to Animator hand over the version shown', handed.test(slicer) && handed.test(animator)
     && /const bgShownUrl = bgRemovalActive && bgRemovedDataUrl \? bgRemovedDataUrl : generatedImageDataUrl;/.test(cardSrc)
-    && /const displayImageDataUrl = outlineCleanedUrl \?\? bgShownUrl;/.test(cardSrc));
+    && /const displayImageDataUrl = outlineCleanedUrl \?\? bgShownUrl;/.test(cardSrc)
+    && /const actionUrl = mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(cardSrc));
   check('E8: each save is announced one frame later, and the note is one polite line', /setAnnouncedEdit\(null\);[\s\S]*requestAnimationFrame\(\(\) => \{\s*announceFrameRef\.current = null;\s*setAnnouncedEdit\(editedDataUrl\);/.test(save) && /'Your edit is on the card\. Before edit is one tap away\.'/.test(cardSrc) && /<p className="sr-only" role="status">\{editNote\}<\/p>/.test(cardSrc));
 
   const labels = ['Discard changes', 'Keep editing', 'Save and close'].map((t) => modal.indexOf(`\n                ${t}\n`));

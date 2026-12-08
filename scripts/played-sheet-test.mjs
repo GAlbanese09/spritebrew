@@ -175,9 +175,13 @@ check('0 columns stack the frames', same(framePosition(2, 0, 32, 32), { x: 0, y:
   };
   const played = slice('const handleDownloadPlayed = useCallback(', '// The sheet as delivered');
   const borderRead = slice("// Read the sheet's border.", '// Recompute background removal');
-  const pngButton = slice('<Button\n          variant="secondary"\n          size="md"\n          className="aria-disabled:', '</Button>');
+  // Today's card (kind F) keeps its grid, one level in since G3 (the
+  // other kinds' rows: scripts/result-card-test.mjs); G3's rows draw
+  // Download PNG from one case of actionButton.
+  const pngButton = slice('<Button\n              variant="secondary"\n              size="md"\n              className="aria-disabled:', '</Button>');
+  const rowPngButton = slice("case 'download-png':", '</Button>');
   const toggle = slice('<button\n            type="button"\n            id={bgToggleId}', '</button>');
-  const grid = slice('<div className="grid grid-cols-2 gap-2">', '</Link>\n      </div>');
+  const grid = slice('<div className="grid grid-cols-2 gap-2">', '</Link>\n          </div>');
   // A native disabled, not the end of aria-disabled.
   const nativeDisabled = /(?<![-\w])disabled\b/;
 
@@ -186,8 +190,8 @@ check('0 columns stack the frames', same(framePosition(2, 0, 32, 32), { x: 0, y:
   check('the disabled toggle is announced with its reason', /aria-disabled=\{sheetIsTransparent === true \|\| undefined\}/.test(card) && /aria-describedby=\{sheetIsTransparent === true \? bgNoteId : undefined\}/.test(card) && /id=\{bgNoteId\}[^>]*>\s*Background already removed\./.test(card));
   check('the disabled toggle keeps a focus style and ignores a press', /focus-visible:outline-2/.test(card) && /if \(sheetIsTransparent === true\) return;/.test(card));
   check('Download goes to the played sheet only with loop geometry and a frame', /const playedSheetReady = !!loopGeometry && loopPlayback\.length > 0;/.test(card) && /onClick=\{playedSheetReady \? handleDownloadPlayed : handleDownload\}/.test(card));
-  check('Download as delivered shows in that case only and saves the delivered sheet', /\{playedSheetReady && \(\s*<div>\s*<Button[^>]*onClick=\{handleDownloadOriginal\}[^>]*>\s*<Download size=\{12\} \/>\s*Download as delivered\s*<\/Button>/.test(card) && card.match(/onClick=\{handleDownloadOriginal\}/g)?.length === 1 && /const delivered = deliveredOf\(card\);\s*if \(!delivered\) return;\s*saveDataUrl\(delivered, `spritebrew_animation_\$\{Date\.now\(\)\}_original\.png`\)/.test(card));
-  check('a second press while it works does nothing', /!loopGeometry \|\| sheetPreparing\) return;/.test(played) && /if \(!displayImageDataUrl \|\| sheetPreparing\) return;/.test(card) && /aria-disabled=\{sheetPreparing \|\| undefined\}/.test(pngButton) && /aria-busy=\{sheetPreparing \|\| undefined\}/.test(pngButton));
+  check('Download as delivered shows in that case only and saves the delivered sheet', /\{playedSheetReady && \(\s*<div>\s*<Button[^>]*onClick=\{handleDownloadOriginal\}[^>]*>\s*<Download size=\{12\} \/>\s*Download as delivered\s*<\/Button>/.test(card) && card.match(/onClick=\{handleDownloadOriginal\}/g)?.length === 2 && /case 'delivered':\s*return \(\s*<Button key=\{action\} variant=\{variant\} size="md" onClick=\{handleDownloadOriginal\} aria-describedby=\{uneditedHintId\}>/.test(card) && /const delivered = deliveredOf\(card\);\s*if \(!delivered\) return;\s*saveDataUrl\(delivered, `spritebrew_animation_\$\{Date\.now\(\)\}_original\.png`\)/.test(card));
+  check('a second press while it works does nothing', /!loopGeometry \|\| sheetPreparing\) return;/.test(played) && /if \(!actionUrl \|\| sheetPreparing\) return;/.test(card) && [pngButton, rowPngButton].every((b) => /aria-disabled=\{sheetPreparing \|\| undefined\}/.test(b) && /aria-busy=\{sheetPreparing \|\| undefined\}/.test(b)));
   check('the spinner stops under reduced motion and the label says Preparing', /animate-spin motion-reduce:animate-none/.test(card) && /'Preparing\.\.\.'/.test(card));
   check('a failed sheet says what to do instead', />Could not make the sheet\. Try Download as delivered\.</.test(card));
   check('the status is one always-rendered polite line, hidden from sight, and its text changes on every press', /\/\* Always rendered[^*]*\*\/\}\s*<p className="sr-only" role="status">\{sheetStatus\}<\/p>/.test(card) && /const sheetStatus = sheetPreparing\s*\? 'Preparing the sheet\.'\s*: sheetReady !== null && sheetReady\.src === generatedImageDataUrl\s*\? pressStatus\('Sheet ready', sheetReady\.n\)\s*: '';/.test(card) && (() => {
@@ -211,7 +215,7 @@ check('0 columns stack the frames', same(framePosition(2, 0, 32, 32), { x: 0, y:
   check('the failure note is keyed to the generated image', /catch \{\s*setSheetFailedSrc\(generatedImageDataUrl\);/.test(played) && /sheetFailedSrc !== null && sheetFailedSrc === generatedImageDataUrl/.test(card));
   check('the failure note clears at the start of the handler', /sheetPreparing\) return;\s*setSheetFailedSrc\(null\);/.test(played));
   check('setSheetPreparing(false) is in a finally', /finally \{\s*setSheetPreparing\(false\);\s*\}/.test(played) && played.match(/setSheetPreparing\(false\)/g)?.length === 1);
-  check('Download PNG has no native disabled', pngButton !== '' && !nativeDisabled.test(pngButton));
+  check('Download PNG has no native disabled, on today\'s card or in G3\'s rows', [pngButton, rowPngButton].every((b) => b !== '' && !nativeDisabled.test(b)));
   check('the toggle has no native disabled', toggle !== '' && !nativeDisabled.test(toggle));
   check('no native disabled anywhere is tied to the preparing or transparent state', !/(?<![-\w])disabled=\{[^}]*(sheetPreparing|sheetIsTransparent)/.test(card));
   check('the border read drops its answer once cancelled', /await loadImage\(src\);\s*if \(cancelled\) return;/.test(borderRead) && /if \(!cancelled\) setSheetAlpha\(/.test(borderRead) && /return \(\) => \{ cancelled = true; \};/.test(borderRead));

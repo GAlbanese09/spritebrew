@@ -205,6 +205,13 @@ interface SpriteStore {
    *  time: a newer request of either kind replaces the other. */
   createRequest: CreateRequest | null;
   textAnimationRequest: TextAnimationRequest | null;
+  /** The shown result's style id and job mode, kept beside the card when a
+   *  job finishes, so the card can tell its kind (G3, g3-ticket.md 1.1). A
+   *  new card image clears them (a card no job made is kind F) and so does
+   *  clearing the card; an editor save, a version switch and a handoff keep
+   *  them. Display only: nothing that sends a request reads them. */
+  resultStyle: string | null;
+  resultMode: 'create' | 'animate' | null;
 
   setSpriteSheet: (sheet: SpriteSheet) => void;
   clearSpriteSheet: () => void;
@@ -298,6 +305,8 @@ interface SpriteStore {
   readKeptCharacter: (account: string | null | undefined) => AcceptedCharacter | null;
   setAnimatePrepPending: (pending: boolean) => void;
   requestCreate: (request: CreateRequest) => void;
+  /** G3: the finished job's style and mode, beside the card's image. */
+  setResultKind: (style: string, mode: 'create' | 'animate') => void;
   requestTextAnimation: (request: TextAnimationRequest) => void;
   clearCreateRequest: () => void;
   clearTextAnimationRequest: () => void;
@@ -386,6 +395,8 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   animatePrepPending: false,
   createRequest: null,
   textAnimationRequest: null,
+  resultStyle: null,
+  resultMode: null,
 
   setSpriteSheet: (sheet) =>
     set((state) => ({ spriteSheet: sheet, selectedFrames: [], animations: [], sheetVersion: state.sheetVersion + 1 })),
@@ -497,7 +508,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
     }),
 
   setGeneratedImage: (url, dataUrl) =>
-    set({ ...cardFields(newResult(dataUrl)), generatedImageUrl: url, generationError: null }),
+    set({ ...cardFields(newResult(dataUrl)), generatedImageUrl: url, generationError: null, resultStyle: null, resultMode: null }),
 
   saveEditedImage: (dataUrl) => set((state) => changeCard(state, (card) => saveEdit(card, dataUrl), true)),
 
@@ -510,6 +521,8 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       ...cardFields(EMPTY_CARD),
       originalCharacterDataUrl: null,
       rescueInfo: null,
+      resultStyle: null,
+      resultMode: null,
       // Clear any pending handoffs alongside the image — they have nothing
       // left to consume once the image is gone.
       pendingEditorHandoff: false,
@@ -623,6 +636,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   setAnimatePrepPending: (pending) => set({ animatePrepPending: pending }),
 
   requestCreate: (request) => set({ createRequest: request, textAnimationRequest: null }),
+  setResultKind: (style, mode) => set({ resultStyle: style, resultMode: mode }),
   requestTextAnimation: (request) => set({ textAnimationRequest: request, createRequest: null }),
   clearCreateRequest: () => set({ createRequest: null }),
   clearTextAnimationRequest: () => set({ textAnimationRequest: null }),

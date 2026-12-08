@@ -256,9 +256,10 @@ const IGNORED = 'The animation keeps the way your character faces, so direction 
 /** The line for a direction word, with "Make a side view" (4.2). */
 export const SIDE_LINE = `${IGNORED} To walk sideways, start from a side view.`;
 
-/** The line for left words before G3 ships: a new side view faces right,
- *  so no button (4.2, "Left words"). */
-export const LEFT_LINE = `${IGNORED} Walks face the way your picture does.`;
+/** The line for left words, with "Make a side view": a new side view faces
+ *  right, and the result card's "Face the other way, free" turns it to face
+ *  left (4.2, "Left words"; G3, g3-ticket.md 1.7). */
+export const LEFT_LINE = `${IGNORED} To walk left, make a side view, then press Face the other way on it.`;
 
 /** The line for a request for more than one direction, with "Open 4-Angle
  *  Walking" (4.2). The 4-direction style draws a new character from text;
@@ -290,8 +291,8 @@ export function askedFacing(text: string): 'right' | 'left' | 'front' | null {
 /** The line under the motion box and its button (4.2), or null.
  *  - "directions": the many-directions line and "Open 4-Angle Walking".
  *  - "direction": none when a handed-over character's facing is known and
- *    the text asks for that same facing; the left line (no button) for left
- *    words; otherwise the side line and "Make a side view". */
+ *    the text asks for that same facing; the left line for left words,
+ *    otherwise the side line, each with "Make a side view". */
 export interface MotionLine {
   kind: 'side' | 'left' | 'directions';
   text: string;
@@ -309,6 +310,6 @@ export function motionLine(
   if (caught !== 'direction') return null;
   const asked = askedFacing(text);
   if (facing !== null && asked === facing) return null;
-  if (asked === 'left') return { kind: 'left', text: LEFT_LINE, button: null };
+  if (asked === 'left') return { kind: 'left', text: LEFT_LINE, button: 'side-view' };
   return { kind: 'side', text: SIDE_LINE, button: 'side-view' };
 }

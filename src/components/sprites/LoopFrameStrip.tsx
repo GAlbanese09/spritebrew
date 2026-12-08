@@ -137,7 +137,7 @@ export default function LoopFrameStrip({ src, geometry, sequence, onChange, held
   const canDuplicate = selected !== null;
   const canRemove = selected !== null && count > 1;
 
-  const actionClass = `${TAP} inline-flex items-center justify-center px-2.5 py-1 rounded text-[10px] font-mono
+  const actionClass = `${TAP_TOUCH} inline-flex items-center justify-center px-2.5 py-1 rounded text-xs font-mono
     bg-bg-elevated text-text-secondary border border-border-subtle hover:bg-bg-hover cursor-pointer transition-colors
     disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-bg-elevated`;
 
@@ -218,7 +218,7 @@ export default function LoopFrameStrip({ src, geometry, sequence, onChange, held
               type="button"
               onClick={() => onHold(null)}
               aria-pressed={!stopped}
-              className={`${TAP_TOUCH} inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded text-[10px] font-mono cursor-pointer transition-colors
+              className={`${TAP_TOUCH} inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded text-xs font-mono cursor-pointer transition-colors
                 ${!stopped ? 'bg-accent-amber text-bg-primary' : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle'}`}
             >
               <Play size={12} aria-hidden="true" />
@@ -228,7 +228,7 @@ export default function LoopFrameStrip({ src, geometry, sequence, onChange, held
               type="button"
               onClick={stop}
               aria-pressed={stopped}
-              className={`${TAP_TOUCH} inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded text-[10px] font-mono cursor-pointer transition-colors
+              className={`${TAP_TOUCH} inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded text-xs font-mono cursor-pointer transition-colors
                 ${stopped ? 'bg-accent-amber text-bg-primary' : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle'}`}
             >
               <Square size={12} aria-hidden="true" />
@@ -243,7 +243,7 @@ export default function LoopFrameStrip({ src, geometry, sequence, onChange, held
           </div>
         )}
         <label className={`${TAP} flex items-center gap-2 flex-1 min-w-[10rem]`}>
-          <span className="text-[10px] font-mono text-text-muted uppercase tracking-wider">Speed</span>
+          <span className="text-xs font-mono text-text-muted uppercase tracking-wider">Speed</span>
           <input
             type="range"
             min={LOOP_FPS_MIN}
@@ -253,7 +253,7 @@ export default function LoopFrameStrip({ src, geometry, sequence, onChange, held
             onChange={(e) => apply(setFps(sequence, Number(e.target.value)), selected)}
             className="flex-1 min-w-0 h-11 md:h-auto accent-[var(--accent-amber)] cursor-pointer"
           />
-          <span className="text-[10px] font-mono text-text-secondary tabular-nums w-12 text-right">
+          <span className="text-xs font-mono text-text-secondary tabular-nums w-12 text-right">
             {sequence.fps} fps
           </span>
         </label>
@@ -261,7 +261,7 @@ export default function LoopFrameStrip({ src, geometry, sequence, onChange, held
           type="button"
           onClick={() => apply(togglePingPong(sequence), selected)}
           aria-pressed={sequence.pingPong}
-          className={`${TAP} inline-flex items-center justify-center px-2.5 py-1 rounded text-[10px] font-mono cursor-pointer transition-colors
+          className={`${TAP_TOUCH} inline-flex items-center justify-center px-2.5 py-1 rounded text-xs font-mono cursor-pointer transition-colors
             ${sequence.pingPong
               ? 'bg-accent-amber text-bg-primary'
               : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle'

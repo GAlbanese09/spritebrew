@@ -3,9 +3,9 @@
 import { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Download, Scissors, RefreshCw, Archive, Trash2, ArrowRight, Eraser, Pencil, Film, Loader2 } from 'lucide-react';
+import { Download, Scissors, RefreshCw, Archive, Trash2, ArrowRight, Eraser, Pencil, Film, Loader2, Play, FlipHorizontal2 } from 'lucide-react';
 import { useAuth } from '@clerk/react';
-import { useSpriteStore } from '@/stores/spriteStore';
+import { facingAsShown, useSpriteStore } from '@/stores/spriteStore';
 import Button from '@/components/ui/Button';
 import BrewingLoader from './BrewingLoader';
 import PixelEditor from './PixelEditor';
@@ -22,6 +22,20 @@ import { OUTLINE_RESTORED, outlineCleanedLine, outlineFoundLine } from '@/lib/ou
 import { outlineOfPicture } from '@/lib/outlinePicture';
 import { deliveredOf, resultKeyOf, shownOf, type CardImage, type CardVersion } from '@/lib/cardImage';
 import { tipsFor, type GenerateTab } from '@/lib/generateTabs';
+import { mirrorX } from '@/lib/mirrorImage';
+import {
+  ACTION_LABELS,
+  canMirror,
+  lowerRow,
+  MIRROR_LABEL,
+  MIRROR_UNDO_LABEL,
+  MIRRORED_LEFT_LINE,
+  NEXT_HEADING,
+  nextRow,
+  opensMirrored,
+  resultKind,
+  type CardAction,
+} from '@/lib/resultKind';
 import {
   loadHistory,
   clearHistory,
@@ -84,6 +98,26 @@ function saveDataUrl(url: string, filename: string) {
   document.body.removeChild(a);
 }
 
+/** The picture turned to face the other way (G3's "Face the other way,
+ *  free"), made on this device by mirrorX: no tokens, no network call, no
+ *  Gallery write. Held with the picture it was made from, so another picture
+ *  never shows the last one's mirror. While on: undefined until it is made,
+ *  then the mirrored picture, or null if the picture could not be read. */
+function useMirrored(src: string | null, on: boolean): string | null | undefined {
+  const [made, setMade] = useState<{ src: string; url: string | null } | null>(null);
+  useEffect(() => {
+    if (!on || !src) return;
+    let cancelled = false;
+    mirrorX(src).then(
+      (url) => { if (!cancelled) setMade({ src, url }); },
+      () => { if (!cancelled) setMade({ src, url: null }); }
+    );
+    return () => { cancelled = true; };
+  }, [src, on]);
+  if (!on || !src) return null;
+  return made !== null && made.src === src ? made.url : undefined;
+}
+
 interface GenerationResultProps {
   onReset: () => void;
   /** The page's tab, for the empty card's lead and tips (generate-pass.md
@@ -137,6 +171,14 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const currentSheetMetadata = useSpriteStore((s) => s.currentSheetMetadata);
   const setPendingAnimatorHandoff = useSpriteStore((s) => s.setPendingAnimatorHandoff);
   const setPendingAnimatorSkipBgRemoval = useSpriteStore((s) => s.setPendingAnimatorSkipBgRemoval);
+  // G3: the result's style and mode, kept beside the card when its job
+  // finished (null on a card no job made), and what Create Sprite asked for
+  // at its last Generate, for "Animate this" and the mirror.
+  const resultStyle = useSpriteStore((s) => s.resultStyle);
+  const resultMode = useSpriteStore((s) => s.resultMode);
+  const lastCreateFacing = useSpriteStore((s) => s.lastCreateFacing);
+  const lastCreateSubject = useSpriteStore((s) => s.lastCreateSubject);
+  const setHandoff = useSpriteStore((s) => s.setHandoff);
 
   const [zoom, setZoom] = useState(4);
   // Natural dimensions of the loaded image. Drives the actual-size CSS width /
@@ -228,6 +270,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const bgTitleId = useId();
   const bgToggleId = useId();
   const uneditedHintId = useId();
+  const nextHeadingId = useId();
   // The processed image, held with the source it was made from, so a new
   // result never shows the previous result's processed image, not even for
   // the one render before the reset effect below runs.
@@ -471,10 +514,42 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // matches the loop on the card; every other result saves the image as shown.
   const playedSheetReady = !!loopGeometry && loopPlayback.length > 0;
 
+  // The card's kind (G3, g3-ticket.md 1.1; src/lib/resultKind.ts): what the
+  // Next row offers and what sits under it. F is today's card.
+  const kind = resultKind(resultStyle, resultMode, playedSheetReady);
+
+  // "Face the other way, free" (g3-ticket.md 1.4; builder-create.md 7), on
+  // stills only. The person's pick is held with the picture shown, so an
+  // editor save, a version switch or a handoff (each a new picture, the
+  // mirror already in it where it was on) starts as made. A sprite asked to
+  // face left opens mirrored, while the card still shows it as delivered.
+  // The mirror is drawn last, over background removal and the outline
+  // clean, and every button acts on the picture shown.
+  const [mirrorPick, setMirrorPick] = useState<{ src: string; on: boolean } | null>(null);
+  const mirrorByDefault = cardVersion === null && originalGeneratedImageDataUrl === null && opensMirrored(kind, lastCreateFacing);
+  const mirrorWanted =
+    canMirror(kind) && !!generatedImageDataUrl
+    && (mirrorPick !== null && mirrorPick.src === generatedImageDataUrl ? mirrorPick.on : mirrorByDefault);
+  const mirroredShown = useMirrored(displayImageDataUrl, mirrorWanted);
+  const mirroredDrawn = useMirrored(drawnImageUrl !== displayImageDataUrl ? drawnImageUrl : null, mirrorWanted);
+  const mirrored = mirrorWanted && mirroredShown !== null;
+  /** The picture every button uses: the mirrored one while the mirror is on
+   *  (null for the moment it is being made, so no button acts on the
+   *  picture as made by mistake). */
+  const actionUrl = mirrored ? (mirroredShown ?? null) : displayImageDataUrl;
+  /** What the card draws: as made until the mirrored picture is ready. */
+  const shownDrawnUrl = mirrored
+    ? ((drawnImageUrl === displayImageDataUrl ? mirroredShown : mirroredDrawn) ?? drawnImageUrl)
+    : drawnImageUrl;
+  const handleMirror = useCallback(() => {
+    if (!generatedImageDataUrl) return;
+    setMirrorPick({ src: generatedImageDataUrl, on: !mirrorWanted });
+  }, [generatedImageDataUrl, mirrorWanted]);
+
   const handleDownload = useCallback(() => {
-    if (!displayImageDataUrl || sheetPreparing) return;
-    saveDataUrl(displayImageDataUrl, `spritebrew_generated_${Date.now()}.png`);
-  }, [displayImageDataUrl, sheetPreparing]);
+    if (!actionUrl || sheetPreparing) return;
+    saveDataUrl(actionUrl, `spritebrew_generated_${Date.now()}.png`);
+  }, [actionUrl, sheetPreparing]);
 
   // The loop as it plays (order after Remove and Duplicate, ping-pong
   // expanded) from the displayed image, so background removal applies, in the
@@ -547,10 +622,13 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     // The version shown, or its transparent variant when background removal
     // is active, becomes the working image, so the slicer receives what the
     // card shows. Nothing changes when that is the working image already.
-    const handed = displayImageDataUrl;
-    if (handed) setWorkingImage(handed);
+    // Nothing while the mirrored picture is being made (AUDIT g3-result-r1
+    // L1): the button would hand over the picture as made.
+    const handed = actionUrl;
+    if (!handed) return;
+    setWorkingImage(handed);
     router.push('/upload');
-  }, [router, displayImageDataUrl, setWorkingImage]);
+  }, [router, actionUrl, setWorkingImage]);
 
   const handleSendToEditor = useCallback(async () => {
     // Snapshot bytes + dims at click time. We deliberately do NOT pre-stage
@@ -567,7 +645,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     // fired" is wide enough that a tap can land while dims are still zero.
     // Decode on demand here so the click is never blocked by the async
     // population path. Fast path: if dims are already populated, no decode.
-    const url = displayImageDataUrl;
+    const url = actionUrl;
     if (!url || openingEditor) return;
     setOpeningEditor(true);
     try {
@@ -584,7 +662,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     } finally {
       setOpeningEditor(false);
     }
-  }, [naturalDims, displayImageDataUrl, openingEditor]);
+  }, [naturalDims, actionUrl, openingEditor]);
 
   // Editor Save: the edit becomes the card's image and the working image,
   // and every downstream action (Animate, Send to Slicer, Download PNG,
@@ -636,8 +714,10 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     // GeneratePage flips the tab; AnimateForm consumes the flag on mount.
     // The animator reads the working image: hand it the version shown (its
     // transparent variant when background removal is active).
-    const handed = displayImageDataUrl;
-    if (handed) setWorkingImage(handed);
+    // Nothing while the mirrored picture is being made (L1, as above).
+    const handed = actionUrl;
+    if (!handed) return;
+    setWorkingImage(handed);
     // Communicate the user's bg-removal CHOICE to AutoPrep. If the result-side
     // toggle was OFF, the user wants to keep the bg — tell AutoPrep to skip
     // removal too. (When toggle is ON, the transparent variant lands in the
@@ -647,7 +727,19 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     setPendingAnimatorSkipBgRemoval(!bgRemovalActive);
     setPendingAnimatorHandoff(true);
     router.push('/generate');
-  }, [router, bgRemovalActive, displayImageDataUrl, setWorkingImage, setPendingAnimatorHandoff, setPendingAnimatorSkipBgRemoval]);
+  }, [router, bgRemovalActive, actionUrl, setWorkingImage, setPendingAnimatorHandoff, setPendingAnimatorSkipBgRemoval]);
+
+  // "Animate this" (g3-ticket.md 1.2): the facing as the card shows it (a
+  // mirrored right is left; three-quarter counts as right; front, top-down
+  // and none as builder-create.md 8 says) and Create Sprite's subject go
+  // beside the handoff, then today's Send to Animator runs once.
+  // While the mirrored picture is being made it does nothing, so the facing
+  // written is always the facing of the picture handed (L1).
+  const handleAnimateThis = useCallback(() => {
+    if (!actionUrl) return;
+    setHandoff(facingAsShown(lastCreateFacing, mirrored), lastCreateSubject);
+    handleSendToAnimator();
+  }, [actionUrl, setHandoff, lastCreateFacing, mirrored, lastCreateSubject, handleSendToAnimator]);
 
   const handleToggleBgRemoval = useCallback(() => {
     if (sheetIsTransparent === true) return;
@@ -741,7 +833,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             <div className="flex items-center justify-between mb-2">
               <Link
                 href="/gallery"
-                className="group flex items-center gap-1.5 text-[10px] font-mono text-text-muted
+                className="group flex items-center gap-1.5 justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-mono text-text-muted
                   hover:text-accent-amber uppercase tracking-wider cursor-pointer transition-colors"
               >
                 Recent Generations
@@ -750,13 +842,13 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
               <div className="flex items-center gap-2">
                 <Link
                   href="/gallery"
-                  className="text-[10px] font-mono text-accent-amber hover:text-accent-amber-strong cursor-pointer"
+                  className="inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-mono text-accent-amber hover:text-accent-amber-strong cursor-pointer"
                 >
                   View all &rarr;
                 </Link>
                 <button
                   onClick={handleClearHistory}
-                  className="text-[10px] font-mono text-text-muted hover:text-text-primary cursor-pointer"
+                  className="inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-mono text-text-muted hover:text-text-primary cursor-pointer"
                 >
                   <Trash2 size={10} className="inline mr-1" />
                   Clear
@@ -787,10 +879,10 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
                       style={{ imageRendering: 'pixelated' }}
                     />
                   </div>
-                  <p className="text-[9px] font-mono text-text-muted truncate" title={entry.prompt}>
+                  <p className="text-xs font-mono text-text-muted truncate" title={entry.prompt}>
                     {entry.prompt}
                   </p>
-                  <p className="text-[8px] font-mono text-text-muted">
+                  <p className="text-xs font-mono text-text-muted">
                     {entry.style}
                   </p>
                 </Link>
@@ -802,13 +894,119 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     );
   }
 
+  // G3's rows (g3-ticket.md 1.1 and 1.2; resultKind.ts). Each button is
+  // today's, with today's handler; the Next row's first is the primary.
+  const actionButton = (action: CardAction, variant: 'primary' | 'secondary' | 'ghost') => {
+    const label = ACTION_LABELS[action];
+    switch (action) {
+      case 'animate':
+        return (
+          <Button key={action} variant={variant} size="md" onClick={handleAnimateThis}>
+            <Play size={14} aria-hidden="true" />
+            {label}
+          </Button>
+        );
+      case 'edit':
+      case 'edit-frames':
+        // aria-disabled, as on Download PNG: focus stays while the editor
+        // opens, and the handler ignores a press.
+        return (
+          <Button
+            key={action}
+            variant={variant}
+            size="md"
+            onClick={handleSendToEditor}
+            aria-disabled={openingEditor || undefined}
+            aria-busy={openingEditor || undefined}
+            className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+          >
+            <Pencil size={14} aria-hidden="true" />
+            {label}
+          </Button>
+        );
+      case 'download-png':
+        return (
+          <Button
+            key={action}
+            variant={variant}
+            size="md"
+            className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+            onClick={playedSheetReady ? handleDownloadPlayed : handleDownload}
+            aria-disabled={sheetPreparing || undefined}
+            aria-busy={sheetPreparing || undefined}
+          >
+            {sheetPreparing ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <Download size={14} aria-hidden="true" />}
+            {sheetPreparing ? 'Preparing...' : label}
+          </Button>
+        );
+      case 'download-gif':
+        return (
+          <Button
+            key={action}
+            variant={variant}
+            size="md"
+            onClick={handleDownloadGif}
+            aria-disabled={gifEncoding || undefined}
+            aria-busy={gifEncoding || undefined}
+            className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+          >
+            {gifEncoding ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <Download size={14} aria-hidden="true" />}
+            {label}
+          </Button>
+        );
+      case 'slicer':
+        return (
+          <Button key={action} variant={variant} size="md" onClick={handleSendToSlicer}>
+            <Scissors size={14} aria-hidden="true" />
+            {label}
+          </Button>
+        );
+      case 'delivered':
+        return (
+          <Button key={action} variant={variant} size="md" onClick={handleDownloadOriginal} aria-describedby={uneditedHintId}>
+            <Download size={14} aria-hidden="true" />
+            {label}
+          </Button>
+        );
+      case 'gallery':
+        return (
+          <Link key={action} href="/gallery" className="contents">
+            <Button variant={variant} size="md">
+              <Archive size={14} aria-hidden="true" />
+              {label}
+            </Button>
+          </Link>
+        );
+      case 'another':
+        return (
+          <Button key={action} variant={variant} size="md" onClick={handleGenerateAnother}>
+            <RefreshCw size={14} aria-hidden="true" />
+            {label}
+          </Button>
+        );
+    }
+  };
+  const next = nextRow(kind);
+  const nextRowEl = next.length > 0 ? (
+    <section aria-labelledby={nextHeadingId} className="rounded-lg border border-accent-amber/45 bg-accent-amber/[0.06] p-3">
+      <h2 id={nextHeadingId} className="text-xs font-mono uppercase tracking-wider text-accent-amber mb-2.5">
+        {NEXT_HEADING}
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        {next.map((action, i) => actionButton(action, i === 0 ? 'primary' : 'secondary'))}
+      </div>
+    </section>
+  ) : null;
+  const animateKind = kind === 'D' || kind === 'E';
+  const stillKind = kind === 'A' || kind === 'B' || kind === 'C';
+
   return (
     <div className="space-y-4">
       {/* Original → Animated comparison */}
       {originalCharacterDataUrl && (
-        <div className="flex items-center gap-3 justify-center">
+        <div className={`flex items-center gap-3 justify-center${animateKind ? ' mb-3' : ''}`}>
           <div className="text-center">
-            <p className="text-[9px] font-mono text-text-muted mb-1">Original</p>
+            <p className="text-xs font-mono text-text-muted mb-1">Original</p>
             <div
               className="inline-block rounded border border-border-subtle overflow-hidden"
               style={{
@@ -828,10 +1026,14 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
           </div>
           <span className="text-text-muted text-xs font-mono">&rarr;</span>
           <div className="text-center">
-            <p className="text-[9px] font-mono text-accent-amber mb-1">Animated</p>
+            <p className="text-xs font-mono text-accent-amber mb-1">Animated</p>
           </div>
         </div>
       )}
+
+      {/* On an Animate My Character result the Next row sits under the
+          Original and Animated pair (generate-pass.md 5.2). */}
+      {animateKind && nextRowEl}
 
       {/* Rescue notice — surfaces the consumer's fallback delivery so
           users know their requested-size animation timed out and we
@@ -911,7 +1113,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
 
       <div
         ref={containerRef}
-        className="rounded-lg border border-border-default bg-bg-elevated p-4 overflow-auto"
+        className={`rounded-lg border border-border-default bg-bg-elevated p-4 overflow-auto${stillKind ? ' mb-3' : ''}`}
       >
         {/* An animate result keeps the loop and the sheet in one grid cell.
             The one not shown is invisible and takes no height, so the box is
@@ -961,7 +1163,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             }}
           >
             <img
-              src={drawnImageUrl ?? generatedImageDataUrl}
+              src={shownDrawnUrl ?? generatedImageDataUrl}
               alt="Generated sprite sheet"
               className="pixel-art-render block max-w-none"
               style={{
@@ -998,6 +1200,23 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
         </div>
       </div>
 
+      {/* On a still or a text animation the Next row sits directly under
+          the picture, 12 px from it (generate-pass.md 5.2). */}
+      {stillKind && nextRowEl}
+
+      {/* "Face the other way, free" (g3-ticket.md 1.4), on stills. */}
+      {canMirror(kind) && (
+        <div className="space-y-2">
+          <Button variant="secondary" size="md" onClick={handleMirror}>
+            <FlipHorizontal2 size={14} aria-hidden="true" />
+            {mirrorWanted ? MIRROR_UNDO_LABEL : MIRROR_LABEL}
+          </Button>
+          {mirrorByDefault && mirrorWanted && (
+            <p className="text-xs font-mono text-accent-teal">{MIRRORED_LEFT_LINE}</p>
+          )}
+        </div>
+      )}
+
       {/* In Sheet view the frame strip and its edit controls keep their
           space (invisible, inert), so nothing below moves. */}
       {loopGeometry && (
@@ -1016,7 +1235,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
 
       {/* Zoom controls */}
       <div className="flex items-center gap-2" role="group" aria-label="Zoom">
-        <span className="text-[10px] font-mono text-text-muted uppercase tracking-wider">
+        <span className="text-xs font-mono text-text-muted uppercase tracking-wider">
           Zoom
         </span>
         {ZOOM_OPTIONS.map((z) => (
@@ -1025,7 +1244,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             type="button"
             onClick={() => setZoom(z)}
             aria-pressed={zoom === z}
-            className={`px-2 py-1 rounded text-[10px] font-mono cursor-pointer transition-colors
+            className={`inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 rounded text-xs font-mono cursor-pointer transition-colors
               ${zoom === z
                 ? 'bg-accent-amber text-bg-primary'
                 : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle'
@@ -1041,11 +1260,11 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Eraser size={12} className="text-text-muted" />
-            <span id={bgTitleId} className="text-[11px] font-mono text-text-primary">
+            <span id={bgTitleId} className="text-xs font-mono text-text-primary">
               Remove background
             </span>
             {bgRemovalActive && detectedBgColor && (
-              <span className="flex items-center gap-1.5 text-[9px] font-mono text-text-muted">
+              <span className="flex items-center gap-1.5 text-xs font-mono text-text-muted">
                 <span
                   className="w-3 h-3 rounded border border-border-default"
                   style={{
@@ -1081,14 +1300,14 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
           </button>
         </div>
         {sheetIsTransparent === true && (
-          <p id={bgNoteId} className="text-[9px] font-mono text-text-muted">
+          <p id={bgNoteId} className="text-xs font-mono text-text-muted">
             Background already removed.
           </p>
         )}
         {bgRemovalActive && (
           <>
             <div className="flex items-center gap-2">
-              <label className="text-[9px] font-mono text-text-muted w-16">
+              <label className="text-xs font-mono text-text-muted w-16">
                 Tolerance
               </label>
               <input
@@ -1099,16 +1318,16 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
                 onChange={(e) => setBgTolerance(Number(e.target.value))}
                 className="flex-1 accent-[var(--accent-amber)]"
               />
-              <span className="text-[10px] font-mono text-text-primary w-6 text-right">
+              <span className="text-xs font-mono text-text-primary w-6 text-right">
                 {bgTolerance}
               </span>
             </div>
-            <p className="text-[9px] font-mono text-text-muted">
+            <p className="text-xs font-mono text-text-muted">
               Samples the corners for the dominant color. Increase tolerance if
               the background isn&apos;t fully removed.
             </p>
             {bgRemovalError && (
-              <p className="text-[9px] font-mono text-red-400">{bgRemovalError}</p>
+              <p className="text-xs font-mono text-red-400">{bgRemovalError}</p>
             )}
           </>
         )}
@@ -1169,7 +1388,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       {/* GIF scale, for Download GIF */}
       {playedSheetReady && (
         <div className="flex items-center gap-2" role="group" aria-label="GIF scale">
-          <span className="text-[10px] font-mono text-text-muted uppercase tracking-wider">
+          <span className="text-xs font-mono text-text-muted uppercase tracking-wider">
             GIF scale
           </span>
           {GIF_SCALES.map((s) => (
@@ -1178,7 +1397,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
               type="button"
               onClick={() => setGifScale(s)}
               aria-pressed={gifScale === s}
-              className={`px-2 py-1 rounded text-[10px] font-mono cursor-pointer transition-colors
+              className={`inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 rounded text-xs font-mono cursor-pointer transition-colors
                 ${gifScale === s
                   ? 'bg-accent-amber text-bg-primary'
                   : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle'
@@ -1190,75 +1409,91 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
         </div>
       )}
 
-      {/* Action buttons */}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="primary" size="md" onClick={handleSendToSlicer}>
-          <Scissors size={14} />
-          Send to Slicer
-        </Button>
-        {/* aria-disabled, as on Download PNG below: focus stays while busy,
-            and the handler ignores a press. */}
-        <Button
-          variant="secondary"
-          size="md"
-          onClick={handleSendToEditor}
-          aria-disabled={openingEditor || undefined}
-          aria-busy={openingEditor || undefined}
-          className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
-        >
-          <Pencil size={14} />
-          Send to Editor
-        </Button>
-        {!originalCharacterDataUrl && (
-          <Button variant="secondary" size="md" onClick={handleSendToAnimator}>
-            <Film size={14} />
-            Send to Animator
-          </Button>
-        )}
-        {/* aria-disabled, as on the toggle above: the disabled attribute would
-            drop keyboard focus while the sheet is made. The handlers ignore a
-            press while busy. */}
-        <Button
-          variant="secondary"
-          size="md"
-          className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
-          onClick={playedSheetReady ? handleDownloadPlayed : handleDownload}
-          aria-disabled={sheetPreparing || undefined}
-          aria-busy={sheetPreparing || undefined}
-        >
-          {sheetPreparing ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <Download size={14} />}
-          {sheetPreparing ? 'Preparing...' : 'Download PNG'}
-        </Button>
-        {playedSheetReady && (
-          <Button variant="secondary" size="md" onClick={handleDownloadGif}
-            aria-disabled={gifEncoding || undefined}
-            aria-busy={gifEncoding || undefined}
-            className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
-          >
-            {gifEncoding ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <Download size={14} />}
-            Download GIF
-          </Button>
-        )}
-        <Button variant="ghost" size="md" onClick={handleGenerateAnother}>
-          <RefreshCw size={14} />
-          Generate Another
-        </Button>
-        <Link href="/gallery" className="contents">
-          <Button variant="ghost" size="md">
-            <Archive size={14} />
-            View Gallery
-          </Button>
-        </Link>
-      </div>
-      {playedSheetReady && (
+      {/* Action buttons. Today's card (F) keeps today's; every other kind
+          has its Next row above and these at its foot (g3-ticket.md 1.1). */}
+      {kind === 'F' ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="primary" size="md" onClick={handleSendToSlicer}>
+              <Scissors size={14} />
+              Send to Slicer
+            </Button>
+            {/* aria-disabled, as on Download PNG below: focus stays while busy,
+                and the handler ignores a press. */}
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={handleSendToEditor}
+              aria-disabled={openingEditor || undefined}
+              aria-busy={openingEditor || undefined}
+              className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+            >
+              <Pencil size={14} />
+              Send to Editor
+            </Button>
+            {!originalCharacterDataUrl && (
+              <Button variant="secondary" size="md" onClick={handleSendToAnimator}>
+                <Film size={14} />
+                Send to Animator
+              </Button>
+            )}
+            {/* aria-disabled, as on the toggle above: the disabled attribute would
+                drop keyboard focus while the sheet is made. The handlers ignore a
+                press while busy. */}
+            <Button
+              variant="secondary"
+              size="md"
+              className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+              onClick={playedSheetReady ? handleDownloadPlayed : handleDownload}
+              aria-disabled={sheetPreparing || undefined}
+              aria-busy={sheetPreparing || undefined}
+            >
+              {sheetPreparing ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <Download size={14} />}
+              {sheetPreparing ? 'Preparing...' : 'Download PNG'}
+            </Button>
+            {playedSheetReady && (
+              <Button variant="secondary" size="md" onClick={handleDownloadGif}
+                aria-disabled={gifEncoding || undefined}
+                aria-busy={gifEncoding || undefined}
+                className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+              >
+                {gifEncoding ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <Download size={14} />}
+                Download GIF
+              </Button>
+            )}
+            <Button variant="ghost" size="md" onClick={handleGenerateAnother}>
+              <RefreshCw size={14} />
+              Generate Another
+            </Button>
+            <Link href="/gallery" className="contents">
+              <Button variant="ghost" size="md">
+                <Archive size={14} />
+                View Gallery
+              </Button>
+            </Link>
+          </div>
+          {playedSheetReady && (
+            <div>
+              <Button variant="ghost" size="sm" onClick={handleDownloadOriginal} aria-describedby={uneditedHintId}>
+                <Download size={12} />
+                Download as delivered
+              </Button>
+              <p id={uneditedHintId} className="text-xs font-mono text-text-secondary mt-1">
+                The whole sheet as SpriteBrew delivered it, background removed, before any frame or pixel edits.
+              </p>
+            </div>
+          )}
+        </>
+      ) : (
         <div>
-          <Button variant="ghost" size="sm" onClick={handleDownloadOriginal} aria-describedby={uneditedHintId}>
-            <Download size={12} />
-            Download as delivered
-          </Button>
-          <p id={uneditedHintId} className="text-xs font-mono text-text-secondary mt-1">
-            The whole sheet as SpriteBrew delivered it, background removed, before any frame or pixel edits.
-          </p>
+          <div className="flex flex-wrap gap-2">
+            {lowerRow(kind).map((action) => actionButton(action, action === 'another' ? 'ghost' : 'secondary'))}
+          </div>
+          {kind === 'D' && (
+            <p id={uneditedHintId} className="text-xs font-mono text-text-secondary mt-1">
+              The whole sheet as SpriteBrew delivered it, background removed, before any frame or pixel edits.
+            </p>
+          )}
         </div>
       )}
       {gifError && gifError.src === generatedImageDataUrl && (
@@ -1278,7 +1513,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
           Gallery has the sheet either way, since the server writes it.
           Always rendered, so a screen reader announces the note when its
           text arrives. */}
-      <p className={historyNote ? 'text-[10px] font-mono text-text-muted' : 'sr-only'} role="status">
+      <p className={historyNote ? 'text-xs font-mono text-text-muted' : 'sr-only'} role="status">
         {historyNote ? "Couldn't add this to Recent on this browser. It's saved in your Gallery." : null}
       </p>
 
@@ -1288,13 +1523,13 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
           <div className="flex items-center justify-between mb-2">
             <Link
               href="/gallery"
-              className="text-[10px] font-mono text-text-muted hover:text-accent-amber uppercase tracking-wider cursor-pointer"
+              className="inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-mono text-text-muted hover:text-accent-amber uppercase tracking-wider cursor-pointer"
             >
               Recent &rarr;
             </Link>
             <button
               onClick={handleClearHistory}
-              className="text-[10px] font-mono text-text-muted hover:text-text-primary cursor-pointer"
+              className="inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-mono text-text-muted hover:text-text-primary cursor-pointer"
             >
               Clear
             </button>

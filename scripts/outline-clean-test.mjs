@@ -574,7 +574,9 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 outlin
     has(card, "const outlineBaseUrl = bgRemovalActive && bgRemovedDataUrl ? bgRemovedDataUrl : sheetIsTransparent === true ? generatedImageDataUrl : null;"));
   check('W2: the card\'s actions take the cleaned picture; Remove background off drops the clean',
     has(card, 'const displayImageDataUrl = outlineCleanedUrl ?? bgShownUrl;')
-    && (card.match(/const handed = displayImageDataUrl;/g) ?? []).length === 2
+    && (card.match(/const handed = actionUrl;\s*if \(!handed\) return;/g) ?? []).length === 2
+    && has(card, 'const actionUrl = mirrored ? (mirroredShown ?? null) : displayImageDataUrl;')
+    && has(card, 'const mirroredShown = useMirrored(displayImageDataUrl, mirrorWanted);')
     && has(card, 'setOutlineCleanedFor(null);\n    setOutlineShowFor(null);\n    setOutlineSaid(\'\');\n    setBgRemovalWanted((v) => !v);'));
   check('W3: the card shows its words from the module',
     has(card, '{outlineCleanedUrl ? outlineCleanedLine(outlineFound.n) : outlineFoundLine(outlineFound.n)}')

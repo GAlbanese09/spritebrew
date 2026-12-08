@@ -217,7 +217,7 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
   check('C4: the help line', MOTION_HELP === 'Say how it moves, not which way. The way it faces comes from the picture.');
   // The lines and their buttons (generate-pass.md 4.2, G4).
   const IGNORED = 'The animation keeps the way your character faces, so direction words in the motion box are ignored.';
-  check('C5: the lines\' words: the side line, the left line (no button before G3), the many-directions line (its cost follows, shown with the coin)', SIDE_LINE === `${IGNORED} To walk sideways, start from a side view.` && LEFT_LINE === `${IGNORED} Walks face the way your picture does.` && directionsLine('4-Angle Walking') === 'One animation makes one direction. For each other direction, make a picture of your character facing that way and animate it. For a new character walking 4 ways, 4-Angle Walking draws all four from a description');
+  check('C5: the lines\' words: the side line, the left line (with Make a side view from G3, g3-ticket.md 1.7), the many-directions line (its cost follows, shown with the coin)', SIDE_LINE === `${IGNORED} To walk sideways, start from a side view.` && LEFT_LINE === `${IGNORED} To walk left, make a side view, then press Face the other way on it.` && directionsLine('4-Angle Walking') === 'One animation makes one direction. For each other direction, make a picture of your character facing that way and animate it. For a new character walking 4 ways, 4-Angle Walking draws all four from a description');
   const ml = (caught, text, facing = null, four = '4-Angle Walking') => { const l = motionLine(caught, text, facing, four); return l === null ? null : `${l.kind}/${l.button}`; };
   const lineCases = [
     // [catch, text, facing, want]
@@ -225,12 +225,12 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     [null, 'heavy steps', null, null],
     ['direction', 'walks to the right', null, 'side/side-view'],
     ['direction', 'walks north', null, 'side/side-view'],
-    ['direction', 'walks left', null, 'left/null'],
-    ['direction', 'walking leftward slowly', null, 'left/null'],
-    ['direction', 'walk to the left', null, 'left/null'],
+    ['direction', 'walks left', null, 'left/side-view'],
+    ['direction', 'walking leftward slowly', null, 'left/side-view'],
+    ['direction', 'walk to the left', null, 'left/side-view'],
     ['direction', 'walks to the right', 'right', null],
     ['direction', 'walks left', 'left', null],
-    ['direction', 'walks left', 'right', 'left/null'],
+    ['direction', 'walks left', 'right', 'left/side-view'],
     ['direction', 'walks to the right', 'left', 'side/side-view'],
     ['direction', 'walks toward the camera', 'front', null],
     ['direction', 'walks toward the camera', 'right', 'side/side-view'],
@@ -239,7 +239,7 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     ['direction', 'walks left then right', 'right', 'side/side-view'],
   ];
   const lineWrong = lineCases.filter(([c, t, f, want]) => ml(c, t, f) !== want).map(([c, t, f, want]) => `${c} "${t}" ${f}: ${ml(c, t, f)}, want ${want}`);
-  check('C6: each catch gets its line and button; a handed-over facing quiets the line for that same facing; left words get the left line; a side of the body is not a facing', lineWrong.length === 0, lineWrong);
+  check('C6: each catch gets its line and button; a handed-over facing quiets the line for that same facing; left words get the left line and Make a side view; a side of the body is not a facing', lineWrong.length === 0, lineWrong);
   check('C7: with no 4-direction style there is no many-directions line; the line takes the name it is given', motionLine('directions', 'all 4 directions', null, null) === null && motionLine('directions', 'all 4 directions', null, 'Walk Sheet').text.includes('Walk Sheet draws all four'));
   const side = getStyleById(SIDE_VIEW_STYLE_ID), four = getStyleById(FOUR_ANGLE_STYLE_ID);
   check('C8: both styles are in the registry, with a name and a cost, and Create offers them', !!side && !!four && side.label === 'Platformer' && four.label === '4-Angle Walking' && side.tokenCost > 0 && four.tokenCost > 0 && OFFERED_STYLES.includes(side) && OFFERED_STYLES.includes(four), [side?.label, four?.label]);

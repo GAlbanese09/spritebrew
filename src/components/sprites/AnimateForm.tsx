@@ -76,6 +76,7 @@ import {
   snapSkips,
   suggestedSizePct,
   paddingFromSize,
+  DEFAULT_ANCHOR,
   nextMotionText,
   startWordsFor,
   type AnimateTemplate,
@@ -308,8 +309,9 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
   // to 100, where 100 fills the frame; the saved padding field follows it.
   const [characterSizePct, setCharacterSizePct] = useState(() => suggestedSizePct(DEFAULT_ACTION));
   const paddingEnabled = paddingFromSize(characterSizePct);
+  const [characterAnchor, setCharacterAnchor] = useState(DEFAULT_ANCHOR);
   // Room to move re-fits the accepted character when its size changes.
-  useCharacterRefit(character, characterSizePct, setCharState);
+  useCharacterRefit(character, characterSizePct, characterAnchor, setCharState);
   const [selectedAction, setSelectedAction] = useState(DEFAULT_ACTION);
   const [frameCount, setFrameCount] = useState<number>(4);
   const [motionPrompt, setMotionPrompt] = useState('');
@@ -392,6 +394,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
     // July 15 (fill is now DEFAULT_BG_COLOR). Field still lives on
     // SavedAnimateConfig for schema stability with older writes.
     setCharacterSizePct(saved.characterSizePct);
+    setCharacterAnchor(saved.anchor);
     // Tell the snap effects that will fire to skip their next run (the
     // post-restore commit). Set AFTER the setters so the refs aren't
     // consumed by commit-1's no-op default snaps.
@@ -430,6 +433,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
         bgColor: DEFAULT_BG_COLOR,
         paddingEnabled,
         characterSizePct,
+        anchor: characterAnchor,
       });
     }, 200);
     return () => clearTimeout(t);
@@ -440,6 +444,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
     selectedResolution,
     paddingEnabled,
     characterSizePct,
+    characterAnchor,
   ]);
 
   // Consume the Send-to-Animator handoff. When the flag is set AND a
@@ -742,6 +747,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
     // c.bgColor intentionally ignored — bgColor state was removed
     // July 15. Field is still on AnimateTemplate for schema stability.
     setCharacterSizePct(c.characterSizePct);
+    setCharacterAnchor(c.anchor);
     const skips = snapSkips(c.selectedAction, selectedAction);
     restoringPaddingRef.current = skips.padding;
     restoringResolutionRef.current = skips.resolution;
@@ -771,6 +777,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
       bgColor: DEFAULT_BG_COLOR,
       paddingEnabled,
       characterSizePct,
+      anchor: characterAnchor,
     });
     if (!updated) {
       setTemplateError("Couldn't save template. Storage may be full.");
@@ -789,6 +796,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
     selectedResolution,
     paddingEnabled,
     characterSizePct,
+    characterAnchor,
   ]);
 
   const handleDeleteTemplate = useCallback((id: string) => {
@@ -1322,7 +1330,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
   const roomReprep = sizePlan(character, characterSizePct) === 'reprep';
   // Generate is off while Auto-Prep is open, as the bar's hint says: the
   // card's character is not the one being checked (AUDIT g4-animate-r1 L1).
-  const canGenerate = !GENERATION_PAUSED && gate.canGenerate && !pendingPrep && !refitPending(character, characterSizePct);
+  const canGenerate = !GENERATION_PAUSED && gate.canGenerate && !pendingPrep && !refitPending(character, characterSizePct, characterAnchor);
 
   // The steps and the bar (generate-pass.md section 1, Animate rows), with
   // G1's rules (badgeStates): step 1 is done once a character is accepted
@@ -1512,6 +1520,7 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
             onAccept={handleAutoPrepAccept}
             onCancel={handleAutoPrepCancel}
             characterSizePct={characterSizePct}
+            anchor={characterAnchor}
             initialSkipBgRemoval={pendingPrep.skipBgRemoval}
             initialTolerance={pendingPrep.tolerance}
             replacing={character ? { width: charWidth, height: charHeight, edited: character.edited } : null}
@@ -1566,6 +1575,8 @@ export default function AnimateForm({ onGenerated, guideShowing = false }: Anima
         <RoomToMove
           characterSizePct={characterSizePct}
           onCharacterSizePctChange={setCharacterSizePct}
+          anchor={characterAnchor}
+          onAnchorChange={setCharacterAnchor}
           suggestion={{ action: ACTIONS.find((a) => a.id === selectedAction)?.name ?? selectedAction, pct: suggestedSizePct(selectedAction) }}
           previewDataUrl={characterDataUrl}
           frameSize={selectedResolution}

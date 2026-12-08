@@ -12,6 +12,19 @@ import { ADVANCED_ANIM_RESOLUTION_PRESETS } from './styleRegistry';
 /** The frames the person can pick (Resolution, under More settings). */
 const FRAMES: readonly number[] = ADVANCED_ANIM_RESOLUTION_PRESETS;
 
+/** Where the figure stands in its frame ("Where it stands", headroom Part 2;
+ *  build/headroom-part2-spec.md, HQ 2026-12-08-017): Centered, today's
+ *  placement and the default, or On the ground. Either way the figure is
+ *  only moved, by whole pixels: its size never depends on it. */
+export type Anchor = 'center' | 'ground';
+
+/** On the ground, the figure's lowest opaque row sits this many pixels above
+ *  the frame's bottom edge: 4% of the frame, at least 2 (2, 3, 5 and 10 at
+ *  32, 64, 128 and 256). */
+export function groundGap(frame: number): number {
+  return Math.max(2, Math.round(frame * 0.04));
+}
+
 /** How one figure was drawn into its frame. */
 export interface PixelFit {
   /** Each of the figure's own pixels was native by native in the upload. */
@@ -38,6 +51,16 @@ export interface PixelFit {
    *  and keepFrame is the smallest frame that holds the upload (null when
    *  none does). Every later fit of the copy carries it. */
   copy?: { k: number; keepFrame: number | null };
+  /** Where it was asked to stand. */
+  anchor?: Anchor;
+  /** It stands on the ground: asked to, with something to draw. Its feet
+   *  then end within the ground gap of the bottom edge. */
+  grounded?: boolean;
+  /** Set on an accepted character's fit when a move to this placement could
+   *  not be made (its picture could not be decoded): the picture stands where
+   *  it stood, and Room to move says so (DESIGN 2026-12-08-030 2). The next
+   *  move made, or re-fit, clears it. */
+  unmoved?: Anchor;
 }
 
 export interface Pixels {
@@ -127,16 +150,20 @@ export function pixelFitPlan(w: number, h: number, frame: number, pct: number, n
   return { native, mode: s.mode, k: s.k, frame, pct, width: s.width, height: s.height, usedPct, betterFrame };
 }
 
-/** Draws src into a clear frame by the whole-pixel plan: trimmed to the
- *  figure, reduced to its own pixel size, scaled by k or shrunk to 1/k,
- *  and centred as before. */
-export function fitPixels(src: Pixels, frame: number, pct: number): { data: Uint8ClampedArray<ArrayBuffer>; fit: PixelFit } {
-  const out = new Uint8ClampedArray(frame * frame * 4);
-  // The figure's box: every pixel that is not clear.
-  let x0 = src.width, y0 = src.height, x1 = -1, y1 = -1;
-  for (let y = 0; y < src.height; y++) {
-    for (let x = 0; x < src.width; x++) {
-      if (src.data[(y * src.width + x) * 4 + 3] !== 0) {
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** The box round every pixel that is not clear, or null for a clear
+ *  picture. */
+function opaqueBox(data: ArrayLike<number>, width: number, height: number): Box | null {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] !== 0) {
         if (x < x0) x0 = x;
         if (x > x1) x1 = x;
         if (y < y0) y0 = y;
@@ -144,10 +171,53 @@ export function fitPixels(src: Pixels, frame: number, pct: number): { data: Uint
       }
     }
   }
-  if (x1 < 0) {
-    // Nothing to draw: a clear frame, at 1x.
-    return { data: out, fit: { native: 1, mode: 'up', k: 1, frame, pct, width: 0, height: 0, usedPct: 0, betterFrame: null } };
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+/** Where the top-left of a figure w by h goes in the frame. Centered: with
+ *  Math.round both ways, as before. On the ground: centred across with
+ *  floor, so an odd pixel always goes on the right, and down until its
+ *  lowest row is at frame - 1 - gap, but never higher than `lowest`, the
+ *  row it stands on centred (DESIGN 2026-12-08-030 1): the bottom gap is
+ *  the smaller of the two, so a tall figure keeps Centered's row. Its feet
+ *  then always end within the gap. */
+function standAt(w: number, h: number, frame: number, anchor: Anchor, lowest: number): { x: number; y: number; grounded: boolean } {
+  if (anchor === 'ground') {
+    const feet = Math.max(lowest, frame - 1 - groundGap(frame));
+    return { x: Math.floor((frame - w) / 2), y: feet - h + 1, grounded: true };
   }
+  return { x: Math.round((frame - w) / 2), y: Math.round((frame - h) / 2), grounded: false };
+}
+
+/** Copies the part of a picture `width` wide into a clear frame with the
+ *  part's top-left at (x, y). Anything that would fall outside the frame is
+ *  left out. */
+function paste(src: Uint8ClampedArray, width: number, part: Box, out: Uint8ClampedArray, frame: number, x: number, y: number): void {
+  for (let row = part.y0; row <= part.y1; row++) {
+    const ty = y + row - part.y0;
+    if (ty < 0 || ty >= frame) continue;
+    const a = Math.max(part.x0, part.x0 - x);
+    const b = Math.min(part.x1, part.x0 - x + frame - 1);
+    if (a > b) continue;
+    out.set(src.subarray((row * width + a) * 4, (row * width + b + 1) * 4), (ty * frame + x + a - part.x0) * 4);
+  }
+}
+
+/** Draws src into a clear frame by the whole-pixel plan: trimmed to the
+ *  figure, reduced to its own pixel size, scaled by k or shrunk to 1/k,
+ *  then placed. Centered (the default) is today's placement, byte for byte:
+ *  the drawn box centred. On the ground places the figure's opaque pixels as
+ *  drawn (a shrink can drop a row or column on any side), never higher than
+ *  Centered puts them. */
+export function fitPixels(src: Pixels, frame: number, pct: number, anchor: Anchor = 'center'): { data: Uint8ClampedArray<ArrayBuffer>; fit: PixelFit } {
+  const out = new Uint8ClampedArray(frame * frame * 4);
+  // The figure's box: every pixel that is not clear.
+  const found = opaqueBox(src.data, src.width, src.height);
+  if (!found) {
+    // Nothing to draw: a clear frame, at 1x.
+    return { data: out, fit: { native: 1, mode: 'up', k: 1, frame, pct, width: 0, height: 0, usedPct: 0, betterFrame: null, anchor, grounded: false } };
+  }
+  const { x0, y0, x1, y1 } = found;
   const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
   const box = new Uint8ClampedArray(bw * bh * 4);
   for (let y = 0; y < bh; y++) {
@@ -157,23 +227,50 @@ export function fitPixels(src: Pixels, frame: number, pct: number): { data: Uint
   const n = nativeScale(box, bw, bh);
   const w = bw / n, h = bh / n;
   const fit = pixelFitPlan(w, h, frame, pct, n);
-  const ox = Math.round((frame - fit.width) / 2);
-  const oy = Math.round((frame - fit.height) / 2);
+  // The figure as drawn, before it is placed.
+  const fig = new Uint8ClampedArray(fit.width * fit.height * 4);
   for (let y = 0; y < fit.height; y++) {
     for (let x = 0; x < fit.width; x++) {
-      // The figure's own pixel this frame pixel shows, then its top-left
-      // pixel in the box.
+      // The figure's own pixel this pixel shows, then its top-left pixel in
+      // the box.
       const ax = fit.mode === 'up' ? Math.floor(x / fit.k) : x * fit.k;
       const ay = fit.mode === 'up' ? Math.floor(y / fit.k) : y * fit.k;
       const from = ((ay * n) * bw + ax * n) * 4;
-      const to = ((oy + y) * frame + ox + x) * 4;
-      out[to] = box[from];
-      out[to + 1] = box[from + 1];
-      out[to + 2] = box[from + 2];
-      out[to + 3] = box[from + 3];
+      const to = (y * fit.width + x) * 4;
+      fig[to] = box[from];
+      fig[to + 1] = box[from + 1];
+      fig[to + 2] = box[from + 2];
+      fig[to + 3] = box[from + 3];
     }
   }
-  return { data: out, fit };
+  let part: Box = { x0: 0, y0: 0, x1: fit.width - 1, y1: fit.height - 1 };
+  const centred = standAt(fit.width, fit.height, frame, 'center', 0);
+  let at = centred;
+  if (anchor === 'ground') {
+    const drawn = opaqueBox(fig, fit.width, fit.height);
+    if (drawn) {
+      part = drawn;
+      at = standAt(drawn.x1 - drawn.x0 + 1, drawn.y1 - drawn.y0 + 1, frame, 'ground', centred.y + drawn.y1);
+    }
+  }
+  paste(fig, fit.width, part, out, frame, at.x, at.y);
+  return { data: out, fit: { ...fit, anchor, grounded: at.grounded } };
+}
+
+/** Moves a drawn figure to where it stands, for a character with pixel
+ *  edits, which has no base to fit again: every pixel keeps its colour and
+ *  they all move together by whole pixels, so the edits move with the
+ *  figure. Its opaque pixels count, as drawn. Centred with Math.round, as a
+ *  fit centres a figure it scales; on the ground as fitPixels stands one,
+ *  never higher than the picture's own lowest row (the move to the ground
+ *  starts from the picture as it stood centred). */
+export function placeFigure(px: Pixels, frame: number, anchor: Anchor): { data: Uint8ClampedArray<ArrayBuffer>; grounded: boolean } {
+  const out = new Uint8ClampedArray(frame * frame * 4);
+  const b = opaqueBox(px.data, px.width, px.height);
+  if (!b) return { data: out, grounded: false };
+  const at = standAt(b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, frame, anchor, b.y1);
+  paste(px.data, px.width, b, out, frame, at.x, at.y);
+  return { data: out, grounded: at.grounded };
 }
 
 /** The mark an edit made on this fit carries: the fit's own shrink, or the

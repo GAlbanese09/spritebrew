@@ -3,7 +3,7 @@ import { countGridCuts, detectCleanGrid, findCleanGrid } from '@/lib/gridDetect'
 import { MAGENTA_FILL, characterColours, cornersOpaque, despillRim } from '@/lib/fillCleanup';
 import { cleanAnimationSheet, cleanupChanged } from '@/lib/animationCleanup';
 import type { JobGuards } from '@/lib/jobGuards';
-import { fitPixels, type PixelFit } from '@/lib/pixelFit';
+import { fitPixels, placeFigure, type Anchor, type PixelFit } from '@/lib/pixelFit';
 
 // Square-only canonical sizes derived from the single-source-of-truth presets.
 // Used by detectFrameGrid's findBestStandardSize fallback.
@@ -481,13 +481,15 @@ export function resizePixelArt(
  * HQ 2026-12-03-107, -111): the figure at its own pixel size, drawn at the
  * largest whole scale that fits Room to move's size plus one step, never
  * below 1x when it fits the frame, or shrunk by whole steps when it is bigger
- * than the frame. Centred on a clear square canvas. Returns the PNG and the
- * plan, which Auto-Prep and Room to move put into words.
+ * than the frame. Centred on a clear square canvas, or on the ground when
+ * asked ("Where it stands", headroom Part 2). Returns the PNG and the plan,
+ * which Auto-Prep and Room to move put into words.
  */
 export function fitToTransparentSquareWhole(
   image: HTMLCanvasElement | HTMLImageElement,
   targetSize: number,
-  characterSizePct: number
+  characterSizePct: number,
+  anchor: Anchor = 'center'
 ): { dataUrl: string; fit: PixelFit } {
   const srcW = 'naturalWidth' in image ? image.naturalWidth : image.width;
   const srcH = 'naturalHeight' in image ? image.naturalHeight : image.height;
@@ -497,13 +499,41 @@ export function fitToTransparentSquareWhole(
   const sctx = source.getContext('2d')!;
   sctx.drawImage(image, 0, 0);
   const pixels = sctx.getImageData(0, 0, source.width, source.height);
-  const { data, fit } = fitPixels({ width: source.width, height: source.height, data: pixels.data }, targetSize, characterSizePct);
+  const { data, fit } = fitPixels({ width: source.width, height: source.height, data: pixels.data }, targetSize, characterSizePct, anchor);
 
   const canvas = document.createElement('canvas');
   canvas.width = targetSize;
   canvas.height = targetSize;
   canvas.getContext('2d')!.putImageData(new ImageData(data, targetSize, targetSize), 0, 0);
   return { dataUrl: canvas.toDataURL('image/png'), fit };
+}
+
+/**
+ * Moves an accepted character with no base (pixel edits, or kept from
+ * before) to where it stands ("Where it stands", headroom Part 2): the same
+ * pixels shifted by whole pixels (placeFigure) into a clear frame of `frame`
+ * by `frame`. Returns the PNG and whether it stands on the ground.
+ */
+export function placeWhole(
+  image: HTMLCanvasElement | HTMLImageElement,
+  frame: number,
+  anchor: Anchor
+): { dataUrl: string; grounded: boolean } {
+  const srcW = 'naturalWidth' in image ? image.naturalWidth : image.width;
+  const srcH = 'naturalHeight' in image ? image.naturalHeight : image.height;
+  const source = document.createElement('canvas');
+  source.width = Math.max(1, srcW);
+  source.height = Math.max(1, srcH);
+  const sctx = source.getContext('2d')!;
+  sctx.drawImage(image, 0, 0);
+  const pixels = sctx.getImageData(0, 0, source.width, source.height);
+  const { data, grounded } = placeFigure({ width: source.width, height: source.height, data: pixels.data }, frame, anchor);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = frame;
+  canvas.height = frame;
+  canvas.getContext('2d')!.putImageData(new ImageData(data, frame, frame), 0, 0);
+  return { dataUrl: canvas.toDataURL('image/png'), grounded };
 }
 
 /**

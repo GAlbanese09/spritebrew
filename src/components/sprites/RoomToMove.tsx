@@ -6,12 +6,24 @@
 // will be sent, the character size slider (50 to 100 in steps of 5, 100
 // fills the frame) and the action's suggestion with Use. Before a character
 // is ready, the preview marks the size as a dashed box, so it can be chosen
-// first.
+// first. Under it, "Where it stands" (headroom Part 2; DESIGN 2026-12-08-012):
+// Centered, the default, or On the ground, in the Version switch's style;
+// the preview, and the dashed box before a character, follow it.
 
 import { useId, useRef } from 'react';
 import { MAX_CHARACTER_SIZE_PCT, MIN_CHARACTER_SIZE_PCT } from '@/lib/animateConfig';
-import { ROOM_TO_MOVE_HELP, ROOM_TO_MOVE_LABEL, sizeValueText, suggestedLine, suggestionButtonLabel, usedLine } from '@/lib/roomToMove';
-import type { PixelFit } from '@/lib/pixelFit';
+import {
+  ROOM_TO_MOVE_HELP,
+  ROOM_TO_MOVE_LABEL,
+  WHERE_IT_STANDS_LABEL,
+  WHERE_IT_STANDS_OPTIONS,
+  sizeValueText,
+  suggestedLine,
+  suggestionButtonLabel,
+  unmovedLine,
+  usedLine,
+} from '@/lib/roomToMove';
+import { groundGap, type Anchor, type PixelFit } from '@/lib/pixelFit';
 
 /** The preview's box, in CSS pixels: a whole-number zoom of a 32, 64 or 128
  *  frame, and a half of a 256 one. */
@@ -29,6 +41,9 @@ interface RoomToMoveProps {
   /** How the accepted character was fitted (whole pixels), or null: the
    *  Used line says any size other than the setting, and a shrink. */
   fit: PixelFit | null;
+  /** Where it stands: Centered or On the ground. */
+  anchor: Anchor;
+  onAnchorChange: (anchor: Anchor) => void;
 }
 
 export default function RoomToMove({
@@ -38,15 +53,25 @@ export default function RoomToMove({
   previewDataUrl,
   frameSize,
   fit,
+  anchor,
+  onAnchorChange,
 }: RoomToMoveProps) {
   const id = useId();
   const sliderId = `${id}-size`;
   const helpId = `${id}-help`;
   const suggestedId = `${id}-suggested`;
+  const standsId = `${id}-stands`;
   const sliderRef = useRef<HTMLInputElement>(null);
   const atSuggestion = characterSizePct === suggestion.pct;
   const used = usedLine(fit, characterSizePct, frameSize);
   const inner = Math.max(1, Math.round(ROOM_PREVIEW_BOX * (characterSizePct / 100)));
+  // The dashed box stands as the figure will: on the ground, the frame's gap
+  // scaled to the preview, but never higher than centred (DESIGN -030 1).
+  const markGap = Math.round((ROOM_PREVIEW_BOX * groundGap(frameSize)) / frameSize);
+  const markCentre = Math.round((ROOM_PREVIEW_BOX - inner) / 2);
+  const markOnGround = anchor === 'ground';
+  // A move of the character that could not be made (DESIGN -030 2).
+  const unmoved = fit && fit.frame === frameSize && fit.unmoved === anchor ? unmovedLine(anchor) : null;
 
   return (
     <div data-room-to-move className="mt-4 space-y-2">
@@ -85,8 +110,8 @@ export default function RoomToMove({
               style={{
                 width: inner,
                 height: inner,
-                left: Math.round((ROOM_PREVIEW_BOX - inner) / 2),
-                top: Math.round((ROOM_PREVIEW_BOX - inner) / 2),
+                left: markOnGround ? Math.floor((ROOM_PREVIEW_BOX - inner) / 2) : markCentre,
+                top: markOnGround ? Math.max(markCentre, ROOM_PREVIEW_BOX - markGap - inner) : markCentre,
               }}
             />
           )}
@@ -134,6 +159,34 @@ export default function RoomToMove({
             </p>
           )}
         </div>
+      </div>
+      <div data-room-stands className="space-y-1">
+        <span id={standsId} className="block text-xs font-mono text-text-secondary">
+          {WHERE_IT_STANDS_LABEL}
+        </span>
+        <div
+          role="group"
+          aria-labelledby={standsId}
+          className="flex gap-1 rounded-lg bg-bg-secondary p-1 w-fit max-[480px]:w-full"
+        >
+          {WHERE_IT_STANDS_OPTIONS.map(([value, label]) => {
+            const selected = anchor === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                onClick={() => onAnchorChange(value)}
+                aria-pressed={selected}
+                className={`px-3 min-h-8 pointer-coarse:min-h-11 max-[480px]:flex-1 rounded-md text-xs font-mono whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber ${selected ? 'bg-accent-amber text-bg-primary' : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        <p data-room-unmoved aria-live="polite" className="text-xs font-mono text-accent-amber">
+          {unmoved}
+        </p>
       </div>
     </div>
   );

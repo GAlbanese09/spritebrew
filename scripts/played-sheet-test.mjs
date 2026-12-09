@@ -209,7 +209,9 @@ check('0 columns stack the frames', same(framePosition(2, 0, 32, 32), { x: 0, y:
   check('Sheet ready follows the hand-off to the browser, on both paths', /saveDataUrl\(src, [^\n]*\n\s*setSheetReady\(\(prev\) => nextPress\(prev, generatedImageDataUrl\)\);/.test(played) && /downloadFile\([^\n]*\n\s*setSheetReady\(\(prev\) => nextPress\(prev, generatedImageDataUrl\)\);/.test(played) && played.match(/setSheetReady\(\(prev\) => nextPress\(/g)?.length === 2 && card.match(/setSheetReady\(\(prev\) => nextPress\(/g)?.length === 2);
   check('an unedited loop saves the displayed image with no canvas', /if \(playedIsIdentity\(loopPlayback, loopFrames\)\) \{\s*saveDataUrl\(src, `spritebrew_animation_\$\{Date\.now\(\)\}\.png`\);/.test(played) && played.indexOf('playedIsIdentity(') < played.indexOf('setSheetPreparing(true)'));
   check('the toggle is named by its title and its state', /<span id=\{bgTitleId\}[^>]*>\s*Remove background/.test(card) && /aria-labelledby=\{`\$\{bgTitleId\} \$\{bgToggleId\}`\}/.test(toggle));
-  check('the cut loads only from the displayed image', /const src = displayImageDataUrl;/.test(played) && same(played.match(/loadImage\([^)]*\)/g), ['loadImage(src)']));
+  // The picture shown: the displayed image, or its frames turned while
+  // "Face the other way, free" is on (g3-strip-mirror.md 3).
+  check('the cut loads only from the picture shown', /const src = actionUrl;/.test(played) && same(played.match(/loadImage\([^)]*\)/g), ['loadImage(src)']));
   check('framesFromSheet is given the played order', /framesFromSheet\(img, loopGeometry, loopPlayback\)/.test(played));
   check('assemblePlayedSheet is given the source columns', /assemblePlayedSheet\(frames, loopGeometry\.frameW, loopGeometry\.frameH, loopGeometry\.cols,/.test(played));
   check('the failure note is keyed to the generated image', /catch \{\s*setSheetFailedSrc\(generatedImageDataUrl\);/.test(played) && /sheetFailedSrc !== null && sheetFailedSrc === generatedImageDataUrl/.test(card));

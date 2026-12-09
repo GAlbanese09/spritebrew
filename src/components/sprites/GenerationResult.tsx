@@ -24,6 +24,14 @@ import { deliveredOf, resultKeyOf, shownOf, type CardImage, type CardVersion } f
 import { tipsFor, type GenerateTab } from '@/lib/generateTabs';
 import { mirrorX } from '@/lib/mirrorImage';
 import {
+  animateSheetBoxes,
+  boxesOfGeometry,
+  framesMirrorOffered,
+  lockedFrameBoxes,
+  mirrorFramesX,
+  type FrameBox,
+} from '@/lib/mirrorFrames';
+import {
   ACTION_LABELS,
   canMirror,
   lowerRow,
@@ -99,23 +107,26 @@ function saveDataUrl(url: string, filename: string) {
 }
 
 /** The picture turned to face the other way (G3's "Face the other way,
- *  free"), made on this device by mirrorX: no tokens, no network call, no
- *  Gallery write. Held with the picture it was made from, so another picture
- *  never shows the last one's mirror. While on: undefined until it is made,
- *  then the mirrored picture, or null if the picture could not be read. */
-function useMirrored(src: string | null, on: boolean): string | null | undefined {
-  const [made, setMade] = useState<{ src: string; url: string | null } | null>(null);
+ *  free"), made on this device: no tokens, no network call, no Gallery
+ *  write. A still turns whole (mirrorX); an animation sheet turns frame by
+ *  frame inside the given boxes (mirrorFramesX, g3-strip-mirror.md), so its
+ *  frame order and layout stay. Held with the picture and the boxes it was
+ *  made from, so another picture never shows the last one's mirror. While
+ *  on: undefined until it is made, then the mirrored picture, or null if the
+ *  picture could not be read. */
+function useMirrored(src: string | null, on: boolean, boxes: readonly FrameBox[] | null = null): string | null | undefined {
+  const [made, setMade] = useState<{ src: string; boxes: readonly FrameBox[] | null; url: string | null } | null>(null);
   useEffect(() => {
     if (!on || !src) return;
     let cancelled = false;
-    mirrorX(src).then(
-      (url) => { if (!cancelled) setMade({ src, url }); },
-      () => { if (!cancelled) setMade({ src, url: null }); }
+    (boxes ? mirrorFramesX(src, () => boxes) : mirrorX(src)).then(
+      (url) => { if (!cancelled) setMade({ src, boxes, url }); },
+      () => { if (!cancelled) setMade({ src, boxes, url: null }); }
     );
     return () => { cancelled = true; };
-  }, [src, on]);
+  }, [src, on, boxes]);
   if (!on || !src) return null;
-  return made !== null && made.src === src ? made.url : undefined;
+  return made !== null && made.src === src && made.boxes === boxes ? made.url : undefined;
 }
 
 interface GenerationResultProps {
@@ -173,11 +184,12 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const setPendingAnimatorSkipBgRemoval = useSpriteStore((s) => s.setPendingAnimatorSkipBgRemoval);
   // G3: the result's style and mode, kept beside the card when its job
   // finished (null on a card no job made), and what Create Sprite asked for
-  // at its last Generate, for "Animate this" and the mirror.
+  // when this result arrived (the store keeps them with the result: REV-L1
+  // of #123), for "Animate this" and the mirror.
   const resultStyle = useSpriteStore((s) => s.resultStyle);
   const resultMode = useSpriteStore((s) => s.resultMode);
-  const lastCreateFacing = useSpriteStore((s) => s.lastCreateFacing);
-  const lastCreateSubject = useSpriteStore((s) => s.lastCreateSubject);
+  const resultFacing = useSpriteStore((s) => s.resultFacing);
+  const resultSubject = useSpriteStore((s) => s.resultSubject);
   const setHandoff = useSpriteStore((s) => s.setHandoff);
 
   const [zoom, setZoom] = useState(4);
@@ -518,20 +530,37 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // Next row offers and what sits under it. F is today's card.
   const kind = resultKind(resultStyle, resultMode, playedSheetReady);
 
-  // "Face the other way, free" (g3-ticket.md 1.4; builder-create.md 7), on
-  // stills only. The person's pick is held with the picture shown, so an
-  // editor save, a version switch or a handoff (each a new picture, the
-  // mirror already in it where it was on) starts as made. A sprite asked to
-  // face left opens mirrored, while the card still shows it as delivered.
-  // The mirror is drawn last, over background removal and the outline
-  // clean, and every button acts on the picture shown.
+  // "Face the other way, free" (g3-ticket.md 1.4; builder-create.md 7): a
+  // still turns whole; a text animation or an Animate result turns frame by
+  // frame (g3-strip-mirror.md), except where its rows are directions. The
+  // frames are the boxes the card and the slicer already use: the frame
+  // walk's geometry; an Animate sheet without a loop by the slicer's rule;
+  // a text animation by the frame size its style locks. The
+  // person's pick is held with the picture shown, so an editor save, a
+  // version switch or a handoff (each a new picture, the mirror already in
+  // it where it was on) starts as made. A sprite asked to face left opens
+  // mirrored, while the card still shows it as delivered. The mirror is
+  // drawn last, over background removal and the outline clean, and every
+  // button acts on the picture shown.
+  const framesMirror = framesMirrorOffered(kind, resultStyle);
+  const frameBoxes = useMemo<readonly FrameBox[] | null>(() => {
+    if (!framesMirror) return null;
+    if (kind === 'C') return lockedFrameBoxes(resultStyle, naturalDims.w, naturalDims.h);
+    if (loopGeometry) return boxesOfGeometry(loopGeometry);
+    return animateSheetBoxes(naturalDims.w, naturalDims.h, currentSheetMetadata);
+  }, [framesMirror, kind, resultStyle, loopGeometry, naturalDims.w, naturalDims.h, currentSheetMetadata]);
+  const canTurn = canMirror(kind) || (frameBoxes !== null && frameBoxes.length > 0);
+  const mirrorBoxes = framesMirror ? frameBoxes : null;
   const [mirrorPick, setMirrorPick] = useState<{ src: string; on: boolean } | null>(null);
-  const mirrorByDefault = cardVersion === null && originalGeneratedImageDataUrl === null && opensMirrored(kind, lastCreateFacing);
+  const mirrorByDefault = cardVersion === null && originalGeneratedImageDataUrl === null && opensMirrored(kind, resultFacing);
   const mirrorWanted =
-    canMirror(kind) && !!generatedImageDataUrl
+    canTurn && !!generatedImageDataUrl
     && (mirrorPick !== null && mirrorPick.src === generatedImageDataUrl ? mirrorPick.on : mirrorByDefault);
-  const mirroredShown = useMirrored(displayImageDataUrl, mirrorWanted);
-  const mirroredDrawn = useMirrored(drawnImageUrl !== displayImageDataUrl ? drawnImageUrl : null, mirrorWanted);
+  const mirroredShown = useMirrored(displayImageDataUrl, mirrorWanted, mirrorBoxes);
+  const mirroredDrawn = useMirrored(drawnImageUrl !== displayImageDataUrl ? drawnImageUrl : null, mirrorWanted, mirrorBoxes);
+  // The Original and Animated pair turns with the sheet, so the input and
+  // the result agree.
+  const mirroredOriginal = useMirrored(originalCharacterDataUrl, framesMirror && mirrorWanted);
   const mirrored = mirrorWanted && mirroredShown !== null;
   /** The picture every button uses: the mirrored one while the mirror is on
    *  (null for the moment it is being made, so no button acts on the
@@ -555,7 +584,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // expanded) from the displayed image, so background removal applies, in the
   // source sheet's columns. Reads the card and changes none of it.
   const handleDownloadPlayed = useCallback(async () => {
-    const src = displayImageDataUrl;
+    const src = actionUrl;
     if (!src || !generatedImageDataUrl || !loopGeometry || sheetPreparing) return;
     setSheetFailedSrc(null);
     // An unedited loop is the displayed image, so it saves with no canvas.
@@ -584,7 +613,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     } finally {
       setSheetPreparing(false);
     }
-  }, [displayImageDataUrl, generatedImageDataUrl, loopGeometry, loopFrames, loopPlayback, sheetPreparing]);
+  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopFrames, loopPlayback, sheetPreparing]);
 
   // The sheet as delivered, with no canvas in the way, so this one always
   // works. After an editor save the card's image is the edit or the sheet
@@ -598,7 +627,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // Encodes the loop as it plays (A1's order, ping-pong and speed) from the
   // displayed image, so background removal applies. Errors show inline.
   const handleDownloadGif = useCallback(async () => {
-    const src = displayImageDataUrl;
+    const src = actionUrl;
     if (!src || !generatedImageDataUrl || !loopGeometry || gifEncoding) return;
     setGifEncoding(true);
     setGifError(null);
@@ -616,7 +645,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     } finally {
       setGifEncoding(false);
     }
-  }, [displayImageDataUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, gifScale, gifEncoding]);
+  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, gifScale, gifEncoding]);
 
   const handleSendToSlicer = useCallback(() => {
     // The version shown, or its transparent variant when background removal
@@ -737,9 +766,9 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // written is always the facing of the picture handed (L1).
   const handleAnimateThis = useCallback(() => {
     if (!actionUrl) return;
-    setHandoff(facingAsShown(lastCreateFacing, mirrored), lastCreateSubject);
+    setHandoff(facingAsShown(resultFacing, mirrored), resultSubject);
     handleSendToAnimator();
-  }, [actionUrl, setHandoff, lastCreateFacing, mirrored, lastCreateSubject, handleSendToAnimator]);
+  }, [actionUrl, setHandoff, resultFacing, resultSubject, mirrored, handleSendToAnimator]);
 
   const handleToggleBgRemoval = useCallback(() => {
     if (sheetIsTransparent === true) return;
@@ -998,6 +1027,19 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     </section>
   ) : null;
   const animateKind = kind === 'D' || kind === 'E';
+  // "Face the other way, free" (g3-ticket.md 1.4, g3-strip-mirror.md 2):
+  // first after the Next row on every kind that can turn.
+  const mirrorEl = canTurn ? (
+    <div className="space-y-2">
+      <Button variant="secondary" size="md" onClick={handleMirror}>
+        <FlipHorizontal2 size={14} aria-hidden="true" />
+        {mirrorWanted ? MIRROR_UNDO_LABEL : MIRROR_LABEL}
+      </Button>
+      {mirrorByDefault && mirrorWanted && (
+        <p className="text-xs font-mono text-accent-teal">{MIRRORED_LEFT_LINE}</p>
+      )}
+    </div>
+  ) : null;
   const stillKind = kind === 'A' || kind === 'B' || kind === 'C';
 
   return (
@@ -1017,7 +1059,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
               }}
             >
               <img
-                src={originalCharacterDataUrl}
+                src={(framesMirror && mirrorWanted ? mirroredOriginal : null) ?? originalCharacterDataUrl}
                 alt="Original character"
                 className="block w-16 h-16 object-contain pixel-art-render"
                 style={{ imageRendering: 'pixelated' }}
@@ -1034,6 +1076,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       {/* On an Animate My Character result the Next row sits under the
           Original and Animated pair (generate-pass.md 5.2). */}
       {animateKind && nextRowEl}
+      {animateKind && mirrorEl}
 
       {/* Rescue notice — surfaces the consumer's fallback delivery so
           users know their requested-size animation timed out and we
@@ -1134,7 +1177,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
               }}
             >
               <SheetLoop
-                src={drawnImageUrl ?? generatedImageDataUrl}
+                src={shownDrawnUrl ?? generatedImageDataUrl}
                 geometry={loopGeometry}
                 sequence={loopPlayback}
                 fps={loopSeq.fps}
@@ -1204,25 +1247,14 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
           the picture, 12 px from it (generate-pass.md 5.2). */}
       {stillKind && nextRowEl}
 
-      {/* "Face the other way, free" (g3-ticket.md 1.4), on stills. */}
-      {canMirror(kind) && (
-        <div className="space-y-2">
-          <Button variant="secondary" size="md" onClick={handleMirror}>
-            <FlipHorizontal2 size={14} aria-hidden="true" />
-            {mirrorWanted ? MIRROR_UNDO_LABEL : MIRROR_LABEL}
-          </Button>
-          {mirrorByDefault && mirrorWanted && (
-            <p className="text-xs font-mono text-accent-teal">{MIRRORED_LEFT_LINE}</p>
-          )}
-        </div>
-      )}
+      {stillKind && mirrorEl}
 
       {/* In Sheet view the frame strip and its edit controls keep their
           space (invisible, inert), so nothing below moves. */}
       {loopGeometry && (
         <div className={showLoop ? undefined : 'invisible'} inert={!showLoop} aria-hidden={!showLoop || undefined}>
           <LoopFrameStrip
-            src={drawnImageUrl ?? generatedImageDataUrl}
+            src={shownDrawnUrl ?? generatedImageDataUrl}
             geometry={loopGeometry}
             sequence={loopSeq}
             onChange={handleLoopChange}

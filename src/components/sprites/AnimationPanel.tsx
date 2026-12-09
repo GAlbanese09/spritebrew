@@ -51,7 +51,7 @@ const STYLE_ROW_NAMES: Record<string, string[]> = {
   advanced_animation_attack: ['Attack'],
   advanced_animation_jump: ['Jump'],
   advanced_animation_crouch: ['Crouch'],
-  advanced_animation_destroy: ['Death'],
+  advanced_animation_destroy: ['Destroy'],
   advanced_animation_subtle_motion: ['Subtle Motion'],
   advanced_animation_custom_action: ['Animation'],
 };
@@ -68,7 +68,7 @@ const STYLE_ROW_TYPES: Record<string, string[]> = {
   advanced_animation_attack: ['attack'],
   advanced_animation_jump: ['jump'],
   advanced_animation_crouch: ['crouch'],
-  advanced_animation_destroy: ['death'],
+  advanced_animation_destroy: ['destroy'],
   advanced_animation_subtle_motion: ['subtle'],
   advanced_animation_custom_action: ['custom'],
 };
@@ -147,7 +147,7 @@ function computeAutoAssignProposal(
       attack: { name: 'ATTACK', type: 'attack', fps: 12 },
       jump: { name: 'JUMP', type: 'jump', fps: 10 },
       crouch: { name: 'CROUCH', type: 'crouch', fps: 6 },
-      destroy: { name: 'DEATH', type: 'death', fps: 8 },
+      destroy: { name: 'DESTROY', type: 'destroy', fps: 8 },
       subtle_motion: { name: 'SUBTLE MOTION', type: 'subtle', fps: 4 },
       custom_action: { name: 'ANIMATION', type: 'custom', fps: 8 },
     };

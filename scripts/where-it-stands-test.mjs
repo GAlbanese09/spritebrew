@@ -358,9 +358,18 @@ attempt('3f: the Used line is the same whichever way it stands', () => {
   }
   return true;
 });
-attempt('3h: after a move that could not be made, one line says so (DESIGN -030 2), and the same for a move to Centered', () =>
-  words.unmovedLine('ground') === 'The picture could not be moved, so it is still centred. Try the switch again.'
-  && words.unmovedLine('center') === 'The picture could not be moved, so it is still on the ground. Try the switch again.');
+// AUDIT 2026-12-08-060 L2 and REV 2026-12-08-107 REV-L1 (the small-fix PR):
+// the line names the two presses that retry, since a press on the side
+// already pressed does nothing, and spells "centered" as the switch does.
+// Words as DESIGN 2026-12-09-024 gave them, the goal first.
+attempt('3h: after a move that could not be made, one line says so and how to try again, for a move either way', () =>
+  words.unmovedLine('ground') === 'The picture could not be moved, so it is still centered. To try again, press Centered, then On the ground.'
+  && words.unmovedLine('center') === 'The picture could not be moved, so it is still on the ground. To try again, press On the ground, then Centered.');
+attempt('3i: the line names the switch\'s own two parts, spelled as the switch spells them', () => {
+  const [[, centered], [, ground]] = words.WHERE_IT_STANDS_OPTIONS;
+  return words.unmovedLine('ground').endsWith(` To try again, press ${centered}, then ${ground}.`) && words.unmovedLine('center').endsWith(` To try again, press ${ground}, then ${centered}.`)
+    && !words.unmovedLine('ground').includes('centred') && !words.unmovedLine('center').includes('centred');
+});
 attempt('3g: no em dash in any of the new words', () =>
   ![words.WHERE_IT_STANDS_LABEL, ...words.WHERE_IT_STANDS_OPTIONS.flat(), words.characterSizeDetail(onGround(plan(25, 54, 64, 75)), 75), words.unmovedLine('ground'), words.unmovedLine('center')].some((t) => t.includes('\u2014')));
 

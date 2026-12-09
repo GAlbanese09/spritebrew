@@ -22,9 +22,14 @@ export const WHERE_IT_STANDS_OPTIONS: readonly (readonly [Anchor, string])[] = [
 /** Under the switch, amber, after a move of a character with no base could
  *  not be made (its picture could not be decoded): the switch keeps its
  *  setting and this says where the picture still stands (DESIGN
- *  2026-12-08-030 2). */
+ *  2026-12-08-030 2), and names the two presses that try again, since a
+ *  press on the side already pressed does nothing (AUDIT 2026-12-08-060
+ *  L2), spelled as the switch spells them (REV 2026-12-08-107 REV-L1), in
+ *  DESIGN's words (2026-12-09-024). */
 export function unmovedLine(wanted: Anchor): string {
-  return `The picture could not be moved, so it is still ${wanted === 'ground' ? 'centred' : 'on the ground'}. Try the switch again.`;
+  return wanted === 'ground'
+    ? 'The picture could not be moved, so it is still centered. To try again, press Centered, then On the ground.'
+    : 'The picture could not be moved, so it is still on the ground. To try again, press On the ground, then Centered.';
 }
 
 /** The slider's value. */

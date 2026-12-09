@@ -576,7 +576,7 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 outlin
     has(card, 'const displayImageDataUrl = outlineCleanedUrl ?? bgShownUrl;')
     && (card.match(/const handed = actionUrl;\s*if \(!handed\) return;/g) ?? []).length === 2
     && has(card, 'const actionUrl = mirrored ? (mirroredShown ?? null) : displayImageDataUrl;')
-    && has(card, 'const mirroredShown = useMirrored(displayImageDataUrl, mirrorWanted);')
+    && has(card, 'const mirroredShown = useMirrored(displayImageDataUrl, mirrorWanted, mirrorBoxes);')
     && has(card, 'setOutlineCleanedFor(null);\n    setOutlineShowFor(null);\n    setOutlineSaid(\'\');\n    setBgRemovalWanted((v) => !v);'));
   check('W3: the card shows its words from the module',
     has(card, '{outlineCleanedUrl ? outlineCleanedLine(outlineFound.n) : outlineFoundLine(outlineFound.n)}')

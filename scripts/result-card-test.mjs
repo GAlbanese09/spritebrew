@@ -144,8 +144,8 @@ check('5a: the card picks its kind with resultKind from the kept style and mode 
   /import \{[^}]*\bresultKind\b[^}]*\} from '@\/lib\/resultKind';/.test(card)
   && card.includes('useSpriteStore((s) => s.resultStyle)') && card.includes('useSpriteStore((s) => s.resultMode)')
   && card.includes('const kind = resultKind(resultStyle, resultMode, playedSheetReady);'));
-check('5b: Animate this waits for the picture shown (AUDIT g3-result-r1 L1), then writes the facing as shown and the subject, then runs today\'s handoff',
-  /const handleAnimateThis = useCallback\(\(\) => \{\s*if \(!actionUrl\) return;\s*setHandoff\(facingAsShown\(lastCreateFacing, mirrored\), lastCreateSubject\);\s*handleSendToAnimator\(\);\s*\}/.test(card));
+check('5b: Animate this waits for the picture shown (AUDIT g3-result-r1 L1), then writes the facing as shown and the subject (kept with the result in the store, REV-L1 of #123), then runs today\'s handoff',
+  /const handleAnimateThis = useCallback\(\(\) => \{\s*if \(!actionUrl\) return;\s*setHandoff\(facingAsShown\(resultFacing, mirrored\), resultSubject\);\s*handleSendToAnimator\(\);\s*\}/.test(card));
 check('5j: every button acts on the picture shown: Download PNG, Edit, Send to Slicer and Animate this take actionUrl, the mirrored picture while the mirror is on, and do nothing while it is being made (AUDIT g3-result-r1 L1)',
   /const actionUrl = mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(card)
   && /if \(!actionUrl \|\| sheetPreparing\) return;\s*saveDataUrl\(actionUrl, `spritebrew_generated_/.test(card)

@@ -212,6 +212,15 @@ interface SpriteStore {
    *  them. Display only: nothing that sends a request reads them. */
   resultStyle: string | null;
   resultMode: 'create' | 'animate' | null;
+  /** What Create Sprite asked for (the facing and the subject) when this
+   *  result arrived: a new card image takes them from lastCreateFacing and
+   *  lastCreateSubject, which its job wrote when it was accepted. A later
+   *  job that is accepted and then fails cannot change them, and a card
+   *  mounted again reads them here (REV-L1 of #123; AUDIT sm-mirror-r1 L1).
+   *  Kept through an editor save, a version switch and a handoff; cleared
+   *  with the card. Display only. */
+  resultFacing: CreateFacing;
+  resultSubject: string | null;
 
   setSpriteSheet: (sheet: SpriteSheet) => void;
   clearSpriteSheet: () => void;
@@ -397,6 +406,8 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   textAnimationRequest: null,
   resultStyle: null,
   resultMode: null,
+  resultFacing: null,
+  resultSubject: null,
 
   setSpriteSheet: (sheet) =>
     set((state) => ({ spriteSheet: sheet, selectedFrames: [], animations: [], sheetVersion: state.sheetVersion + 1 })),
@@ -508,7 +519,15 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
     }),
 
   setGeneratedImage: (url, dataUrl) =>
-    set({ ...cardFields(newResult(dataUrl)), generatedImageUrl: url, generationError: null, resultStyle: null, resultMode: null }),
+    set((s) => ({
+      ...cardFields(newResult(dataUrl)),
+      generatedImageUrl: url,
+      generationError: null,
+      resultStyle: null,
+      resultMode: null,
+      resultFacing: s.lastCreateFacing,
+      resultSubject: s.lastCreateSubject,
+    })),
 
   saveEditedImage: (dataUrl) => set((state) => changeCard(state, (card) => saveEdit(card, dataUrl), true)),
 
@@ -523,6 +542,8 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       rescueInfo: null,
       resultStyle: null,
       resultMode: null,
+      resultFacing: null,
+      resultSubject: null,
       // Clear any pending handoffs alongside the image — they have nothing
       // left to consume once the image is gone.
       pendingEditorHandoff: false,

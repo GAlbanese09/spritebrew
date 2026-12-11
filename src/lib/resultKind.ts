@@ -47,6 +47,7 @@ export type CardAction =
   | 'edit-frames'
   | 'download-png'
   | 'download-gif'
+  | 'download-for'
   | 'slicer'
   | 'delivered'
   | 'gallery'
@@ -62,13 +63,15 @@ export const ACTION_LABELS: Record<CardAction, string> = {
   delivered: 'Download as delivered',
   gallery: 'View Gallery',
   another: 'Generate Another',
+  // The engine downloads' menu (DESIGN 2026-12-10-035; src/lib/loopExport.ts).
+  'download-for': 'Download for',
 };
 
 const NEXT_ROWS: Record<ResultKind, readonly CardAction[]> = {
   A: ['animate', 'edit', 'download-png'],
   B: ['download-png', 'edit', 'animate'],
   C: ['download-png', 'slicer', 'edit-frames'],
-  D: ['download-gif', 'edit-frames'],
+  D: ['download-gif', 'download-for', 'edit-frames'],
   E: ['download-png', 'edit-frames'],
   F: [],
 };

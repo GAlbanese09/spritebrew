@@ -85,7 +85,7 @@ const KINDS = ['A', 'B', 'C', 'D', 'E', 'F'];
 check('2a: A\'s Next row: Animate this (primary), Edit, Download PNG', same(K.nextRow('A'), ['animate', 'edit', 'download-png']));
 check('2b: B\'s Next row: Download PNG (primary), Edit, Animate this', same(K.nextRow('B'), ['download-png', 'edit', 'animate']));
 check('2c: C\'s Next row: Download PNG (primary), Send to Slicer, Edit frames', same(K.nextRow('C'), ['download-png', 'slicer', 'edit-frames']));
-check('2d: D\'s Next row: Download GIF (primary), Edit frames, and no Animate another action (DESIGN -045)', same(K.nextRow('D'), ['download-gif', 'edit-frames']));
+check('2d: D\'s Next row: Download GIF (primary), Download for (beside it, DESIGN 2026-12-10-035), Edit frames, and no Animate another action (DESIGN -045)', same(K.nextRow('D'), ['download-gif', 'download-for', 'edit-frames']));
 check('2e: E\'s Next row: Download PNG (primary), Edit frames, and no Animate another action (DESIGN -045)', same(K.nextRow('E'), ['download-png', 'edit-frames']));
 check('2f: F has no Next row (today\'s card)', same(K.nextRow('F'), []));
 check('2g: the buttons under the row: A and B Send to Slicer, View Gallery, Generate Another', same(K.lowerRow('A'), ['slicer', 'gallery', 'another']) && same(K.lowerRow('B'), ['slicer', 'gallery', 'another']));
@@ -97,7 +97,9 @@ check('2l: no kind offers Animate another action in this round', KINDS.every((k)
 check('2m: the labels, today\'s and the ticket\'s', same(K.ACTION_LABELS, {
   animate: 'Animate this', edit: 'Edit', 'edit-frames': 'Edit frames', 'download-png': 'Download PNG', 'download-gif': 'Download GIF',
   slicer: 'Send to Slicer', delivered: 'Download as delivered', gallery: 'View Gallery', another: 'Generate Another',
+  'download-for': 'Download for',
 }));
+check('2p: Download for is on D only', KINDS.filter((k) => [...K.nextRow(k), ...K.lowerRow(k)].includes('download-for')).join('') === 'D');
 check('2n: "Face the other way, free" on A and B only', same(KINDS.filter((k) => K.canMirror(k)), ['A', 'B']));
 check('2o: the words', K.NEXT_HEADING === 'Next' && K.MIRROR_LABEL === 'Face the other way, free' && K.MIRROR_UNDO_LABEL === 'Show as made'
   && K.MIRRORED_LEFT_LINE === 'Mirrored to face left, free. Your Gallery keeps it as made.');
@@ -150,7 +152,11 @@ check('5j: every button acts on the picture shown: Download PNG, Edit, Send to S
   /const actionUrl = mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(card)
   && /if \(!actionUrl \|\| sheetPreparing\) return;\s*saveDataUrl\(actionUrl, `spritebrew_generated_/.test(card)
   && /const url = actionUrl;\s*if \(!url \|\| openingEditor\) return;/.test(card)
-  && (card.match(/const handed = actionUrl;\s*if \(!handed\) return;\s*setWorkingImage\(handed\);/g) ?? []).length === 2
+  && (card.match(/const handed = actionUrl;\s*if \(!handed\) return;\s*setWorkingImage\(handed\);/g) ?? []).length === 1
+  // Send to Slicer also waits while it makes an edited loop's sheet, and
+  // hands over actionUrl on both its roads (HQ 2026-12-10-031).
+  && (card.match(/const handed = actionUrl;\s*if \(!handed \|\| slicerPreparing\) return;/g) ?? []).length === 1
+  && (card.match(/setWorkingImage\(handed\);/g) ?? []).length === 3
   && !/if \(handed\) setWorkingImage/.test(card));
 check('5c: the mirror is mirrorX, on this device: the card makes no network call and writes no Gallery',
   /import \{ mirrorX \} from '@\/lib\/mirrorImage';/.test(card) && /mirrorX\(/.test(card) && !/\bfetch\(/.test(card) && !card.includes('/api/'));

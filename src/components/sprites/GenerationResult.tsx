@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Download, Scissors, RefreshCw, Archive, Trash2, ArrowRight, Eraser, Pencil, Film, Loader2, Play, FlipHorizontal2 } from 'lucide-react';
@@ -11,12 +11,15 @@ import BrewingLoader from './BrewingLoader';
 import PixelEditor from './PixelEditor';
 import SheetLoop from './SheetLoop';
 import LoopFrameStrip from './LoopFrameStrip';
+import EngineDownloadMenu from './EngineDownloadMenu';
 import { sheetGeometry } from '@/lib/animationGeometry';
 import { createSequence, playback, type LoopSequence } from '@/lib/loopSequence';
 import { loadImage, removeBackgroundColor } from '@/lib/spriteUtils';
 import { encodeGif, framesFromSheet, GIF_SCALES, GIF_SCALE_DEFAULT, type GifScale } from '@/lib/gifExport';
 import { canvasToBlob, downloadFile } from '@/lib/downloadUtils';
 import { assemblePlayedSheet, playedIsIdentity } from '@/lib/playedSheet';
+import { cardHintsOf, ENGINE_ERROR, loopExportOptions, loopSlicerHints, SLICER_ERROR, type EngineDownload } from '@/lib/loopExport';
+import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import { borderMostlyTransparent } from '@/lib/sheetAlpha';
 import { OUTLINE_RESTORED, outlineCleanedLine, outlineFoundLine } from '@/lib/outlineClean';
 import { outlineOfPicture } from '@/lib/outlinePicture';
@@ -179,7 +182,10 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const resultKey = resultKeyOf(card);
   const originalCharacterDataUrl = useSpriteStore((s) => s.originalCharacterDataUrl);
   const rescueInfo = useSpriteStore((s) => s.rescueInfo);
-  const currentSheetMetadata = useSpriteStore((s) => s.currentSheetMetadata);
+  // The card's own hints, also while the Slicer works on a loop sent from
+  // this card (the store then holds the loop's; src/lib/loopExport.ts).
+  const currentSheetMetadata = useSpriteStore((s) => cardHintsOf(s.currentSheetMetadata, s.slicerLoop, s.generatedImageDataUrl));
+  const setSlicerLoop = useSpriteStore((s) => s.setSlicerLoop);
   const setPendingAnimatorHandoff = useSpriteStore((s) => s.setPendingAnimatorHandoff);
   const setPendingAnimatorSkipBgRemoval = useSpriteStore((s) => s.setPendingAnimatorSkipBgRemoval);
   // G3: the result's style and mode, kept beside the card when its job
@@ -218,8 +224,11 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // the result (resultKey) and frame count it was made for. A new generation
   // or a new frame count falls back to the default without resetting state in
   // an effect; a background-removal toggle, an editor save and a version
-  // switch keep both, so the loop survives them.
-  const [loopEdit, setLoopEdit] = useState<{ src: string; frames: number; seq: LoopSequence } | null>(null);
+  // switch keep both, so the loop survives them. It is kept in the store, so
+  // leaving the card (Send to Slicer, then Back) keeps it too (AUDIT
+  // engine-downloads-1 r1 L9).
+  const loopEdit = useSpriteStore((s) => s.cardLoopEdit);
+  const setLoopEdit = useSpriteStore((s) => s.setCardLoopEdit);
   // The loop's Play, Stop and frame steps (LoopFrameStrip): stopped holds
   // one position of the order, and a press of Play counts as the tap that
   // starts the loop under reduced motion. Both are held with the result, so
@@ -250,10 +259,26 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // The sheets saved for a source, counted, so a second press on an unedited
   // loop (saved with no Preparing step) still changes the status text.
   const [sheetReady, setSheetReady] = useState<{ src: string; n: number } | null>(null);
+  // Send to Slicer while it makes the loop's sheet (an edited loop only), and
+  // the source it last failed for (its own line, AUDIT engine-downloads-1 r1
+  // L6).
+  const [slicerPreparing, setSlicerPreparing] = useState(false);
+  const [slicerFailedSrc, setSlicerFailedSrc] = useState<string | null>(null);
+  // "Download for" (HQ 2026-12-10-031): the item being written, the source
+  // the files last failed for, and the files saved for a source, counted, so
+  // each save is announced.
+  const [engineBusy, setEngineBusy] = useState<EngineDownload | null>(null);
+  const [engineFailedSrc, setEngineFailedSrc] = useState<string | null>(null);
+  const [engineReady, setEngineReady] = useState<{ src: string; n: number } | null>(null);
   const sheetStatus = sheetPreparing
     ? 'Preparing the sheet.'
     : sheetReady !== null && sheetReady.src === generatedImageDataUrl
       ? pressStatus('Sheet ready', sheetReady.n)
+      : '';
+  const engineStatus = engineBusy !== null
+    ? 'Making the files.'
+    : engineReady !== null && engineReady.src === generatedImageDataUrl
+      ? pressStatus('Files ready', engineReady.n)
       : '';
   const gifStatus = gifEncoding
     ? 'Making the GIF.'
@@ -519,7 +544,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     (seq: LoopSequence) => {
       if (resultKey) setLoopEdit({ src: resultKey, frames: loopFrames, seq });
     },
-    [resultKey, loopFrames]
+    [resultKey, loopFrames, setLoopEdit]
   );
 
   // An Animate result's Download saves the frames as they play, so the file
@@ -529,6 +554,13 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // The card's kind (G3, g3-ticket.md 1.1; src/lib/resultKind.ts): what the
   // Next row offers and what sits under it. F is today's card.
   const kind = resultKind(resultStyle, resultMode, playedSheetReady);
+  // An Animate card loads the writers for Download for when it shows, so a
+  // press later needs nothing more from the server (AUDIT engine-downloads-1
+  // r1 L1). A failure here is left to the press, which shows its line.
+  useEffect(() => {
+    if (kind !== 'D') return;
+    import('@/lib/exportEngine').catch(() => {});
+  }, [kind]);
 
   // "Face the other way, free" (g3-ticket.md 1.4; builder-create.md 7): a
   // still turns whole; a text animation or an Animate result turns frame by
@@ -566,6 +598,20 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
    *  (null for the moment it is being made, so no button acts on the
    *  picture as made by mistake). */
   const actionUrl = mirrored ? (mirroredShown ?? null) : displayImageDataUrl;
+  // What Send to Slicer checks after its wait: the card still on screen, with
+  // the picture and the loop it was pressed for (AUDIT engine-downloads-1 r1
+  // L4). Brought up to date after every render.
+  const sendNowRef = useRef({ mounted: true, handed: actionUrl, playback: loopPlayback, fps: loopSeq.fps });
+  useLayoutEffect(() => {
+    sendNowRef.current = { ...sendNowRef.current, handed: actionUrl, playback: loopPlayback, fps: loopSeq.fps };
+  });
+  useEffect(() => {
+    const now = sendNowRef;
+    now.current.mounted = true;
+    return () => {
+      now.current.mounted = false;
+    };
+  }, []);
   /** What the card draws: as made until the mirrored picture is ready. */
   const shownDrawnUrl = mirrored
     ? ((drawnImageUrl === displayImageDataUrl ? mirroredShown : mirroredDrawn) ?? drawnImageUrl)
@@ -647,17 +693,87 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     }
   }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, gifScale, gifEncoding]);
 
-  const handleSendToSlicer = useCallback(() => {
+  const handleSendToSlicer = useCallback(async () => {
     // The version shown, or its transparent variant when background removal
     // is active, becomes the working image, so the slicer receives what the
     // card shows. Nothing changes when that is the working image already.
     // Nothing while the mirrored picture is being made (AUDIT g3-result-r1
     // L1): the button would hand over the picture as made.
     const handed = actionUrl;
-    if (!handed) return;
-    setWorkingImage(handed);
+    if (!handed || slicerPreparing) return;
+    // An Animate result's loop goes as it plays (HQ 2026-12-10-031): the
+    // frames after Remove and Duplicate, ping-pong written out, as Download
+    // PNG saves them, with the loop's speed in the Slicer's hints. The card
+    // keeps its own picture and hints (src/lib/loopExport.ts).
+    if (loopGeometry && currentSheetMetadata && loopPlayback.length > 0) {
+      let image = handed;
+      if (!playedIsIdentity(loopPlayback, loopFrames)) {
+        setSlicerFailedSrc(null);
+        setSlicerPreparing(true);
+        try {
+          // Cutting is synchronous; yield once so the spinner paints first.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          const img = await loadImage(handed);
+          const frames = framesFromSheet(img, loopGeometry, loopPlayback);
+          const sheet = assemblePlayedSheet(frames, loopGeometry.frameW, loopGeometry.frameH, loopGeometry.cols, (width, height) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            return canvas;
+          });
+          image = sheet.toDataURL('image/png');
+        } catch {
+          setSlicerFailedSrc(generatedImageDataUrl);
+          return;
+        } finally {
+          setSlicerPreparing(false);
+        }
+        // Leaving the card, or a change of its picture or loop, while the
+        // sheet was made drops this press.
+        const now = sendNowRef.current;
+        if (!now.mounted || now.handed !== handed || now.playback !== loopPlayback || now.fps !== loopSeq.fps) return;
+      }
+      setWorkingImage(handed);
+      setSlicerLoop({
+        from: handed,
+        image,
+        hints: loopSlicerHints(currentSheetMetadata, loopPlayback.length, loopGeometry.cols, loopSeq.fps),
+        cardHints: currentSheetMetadata,
+      });
+    } else {
+      setWorkingImage(handed);
+      setSlicerLoop(null);
+    }
     router.push('/upload');
-  }, [router, actionUrl, setWorkingImage]);
+  }, [router, actionUrl, slicerPreparing, loopGeometry, currentSheetMetadata, loopPlayback, loopFrames, loopSeq.fps, generatedImageDataUrl, setWorkingImage, setSlicerLoop]);
+
+  // "Download for" (HQ 2026-12-10-031; DESIGN 2026-12-10-035): the loop as
+  // it plays, from the displayed image so background removal applies, as one
+  // animation named after the action at the loop's speed, written by the
+  // export page's own writers. Unity is the .aseprite route, as its preset.
+  const handleDownloadFor = useCallback(async (target: EngineDownload) => {
+    const src = actionUrl;
+    if (!src || !generatedImageDataUrl || !loopGeometry || engineBusy) return;
+    setEngineBusy(target);
+    setEngineFailedSrc(null);
+    try {
+      // Cutting is synchronous; yield once so the spinner paints first.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const img = await loadImage(src);
+      const frames = framesFromSheet(img, loopGeometry, loopPlayback);
+      const urls = frames.map((f) => pixelsToPngDataUrl(f.data, f.width, f.height));
+      const opts = loopExportOptions(urls, loopGeometry.frameW, loopGeometry.frameH, loopSeq.fps, currentSheetMetadata);
+      const { exportAseprite, exportGodot } = await import('@/lib/exportEngine');
+      if (target === 'godot') await exportGodot(opts);
+      else await exportAseprite(opts);
+      setEngineReady((prev) => nextPress(prev, generatedImageDataUrl));
+    } catch {
+      setEngineReady(null);
+      setEngineFailedSrc(generatedImageDataUrl);
+    } finally {
+      setEngineBusy(null);
+    }
+  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, currentSheetMetadata, engineBusy]);
 
   const handleSendToEditor = useCallback(async () => {
     // Snapshot bytes + dims at click time. We deliberately do NOT pre-stage
@@ -723,7 +839,8 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       : '';
 
   // The card's switch: a view change only. Notes made for the version being
-  // left (the save note, "Sheet ready.", "GIF ready.", a GIF or sheet failure)
+  // left (the save note, "Sheet ready.", "GIF ready.", "Files ready.", a GIF,
+  // sheet, files or Slicer failure)
   // are dropped with it, so nothing stale is shown or read out again on the
   // way back.
   const handleShowVersion = useCallback((version: CardVersion) => {
@@ -734,6 +851,11 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     setGifReady(null);
     setSheetFailedSrc(null);
     setGifError(null);
+    // Download for's and Send to Slicer's notes too (AUDIT
+    // engine-downloads-1 r1 L2).
+    setEngineReady(null);
+    setEngineFailedSrc(null);
+    setSlicerFailedSrc(null);
   }, [cardVersion, showCardVersion]);
 
   const handleSendToAnimator = useCallback(() => {
@@ -983,10 +1105,20 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             {label}
           </Button>
         );
+      case 'download-for':
+        return <EngineDownloadMenu key={action} variant={variant} busy={engineBusy} onPick={handleDownloadFor} />;
       case 'slicer':
         return (
-          <Button key={action} variant={variant} size="md" onClick={handleSendToSlicer}>
-            <Scissors size={14} aria-hidden="true" />
+          <Button
+            key={action}
+            variant={variant}
+            size="md"
+            onClick={handleSendToSlicer}
+            aria-disabled={slicerPreparing || undefined}
+            aria-busy={slicerPreparing || undefined}
+            className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+          >
+            {slicerPreparing ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Scissors size={14} aria-hidden="true" />}
             {label}
           </Button>
         );
@@ -1024,6 +1156,11 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       <div className="flex flex-wrap gap-2">
         {next.map((action, i) => actionButton(action, i === 0 ? 'primary' : 'secondary'))}
       </div>
+      {/* Under the buttons, in view of Download for (AUDIT engine-downloads-1
+          r1 M1). */}
+      {engineFailedSrc !== null && engineFailedSrc === generatedImageDataUrl && (
+        <p className="mt-2 text-xs font-mono text-red-400" role="alert">{ENGINE_ERROR}</p>
+      )}
     </section>
   ) : null;
   const animateKind = kind === 'D' || kind === 'E';
@@ -1446,8 +1583,15 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       {kind === 'F' ? (
         <>
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="primary" size="md" onClick={handleSendToSlicer}>
-              <Scissors size={14} />
+            <Button
+              variant="primary"
+              size="md"
+              onClick={handleSendToSlicer}
+              aria-disabled={slicerPreparing || undefined}
+              aria-busy={slicerPreparing || undefined}
+              className="aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+            >
+              {slicerPreparing ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <Scissors size={14} />}
               Send to Slicer
             </Button>
             {/* aria-disabled, as on Download PNG below: focus stays while busy,
@@ -1531,6 +1675,9 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       {gifError && gifError.src === generatedImageDataUrl && (
         <p className="text-xs font-mono text-red-400" role="alert">{gifError.message}</p>
       )}
+      {slicerFailedSrc !== null && slicerFailedSrc === generatedImageDataUrl && (
+        <p className="text-xs font-mono text-red-400" role="alert">{SLICER_ERROR}</p>
+      )}
       {sheetFailedSrc !== null && sheetFailedSrc === generatedImageDataUrl && (
         <p className="text-xs font-mono text-red-400" role="alert">Could not make the sheet. Try Download as delivered.</p>
       )}
@@ -1538,6 +1685,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
           sheet, the GIF, the editor while it opens and an editor save. */}
       <p className="sr-only" role="status">{sheetStatus}</p>
       <p className="sr-only" role="status">{gifStatus}</p>
+      <p className="sr-only" role="status">{engineStatus}</p>
       <p className="sr-only" role="status">{openingEditor ? 'Opening the editor.' : ''}</p>
       <p className="sr-only" role="status">{editNote}</p>
 

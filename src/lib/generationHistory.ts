@@ -30,6 +30,12 @@ export interface SlicerHints {
    * absent on gallery hints and older entries.
    */
   frameSize?: number;
+  /**
+   * Frames per second, set only when the result card sends its loop to the
+   * Slicer (HQ 2026-12-10-031, src/lib/loopExport.ts): Auto-assign gives the
+   * row this speed. Additive; absent everywhere else.
+   */
+  fps?: number;
 }
 
 export interface GenerationHistoryEntry {

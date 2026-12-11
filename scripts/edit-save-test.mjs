@@ -228,7 +228,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // when they are on (BUILD-2's outline clean; scripts/outline-clean-test.mjs
   // W2), and on a still G3's mirror while it is on (result-card-test.mjs).
   const handed = /const handed = actionUrl;\s*if \(!handed\) return;\s*setWorkingImage\(handed\);/;
-  check('E7: Send to Slicer and Send to Animator hand over the version shown', handed.test(slicer) && handed.test(animator)
+  // Send to Slicer also waits while it makes an edited loop's sheet, and
+  // hands over the version shown on both of its roads (HQ 2026-12-10-031).
+  const handedSlicer = /const handed = actionUrl;\s*if \(!handed \|\| slicerPreparing\) return;/;
+  check('E7: Send to Slicer and Send to Animator hand over the version shown', handedSlicer.test(slicer) && (slicer.match(/setWorkingImage\(handed\);/g) ?? []).length === 2 && handed.test(animator)
     && /const bgShownUrl = bgRemovalActive && bgRemovedDataUrl \? bgRemovedDataUrl : generatedImageDataUrl;/.test(cardSrc)
     && /const displayImageDataUrl = outlineCleanedUrl \?\? bgShownUrl;/.test(cardSrc)
     && /const actionUrl = mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(cardSrc));

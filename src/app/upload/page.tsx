@@ -34,6 +34,7 @@ import { exportRawFrames } from '@/lib/exportEngine';
 import { allFramesGroup } from '@/lib/allFramesGroup';
 import { KEY_NAMES, keyIndexOf, type KeyName } from '@/lib/keyResidue';
 import { createSheetOwnership, noteStale, type SheetToken } from '@/lib/sheetOwnership';
+import { handOverOf, sameHandOver, slicerImageOf, type HandOver } from '@/lib/slicerLoop';
 
 type SliceMode = 'grid' | 'auto';
 
@@ -47,12 +48,15 @@ interface UploadedImage {
   isGif?: boolean;
 }
 
-/** The generated image this page last loaded from the store. Module scope so
+/** The hand-over this page last loaded from the store: the generated image,
+ *  with the loop's speed when the result card sent its loop. Module scope so
  *  it lives as long as the in-memory store does (client navigation keeps
  *  both; a reload resets both). Lets the mount effect tell "back from
  *  /preview with the same image" (keep the sheet) from "a new image was sent
- *  to the slicer" (replace the sheet, asking first if groups exist). */
-let consumedGeneratedImage: string | null = null;
+ *  to the slicer" (replace the sheet, asking first if groups exist). The same
+ *  picture sent again at another speed is a new hand-over (AUDIT
+ *  engine-downloads-1 r1 L5). */
+let consumedHandOver: HandOver | null = null;
 
 /** Re-cut every existing frame rect from a new source image. Frame ids and
  *  rects are unchanged, so groups that reference them stay valid. A frame
@@ -94,7 +98,9 @@ export default function UploadPage() {
   const clearSpriteSheet = useSpriteStore((s) => s.clearSpriteSheet);
   const setFrameDataUrls = useSpriteStore((s) => s.setFrameDataUrls);
   const replaceSheetSource = useSpriteStore((s) => s.replaceSheetSource);
-  const generatedImageDataUrl = useSpriteStore((s) => s.generatedImageDataUrl);
+  // The picture the result card handed over: the card's loop as it plays
+  // when the card sent its loop (src/lib/slicerLoop.ts), else its picture.
+  const generatedImageDataUrl = useSpriteStore((s) => slicerImageOf(s.slicerLoop, s.generatedImageDataUrl));
 
   const [uploaded, setUploaded] = useState<UploadedImage | null>(null);
   const [slicing, setSlicing] = useState(false);
@@ -174,15 +180,16 @@ export default function UploadPage() {
   // Coming back from /preview or /export with the same generated image keeps
   // the sliced sheet (B4): the page shows it with "Replace sheet" instead.
   useEffect(() => {
-    if (generatedImageDataUrl && !uploaded) {
-      if (useSpriteStore.getState().spriteSheet && generatedImageDataUrl === consumedGeneratedImage) {
+    const handOver = handOverOf(useSpriteStore.getState().slicerLoop, useSpriteStore.getState().generatedImageDataUrl);
+    if (generatedImageDataUrl && handOver && !uploaded) {
+      if (useSpriteStore.getState().spriteSheet && sameHandOver(consumedHandOver, handOver)) {
         return;
       }
       // Set while the image loads; see the cleanup below.
-      let loading: { prevConsumed: string | null } | null = null;
+      let loading: { prevConsumed: HandOver | null } | null = null;
       const load = () => {
-        loading = { prevConsumed: consumedGeneratedImage };
-        consumedGeneratedImage = generatedImageDataUrl;
+        loading = { prevConsumed: consumedHandOver };
+        consumedHandOver = handOver;
         // Whether this image may still replace the sheet is decided when it
         // lands: a Restore, a new file or leaving the page meanwhile wins.
         const token = ownership.capture();
@@ -215,13 +222,13 @@ export default function UploadPage() {
       // Cancel keeps the current sheet; mark the image seen so the next
       // visit does not ask again for the same image.
       askBeforeDiscard(load, () => {
-        consumedGeneratedImage = generatedImageDataUrl;
+        consumedHandOver = handOver;
       });
       // Leaving before the image lands drops it, so it was never used: unmark
       // it so the next visit offers it again. This also lets React's dev-only
       // second run of this effect start the load again.
       return () => {
-        if (loading) consumedGeneratedImage = loading.prevConsumed;
+        if (loading) consumedHandOver = loading.prevConsumed;
       };
     }
     // Only run on mount
@@ -251,7 +258,8 @@ export default function UploadPage() {
         // The user's own file replaces any generated image still in the
         // store; mark that image seen so coming back from /preview keeps
         // this sheet instead of reloading the old generation.
-        consumedGeneratedImage = useSpriteStore.getState().generatedImageDataUrl;
+        const st = useSpriteStore.getState();
+        consumedHandOver = handOverOf(st.slicerLoop, st.generatedImageDataUrl);
         const isGif = file.type === 'image/gif';
         setUploaded({ file, blobUrl, width, height, isGif });
         setFromGenerated(false);

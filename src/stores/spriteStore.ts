@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type { SpriteSheet, SpriteAnimation, SpriteFrame } from '@/lib/types';
 import type { SlicerHints } from '@/lib/generationHistory';
 import type { SheetSessionState } from '@/lib/sheetSession';
+import { hintsWithoutLoop, type SlicerLoop } from '@/lib/slicerLoop';
+import type { LoopSequence } from '@/lib/loopSequence';
 import { EMPTY_CARD, handOff, newResult, saveEdit, showVersion, type CardImage, type CardVersion } from '@/lib/cardImage';
 import type { AcceptedCharacter } from '@/lib/animateCharacter';
 import { durationFromFps } from '@/lib/editorFrames';
@@ -85,6 +87,14 @@ interface SpriteStore {
   animations: SpriteAnimation[];
   frameDataUrls: Map<string, string>;
   currentSheetMetadata: SlicerHints | null;
+  /** The loop the result card last sent to the Slicer, with the card's own
+   *  hints beside the loop's (src/lib/loopExport.ts; HQ 2026-12-10-031).
+   *  Null when the card sent a whole picture, or nothing yet. */
+  slicerLoop: SlicerLoop | null;
+  /** The result card's loop edit (removals, duplicates, order, speed), kept
+   *  with the result so leaving the card and coming back keeps it (AUDIT
+   *  engine-downloads-1 r1 L9). `src` is the result it belongs to. */
+  cardLoopEdit: { src: string; frames: number; seq: LoopSequence } | null;
   /** Moves on every action that installs, replaces, restores or clears the
    *  sheet or its frame map wholesale. Async work on /upload compares it when
    *  it completes, to tell whether the sheet it started for is still the
@@ -283,6 +293,11 @@ interface SpriteStore {
    *  whether it applied. */
   setTokenBalanceIfUnchanged: (balance: number, expectedVersion: number) => boolean;
   setCurrentSheetMetadata: (metadata: SlicerHints | null) => void;
+  /** Send to Slicer: the loop the Slicer loads, its hints becoming the
+   *  store's in the same step (the card reads its own from the loop); null
+   *  forgets a loop sent before, giving the card its hints back. */
+  setSlicerLoop: (loop: SlicerLoop | null) => void;
+  setCardLoopEdit: (edit: { src: string; frames: number; seq: LoopSequence } | null) => void;
   setRescueInfo: (info: RescueInfo | null) => void;
 
   // Reward queue
@@ -353,7 +368,17 @@ function changeCard(
   const card = cardOf(state);
   const next = change(card);
   if (next === card) return state;
-  return clearsError ? { ...cardFields(next), generationError: null } : cardFields(next);
+  const fields = { ...cardFields(next), ...loopAfter(state, next.working) };
+  return clearsError ? { ...fields, generationError: null } : fields;
+}
+/** A loop sent to the Slicer lasts only while the card's picture is the one
+ *  it was cut from. Any other picture (an editor save, a hand-off of another
+ *  picture, a new result, Generate Another) drops it and gives the card its
+ *  hints back in the same step (AUDIT engine-downloads-1 r1 H1). */
+function loopAfter(state: SpriteStore, working: string | null): Partial<SpriteStore> {
+  const loop = state.slicerLoop;
+  if (!loop || working === loop.from) return {};
+  return { slicerLoop: null, currentSheetMetadata: hintsWithoutLoop(state.currentSheetMetadata, loop) };
 }
 
 export const useSpriteStore = create<SpriteStore>((set, get) => ({
@@ -362,6 +387,8 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   animations: [],
   frameDataUrls: new Map(),
   currentSheetMetadata: null,
+  slicerLoop: null,
+  cardLoopEdit: null,
   sheetVersion: 0,
 
   generatedImageUrl: null,
@@ -521,6 +548,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   setGeneratedImage: (url, dataUrl) =>
     set((s) => ({
       ...cardFields(newResult(dataUrl)),
+      ...loopAfter(s, dataUrl),
       generatedImageUrl: url,
       generationError: null,
       resultStyle: null,
@@ -536,8 +564,10 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   setWorkingImage: (dataUrl) => set((state) => changeCard(state, (card) => handOff(card, dataUrl), true)),
 
   clearGeneratedImage: () =>
-    set({
+    set((state) => ({
       ...cardFields(EMPTY_CARD),
+      ...loopAfter(state, null),
+      cardLoopEdit: null,
       originalCharacterDataUrl: null,
       rescueInfo: null,
       resultStyle: null,
@@ -549,7 +579,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       pendingEditorHandoff: false,
       pendingAnimatorHandoff: false,
       pendingAnimatorSkipBgRemoval: false,
-    }),
+    })),
 
   setGenerating: (loading) => set({ isGenerating: loading }),
 
@@ -596,6 +626,19 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   },
 
   setCurrentSheetMetadata: (metadata) => set({ currentSheetMetadata: metadata }),
+
+  setSlicerLoop: (loop) =>
+    set((state) => {
+      if (loop) return { slicerLoop: loop, currentSheetMetadata: loop.hints };
+      // Forgetting a loop gives the card its hints back if the store still
+      // holds the loop's (or a saved slicer session's copy of them).
+      const sent = state.slicerLoop;
+      return sent
+        ? { slicerLoop: null, currentSheetMetadata: hintsWithoutLoop(state.currentSheetMetadata, sent) }
+        : { slicerLoop: null };
+    }),
+
+  setCardLoopEdit: (edit) => set({ cardLoopEdit: edit }),
 
   setRescueInfo: (info) => set({ rescueInfo: info }),
 

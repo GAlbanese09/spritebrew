@@ -29,6 +29,7 @@ import {
   useLastFrameDrop,
 } from './frameDrag';
 import { animationPreset, defaultAnimationType, nextAnimationName } from '@/lib/animationNames';
+import { hintFps } from '@/lib/loopExport';
 
 // Per-frame move and remove buttons in a group's strip.
 const FRAME_CONTROL_CLASS =
@@ -113,7 +114,7 @@ function computeAutoAssignProposal(
         return [{
           name: metaType.label.toUpperCase(),
           type: metaType.id,
-          fps: metaType.defaultFps,
+          fps: hintFps(sheetMetadata, metaType.defaultFps),
           frameCount: allFrames.length,
           frameIndices: [0, allFrames.length],
         }];
@@ -155,7 +156,7 @@ function computeAutoAssignProposal(
     return [{
       name: info.name,
       type: info.type,
-      fps: ANIMATION_TYPES.find((t) => t.id === info.type)?.defaultFps ?? info.fps,
+      fps: hintFps(sheetMetadata, ANIMATION_TYPES.find((t) => t.id === info.type)?.defaultFps ?? info.fps),
       frameCount: allFrames.length,
       frameIndices: [0, allFrames.length],
     }];

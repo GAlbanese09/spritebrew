@@ -12,7 +12,7 @@ export default function PrivacyPage() {
   return (
     <div className="max-w-2xl mx-auto px-6 py-12">
       <h1 className="text-lg font-display text-accent-amber mb-1">Privacy Policy</h1>
-      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 3, 2026</p>
+      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 13, 2026</p>
 
       <div className="space-y-6 text-sm font-mono text-text-secondary leading-relaxed">
         <p>
@@ -52,7 +52,10 @@ export default function PrivacyPage() {
             <p>
               When you generate, your prompt, the style and size you chose, and any image you upload
               (a character to animate or a reference image) are sent to Retro Diffusion, which
-              creates the art. We do not send them your name, email address or account id.
+              creates the art. We do not send them your name, email address or account id. Retro
+              Diffusion&apos;s terms say it does not train AI on your prompts or uploaded images.
+              They do let it use the art it creates to train and improve its own models. That is up
+              to Retro Diffusion, not us.
             </p>
             <p>
               Each finished generation is saved to your account: the image in Cloudflare R2

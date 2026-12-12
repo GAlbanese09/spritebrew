@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { RELEASES, releaseLabel } from '@/lib/changelog';
+import { entrySegments, RELEASES, releaseLabel } from '@/lib/changelog';
 import { pageMetadata } from '@/lib/seo';
 
 export const runtime = 'edge';
@@ -39,7 +39,15 @@ export default function UpdatesPage() {
                   <div className="flex-1 min-w-0">
                     <h2 className="text-xs font-mono font-semibold text-text-primary">{entry.title}</h2>
                     <p className="text-[11px] font-mono text-text-muted leading-relaxed mt-0.5">
-                      {entry.description}
+                      {entrySegments(entry).map((s, k) =>
+                        s.href ? (
+                          <a key={k} href={s.href} className="text-accent-amber hover:underline">
+                            {s.text}
+                          </a>
+                        ) : (
+                          <span key={k}>{s.text}</span>
+                        )
+                      )}
                     </p>
                   </div>
                 </li>

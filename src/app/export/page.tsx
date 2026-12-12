@@ -27,8 +27,10 @@ export default function ExportPage() {
       <div>
         <h1 className="font-display text-sm text-accent-amber mb-2">Export</h1>
         <p className="text-sm font-mono text-text-secondary">
-          Export your sprite sheets in the format your game engine expects.
-          Supports Unity, Godot, GameMaker, RPG Maker, Aseprite, and raw PNG frames.
+          Generate here, polish anywhere. Export your sprite sheets in the format
+          your game engine expects: Unity, Godot, GameMaker, RPG Maker, Aseprite or
+          raw PNG frames. The .aseprite file keeps your frames, tags and timing, so
+          you can carry on in Aseprite.
         </p>
       </div>
 

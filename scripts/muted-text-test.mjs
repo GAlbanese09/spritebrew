@@ -73,7 +73,7 @@ check('each footer link is muted, and turns primary on hover and on focus',
   links.length === 7 && links.every((c) => /hover:text-text-primary/.test(c) && /focus-visible:text-text-primary/.test(c))
     && /<div className="[^"]*text-text-muted[^"]*">\s*<a/.test(footer) && /<p className="[^"]*text-text-muted[^"]*">\s*<a href="\/updates"/.test(footer));
 check('the free-start note is muted text',
-  /<p className="[^"]*text-text-muted[^"]*">\s*Start free\./.test(home));
+  /<p className="[^"]*text-text-muted[^"]*">\s*Start free with \{SIGNUP_BONUS_TOKENS\} tokens/.test(home));
 
 // ── 4. Disabled text keeps the old colour (DESIGN 2026-11-25-117). The
 //    reference images' off icon was dropped as a branch that never renders

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Show, SignInButton } from '@clerk/react';
 import {
@@ -14,6 +14,7 @@ import {
   ChevronDown,
   Loader2,
   Check,
+  Compass,
 } from 'lucide-react';
 
 /** Simple GitHub mark SVG — lucide-react doesn't include a GitHub icon. */
@@ -49,17 +50,47 @@ const ANIMATED_STYLE_COUNT = GENERATION_STYLES.filter((s) => s.isAnimation && !s
 
 // ── Data ──
 
+/** Names that must not break across lines, such as at the hyphen in
+ *  "4-Angle Walking" (AUDIT home-words-r1 L1). The words stay as written. */
+const KEEP_TOGETHER = ['4-Angle Walking'];
+
+function keepTogether(text: string): ReactNode {
+  const parts = text.split(new RegExp(`(${KEEP_TOGETHER.join('|')})`));
+  return parts.length === 1
+    ? text
+    : parts.map((part, i) =>
+        KEEP_TOGETHER.includes(part) ? (
+          <span key={i} className="whitespace-nowrap">
+            {part}
+          </span>
+        ) : (
+          part
+        )
+      );
+}
+
 const FEATURES = [
+  // The first cards name what SpriteBrew does that a plain editor does not
+  // (DESIGN design/landing/homepage-three.md v2; HQ 2026-12-10-010 cut the
+  // promise that Animate keeps a character's look; George approved the
+  // words, HQ 2026-12-10-018 and 2026-12-11-001). Only styles a customer
+  // can pick are named.
   {
     icon: Sparkles,
-    title: 'AI Character Generation',
-    desc: `Describe any character in plain text and get a complete animated sprite sheet. ${ANIMATED_STYLE_COUNT} animation styles available now.`,
+    title: 'Animate from Text',
+    desc: `Describe a character and get a moving sprite sheet: a walk, an idle, an attack, or any of ${ANIMATED_STYLE_COUNT} animation styles. No drawing needed.`,
     span: 'sm:col-span-2',
   },
   {
+    icon: Compass,
+    title: 'Four directions',
+    desc: 'Get a walk in four directions with 4-Angle Walking. Facing the wrong way? Flip it for free.',
+    span: '',
+  },
+  {
     icon: Upload,
-    title: 'Animate Your Own Art',
-    desc: 'Upload existing pixel art and generate walk cycles, attacks, idles. The AI preserves your character\'s look.',
+    title: 'Animate your own art, any action',
+    desc: 'Upload your pixel art and animate it: walk, attack, idle, jump, or describe your own move with Custom Action.',
     span: '',
   },
   {
@@ -76,8 +107,8 @@ const FEATURES = [
   },
   {
     icon: Pencil,
-    title: 'Pixel Editor',
-    desc: 'Touch up AI output pixel by pixel. Pencil, eraser, eyedropper, undo/redo. Zoom in to edit single pixels.',
+    title: 'Edit frame by frame',
+    desc: 'Fix AI output one frame at a time: a frame timeline with per-frame timing, onion skin, palettes and recolour. Then take it to Aseprite with its frames, tags and timing.',
     span: '',
   },
   {
@@ -98,7 +129,7 @@ const STEPS = [
   {
     num: 2,
     title: 'Generate & Refine',
-    desc: 'Pick an action: walk, attack, idle, jump. AI generates the frames. Adjust with the built-in pixel editor.',
+    desc: 'Pick an action (walk, attack, idle, jump) or describe your own. AI generates the frames. Adjust with the built-in pixel editor.',
   },
   {
     num: 3,
@@ -133,7 +164,7 @@ export default function LandingPage() {
       <nav className="flex items-center justify-between px-6 py-4 max-w-6xl mx-auto">
         <Link href="/" className="flex items-center gap-2 pointer-coarse:min-h-11">
           <BrewLogo />
-          <span className="font-display text-[10px] text-[#d4871c] tracking-wide leading-tight">
+          <span className="font-display text-xs text-[#d4871c] tracking-wide leading-tight">
             Sprite<br />Brew
           </span>
         </Link>
@@ -172,9 +203,9 @@ export default function LandingPage() {
           Pixel-perfect sprite sheets.<br />In minutes, not months.
         </h1>
         <p className="mt-6 text-sm sm:text-base text-[#9a918a] max-w-2xl mx-auto leading-relaxed">
-          Describe a character, pick a moveset, and let AI generate game-ready
-          pixel art animations. Upload your own art or create from scratch.
-          Export to Unity, Godot, or GameMaker in one click.
+          Describe a character or upload your own, animate it from a list of
+          actions or your own words, and export to Unity, Godot or GameMaker in
+          one click.
         </p>
 
         {/* Hero sprite animation — real SpriteBrew wizard output */}
@@ -190,7 +221,7 @@ export default function LandingPage() {
               style={{ imageRendering: 'pixelated' }}
             />
           </div>
-          <p className="text-[10px] font-mono text-text-muted">
+          <p className="text-xs font-mono text-text-muted">
             Generated with SpriteBrew
           </p>
         </div>
@@ -213,14 +244,14 @@ export default function LandingPage() {
             See how it works <ChevronDown size={14} />
           </a>
         </div>
-        <p className="mt-4 text-[10px] font-mono text-text-muted">
-          Start free. Earn +{DAILY_LOGIN_TOKENS} tokens every day you log in. No credit card required.
+        <p className="mt-4 text-xs font-mono text-text-muted">
+          Start free with {SIGNUP_BONUS_TOKENS} tokens, enough for 3 Retro Arcade sprites, and more every day you visit. No credit card required.
         </p>
       </section>
 
       {/* ── Features (Bento Grid) ── */}
       <section className="px-6 py-16 max-w-5xl mx-auto">
-        <h2 className="font-display text-[10px] text-[#9a918a] uppercase tracking-[0.2em] text-center mb-10">
+        <h2 className="font-display text-xs text-[#9a918a] uppercase tracking-[0.2em] text-center mb-10">
           Everything you need
         </h2>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -237,7 +268,7 @@ export default function LandingPage() {
                 </div>
                 <h3 className="text-sm font-semibold">{title}</h3>
               </div>
-              <p className="text-xs text-[#9a918a] leading-relaxed">{desc}</p>
+              <p className="text-xs text-[#9a918a] leading-relaxed">{keepTogether(desc)}</p>
             </div>
           ))}
         </div>
@@ -245,7 +276,7 @@ export default function LandingPage() {
 
       {/* ── How It Works ── */}
       <section id="how-it-works" className="px-6 py-16 max-w-4xl mx-auto scroll-mt-8">
-        <h2 className="font-display text-[10px] text-[#9a918a] uppercase tracking-[0.2em] text-center mb-10">
+        <h2 className="font-display text-xs text-[#9a918a] uppercase tracking-[0.2em] text-center mb-10">
           How it works
         </h2>
         <div className="grid gap-8 sm:grid-cols-3">
@@ -265,14 +296,14 @@ export default function LandingPage() {
 
       {/* ── Engine Compatibility ── */}
       <section className="px-6 py-12 max-w-4xl mx-auto">
-        <h2 className="font-display text-[10px] text-[#9a918a] uppercase tracking-[0.2em] text-center mb-6">
+        <h2 className="font-display text-xs text-[#9a918a] uppercase tracking-[0.2em] text-center mb-6">
           Export to any engine
         </h2>
         <div className="flex flex-wrap justify-center gap-2">
           {ENGINES.map((name) => (
             <span
               key={name}
-              className="px-3 py-1.5 rounded-full text-[10px] font-mono
+              className="px-3 py-1.5 rounded-full text-xs font-mono
                 border border-[#1e1b18] bg-[#121010] text-[#9a918a]"
             >
               {name}
@@ -318,7 +349,7 @@ export default function LandingPage() {
 
       {/* ── Pricing ── */}
       <section id="pricing" className="px-6 py-16 max-w-5xl mx-auto">
-        <h2 className="font-display text-[10px] text-[#9a918a] uppercase tracking-[0.2em] text-center mb-10">
+        <h2 className="font-display text-xs text-[#9a918a] uppercase tracking-[0.2em] text-center mb-10">
           Simple pricing. Start free.
         </h2>
         {/* One column below 640 px, in a track that may shrink to the
@@ -330,13 +361,14 @@ export default function LandingPage() {
           <div className="rounded-xl border border-[#d4871c]/30 bg-[#121010] p-6 space-y-4">
             <div>
               <h3 className="text-sm font-semibold text-[#d4871c]">Free</h3>
-              <p className="text-[10px] text-text-muted uppercase tracking-wider mt-0.5">
+              <p className="text-xs text-text-muted uppercase tracking-wider mt-0.5">
                 Get Started
               </p>
             </div>
             <ul className="space-y-2 text-xs text-[#9a918a]">
               {[
                 `${SIGNUP_BONUS_TOKENS} tokens to start`,
+                'Enough for 3 Retro Arcade sprites on your first visit',
                 `${DAILY_LOGIN_TOKENS} free tokens each day, ${STREAK_WEEKLY_BONUS_TOKENS} on every ${ordinal(STREAK_INTERVAL_DAYS)} day in a row`,
                 `+${EMAIL_LIST_BONUS_TOKENS} for joining the newsletter`,
                 'Sprite slicer, pixel editor, BG removal: free forever',
@@ -366,7 +398,7 @@ export default function LandingPage() {
             </div>
             <div>
               <h3 className="text-sm font-semibold text-[#d4871c]">Token Packs</h3>
-              <p className="text-[10px] text-text-muted uppercase tracking-wider mt-0.5">
+              <p className="text-xs text-text-muted uppercase tracking-wider mt-0.5">
                 Pay as You Go
               </p>
             </div>
@@ -408,7 +440,7 @@ export default function LandingPage() {
           <div className="rounded-xl border border-[#1e1b18] bg-[#121010] p-6 space-y-4">
             <div>
               <h3 className="text-sm font-semibold">Pixel Pass</h3>
-              <p className="text-[10px] text-text-muted uppercase tracking-wider mt-0.5">
+              <p className="text-xs text-text-muted uppercase tracking-wider mt-0.5">
                 Coming Soon
               </p>
             </div>
@@ -428,7 +460,7 @@ export default function LandingPage() {
             <PixelPassWaitlist />
           </div>
         </div>
-        <p className="text-center text-[10px] text-text-muted mt-4">
+        <p className="text-center text-xs text-text-muted mt-4">
           All editing tools work without an account. AI generation requires sign-up. Commercial use included with every generation.
         </p>
       </section>
@@ -584,7 +616,7 @@ function PixelPassWaitlist() {
           {submitting ? <span className="inline-flex h-4 items-center"><Loader2 size={12} className="animate-spin" /></span> : 'Notify Me'}
         </button>
       </div>
-      {error && <p className="text-[10px] font-mono text-red-400">{error}</p>}
+      {error && <p className="text-xs font-mono text-red-400">{error}</p>}
     </div>
   );
 }

@@ -198,13 +198,14 @@ const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'
     names.every((n) => new RegExp(`\\b${n}\\b`).test(constImport))
     && landing.includes('`${DAILY_LOGIN_TOKENS} free tokens each day, ${STREAK_WEEKLY_BONUS_TOKENS} on every ${ordinal(STREAK_INTERVAL_DAYS)} day in a row`')
     && landing.includes('`${SIGNUP_BONUS_TOKENS} tokens to start`') && landing.includes('`+${EMAIL_LIST_BONUS_TOKENS} for joining the newsletter`'));
-  // The page's own count, run on the real registry.
+  // The page's own count, run on the real registry. Its card reads DESIGN's
+  // homepage-three.md words since HQ 2026-12-10-018.
   const countExpr = landing.match(/const ANIMATED_STYLE_COUNT = (GENERATION_STYLES\.filter\([^\n]*\)\.length);/)?.[1];
   let pageCount = null;
   try { pageCount = countExpr ? new Function('GENERATION_STYLES', `return ${countExpr};`)(GENERATION_STYLES) : null; } catch { pageCount = null; }
   check('4: the animation style count comes from the registry and counts the 5 offered animated styles, and the footer line is the new one',
-    /GENERATION_STYLES\.filter\(\(s\) => s\.isAnimation && !s\.hidden\)\.length/.test(landing) && landing.includes('${ANIMATED_STYLE_COUNT} animation styles available now.')
-    && landing.includes('Made by George, an indie developer') && landing.includes('Zoom in to edit single pixels.')
+    /GENERATION_STYLES\.filter\(\(s\) => s\.isAnimation && !s\.hidden\)\.length/.test(landing) && landing.includes('any of ${ANIMATED_STYLE_COUNT} animation styles. No drawing needed.')
+    && landing.includes('Made by George, an indie developer') && landing.includes('Then take it to Aseprite with its frames, tags and timing.')
     && pageCount === 5 && OFFERED_STYLES.filter((s) => s.isAnimation).length === 5 && GENERATION_STYLES.filter((s) => s.isAnimation).length === 6, pageCount);
 
   const layout = stripComments(read('src/app/layout.tsx'));
@@ -916,8 +917,10 @@ const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'
     result.includes('<p className="text-xs font-mono text-red-400" role="alert">{gifError.message}</p>')
     && !/text-\[10px\][^\n]*\{gifError\.message\}/.test(result));
   const landing = stripComments(read('src/app/page.tsx'));
-  check('8: the landing line takes its daily tokens from DAILY_LOGIN_TOKENS',
-    landing.includes('Start free. Earn +{DAILY_LOGIN_TOKENS} tokens every day you log in. No credit card required.') && !landing.includes('Earn +3'));
+  // Since HQ 2026-12-11-001 the note names the start, not the daily figure
+  // (DESIGN signup-words.md item 1), so it stays true after February.
+  check('8: the landing note takes its start tokens from SIGNUP_BONUS_TOKENS and names no daily figure by hand',
+    landing.includes('Start free with {SIGNUP_BONUS_TOKENS} tokens, enough for 3 Retro Arcade sprites, and more every day you visit. No credit card required.') && !landing.includes('Earn +3'));
   const badgeAreas = [stripComments(read('src/components/sprites/StylePicker.tsx')), stripComments(read('src/components/sprites/StyleField.tsx'))];
   check('8: the Play badge stays bottom-right (DESIGN 010 item 1: the top-right corner had still pixels under it at 56 px)',
     badgeAreas.every((src) => src.includes('"absolute bottom-1 right-1 flex items-center justify-center w-4 h-4 rounded bg-black/60 text-white"')

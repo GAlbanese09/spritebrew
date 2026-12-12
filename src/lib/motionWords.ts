@@ -231,7 +231,7 @@ export function motionPlaceholder(action: string): string {
     case 'walking': return 'Leave blank, or say how: heavy steps, sneaking, limping';
     case 'idle': return 'Leave blank, or: breathing, cape blowing';
     case 'attack': return 'Leave blank, or: sword swing, punch';
-    case 'jump': return 'Leave blank, or: high jump, hop';
+    case 'jump': return 'Leave blank, or: one jump in place';
     case 'custom_action': return 'Required: what it does, e.g. waving hello';
     default: return 'Leave blank, or a few words';
   }

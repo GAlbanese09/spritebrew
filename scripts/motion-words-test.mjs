@@ -206,13 +206,16 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     'Leave blank, or say how: heavy steps, sneaking, limping',
     'Leave blank, or: breathing, cape blowing',
     'Leave blank, or: sword swing, punch',
-    'Leave blank, or: high jump, hop',
+    'Leave blank, or: one jump in place',
     'Leave blank, or a few words',
     'Leave blank, or a few words',
     'Leave blank, or a few words',
     'Required: what it does, e.g. waving hello',
   ]));
   check('C2: no example invites a direction', EVERY_ACTION.every((a) => motionCatch(motionPlaceholder(a), a) === null));
+  // AUDIT jump-words-1 r1 F6, DESIGN 2026-12-11-058: Jump's example says one
+  // jump in place, with no "high" and no "hop".
+  check('C2j: Jump\'s example asks for one jump in place, with no "high" or "hop"', motionPlaceholder('jump') === 'Leave blank, or: one jump in place' && !/high|hop/.test(motionPlaceholder('jump')));
   check('C3: the label is the step\'s name, optional or required for Custom Action (generate-pass.md 4.3)', motionLabel(false) === 'How it moves (optional)' && motionLabel(true) === 'How it moves (required for Custom Action)');
   check('C4: the help line', MOTION_HELP === 'Say how it moves, not which way. The way it faces comes from the picture.');
   // The lines and their buttons (generate-pass.md 4.2, G4).

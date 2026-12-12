@@ -38,6 +38,17 @@ await build({
   tsconfig: path.join(ROOT, 'tsconfig.json'),
 });
 const ch = await import(pathToFileURL(OUT2).href);
+const OUT_MW = path.join(ROOT, 'local', '.animate-headroom-test', 'motionWords.mjs');
+await build({
+  entryPoints: [path.join(ROOT, 'src/lib/motionWords.ts')],
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  outfile: OUT_MW,
+  logLevel: 'silent',
+  tsconfig: path.join(ROOT, 'tsconfig.json'),
+});
+const mw = await import(pathToFileURL(OUT_MW).href);
 const OUT3 = path.join(ROOT, 'local', '.animate-headroom-test', 'roomToMove.mjs');
 let rm = {};
 try {
@@ -133,10 +144,15 @@ attempt('2k: only Attack, Destroy and Idle start somewhere today\'s defaults did
   return JSON.stringify(changed) === JSON.stringify(['attack', 'destroy', 'idle']);
 });
 
-// ── 3. Jump's starting words (test 3: they lifted Jump in 8 of 16 frames) ──
+// ── 3. Jump's starting words (DESIGN 2026-12-11-038: one jump that lands, at 16, 8 and 6 frames) ──
 
-const JUMP = 'jumping high into the air';
-attempt('3a: Jump\'s starting words are "jumping high into the air"', () => cfg.startWordsFor('jump') === JUMP);
+// DESIGN 2026-12-11-058 (route 1 of BUILD-2 -056): the -038 words in 55
+// characters, so they fit the motion box on every phone (AUDIT r1 F1).
+const JUMP = 'one jump in place: crouch, spring up, land, stand still';
+// The words before (test 3), which gave a run or a hang (DESIGN -038).
+const FORMER = 'jumping high into the air';
+attempt('3a: Jump\'s starting words are DESIGN\'s: "one jump in place: crouch, spring up, land, stand still"', () => cfg.startWordsFor('jump') === JUMP);
+attempt('3a2: they are 55 characters at most, the most the motion box shows on every phone (AUDIT r1 F1)', () => cfg.startWordsFor('jump').length <= 55);
 attempt('3b: no other action has starting words', () =>
   Object.keys(cfg.ACTION_STYLE_MAP).filter((a) => a !== 'jump').every((a) => cfg.startWordsFor(a) === ''));
 attempt('3c: picking Jump with an empty box fills it', () => cfg.nextMotionText('walking', 'jump', '') === JUMP);
@@ -144,12 +160,47 @@ attempt('3d: picking Jump with only spaces in the box fills it', () => cfg.nextM
 attempt('3e: picking Jump keeps text the person typed', () => cfg.nextMotionText('walking', 'jump', 'small hop') === 'small hop');
 attempt('3f: leaving Jump with its words unchanged clears them', () => cfg.nextMotionText('jump', 'walking', JUMP) === '');
 attempt('3g: leaving Jump keeps words the person edited', () =>
-  cfg.nextMotionText('jump', 'walking', 'jumping high into the air, arms up') === 'jumping high into the air, arms up');
+  cfg.nextMotionText('jump', 'walking', `${JUMP}, arms up`) === `${JUMP}, arms up`);
 attempt('3h: changing between two other actions never touches the box', () =>
   cfg.nextMotionText('walking', 'attack', '') === '' && cfg.nextMotionText('walking', 'attack', 'sword swing') === 'sword swing');
 attempt('3i: the same action again changes nothing', () =>
   cfg.nextMotionText('jump', 'jump', JUMP) === JUMP && cfg.nextMotionText('jump', 'jump', '') === '');
 attempt('3j: the words fit the box (500 characters) and stay one line', () => JUMP.length < 500 && !/\n/.test(JUMP));
+attempt('3k: the motion check stays quiet on them (no line under the box)', () => mw.motionCatch(JUMP, 'jump') === null);
+attempt('3l: no em dash in them', () => !JUMP.includes('\u2014'));
+// A form saved with Jump and the words before, untouched, loads with today's
+// (HQ 2026-12-11-041): the form restores the last-used words, so without this
+// a returning person keeps sending the words that gave a run.
+attempt('3m: the last form, saved with Jump and the words before, loads with today\'s', () =>
+  restore({ selectedAction: 'jump', motionPrompt: FORMER }).motionPrompt === JUMP);
+attempt('3n: so does a template saved that way', () => {
+  store.set('spritebrew:animate:templates', JSON.stringify([{ id: 't1', name: 'Hop', createdAt: 1, config: saved({ selectedAction: 'jump', motionPrompt: FORMER }) }]));
+  const t = cfg.loadTemplates();
+  store.delete('spritebrew:animate:templates');
+  return t.length === 1 && t[0].config.motionPrompt === JUMP;
+});
+attempt('3o: words the person changed stay as they are', () =>
+  restore({ selectedAction: 'jump', motionPrompt: `${FORMER}, arms up` }).motionPrompt === `${FORMER}, arms up`);
+// HQ 2026-12-11-045: only the card's own words, exactly; a person's own words
+// are never replaced, George's "Hop" and "Jumping" among them.
+attempt('3o2: a person\'s own words stay: "Hop", "Jumping"', () =>
+  restore({ selectedAction: 'jump', motionPrompt: 'Hop' }).motionPrompt === 'Hop'
+  && restore({ selectedAction: 'jump', motionPrompt: 'Jumping' }).motionPrompt === 'Jumping');
+attempt('3o3: so does anything not exactly the card\'s words: capitals, a space, a full stop', () =>
+  ['Jumping high into the air', 'jumping high into the air ', ' jumping high into the air', 'jumping high into the air.']
+    .every((t) => restore({ selectedAction: 'jump', motionPrompt: t }).motionPrompt === t));
+attempt('3p: the words before, saved with another action, stay (the person kept them there)', () =>
+  restore({ selectedAction: 'walking', motionPrompt: FORMER }).motionPrompt === FORMER);
+attempt('3q: today\'s words and an empty box load as saved', () =>
+  restore({ selectedAction: 'jump', motionPrompt: JUMP }).motionPrompt === JUMP && restore({ selectedAction: 'jump', motionPrompt: '' }).motionPrompt === '');
+// AUDIT jump-words-1 r1 F2: a saved copy of the words before loads as today's
+// (3m, 3n), so the words before can only be in the box because the person put
+// them there: leaving Jump keeps them, as it keeps anything typed.
+attempt('3r: leaving Jump with the words before keeps them (the person\'s own now)', () =>
+  cfg.nextMotionText('jump', 'walking', FORMER) === FORMER);
+// AUDIT jump-words-1 r1 F3: only the filled-in words exactly are cleared.
+attempt('3s: leaving Jump keeps near misses: today\'s words or the words before with a space or in capitals', () =>
+  [`${JUMP} `, JUMP.toUpperCase(), `${FORMER} `, FORMER.toUpperCase()].every((t) => cfg.nextMotionText('jump', 'walking', t) === t));
 
 // ── 4. The accepted character follows the size (DESIGN 2026-12-03-026) ──
 // G4 puts the action after Use This, so the size must re-fit the accepted
@@ -218,8 +269,10 @@ attempt('5g: the card\'s line and button when a fresh prep is needed', () =>
   rm.cardSizeLine(100, 65) === 'Prepared at 100%. Room to move is set to 65%.' && rm.prepareAtLabel(65) === 'Prepare at 65%');
 attempt('5h: the card\'s line for a character kept from before Room to move (its size unknown)', () =>
   rm.cardSizeLine(undefined, 65) === 'Room to move is set to 65%.');
-attempt('5i: the line under the motion box while it holds Jump\'s filled words', () =>
-  rm.JUMP_FILLED_LINE === 'Filled in for Jump: it helps your character leave the ground. Change it or clear it.');
+attempt('5i: the line under the motion box while it holds Jump\'s filled words (DESIGN 2026-12-11-038, softened in -067)', () =>
+  rm.JUMP_FILLED_LINE === 'Filled in for Jump: it asks for one jump that lands. Works best from a standing picture.');
+attempt('5i2: the line no longer says a mid-step picture comes back as a walk (the confirm test\'s mid-step knight jumped, DESIGN -067)', () =>
+  !/mid-step|walk/i.test(rm.JUMP_FILLED_LINE));
 attempt('5j: no em dash in any of the words', () =>
   Object.values(rm).filter((v) => typeof v === 'string').every((v) => !v.includes('\u2014')) &&
   [rm.sizeValueText(65), rm.characterSizeDetail(65), rm.roomToMoveStepOneLine(65), rm.suggestedLine('Idle', 85), rm.cardSizeLine(100, 65)].every((v) => !v.includes('\u2014')));
@@ -315,6 +368,10 @@ check('7e: an action picked sets its suggested size, except while a saved config
 check('7f: the preview shows the accepted character', form.includes('previewDataUrl={characterDataUrl}'));
 check('7g: the card offers "Prepare at {pct}%" when a fresh prep is needed',
   /\{!sizeWarning && roomReprep && !pendingPrep && \([\s\S]{0,400}?onClick=\{handleReprep\}[\s\S]{0,80}?\{prepareAtLabel\(characterSizePct\)\}/.test(form));
+check('7i: the line shows only while the box holds the action\'s filled-in words, exactly (only Jump has them)',
+  form.includes('{startWordsFor(selectedAction) !== \'\' && motionPrompt === startWordsFor(selectedAction) && (')
+  && /<p data-jump-filled className="text-xs font-mono text-text-secondary mt-1">\{JUMP_FILLED_LINE\}<\/p>/.test(form)
+  && (form.match(/JUMP_FILLED_LINE/g) || []).length === 2);
 check('7h: Use This passes the fitted size, the base and the fit\'s plan from Auto-Prep',
   /pct: prepared\.pct,\s*base,\s*fit: prepared\.fit,\s*\}\);/.test(prep));
 

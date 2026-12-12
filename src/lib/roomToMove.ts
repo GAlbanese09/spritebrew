@@ -117,6 +117,9 @@ export function prepareAtLabel(pct: number): string {
   return `Prepare at ${pct}%`;
 }
 
-/** Under the motion box while it holds exactly Jump's filled-in words. */
+/** Under the motion box while it holds exactly Jump's filled-in words: what
+ *  the words do, and the start-picture tip (DESIGN 2026-12-11-038). The tip
+ *  says only "works best": on the new words a mid-step picture also gave one
+ *  jump (PILOT 2026-12-11-066, DESIGN -067). */
 export const JUMP_FILLED_LINE =
-  'Filled in for Jump: it helps your character leave the ground. Change it or clear it.';
+  'Filled in for Jump: it asks for one jump that lands. Works best from a standing picture.';

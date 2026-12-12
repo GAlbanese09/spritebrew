@@ -140,13 +140,30 @@ export function paddingFromSize(pct: number): boolean {
   return pct < MAX_CHARACTER_SIZE_PCT;
 }
 
-/** Words that took Jump off the ground in 8 of 16 frames, where plain Jump
- *  stayed down in all 16 (test 3). */
-const JUMP_START_WORDS = 'jumping high into the air';
+/** Words that ask for one jump that lands. DESIGN 2026-12-11-038 found that
+ *  "one jump in place: crouch, spring up, land on the same spot and stand
+ *  still" gave one clean jump at 16, 8 and 6 frames on the Jump test's
+ *  knight, where "jumping high into the air" gave a run or a hang. These
+ *  are DESIGN's 55 characters of them (-058): "in place" says "on the same
+ *  spot", and 55 is the most the motion box shows on every phone (AUDIT
+ *  jump-words-1 r1 F1). */
+const JUMP_START_WORDS = 'one jump in place: crouch, spring up, land, stand still';
 
 /** The motion text an action starts with ('' for every action but Jump). */
 export function startWordsFor(action: string): string {
   return action === 'jump' ? JUMP_START_WORDS : '';
+}
+
+/** An action's starting words from before, which a saved form may still
+ *  hold untouched: Jump's before DESIGN 2026-12-11-038. Only loading reads
+ *  them (validateConfig). */
+const FORMER_START_WORDS: Readonly<Record<string, readonly string[]>> = {
+  jump: ['jumping high into the air'],
+};
+
+/** Whether `text` is one of `action`'s starting words from before. */
+function isFormerStartWords(action: string, text: string): boolean {
+  return (FORMER_START_WORDS[action] ?? []).includes(text);
 }
 
 /**
@@ -154,7 +171,9 @@ export function startWordsFor(action: string): string {
  * `nextAction`. An empty box, or one still holding the previous action's
  * starting words unchanged, takes the next action's starting words (so
  * picking Jump fills it, and leaving Jump clears them); anything the person
- * typed or edited is kept.
+ * typed or edited is kept. A saved copy of the starting words from before
+ * loads as today's (validateConfig), so those words in the box are the
+ * person's own and stay (AUDIT jump-words-1 r1 F2).
  */
 export function nextMotionText(prevAction: string, nextAction: string, text: string): string {
   if (prevAction === nextAction) return text;
@@ -278,10 +297,16 @@ function validateConfig(obj: unknown): SavedAnimateConfig | null {
       ? o.frameCount
       : DEFAULT_FRAME_COUNT;
 
-  const motionPrompt =
+  // A form saved with an action's starting words from before, untouched,
+  // loads with today's, so a returning person sends the words that work
+  // (Jump: HQ 2026-12-11-041, DESIGN -038). Words the person changed stay.
+  const savedMotion =
     typeof o.motionPrompt === 'string'
       ? o.motionPrompt.slice(0, MAX_MOTION_PROMPT_LEN)
       : '';
+  const motionPrompt = isFormerStartWords(selectedAction, savedMotion)
+    ? startWordsFor(selectedAction)
+    : savedMotion;
 
   const selectedResolution =
     typeof o.selectedResolution === 'number' &&

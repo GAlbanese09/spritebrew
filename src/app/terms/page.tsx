@@ -12,7 +12,7 @@ export default function TermsPage() {
   return (
     <div className="max-w-2xl mx-auto px-6 py-12">
       <h1 className="text-lg font-display text-accent-amber mb-1">Terms of Service</h1>
-      <p className="text-xs font-mono text-text-muted mb-8">Last updated: November 17, 2026</p>
+      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 13, 2026</p>
 
       <div className="space-y-6 text-sm font-mono text-text-secondary leading-relaxed">
         <p>By using SpriteBrew, you agree to these terms.</p>
@@ -52,14 +52,30 @@ export default function TermsPage() {
           <h2 className="text-sm font-display text-text-primary mb-3">Your Generated Content</h2>
           <p>
             You own the sprites and images you generate with SpriteBrew. You may use them for any
-            purpose, including commercial use in games and other projects. We do not claim ownership
-            of your generated content. We do not use your generated content to train AI models.
+            lawful purpose, including commercial use in games and other projects, but not to train
+            AI, except as allowed under &ldquo;No AI training&rdquo; below. We do not claim
+            ownership of your generated content. We do not use your generated content to train AI
+            models. What Retro Diffusion may do with the art it creates is explained in section 2
+            of our{' '}
+            <a href="/privacy" className="text-accent-amber hover:underline">
+              Privacy Policy
+            </a>.
           </p>
           <p className="mt-3">
             However, AI-generated pixel art is produced by Retro Diffusion&apos;s models. We
             encourage you to be transparent about AI usage in your projects, consistent with
             industry norms and any applicable platform policies (such as Steam&apos;s disclosure
             requirements).
+          </p>
+          <h3 className="mt-5 mb-2 text-xs font-display text-text-primary">No AI training</h3>
+          <p>
+            SpriteBrew&apos;s AI art is made with Retro Diffusion&apos;s models, and their terms
+            require this rule. Unless Retro Diffusion has given you written permission, you may not
+            use art generated with SpriteBrew to train, fine-tune, distill, evaluate or otherwise
+            improve any AI or machine-learning model, build a dataset for that, or let anyone else
+            do any of this. This covers the art in any format, and edited copies of it. It applies
+            even though you own the art. It does not cover pictures you drew yourself and upload
+            (not ones made with SpriteBrew or another AI tool), or your own edits of them.
           </p>
         </section>
 
@@ -77,7 +93,13 @@ export default function TermsPage() {
           <h2 className="text-sm font-display text-text-primary mb-3">Acceptable Use</h2>
           <p>
             Don&apos;t use SpriteBrew to generate content that is illegal, harmful, or violates the
-            rights of others. Don&apos;t attempt to reverse-engineer, scrape, or abuse the API.
+            rights of others. Don&apos;t use SpriteBrew to make sexual content involving minors in
+            any form, sexual, intimate or deceptive images of real people without their consent, or
+            AI art passed off as a real photograph or evidence. Don&apos;t use it to harass,
+            threaten, defame, defraud or impersonate anyone, or to promote violence or hatred.
+            Don&apos;t upload malware, try to break SpriteBrew&apos;s security, or abuse free
+            tokens, promotions or refunds. Don&apos;t attempt to reverse-engineer, scrape, or abuse
+            the API.
             Don&apos;t create multiple accounts to circumvent free tier limits. Don&apos;t use
             automated tools or bots to generate content in bulk.
           </p>

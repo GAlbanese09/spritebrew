@@ -10,6 +10,33 @@ export interface ChangelogEntry {
   emoji: string;
   title: string;
   description: string;
+  /** Words of the description shown as links: each label, as a whole word
+   *  with its case, becomes a link to its path where it first appears. */
+  links?: Array<{ label: string; href: string }>;
+}
+
+/** An entry's description in pieces, with the linked words carrying their
+ *  path; joined, the pieces read as the description. */
+export function entrySegments(entry: ChangelogEntry): Array<{ text: string; href?: string }> {
+  let parts: Array<{ text: string; href?: string }> = [{ text: entry.description }];
+  for (const link of entry.links ?? []) {
+    const escaped = link.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?<![A-Za-z])${escaped}(?![A-Za-z])`);
+    let done = false;
+    parts = parts.flatMap((p) => {
+      if (done || p.href) return [p];
+      const m = re.exec(p.text);
+      if (!m) return [p];
+      done = true;
+      const out: Array<{ text: string; href?: string }> = [];
+      if (m.index > 0) out.push({ text: p.text.slice(0, m.index) });
+      out.push({ text: link.label, href: link.href });
+      const rest = p.text.slice(m.index + link.label.length);
+      if (rest) out.push({ text: rest });
+      return out;
+    });
+  }
+  return parts;
 }
 
 export interface Release {
@@ -22,6 +49,25 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    // The Terms change: no AI training on generated art, as Retro Diffusion's
+    // terms require (specs/terms-no-training.md; words DESIGN 2026-12-12-011).
+    version: '0.6.6',
+    date: 'DEC 13, 2026',
+    title: 'TERMS AND PRIVACY',
+    entries: [
+      {
+        emoji: '\u{1F4DC}',
+        title: 'Terms and Privacy updated',
+        description:
+          "You still own what you make, but art made with SpriteBrew may not be used to train AI without Retro Diffusion's written permission, as its terms require. Our Privacy Policy now says what Retro Diffusion may do with the art it creates, and the Terms name more of what is not allowed.",
+        links: [
+          { label: 'Privacy Policy', href: '/privacy' },
+          { label: 'Terms', href: '/terms' },
+        ],
+      },
+    ],
+  },
   {
     // Generate's three tabs by their names on the page (the external audit's
     // SB-21; words DESIGN 2026-11-25-117).

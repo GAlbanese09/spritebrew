@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { CURRENT_VERSION, releaseLabel, releasesSince, type Release } from '@/lib/changelog';
+import { CURRENT_VERSION, entrySegments, releaseLabel, releasesSince, type Release } from '@/lib/changelog';
 import { edgeTrapTarget } from '@/lib/edgeTrap';
 
 /**
@@ -137,7 +137,15 @@ export default function WhatsNew() {
                       {entry.title}
                     </h3>
                     <p className="text-[11px] font-mono text-text-muted leading-relaxed mt-0.5">
-                      {entry.description}
+                      {entrySegments(entry).map((s, k) =>
+                        s.href ? (
+                          <a key={k} href={s.href} onClick={handleDismiss} className="text-accent-amber hover:underline">
+                            {s.text}
+                          </a>
+                        ) : (
+                          <span key={k}>{s.text}</span>
+                        )
+                      )}
                     </p>
                   </div>
                 </div>

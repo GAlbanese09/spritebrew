@@ -93,7 +93,7 @@ const PINS = [
  ],
  [
   "src/app/page.tsx",
-  "<Link href=\"/\" className=\"flex items-center gap-2 pointer-coarse:min-h-11\">",
+  "<Link href=\"/\" aria-label=\"SpriteBrew\" className=\"flex items-center gap-2 pointer-coarse:min-h-11\">",
   1
  ],
  [

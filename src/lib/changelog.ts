@@ -18,25 +18,45 @@ export interface ChangelogEntry {
 /** An entry's description in pieces, with the linked words carrying their
  *  path; joined, the pieces read as the description. */
 export function entrySegments(entry: ChangelogEntry): Array<{ text: string; href?: string }> {
-  let parts: Array<{ text: string; href?: string }> = [{ text: entry.description }];
+  const text = entry.description;
+  // Each label is found as written, with no pattern built from it and no
+  // lookbehind (AUDIT terms-no-training-1 r1 L3, L4): a match counts only
+  // where the characters either side, in the whole description, are not a
+  // letter, a digit or an underscore, and where it overlaps no earlier link.
+  const taken: Array<{ start: number; end: number; href: string }> = [];
   for (const link of entry.links ?? []) {
-    const escaped = link.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(?<![A-Za-z])${escaped}(?![A-Za-z])`);
-    let done = false;
-    parts = parts.flatMap((p) => {
-      if (done || p.href) return [p];
-      const m = re.exec(p.text);
-      if (!m) return [p];
-      done = true;
-      const out: Array<{ text: string; href?: string }> = [];
-      if (m.index > 0) out.push({ text: p.text.slice(0, m.index) });
-      out.push({ text: link.label, href: link.href });
-      const rest = p.text.slice(m.index + link.label.length);
-      if (rest) out.push({ text: rest });
-      return out;
-    });
+    if (!link.label) continue;
+    for (let at = text.indexOf(link.label); at !== -1; at = text.indexOf(link.label, at + 1)) {
+      const end = at + link.label.length;
+      if (WORD_BEFORE.test(text.slice(0, at)) || WORD_AFTER.test(text.slice(end))) continue;
+      if (taken.some((t) => at < t.end && end > t.start)) continue;
+      taken.push({ start: at, end, href: link.href });
+      break;
+    }
   }
+  taken.sort((a, b) => a.start - b.start);
+  const parts: Array<{ text: string; href?: string }> = [];
+  let from = 0;
+  for (const t of taken) {
+    if (t.start > from) parts.push({ text: text.slice(from, t.start) });
+    parts.push({ text: text.slice(t.start, t.end), href: t.href });
+    from = t.end;
+  }
+  if (from < text.length || parts.length === 0) parts.push({ text: text.slice(from) });
   return parts;
+}
+
+const WORD_BEFORE = /[\p{L}\p{N}_]$/u;
+const WORD_AFTER = /^[\p{L}\p{N}_]/u;
+
+/** The entry's pieces, or its plain words if they cannot be made: a fault
+ *  here must never take down the pop-up, which loads on every page. */
+export function entryPieces(entry: ChangelogEntry): Array<{ text: string; href?: string }> {
+  try {
+    return entrySegments(entry);
+  } catch {
+    return [{ text: entry.description }];
+  }
 }
 
 export interface Release {
@@ -50,8 +70,9 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    // The Terms change: no AI training on generated art, as Retro Diffusion's
-    // terms require (specs/terms-no-training.md; words DESIGN 2026-12-12-011).
+    // The Terms change: no AI training on generated art, as the generating
+    // service's terms require (specs/terms-no-training.md; words DESIGN
+    // 2026-12-12-011, without the service's name since DESIGN 2026-12-13-021).
     version: '0.6.6',
     date: 'DEC 13, 2026',
     title: 'TERMS AND PRIVACY',
@@ -60,7 +81,7 @@ export const RELEASES: Release[] = [
         emoji: '\u{1F4DC}',
         title: 'Terms and Privacy updated',
         description:
-          "You still own what you make, but art made with SpriteBrew may not be used to train AI without Retro Diffusion's written permission, as its terms require. Our Privacy Policy now says what Retro Diffusion may do with the art it creates, and the Terms name more of what is not allowed.",
+          "You still own what you make, but art made with SpriteBrew may not be used to train AI without written permission from the service that generates it. Our Privacy Policy now says what that service may do with the art, and the Terms name more of what is not allowed.",
         links: [
           { label: 'Privacy Policy', href: '/privacy' },
           { label: 'Terms', href: '/terms' },
@@ -534,6 +555,21 @@ export const RELEASES: Release[] = [
 ];
 
 export const CURRENT_VERSION = RELEASES[0].version;
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** The newest release that names a day ("DEC 13, 2026"), as "2026-12-13":
+ *  the sitemap's date for every page (HQ 2026-12-14-016 ruling 3). Releases
+ *  dated only by month ("May 2026") or "Earlier" are passed over; with none
+ *  dated, undefined. */
+export function latestReleaseDay(releases: ReadonlyArray<Pick<Release, 'date'>> = RELEASES): string | undefined {
+  for (const { date } of releases) {
+    const m = /^([A-Za-z]{3}) (\d{1,2}), (\d{4})$/.exec(date);
+    const month = m ? MONTHS.indexOf(m[1].toUpperCase()) : -1;
+    if (m && month >= 0) return `${m[3]}-${String(month + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  }
+  return undefined;
+}
 
 /** "DATE: TITLE", as the pop-up and the page show it (both upper-case it). */
 export function releaseLabel(release: Release): string {

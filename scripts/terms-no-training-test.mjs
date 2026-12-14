@@ -86,12 +86,15 @@ const td = dateOn(T);
 const pd = dateOn(P);
 const top = log.RELEASES[0];
 const asDate = (s) => new Date(`${s} 12:00 UTC`);
+// The ship day itself (AUDIT terms-no-training-1 r1 L1): #129 shipped on
+// December 13, 2026, the day the pages carry.
+check('t6b the day is December 13, 2026, on both pages, and DEC 13, 2026 on release 0.6.6', td === 'December 13, 2026' && pd === 'December 13, 2026' && log.RELEASES.find((r) => r.version === '0.6.6')?.date === 'DEC 13, 2026', { td, pd });
 check('t6 "Last updated" is the same day on both pages and on the Updates entry, and later than before (December 3, 2026)',
   td && td === pd && asDate(td).getTime() === asDate(top.date.replace(/^([A-Z]{3})/, (m) => m[0] + m.slice(1).toLowerCase())).getTime() && asDate(td) > asDate('December 3, 2026'), { td, pd, entry: top.date });
 check('t7 the newest release is 0.6.6, TERMS AND PRIVACY, with DESIGN\'s one entry',
   top.version === '0.6.6' && top.title === 'TERMS AND PRIVACY' && top.entries.length === 1 && top.entries[0].title === 'Terms and Privacy updated'
   && top.entries[0].emoji === String.fromCodePoint(0x1f4dc)
-  && top.entries[0].description === "You still own what you make, but art made with SpriteBrew may not be used to train AI without Retro Diffusion's written permission, as its terms require. Our Privacy Policy now says what Retro Diffusion may do with the art it creates, and the Terms name more of what is not allowed.");
+  && top.entries[0].description === "You still own what you make, but art made with SpriteBrew may not be used to train AI without written permission from the service that generates it. Our Privacy Policy now says what that service may do with the art, and the Terms name more of what is not allowed.");
 const segs = log.entrySegments(top.entries[0]);
 check('t8 the entry\'s links turn "Privacy Policy" and "Terms" into links to /privacy and /terms, once each, and the text reads the same',
   segs.map((s) => s.text).join('') === top.entries[0].description
@@ -105,7 +108,7 @@ check('t8d a label is linked only where it first appears, also after an earlier 
   && log.entrySegments({ emoji: 'x', title: 'y', description: 'Terms and Privacy Policy and Terms', links: [{ label: 'Privacy Policy', href: '/privacy' }, { label: 'Terms', href: '/terms' }] }).map((s) => (s.href ? `[${s.text}]` : s.text)).join('') === '[Terms] and [Privacy Policy] and Terms');
 for (const [name, file] of [['the Updates page', 'src/app/updates/page.tsx'], ['What\'s New', 'src/components/layout/WhatsNew.tsx']]) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
-  check(`t9 ${name} renders entries through entrySegments, with links as anchors`, /entrySegments\(entry\)/.test(src) && /href=\{s(eg)?\.href\}/.test(src) && !/\{entry\.description\}/.test(src));
+  check(`t9 ${name} renders entries through entryPieces (the pieces, or the plain words if they cannot be made), with links as anchors`, /entryPieces\(entry\)/.test(src) && /href=\{s(eg)?\.href\}/.test(src) && !/\{entry\.description\}/.test(src));
 }
 
 {
@@ -115,6 +118,28 @@ for (const [name, file] of [['the Updates page', 'src/app/updates/page.tsx'], ['
   const wn = fs.readFileSync(path.join(ROOT, 'src/components/layout/WhatsNew.tsx'), 'utf8');
   check('t9b What\'s New: an entry\'s link dismisses the pop-up when clicked',
     /<a key=\{k\} href=\{s\.href\} onClick=\{handleDismiss\}/.test(wn));
+}
+
+// --- AUDIT terms-no-training-1 r1 L1, L3, L4 ---
+{
+  // 1.1's quotes are curly as written; 1.3's apostrophes stay straight.
+  const raw = sectionOf(T, 'Your Generated Content');
+  const h3Class = (raw.match(/<h3 class="([^"]*)"/) ?? [])[1] ?? '';
+  const h2Class = (T.match(/<h2 class="([^"]*)"[^>]*>Your Generated Content</) ?? [])[1] ?? '';
+  check('l1a 1.1 carries the curly quotes as written, and 1.3 straight apostrophes', decode(raw).includes('\u201cNo AI training\u201d') && decode(raw).includes("SpriteBrew's AI art") && !decode(raw).includes('\u2019'));
+  check('l1b the subheading is smaller than the section headings (text-xs under text-sm)', /\btext-xs\b/.test(h3Class) && /\btext-sm\b/.test(h2Class) && !/\btext-(sm|base|lg|xl)\b/.test(h3Class), { h3Class, h2Class });
+  const pieces = (d, links) => log.entrySegments({ emoji: 'x', title: 'y', description: d, links }).map((p) => (p.href ? `[${p.text}]` : p.text)).join('');
+  const T1 = [{ label: 'Terms', href: '/terms' }];
+  check('l3a a label inside a longer word stays plain: PreTerms, Terms2, 2Terms, Terms_v2, \u00e9Terms, Terms\u00e9',
+    ['PreTerms', 'Terms2', '2Terms', 'Terms_v2', '\u00e9Terms', 'Terms\u00e9'].every((w) => pieces(`${w} then`, T1) === `${w} then`), ['PreTerms', 'Terms2', '2Terms', 'Terms_v2', '\u00e9Terms', 'Terms\u00e9'].map((w) => pieces(`${w} then`, T1)));
+  check('l3b a label at the start, at the end, and beside punctuation is linked', pieces('Terms.', T1) === '[Terms].' && pieces('read the Terms', T1) === 'read the [Terms]' && pieces('(Terms)', T1) === '([Terms])');
+  check('l3c a label with regex characters is found as written', pieces('Try C++ (beta) now', [{ label: 'C++ (beta)', href: '/x' }]) === 'Try [C++ (beta)] now' && pieces('Try C (beta) now', [{ label: 'C++ (beta)', href: '/x' }]) === 'Try C (beta) now');
+  check('l3d two labels that touch are both left plain', pieces('TermsPrivacy', [{ label: 'Terms', href: '/t' }, { label: 'Privacy', href: '/p' }]) === 'TermsPrivacy');
+  check('l3e an empty label makes no link', JSON.stringify(log.entrySegments({ emoji: 'x', title: 'y', description: 'Plain words.', links: [{ label: '', href: '/x' }] })) === JSON.stringify([{ text: 'Plain words.' }]));
+  check('l4a the label search uses no lookbehind', !/\(\?<[!=]/.test(fs.readFileSync(path.join(ROOT, 'src/lib/changelog.ts'), 'utf8')));
+  const throwing = { emoji: 'x', title: 'y', description: 'Plain words.', get links() { throw new Error('stand-in fault'); } };
+  check('l4b if the pieces cannot be made, an entry shows as its plain words', typeof log.entryPieces === 'function' && JSON.stringify(log.entryPieces(throwing)) === JSON.stringify([{ text: 'Plain words.' }])
+    && JSON.stringify(log.entryPieces(top.entries[0])) === JSON.stringify(log.entrySegments(top.entries[0])));
 }
 
 // --- No em dash ---

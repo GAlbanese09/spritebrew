@@ -17,7 +17,7 @@ import {
   Compass,
 } from 'lucide-react';
 
-/** Simple GitHub mark SVG — lucide-react doesn't include a GitHub icon. */
+/** Simple GitHub mark SVG: lucide-react doesn't include a GitHub icon. */
 function GithubIcon({ size = 14 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
@@ -36,7 +36,7 @@ import {
 } from '@/lib/constants';
 import { ENGINE_PRESETS } from '@/lib/exportPresets';
 import { GENERATION_STYLES } from '@/lib/styleRegistry';
-import { HOME_JSON_LD } from '@/lib/seo';
+import { HOME_JSON_LD, SITE_JSON_LD } from '@/lib/seo';
 
 /** 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th ... 21st. */
 function ordinal(n: number): string {
@@ -84,7 +84,7 @@ const FEATURES = [
   {
     icon: Compass,
     title: 'Four directions',
-    desc: 'Get a walk in four directions with 4-Angle Walking. Facing the wrong way? Flip it for free.',
+    desc: 'Get a walk in four directions with 4-Angle Walking.',
     span: '',
   },
   {
@@ -108,7 +108,7 @@ const FEATURES = [
   {
     icon: Pencil,
     title: 'Edit frame by frame',
-    desc: 'Fix AI output one frame at a time: a frame timeline with per-frame timing, onion skin, palettes and recolour. Then take it to Aseprite with its frames, tags and timing.',
+    desc: 'Fix AI output one frame at a time: a frame timeline with per-frame timing, onion skin, palettes and recolor. Then take it to Aseprite with its frames, tags and timing.',
     span: '',
   },
   {
@@ -160,13 +160,16 @@ export default function LandingPage() {
     <div className="min-h-screen bg-[#0a0a0a] text-[#e8e0d6] font-mono overflow-x-hidden">
       {/* What SpriteBrew is, for search engines (HQ 2026-11-15-098 item 4): no ratings. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(HOME_JSON_LD) }} />
+      {/* Who publishes it: name, logo and repo (HQ 2026-12-14-016 ruling 3). */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_JSON_LD) }} />
       {/* ── Nav ── */}
       <nav className="flex items-center justify-between px-6 py-4 max-w-6xl mx-auto">
-        <Link href="/" className="flex items-center gap-2 pointer-coarse:min-h-11">
+        <Link href="/" aria-label="SpriteBrew" className="flex items-center gap-2 pointer-coarse:min-h-11">
           <BrewLogo />
-          <span className="font-display text-xs text-[#d4871c] tracking-wide leading-tight">
-            Sprite<br />Brew
-          </span>
+          {/* One word in the page, so it reads as SpriteBrew; on phones "Brew"
+              drops to a second line by CSS only, so the two buttons still fit
+              (DESIGN 2026-12-14-026, -041). */}
+          <span className="font-display text-xs text-[#d4871c] tracking-wide leading-tight whitespace-nowrap">Sprite<span className="max-sm:block">Brew</span></span>
         </Link>
         <div className="flex items-center gap-3">
           <Show when="signed-in">
@@ -198,9 +201,10 @@ export default function LandingPage() {
 
       {/* ── Hero ── */}
       <section className="text-center px-6 pt-16 pb-20 max-w-4xl mx-auto">
-        <h1 className="font-display text-lg sm:text-2xl md:text-3xl text-[#d4871c] leading-relaxed"
+        {/* The brand and the key phrase (HQ 2026-12-14-016 ruling 4; DESIGN 2026-12-14-026). */}
+        <h1 className="font-display text-lg sm:text-2xl lg:text-3xl text-[#d4871c] leading-relaxed text-balance"
           style={{ textShadow: '0 0 30px rgba(212,135,28,0.3)' }}>
-          Pixel-perfect sprite sheets.<br />In minutes, not months.
+          SpriteBrew:<br />AI{'\u00a0'}sprite sheet generator.<br />In minutes, not months.
         </h1>
         <p className="mt-6 text-sm sm:text-base text-[#9a918a] max-w-2xl mx-auto leading-relaxed">
           Describe a character or upload your own, animate it from a list of
@@ -208,7 +212,7 @@ export default function LandingPage() {
           one click.
         </p>
 
-        {/* Hero sprite animation — real SpriteBrew wizard output */}
+        {/* Hero sprite animation: real SpriteBrew wizard output */}
         <div className="mt-12 flex flex-col items-center gap-3">
           <div
             className="rounded-xl"
@@ -392,7 +396,7 @@ export default function LandingPage() {
           {/* Token Packs */}
           <div className="relative rounded-xl border border-[#d4871c] bg-[#121010] p-6 space-y-4"
             style={{ boxShadow: '0 0 30px rgba(212,135,28,0.1)' }}>
-            <div className="absolute -top-2.5 left-4 px-2 py-0.5 rounded text-[8px] font-mono font-semibold
+            <div className="absolute -top-2.5 left-4 px-2 py-0.5 rounded text-xs font-mono font-semibold
               bg-[#d4871c] text-[#0a0a0a] uppercase tracking-wider">
               Most Popular
             </div>
@@ -621,7 +625,7 @@ function PixelPassWaitlist() {
   );
 }
 
-/** Tiny pixel potion bottle logo — matches the sidebar icon. */
+/** Tiny pixel potion bottle logo; matches the sidebar icon. */
 function BrewLogo() {
   return (
     <svg width="24" height="24" viewBox="0 0 16 16" fill="none" style={{ imageRendering: 'pixelated' }}>

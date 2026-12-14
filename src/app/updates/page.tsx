@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { entrySegments, RELEASES, releaseLabel } from '@/lib/changelog';
+import { entryPieces, RELEASES, releaseLabel } from '@/lib/changelog';
+import { TEXT_LINK } from '@/lib/textLink';
 import { pageMetadata } from '@/lib/seo';
 
 export const runtime = 'edge';
@@ -20,13 +21,13 @@ export default function UpdatesPage() {
             className="group rounded-lg border border-border-default bg-bg-secondary/50"
           >
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+              <span className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-text-secondary">
                 <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">
                   &#9656;
                 </span>
                 {releaseLabel(release)}
               </span>
-              <span className="text-[10px] font-mono text-text-muted whitespace-nowrap">
+              <span className="text-xs font-mono text-text-muted whitespace-nowrap">
                 v{release.version}
               </span>
             </summary>
@@ -38,10 +39,10 @@ export default function UpdatesPage() {
                   </span>
                   <div className="flex-1 min-w-0">
                     <h2 className="text-xs font-mono font-semibold text-text-primary">{entry.title}</h2>
-                    <p className="text-[11px] font-mono text-text-muted leading-relaxed mt-0.5">
-                      {entrySegments(entry).map((s, k) =>
+                    <p className="text-xs font-mono text-text-muted leading-relaxed mt-0.5">
+                      {entryPieces(entry).map((s, k) =>
                         s.href ? (
-                          <a key={k} href={s.href} className="text-accent-amber hover:underline">
+                          <a key={k} href={s.href} className={TEXT_LINK}>
                             {s.text}
                           </a>
                         ) : (

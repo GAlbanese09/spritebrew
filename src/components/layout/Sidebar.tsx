@@ -86,8 +86,9 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
         <div className="flex items-center justify-between px-5 py-5 border-b border-border-subtle">
           <Link href="/" className="flex items-center gap-3" onClick={close}>
             <BrewIcon />
-            <span className="font-display text-[11px] text-accent-amber leading-tight tracking-wide">
-              Sprite<br />Brew
+            {/* One word on one line, so it reads as SpriteBrew (DESIGN 2026-12-14-026). */}
+            <span className="font-display text-[11px] text-accent-amber leading-tight tracking-wide whitespace-nowrap">
+              SpriteBrew
             </span>
           </Link>
           <a
@@ -286,7 +287,7 @@ function UserIdentity() {
   );
 }
 
-/** Token balance indicator — fetches on mount and shows in sidebar. */
+/** Token balance indicator: fetches on mount and shows in the sidebar. */
 function TokenBalanceDisplay() {
   const { userId, getToken } = useAuth();
   const tokenBalance = useSpriteStore((s) => s.tokenBalance);

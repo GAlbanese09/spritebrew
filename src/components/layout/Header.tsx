@@ -46,9 +46,12 @@ export default function Header({ onMenuClick, menuOpen, menuButtonRef }: HeaderP
       >
         <Menu size={20} aria-hidden="true" />
       </button>
-      <h1 className="text-sm font-mono font-medium text-text-primary tracking-wide">
+      {/* The page's name, not a heading: each page has its own h1 (AUDIT
+          home-words-r1: two "Export" h1s on /export, and the same on every
+          page). */}
+      <p className="text-sm font-mono font-medium text-text-primary tracking-wide">
         {title}
-      </h1>
+      </p>
       {/* A page's own control for this bar, put here by a portal: the
           Gallery's "Show 2 new" (DESIGN 2026-11-14-278). */}
       <div id="header-actions" className="flex min-w-0 items-center" />

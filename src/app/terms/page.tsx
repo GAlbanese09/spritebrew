@@ -1,3 +1,4 @@
+import { TEXT_LINK } from '@/lib/textLink';
 import type { Metadata } from 'next';
 import { pageMetadata } from '@/lib/seo';
 
@@ -57,7 +58,7 @@ export default function TermsPage() {
             ownership of your generated content. We do not use your generated content to train AI
             models. What Retro Diffusion may do with the art it creates is explained in section 2
             of our{' '}
-            <a href="/privacy" className="text-accent-amber hover:underline">
+            <a href="/privacy" className={TEXT_LINK}>
               Privacy Policy
             </a>.
           </p>
@@ -83,7 +84,7 @@ export default function TermsPage() {
           <h2 className="text-sm font-display text-text-primary mb-3">Refunds and Cancellations</h2>
           <p>
             SpriteBrew offers a 14-day refund window on unused token packs. Full policy at{' '}
-            <a href="/refund-policy" className="text-accent-amber hover:underline">
+            <a href="/refund-policy" className={TEXT_LINK}>
               /refund-policy
             </a>.
           </p>
@@ -151,7 +152,7 @@ export default function TermsPage() {
               href="https://github.com/GAlbanese09/spritebrew"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-accent-amber hover:underline"
+              className={TEXT_LINK}
             >
               github.com/GAlbanese09/spritebrew
             </a>
@@ -164,7 +165,7 @@ export default function TermsPage() {
           <h2 className="text-sm font-display text-text-primary mb-3">Contact</h2>
           <p>
             For questions about these terms, email:{' '}
-            <a href="mailto:support@spritebrew.com" className="text-accent-amber hover:underline">
+            <a href="mailto:support@spritebrew.com" className={TEXT_LINK}>
               support@spritebrew.com
             </a>
           </p>

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { CURRENT_VERSION, entrySegments, releaseLabel, releasesSince, type Release } from '@/lib/changelog';
+import { CURRENT_VERSION, entryPieces, releaseLabel, releasesSince, type Release } from '@/lib/changelog';
+import { TEXT_LINK } from '@/lib/textLink';
 import { edgeTrapTarget } from '@/lib/edgeTrap';
 
 /**
@@ -103,7 +104,7 @@ export default function WhatsNew() {
             <h2 id="whats-new-title" className="text-sm font-mono font-semibold text-accent-amber">
               <span aria-hidden="true">🧪</span> What&apos;s New in SpriteBrew
             </h2>
-            <p className="text-[10px] font-mono text-text-muted mt-0.5 uppercase tracking-wider">
+            <p className="text-xs font-mono text-text-muted mt-0.5 uppercase tracking-wider">
               Version {CURRENT_VERSION}
             </p>
           </div>
@@ -122,7 +123,7 @@ export default function WhatsNew() {
             <section key={release.version} className="space-y-3">
               <div className={`flex items-center gap-2 pb-1 ${index === 0 ? 'pt-0' : 'pt-3'}`}>
                 <div className="h-px flex-1" style={{ backgroundColor: '#3a3430' }} />
-                <span className="text-[10px] font-mono text-text-muted uppercase tracking-wider whitespace-nowrap">
+                <span className="text-xs font-mono text-text-muted uppercase tracking-wider whitespace-nowrap">
                   {releaseLabel(release)}
                 </span>
                 <div className="h-px flex-1" style={{ backgroundColor: '#3a3430' }} />
@@ -136,10 +137,10 @@ export default function WhatsNew() {
                     <h3 className="text-xs font-mono font-semibold text-text-primary">
                       {entry.title}
                     </h3>
-                    <p className="text-[11px] font-mono text-text-muted leading-relaxed mt-0.5">
-                      {entrySegments(entry).map((s, k) =>
+                    <p className="text-xs font-mono text-text-muted leading-relaxed mt-0.5">
+                      {entryPieces(entry).map((s, k) =>
                         s.href ? (
-                          <a key={k} href={s.href} onClick={handleDismiss} className="text-accent-amber hover:underline">
+                          <a key={k} href={s.href} onClick={handleDismiss} className={TEXT_LINK}>
                             {s.text}
                           </a>
                         ) : (
@@ -170,7 +171,7 @@ export default function WhatsNew() {
           <a
             href="/updates"
             onClick={handleDismiss}
-            className="block mt-3 text-center text-[11px] font-mono text-text-muted underline underline-offset-2 hover:text-accent-amber transition-colors pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11"
+            className="block mt-3 text-center text-xs font-mono text-text-muted underline underline-offset-2 hover:text-accent-amber transition-colors pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11"
           >
             See all updates
           </a>

@@ -1,3 +1,4 @@
+import { TEXT_LINK } from '@/lib/textLink';
 import type { Metadata } from 'next';
 import { pageMetadata } from '@/lib/seo';
 
@@ -64,7 +65,7 @@ export default function RefundPolicyPage() {
           <h2 className="text-sm font-display text-text-primary mb-3">5. How to Request a Refund</h2>
           <p>
             Email{' '}
-            <a href="mailto:support@spritebrew.com" className="text-accent-amber hover:underline">
+            <a href="mailto:support@spritebrew.com" className={TEXT_LINK}>
               support@spritebrew.com
             </a>{' '}
             with the subject line &ldquo;Refund Request&rdquo; and include your account email address

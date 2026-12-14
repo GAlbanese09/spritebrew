@@ -1,3 +1,4 @@
+import { TEXT_LINK } from '@/lib/textLink';
 import type { Metadata } from 'next';
 import { pageMetadata } from '@/lib/seo';
 
@@ -225,7 +226,7 @@ export default function PrivacyPage() {
             </p>
             <p>
               To delete your account and everything tied to it, email{' '}
-              <a href="mailto:support@spritebrew.com" className="text-accent-amber hover:underline">
+              <a href="mailto:support@spritebrew.com" className={TEXT_LINK}>
                 support@spritebrew.com
               </a>{' '}
               from your account&apos;s email address. We delete your account, balance and history,
@@ -249,7 +250,7 @@ export default function PrivacyPage() {
           <h2 className="text-sm font-display text-text-primary mb-3">8. Contact</h2>
           <p>
             For privacy questions or data requests, email{' '}
-            <a href="mailto:support@spritebrew.com" className="text-accent-amber hover:underline">
+            <a href="mailto:support@spritebrew.com" className={TEXT_LINK}>
               support@spritebrew.com
             </a>
             .

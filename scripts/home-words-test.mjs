@@ -12,7 +12,7 @@
 //    works" step 2, and the export page's opening.
 // 3. Every name and number the words use is true on this tree: the styles a
 //    customer can pick, Custom Action, what 15 tokens buy, and the editor's
-//    timeline, timing, onion skin, recolour and .aseprite tags and timing.
+//    timeline, timing, onion skin, recolor and .aseprite tags and timing.
 // 4. No text on the homepage is 10 px (the 12 px rule).
 //
 // Reads src/app/page.tsx, src/app/export/page.tsx and the sources the words
@@ -44,7 +44,7 @@ check('1b Animate from Text: wide, Sparkles, its count read from the registry',
   && cards[0]?.desc === 'Describe a character and get a moving sprite sheet: a walk, an idle, an attack, or any of ${ANIMATED_STYLE_COUNT} animation styles. No drawing needed.');
 check('1c Four directions: Compass, one column, no hidden style named (DESIGN -021)',
   cards[1]?.icon === 'Compass' && cards[1]?.span === ''
-  && cards[1]?.desc === 'Get a walk in four directions with 4-Angle Walking. Facing the wrong way? Flip it for free.');
+  && cards[1]?.desc === 'Get a walk in four directions with 4-Angle Walking.');
 check('1d Animate your own art, any action: Upload, ending at Custom Action (HQ -010 cut the promise after it)',
   cards[2]?.icon === 'Upload' && cards[2]?.span === ''
   && cards[2]?.desc === 'Upload your pixel art and animate it: walk, attack, idle, jump, or describe your own move with Custom Action.'
@@ -56,7 +56,7 @@ check('1g Smart Sprite Detection and Background Removal keep their words; the ex
   cards[3]?.desc.startsWith('Auto-detect characters on any sprite sheet') && cards[4]?.desc.startsWith('One-click background removal') && cards[6]?.span === 'sm:col-span-2');
 check('1h Edit frame by frame: Pencil, one column, editor-export-words.md item 1',
   cards[5]?.icon === 'Pencil' && cards[5]?.span === ''
-  && cards[5]?.desc === 'Fix AI output one frame at a time: a frame timeline with per-frame timing, onion skin, palettes and recolour. Then take it to Aseprite with its frames, tags and timing.');
+  && cards[5]?.desc === 'Fix AI output one frame at a time: a frame timeline with per-frame timing, onion skin, palettes and recolor. Then take it to Aseprite with its frames, tags and timing.');
 
 check('1i "4-Angle Walking" never breaks at its hyphen: the card renders it in a span that does not wrap, with the words unchanged (AUDIT home-words-r1 L1)',
   /const KEEP_TOGETHER = \['4-Angle Walking'\]/.test(home) && /<span key=\{i\} className="whitespace-nowrap">/.test(home)
@@ -95,7 +95,7 @@ const retro = style('Retro Arcade');
 const retroCost = Number((retro.match(/tokenCost: (\d+)/) || [])[1]);
 check('3c "enough for 3 Retro Arcade sprites": Retro Arcade can be picked, and the sign-up tokens buy exactly 3',
   retro && !/hidden: true/.test(retro) && retroCost > 0 && Math.floor(bonus / retroCost) === 3);
-check('3d the editor has what its card names: a frame timeline with per-frame timing, onion skin, recolour, and .aseprite tags and timing',
+check('3d the editor has what its card names: a frame timeline with per-frame timing, onion skin, recolor, and .aseprite tags and timing',
   /durationMs/.test(read('src/components/sprites/EditorFrameStrip.tsx')) && /onionLayer/.test(read('src/components/sprites/PixelEditorBody.tsx'))
   && fs.existsSync(path.join(ROOT, 'src/components/sprites/EditorRemapColors.tsx')) && fs.existsSync(path.join(ROOT, 'src/components/sprites/EditorReplaceColor.tsx'))
   && /tags: AseTag\[\]/.test(read('src/lib/asepriteWriter.ts')) && /durationMs: number/.test(read('src/lib/asepriteWriter.ts')));

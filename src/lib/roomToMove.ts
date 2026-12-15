@@ -120,6 +120,8 @@ export function prepareAtLabel(pct: number): string {
 /** Under the motion box while it holds exactly Jump's filled-in words: what
  *  the words do, and the start-picture tip (DESIGN 2026-12-11-038). The tip
  *  says only "works best": on the new words a mid-step picture also gave one
- *  jump (PILOT 2026-12-11-066, DESIGN -067). */
+ *  jump (PILOT 2026-12-11-066, DESIGN -067). It names the background, the prep
+ *  card's own control: a start picture with its background kept swung instead
+ *  of jumping (PILOT 2026-12-14-077 J-5; DESIGN -080, HQ -081). */
 export const JUMP_FILLED_LINE =
-  'Filled in for Jump: it asks for one jump that lands. Works best from a standing picture.';
+  'Filled in for Jump: it asks for one jump that lands. Works best from a standing picture with its background removed.';

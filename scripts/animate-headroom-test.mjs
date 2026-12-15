@@ -269,8 +269,10 @@ attempt('5g: the card\'s line and button when a fresh prep is needed', () =>
   rm.cardSizeLine(100, 65) === 'Prepared at 100%. Room to move is set to 65%.' && rm.prepareAtLabel(65) === 'Prepare at 65%');
 attempt('5h: the card\'s line for a character kept from before Room to move (its size unknown)', () =>
   rm.cardSizeLine(undefined, 65) === 'Room to move is set to 65%.');
-attempt('5i: the line under the motion box while it holds Jump\'s filled words (DESIGN 2026-12-11-038, softened in -067)', () =>
-  rm.JUMP_FILLED_LINE === 'Filled in for Jump: it asks for one jump that lands. Works best from a standing picture.');
+attempt('5i: the line under the motion box while it holds Jump\'s filled words (DESIGN 2026-12-11-038, -067; the background tip, DESIGN 2026-12-14-080, HQ -081)', () =>
+  rm.JUMP_FILLED_LINE === 'Filled in for Jump: it asks for one jump that lands. Works best from a standing picture with its background removed.');
+attempt('5i3: the tip names the prep card\'s own control, the background removed (a kept background swung, PILOT 2026-12-14-077 J-5)', () =>
+  /with its background removed\.$/.test(rm.JUMP_FILLED_LINE) && (rm.JUMP_FILLED_LINE.match(/\./g) || []).length === 2);
 attempt('5i2: the line no longer says a mid-step picture comes back as a walk (the confirm test\'s mid-step knight jumped, DESIGN -067)', () =>
   !/mid-step|walk/i.test(rm.JUMP_FILLED_LINE));
 attempt('5j: no em dash in any of the words', () =>

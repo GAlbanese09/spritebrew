@@ -898,6 +898,20 @@ const isReverify = async (r) => {
   if (n1Missed.length || n1Over.length) out(JSON.stringify({ n1Missed, n1Over }));
   check('9j AUDIT r2 N1: a refusal ends at its clause ("I don\'t. Delete my account.")',
     screen.asksForDeletion("You asked if I want to keep it. I don't. Delete my account.") && screen.asksForDeletion("I don't - delete my data"));
+  // AUDIT r3 N2: a refusal of a lesser step, then the ask in a pronoun that
+  // points back to the account or data named in an earlier clause.
+  const n2Held = ["Don't just deactivate my account, delete it.", "Please don't just deactivate my account, I want it fully deleted.",
+    "Don't close my account, delete it.", 'Do not close my account, I want it deleted.',
+    "I don't want my account deactivated, I want it deleted.", 'My data is still there. Get rid of it.',
+    "Don't just close my account but delete it entirely"];
+  const n2Missed = n2Held.filter((t) => !screen.asksForDeletion(t));
+  check('9k AUDIT r3 N2: the round\'s five lines, and an ask in a pronoun after the account or data is named, are held', n2Missed.length === 0);
+  const n2Not = ["Please don't close my account, I still use it", "Don't ever delete my account please", 'Never delete my data',
+    "My account is fine, don't delete it.", "Please don't delete my account, keep it.", 'My profile picture is wrong, remove it.',
+    'Delete it.', 'The export has a stray frame, delete it.'];
+  const n2Over = n2Not.filter((t) => screen.asksForDeletion(t));
+  check('9l AUDIT r3 N2: a pronoun ask with nothing named before it, or after a refusal in its own clause, is not held', n2Over.length === 0);
+  if (n2Missed.length || n2Over.length) out(JSON.stringify({ n2Missed, n2Over }));
   check('9f M3: a "don\'t" does not hide a request later in the message',
     screen.asksForDeletion("Don't delete my sprites. Actually, delete my account.") && screen.asksForDeletion('I do not want this anymore, delete my data'));
   // The round's spelling variants of its six phrases.

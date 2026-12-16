@@ -115,9 +115,10 @@ function wordsOf(text: string, latin: boolean): string {
  * Only a refusal just before the ask, in its own clause, undoes it: "don't",
  * "do not" or "never", with "want" or "want to" after it ("I don't want to
  * delete my account"). "Can't", "cannot", "no way to" stay asks: that is how
- * people say they could not do it themselves (AUDIT inbox-2 r2 N1).
+ * people say they could not do it themselves (AUDIT inbox-2 r2 N1). "Don't
+ * just deactivate it" asks for more, so "just" is not a refusal (r3 N2).
  */
-const REFUSAL = /(?:^| )(?:don't|dont|do not|never)(?: (?:please|just|ever))?(?: want(?: to)?)?$/u;
+const REFUSAL = /(?:^| )(?:don't|dont|do not|never)(?: (?:please|ever))?(?: want(?: to)?)?$/u;
 
 function negated(words: string, at: number): boolean {
   return REFUSAL.test(words.slice(0, at).trim());
@@ -142,6 +143,34 @@ function englishAsks(words: string): boolean {
   return false;
 }
 
+/**
+ * An ask in a pronoun ("delete it", "I want it deleted") counts only when an
+ * earlier clause names the account or its data, and no refusal stands just
+ * before it in its own clause (AUDIT inbox-2 r3 N2).
+ */
+const PRONOUN = '(?:it|them|that|everything|all of it)';
+const PRONOUN_ASKS = [
+  `${B1}${VERB}${PARTICLE} ${PRONOUN}${B2}`,
+  `${B1}(?:want|need|would like|like|have|get) ${PRONOUN}(?: [\\p{L}']+)?(?: (?:to be|be))? ${DONE}${B2}`,
+].map((s) => new RegExp(s, 'gu'));
+const NAMED = new RegExp(`${B1}(?:my|our|this|the|your|all)${ADJ}${WHAT}${B2}${NOT_UI}`, 'u');
+
+function pronounAsks(text: string): boolean {
+  let named = false;
+  for (const clause of text.split(CLAUSE_END)) {
+    if (named) {
+      for (const latin of [false, true]) {
+        const words = wordsOf(clause, latin);
+        for (const re of PRONOUN_ASKS) {
+          for (const m of words.matchAll(re)) if (!negated(words, m.index ?? 0)) return true;
+        }
+      }
+    }
+    if (NAMED.test(wordsOf(clause, false)) || NAMED.test(wordsOf(clause, true))) named = true;
+  }
+  return false;
+}
+
 /** True when the text asks for the account or its data to be deleted. */
 export function asksForDeletion(text: string): boolean {
   const written = text.replace(INVISIBLE, '').normalize('NFKC');
@@ -152,7 +181,8 @@ export function asksForDeletion(text: string): boolean {
   // text, so punctuation between the words of one ask ("delete, my,
   // account") still reads as spaces. Either one holds.
   const pieces = [text, ...text.split(CLAUSE_END)];
-  return pieces.some((piece) => englishAsks(wordsOf(piece, false)) || englishAsks(wordsOf(piece, true)));
+  if (pieces.some((piece) => englishAsks(wordsOf(piece, false)) || englishAsks(wordsOf(piece, true)))) return true;
+  return pronounAsks(text);
 }
 
 // ---------------------------------------------------------------------------

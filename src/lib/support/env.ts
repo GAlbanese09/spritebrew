@@ -4,6 +4,7 @@
  * sent to the browser.
  */
 
+import type { R2Like } from './attachments';
 import type { D1Db } from './store';
 
 export type SupportEnv = 'production' | 'dev';
@@ -20,6 +21,15 @@ export function supportEnv(): SupportEnv | null {
 export function supportDb(): D1Db | null {
   const db = (process.env as Record<string, unknown>).SUPPORT_DB;
   if (db && typeof (db as D1Db).prepare === 'function' && typeof (db as D1Db).batch === 'function') return db as D1Db;
+  return null;
+}
+
+/** `spritebrew-support-files` (dev: `spritebrew-support-files-dev`), the
+ *  private bucket for screenshots (4.11); null when unbound, and a send
+ *  with a screenshot answers 503. */
+export function supportFiles(): R2Like | null {
+  const b = (process.env as Record<string, unknown>).SUPPORT_FILES as Partial<R2Like> | undefined;
+  if (b && typeof b.put === 'function' && typeof b.get === 'function' && typeof b.head === 'function' && typeof b.delete === 'function') return b as R2Like;
   return null;
 }
 

@@ -5,7 +5,7 @@
  * an account id beyond the call that asked for it.
  */
 
-import { messageWhen, shortIdLabel, type GetToken } from './client';
+import { messageWhen, orientationOf, shortIdLabel, type GetToken } from './client';
 import { kindLabel, type InboxKind } from './text';
 
 export const ADMIN_HEADING = 'Support inbox';
@@ -57,6 +57,12 @@ export function warningLines(list: Pick<AdminListData, 'warnings'>): string[] {
   return (list.warnings ?? []).map((w) => WARNING_LINES[w]).filter((x): x is string => typeof x === 'string');
 }
 
+/** A message's screenshot in the thread view: the owner's placeholder
+ *  facts, or for the reader only that one is there (4.11). */
+export type AdminImageView =
+  | { id: string; kind: 'png' | 'jpg'; bytes: number; width: number; height: number; orientation: number; removed: boolean; held: boolean }
+  | { notShown: true };
+
 export interface AdminThreadData {
   role: 'owner' | 'reader';
   thread: {
@@ -71,7 +77,7 @@ export interface AdminThreadData {
     createdAt: number;
     waitingSince: number | null;
   };
-  messages: Array<{ id: string; author: 'customer' | 'admin'; body: string; removed: boolean; createdAt: number }>;
+  messages: Array<{ id: string; author: 'customer' | 'admin'; body: string; removed: boolean; createdAt: number; image?: AdminImageView | null }>;
 }
 
 export interface CardData {
@@ -187,6 +193,42 @@ export function hidesIn(seconds: number): string {
   return `hides in ${seconds} s`;
 }
 
+// Screenshots (4.11, 4.12; DESIGN screens.md section 2).
+export const IMAGE_VIEW = 'View';
+export const IMAGE_HOLD = 'Hold for report';
+export const IMAGE_HELD = 'Held for report';
+export const IMAGE_REMOVED = 'Screenshot removed';
+export const IMAGE_EXPORT = 'Export for report';
+export const IMAGE_LIFT = 'Lift report hold';
+export const IMAGE_HIDE = 'Hide';
+export const READER_IMAGE_LINE = '1 image, not shown to Reader';
+export const HOLD_ASK =
+  "Hold this screenshot for a report? It is hidden everywhere at once, and this account's messages and screenshots are kept until you lift the hold.";
+export const LIFT_ASK =
+  "Lift the hold? The screenshot is deleted and cannot be brought back. If this is the account's last hold, anything removed while it was held is deleted too.";
+export const HOLD_GONE_LINE = 'Held. The file was already gone when the hold was placed.';
+export const HOLD_UNCHECKED_LINE = 'Held. The file could not be checked just now; the hold stands either way.';
+export const HELD_REMOVE_LINE = 'That message has a screenshot held for a report. Lift the hold first.';
+
+const TIMES = String.fromCodePoint(0xd7);
+
+/** What the owner's page shows for a screenshot: held decides first, so a
+ *  held file that is also marked removed keeps Export and Lift (AUDIT
+ *  inbox-3 r1 H1). */
+export function ownerImageState(i: { held: boolean; removed: boolean }): 'held' | 'removed' | 'shown' {
+  if (i.held) return 'held';
+  return i.removed ? 'removed' : 'shown';
+}
+
+/** "Screenshot, PNG, 1.2 MB, 1170 x 2532", with a multiplication sign; the
+ *  size as the picture is shown, upright by its orientation. */
+export function imagePlaceholder(i: { kind: 'png' | 'jpg'; bytes: number; width: number; height: number; orientation?: number }): string {
+  const mb = i.bytes / (1024 * 1024);
+  const size = mb >= 0.1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(i.bytes / 1024))} KB`;
+  const [w, h] = orientationOf(i.orientation ?? 1).swap ? [i.height, i.width] : [i.width, i.height];
+  return `Screenshot, ${i.kind === 'png' ? 'PNG' : 'JPG'}, ${size}, ${w} ${TIMES} ${h}`;
+}
+
 // ---------------------------------------------------------------------------
 // Calls. Every answer comes back as its parsed body with its status, so
 // Clerk's useReverification can read its step answer and retry the call.
@@ -200,7 +242,30 @@ export const adminUrls = {
   action: (shortId: string, action: string) =>
     `/api/admin/inbox/threads/${encodeURIComponent(shortId)}/${encodeURIComponent(action)}`,
   unblockAddress: () => '/api/admin/inbox/unblock-address',
+  image: (shortId: string, imageId: string) => `/api/admin/inbox/threads/${encodeURIComponent(shortId)}/image?id=${encodeURIComponent(imageId)}`,
+  exportReport: (shortId: string, imageId: string) => `/api/admin/inbox/threads/${encodeURIComponent(shortId)}/export?id=${encodeURIComponent(imageId)}`,
 };
+
+/** A file the owner asked for (View, Export for report): the blob, or the
+ *  parsed refusal with its status (the person-only step among them). */
+export async function adminFile(getToken: GetToken, url: string): Promise<{ blob: Blob } | AdminBody> {
+  try {
+    const token = await getToken();
+    if (!token) return { httpStatus: 401, error: 'signin' };
+    const res = await fetch(url, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } });
+    if (res.ok) return { blob: await res.blob() };
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = await res.json();
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+    } catch {
+      // A refusal with no body reads by its status.
+    }
+    return { ...body, httpStatus: res.status };
+  } catch {
+    return { httpStatus: 0, error: 'failed' };
+  }
+}
 
 /** One call: the session's token, no-store, and for a write refused 401,
  *  once more with a fresh token. Never throws. */

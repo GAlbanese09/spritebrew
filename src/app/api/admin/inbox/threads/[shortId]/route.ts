@@ -3,9 +3,11 @@
 // gets 404 for a held thread, and every email address and long number
 // masked. An open writes its `view_thread` row first; `?refresh=1` writes
 // none while this session's open of the thread in the last 10 minutes
-// covers it.
+// covers it. A screenshot shows as a placeholder: its type, size and
+// pixels for the owner, "not shown" for the reader (4.11); never its key.
 
 import { adminMessages, coveredByOpen } from '@/lib/support/adminStore';
+import { ownerImages } from '@/lib/support/attachments';
 import { adminGate, logFirst, threadFor } from '@/lib/support/adminRoutes';
 import { json } from '@/lib/support/env';
 import { logCode } from '@/lib/support/routes';
@@ -31,7 +33,12 @@ export async function GET(request: Request, context: { params: Promise<{ shortId
     // Every thread has a message: none for a reader means it was held since
     // its lookup (AUDIT inbox-2 r1 L8).
     if (read.length === 0) return json({ error: 'not_found' }, 404);
-    const messages = read.map((m) => (owner ? m : { ...m, body: maskForReader(m.body) }));
+    const images = new Map((await ownerImages(g.db, thread.id)).map((i) => [i.messageId, i]));
+    const messages = read.map((m) => {
+      const i = images.get(m.id);
+      const image = !i ? null : owner ? { id: i.id, kind: i.kind, bytes: i.bytes, width: i.width, height: i.height, orientation: i.orientation, removed: i.removed, held: i.held } : { notShown: true };
+      return owner ? { ...m, image } : { ...m, body: maskForReader(m.body), image };
+    });
     return json({
       role: g.who.role,
       thread: {

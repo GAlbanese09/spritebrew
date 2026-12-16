@@ -1,6 +1,8 @@
 // What the owner and the reader can do on one thread (specs/support-inbox.md
-// draft 9, 4.3, 4.13). GET `card`; POST `reply`, `state`, `hold`, `lift`,
-// `remove`, `copy-id`, `email`, `block`, `unblock`. The server decides what
+// draft 9, 4.3, 4.11 to 4.13). GET `card`, and the owner's `image` and
+// `export` (`?id=`); POST `reply`, `state`, `hold`, `lift`, `remove`,
+// `copy-id`, `email`, `block`, `unblock`, `hold-report`, `lift-report`.
+// The server decides what
 // each role gets, whatever is clicked: the reader may reply, close and hold;
 // everything else is the owner's, after the person-only step. Every call
 // checks its input, then writes its log row, then acts, and does nothing
@@ -14,11 +16,19 @@ import {
   threadFor,
 } from '@/lib/support/adminRoutes';
 import {
+  CONTENT_TYPE,
+  exportReport,
+  holdForReport,
+  liftReportHold,
+  ownerImage,
+  ownerImages,
+  ownerRemoveMessage,
+} from '@/lib/support/attachments';
+import {
   blockAccount,
   holdThread,
   liftHold,
   messageTimeIn,
-  removeMessage,
   unblockAccount,
   type AdminAction,
   type AdminThreadRow,
@@ -27,8 +37,8 @@ import {
 import { blockExpiry, blockHashOf, blockKey } from '@/lib/support/blockHash';
 import { cardFor, CLERK_READ_MS } from '@/lib/support/card';
 import { readClerkUser } from '@/lib/support/clerkEmail';
-import { json } from '@/lib/support/env';
-import { logCode, notify, readJson, sendFields, staleAfterBody } from '@/lib/support/routes';
+import { json, supportFiles } from '@/lib/support/env';
+import { fileResponse, logCode, notify, readJson, sendFields, staleAfterBody } from '@/lib/support/routes';
 import { adminReply, closeThread, type D1Db } from '@/lib/support/store';
 
 export const runtime = 'edge';
@@ -118,9 +128,18 @@ const ACTS: Record<string, Act> = {
       isId(input.messageId) && (await messageTimeIn(db, thread.id, input.messageId)) !== null
         ? { messageId: input.messageId }
         : json({ error: 'not_found' }, 404),
+    // A held file refuses; under a hold on the account it marks for display
+    // only; otherwise the file is deleted and checked before anything is
+    // marked (4.11, 4.12).
     run: async ({ db, thread, checked }) => {
-      await removeMessage(db, thread.id, checked.messageId as string);
-      return json({ ok: true });
+      const r = await ownerRemoveMessage(db, supportFiles(), thread.id, checked.messageId as string);
+      if (r === 'held') return json({ error: 'held' }, 409);
+      if (r === 'not_found') return json({ error: 'not_found' }, 404);
+      if (r === 'failed') {
+        logCode('admin_remove', 'delete_failed');
+        return json({ error: 'unavailable' }, 503);
+      }
+      return json({ ok: true, state: r });
     },
   },
   'copy-id': {
@@ -171,10 +190,87 @@ const ACTS: Record<string, Act> = {
       return json({ ok: true });
     },
   },
+  // 4.12: hide the image everywhere and freeze the account's support data.
+  'hold-report': {
+    owner: true,
+    log: 'report_hold',
+    check: imageOfThread,
+    run: async ({ db, thread, checked, now }) => {
+      const bucket = supportFiles();
+      if (!bucket) return json({ error: 'unavailable' }, 503);
+      const r = await holdForReport(db, bucket, thread.id, checked.imageId as string, now);
+      if (!r.ok) return json({ error: 'not_found' }, 404);
+      return json({ ok: true, present: r.present });
+    },
+  },
+  'lift-report': {
+    owner: true,
+    log: 'lift_report_hold',
+    check: imageOfThread,
+    run: async ({ db, thread, checked }) => {
+      const bucket = supportFiles();
+      if (!bucket) return json({ error: 'unavailable' }, 503);
+      const r = await liftReportHold(db, bucket, thread.id, checked.imageId as string);
+      if (r === 'not_found') return json({ error: 'not_found' }, 404);
+      if (r === 'failed') {
+        logCode('admin_lift_report', 'delete_failed');
+        return json({ error: 'unavailable' }, 503);
+      }
+      return json({ ok: true });
+    },
+  },
 };
+
+/** An image of this thread, named in the body as `imageId`. */
+async function imageOfThread(input: Record<string, unknown>, thread: AdminThreadRow, db: D1Db): Promise<Response | Record<string, unknown>> {
+  if (!isId(input.imageId)) return json({ error: 'not_found' }, 404);
+  const known = (await ownerImages(db, thread.id)).some((i) => i.id === input.imageId);
+  return known ? { imageId: input.imageId } : json({ error: 'not_found' }, 404);
+}
+
+/**
+ * The owner's click on a placeholder (`image`) and "Export for report"
+ * (`export`), each behind the person-only step, with its log row written
+ * before any byte. `export` serves only a held file, inside a .zip.
+ */
+async function ownerFile(request: Request, context: Params, action: 'image' | 'export'): Promise<Response> {
+  const g = await adminGate(request, false);
+  if (!g.ok) return g.response;
+  if (g.who.role !== 'owner') return ownerOnly();
+  const id = new URL(request.url).searchParams.get('id');
+  if (!isId(id)) return json({ error: 'not_found' }, 404);
+  const bucket = supportFiles();
+  if (!bucket) return json({ error: 'unavailable' }, 503);
+  const t = await threadFor(g.db, g.who, context);
+  if (!t.ok) return t.response;
+  if (action === 'image') {
+    const img = await ownerImage(g.db, t.thread.id, id);
+    if (!img) return json({ error: 'not_found' }, 404);
+    const failed = await logFirst(g.db, g.who, 'view_image', t.thread, Date.now());
+    if (failed) return failed;
+    const object = await bucket.get(img.objectKey);
+    if (!object) return json({ error: 'not_found' }, 404);
+    return fileResponse(await object.arrayBuffer(), CONTENT_TYPE[img.kind]);
+  }
+  const known = (await ownerImages(g.db, t.thread.id)).find((i) => i.id === id && i.held);
+  if (!known) return json({ error: 'not_found' }, 404);
+  const failed = await logFirst(g.db, g.who, 'export_report', t.thread, Date.now());
+  if (failed) return failed;
+  const ex = await exportReport(g.db, bucket, t.thread.id, id);
+  if (!ex) return json({ error: 'not_found' }, 404);
+  return fileResponse(ex.zip, 'application/zip', `attachment; filename="${ex.fileName}"`);
+}
 
 export async function GET(request: Request, context: Params): Promise<Response> {
   const { action } = await context.params;
+  if (action === 'image' || action === 'export') {
+    try {
+      return await ownerFile(request, context, action);
+    } catch {
+      logCode(`admin_${action}`, 'store_error');
+      return json({ error: 'unavailable' }, 503);
+    }
+  }
   if (action !== 'card') return json({ error: 'not_found' }, 404);
   const g = await adminGate(request, false);
   if (!g.ok) return g.response;

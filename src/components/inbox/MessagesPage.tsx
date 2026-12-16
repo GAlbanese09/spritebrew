@@ -19,10 +19,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { ArrowLeft } from 'lucide-react';
 import { Show, SignInButton, useAuth } from '@clerk/react';
 import { useInboxStore } from '@/stores/inboxStore';
+import { uprightUrl } from '@/lib/support/upright';
 import { INBOX_KINDS, kindLabel, type InboxKind } from '@/lib/support/text';
 import {
+  ADD_SCREENSHOT,
   BACK_LABEL,
   EMPTY_LINE,
+  IMAGE_ALT,
+  IMAGE_REMOVED_LINE,
+  REMOVE_LABEL,
+  SCREENSHOT_HINT,
   HEADING,
   KIND_LABEL,
   KIND_NONE,
@@ -37,14 +43,18 @@ import {
   chipLabel,
   counterAnnouncement,
   counterText,
+  fetchImage,
   fetchThread,
   fetchThreads,
   fetchUnread,
+  imageLine,
   markSeen,
   messageWhen,
   newClientKey,
   newestAt,
   overLimit,
+  pickedFileHint,
+  removeImage,
   rowName,
   sendErrorLine,
   sendReply,
@@ -53,6 +63,7 @@ import {
   sourcePageOf,
   startThread,
   startedLine,
+  type GetToken,
   type SendError,
   type ThreadMessage,
   type ThreadSummary,
@@ -407,7 +418,7 @@ function Inbox() {
                   mode="new"
                   onSend={async (input) => {
                     const account = accountRef.current;
-                    const r = await startThread(token, { ...input, sourcePage: sourcePageOf(sourcePage) });
+                    const r = await startThread(token, { kind: input.kind, body: input.body, clientKey: input.clientKey, sourcePage: sourcePageOf(sourcePage) }, input.image);
                     return forAccount(account, () => {
                       if (r.ok) {
                         sayOnce('Message sent');
@@ -470,6 +481,16 @@ function Inbox() {
                             {authorLabel(m.author)} &middot; {messageWhen(m.createdAt, now)}
                           </p>
                           <p className="mt-1 whitespace-pre-wrap text-sm text-text-primary [overflow-wrap:anywhere]">{m.body}</p>
+                          {m.image === 'removed' && <p className="mt-2 text-xs text-text-muted">{IMAGE_REMOVED_LINE}</p>}
+                          {m.image && m.image !== 'removed' && (
+                            <OwnScreenshot
+                              key={m.image.id}
+                              getToken={token}
+                              shortId={opened.shortId}
+                              image={m.image}
+                              onRemoved={() => void loadThread(opened.shortId)}
+                            />
+                          )}
                         </div>
                       ))}
                     </div>
@@ -481,7 +502,7 @@ function Inbox() {
                         onSend={async (input) => {
                           const account = accountRef.current;
                           const shortId = opened.shortId;
-                          const r = await sendReply(token, shortId, { body: input.body, clientKey: input.clientKey });
+                          const r = await sendReply(token, shortId, { body: input.body, clientKey: input.clientKey }, input.image);
                           return forAccount(account, () => {
                             if (r.ok) {
                               sayOnce('Message sent');
@@ -510,7 +531,67 @@ interface ComposerProps {
   mode: 'new' | 'reply';
   /** Set by "New message": the box takes focus once, on mount. */
   focusOnMountRef?: { current: boolean };
-  onSend: (input: { kind: InboxKind | null; body: string; clientKey: string }) => Promise<SendResult>;
+  onSend: (input: { kind: InboxKind | null; body: string; clientKey: string; image: Uint8Array | null }) => Promise<SendResult>;
+}
+
+type OwnImage = Exclude<NonNullable<ThreadMessage['image']>, 'removed'>;
+
+/** The person's own screenshot, shown from memory, with their Remove (4.11).
+ *  Nothing is kept on the device: the object URL goes with the view. */
+function OwnScreenshot({ getToken, shortId, image, onRemoved }: { getToken: GetToken; shortId: string; image: OwnImage; onRemoved: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let made: string | null = null;
+    void (async () => {
+      const blob = await fetchImage(getToken, shortId, image.id);
+      if (!blob) {
+        if (live) setFailed(true);
+        return;
+      }
+      made = await uprightUrl(blob, image.orientation).catch(() => URL.createObjectURL(blob));
+      if (live) setUrl(made);
+      else URL.revokeObjectURL(made);
+    })();
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [getToken, shortId, image.id, image.orientation]);
+  const remove = async () => {
+    if (busy) return;
+    setBusy(true);
+    const r = await removeImage(getToken, shortId, image.id);
+    setBusy(false);
+    if (r.ok) onRemoved();
+    else setFailed(true);
+  };
+  return (
+    <div className="mt-2">
+      {url && (
+        // eslint-disable-next-line @next/next/no-img-element -- an object URL from memory, never a stored address
+        <img src={url} alt={IMAGE_ALT} className="block max-h-80 max-w-full rounded border border-border-default object-contain" />
+      )}
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+        <span>{imageLine(image.kind)}</span>
+        <button
+          type="button"
+          onClick={() => void remove()}
+          disabled={busy}
+          className="min-h-11 min-w-11 rounded-md px-2 text-text-secondary underline-offset-2 hover:text-text-primary hover:underline disabled:opacity-40 md:min-h-9 md:pointer-coarse:min-h-11 cursor-pointer"
+        >
+          {REMOVE_LABEL}
+        </button>
+      </div>
+      {failed && (
+        <p role="alert" className="mt-1 text-xs text-red-300">
+          {sendErrorLine('failed', null)}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** The form: kind (new only), the box, the warning, the counter, Send.
@@ -521,8 +602,10 @@ function Composer({ mode, onSend, focusOnMountRef }: ComposerProps) {
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const keyFor = useRef<{ text: string; key: string } | null>(null);
+  const [image, setImage] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  const keyFor = useRef<{ text: string; image: Uint8Array | null; key: string } | null>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const id = `inbox-${mode}`;
   const tooLong = overLimit(body);
   useEffect(() => {
@@ -544,19 +627,33 @@ function Composer({ mode, onSend, focusOnMountRef }: ComposerProps) {
       setError(sendErrorLine('too_long', null));
       return;
     }
-    if (!keyFor.current || keyFor.current.text !== text) keyFor.current = { text, key: newClientKey() };
+    const bytes = image?.bytes ?? null;
+    if (!keyFor.current || keyFor.current.text !== text || keyFor.current.image !== bytes) keyFor.current = { text, image: bytes, key: newClientKey() };
     setBusy(true);
     setError(null);
-    const r = await onSend({ kind: kind === '' ? null : kind, body: text, clientKey: keyFor.current.key });
+    const r = await onSend({ kind: kind === '' ? null : kind, body: text, clientKey: keyFor.current.key, image: bytes });
     setBusy(false);
     if (r.ok) {
       setBody('');
       setKind('');
+      setImage(null);
       keyFor.current = null;
       boxRef.current?.focus();
     } else {
       setError(sendErrorLine(r.error, r.retryAt));
     }
+  };
+
+  const pick = async (file: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = '';
+    if (!file) return;
+    const hint = pickedFileHint(file);
+    if (hint) {
+      setError(sendErrorLine(hint, null));
+      return;
+    }
+    setError(null);
+    setImage({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -619,6 +716,34 @@ function Composer({ mode, onSend, focusOnMountRef }: ComposerProps) {
       <p className="sr-only" aria-live="polite">
         {counterSay ?? ''}
       </p>
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+        {image ? (
+          <>
+            <span className="min-w-0 max-w-full truncate text-text-secondary">{image.name}</span>
+            <button
+              type="button"
+              onClick={() => setImage(null)}
+              className="min-h-11 min-w-11 rounded-md px-2 text-text-secondary hover:text-text-primary hover:underline md:min-h-9 md:pointer-coarse:min-h-11 cursor-pointer"
+            >
+              {REMOVE_LABEL}
+            </button>
+          </>
+        ) : (
+          <>
+            <label className="inline-flex min-h-11 items-center rounded-md border border-border-default px-3 text-text-secondary hover:bg-bg-hover hover:text-text-primary focus-within:outline focus-within:outline-2 focus-within:outline-accent-amber md:min-h-9 md:pointer-coarse:min-h-11 cursor-pointer">
+              {ADD_SCREENSHOT}
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg"
+                className="sr-only"
+                onChange={(e) => void pick(e.target.files?.[0])}
+              />
+            </label>
+            <span className="hidden md:inline">{SCREENSHOT_HINT}</span>
+          </>
+        )}
+      </div>
       {error && (
         <p role="alert" className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300 [overflow-wrap:anywhere]">
           {error}

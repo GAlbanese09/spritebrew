@@ -316,7 +316,8 @@ const count = async (db, table, where = '1', ...binds) => (await db.prepare(`SEL
   const mine = await store.readThread(db, A, a.shortId);
   const lst = await store.listThreads(db, A);
   const threadKeys = ['createdAt', 'kind', 'lastAdminAt', 'lastCustomerAt', 'shortId', 'state', 'unread', 'updatedAt'];
-  const msgKeys = ['author', 'body', 'createdAt'];
+  // PR 3 adds each message's screenshot facts, or null (4.11).
+  const msgKeys = ['author', 'body', 'createdAt', 'image'];
   const json = JSON.stringify({ mine, lst });
   check('5c a person\'s responses hold only their own threads\' fields: no admin id, no thread or message id, no log',
     JSON.stringify(Object.keys(mine.thread).sort()) === JSON.stringify(threadKeys)

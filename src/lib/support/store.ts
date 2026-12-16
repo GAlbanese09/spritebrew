@@ -13,6 +13,7 @@
  * - No text, address or account id is ever logged from here.
  */
 
+import type { StoredImage } from './attachments';
 import { asksForDeletion } from './screen';
 import { newId, newShortId, type InboxKind } from './text';
 
@@ -38,6 +39,8 @@ export const LIMITS = {
   threadsPerDay: 3,
   messagesPerDay: 20,
   gapMs: 10_000,
+  /** Screenshots per account per UTC day (4.11). */
+  imagesPerDay: 5,
 } as const;
 
 /** The notices' caps (4.4). */
@@ -53,7 +56,7 @@ export function utcDayStart(now: number): number {
   return Math.floor(now / DAY_MS) * DAY_MS;
 }
 
-export type WriteRefusal = 'blocked' | 'threads_today' | 'messages_today' | 'too_fast' | 'not_found';
+export type WriteRefusal = 'blocked' | 'threads_today' | 'messages_today' | 'images_today' | 'too_fast' | 'not_found';
 
 export interface Refused {
   ok: false;
@@ -78,6 +81,18 @@ export interface PersonMessage {
   author: 'customer' | 'admin';
   body: string;
   createdAt: number;
+  /** The message's screenshot: its facts, "removed" when removed or held
+   *  for a report (4.11, 4.12), or null for none. */
+  image: PersonImage | 'removed' | null;
+}
+
+export interface PersonImage {
+  id: string;
+  kind: 'png' | 'jpg';
+  bytes: number;
+  width: number;
+  height: number;
+  orientation: number;
 }
 
 /** A removed message shows this on every route, from the flag. */
@@ -93,6 +108,9 @@ const MESSAGES_TODAY =
 const LAST_SENT =
   "(SELECT max(m.created_at) FROM messages m JOIN threads t ON t.id = m.thread_id WHERE t.user_id = ?1 AND m.author = 'customer')";
 const NOT_BLOCKED = 'NOT EXISTS (SELECT 1 FROM blocks WHERE user_id = ?1)';
+/** The account's screenshots today, removed ones included (4.11). */
+const IMAGES_TODAY =
+  '(SELECT count(*) FROM attachments a JOIN threads t ON t.id = a.thread_id WHERE t.user_id = ?1 AND a.created_at >= ?2)';
 
 /**
  * The notices for one message, written in its batch (4.4). For the email to
@@ -153,6 +171,8 @@ export interface NewThreadInput {
   sourceClient: string;
   appVersion: string;
   now: number;
+  /** A screenshot already written under its own key (4.11), or none. */
+  image?: StoredImage | null;
 }
 
 export interface Written {
@@ -173,24 +193,23 @@ export interface PendingNotice {
   userId: string;
 }
 
-/** Why a write by this account was refused, read after the insert changed
- *  nothing. A retry of a stored send comes first. */
-async function refusalFor(
-  db: D1Db,
-  userId: string,
-  now: number,
-  newThread: boolean
-): Promise<Refused> {
+/**
+ * What would refuse a write by this account now, or null: the cheap
+ * pre-check before a screenshot is stored (4.11 step 1), and the reason
+ * read after an insert changed nothing. The insert stays the authority.
+ */
+export async function limitsRefusal(db: D1Db, userId: string, now: number, newThread: boolean, withImage: boolean): Promise<Refused | null> {
   const day = utcDayStart(now);
   const row = await db
     .prepare(
       `SELECT (SELECT count(*) FROM blocks WHERE user_id = ?1) AS blocked,
               (SELECT count(*) FROM threads WHERE user_id = ?1 AND created_at >= ?2) AS threads_today,
               ${MESSAGES_TODAY} AS messages_today,
+              ${IMAGES_TODAY} AS images_today,
               ${LAST_SENT} AS last_sent`
     )
     .bind(userId, day)
-    .first<{ blocked: number; threads_today: number; messages_today: number; last_sent: number | null }>();
+    .first<{ blocked: number; threads_today: number; messages_today: number; images_today: number; last_sent: number | null }>();
   if (!row) return { ok: false, reason: 'not_found' };
   if (row.blocked > 0) return { ok: false, reason: 'blocked' };
   if (newThread && row.threads_today >= LIMITS.threadsPerDay) {
@@ -199,10 +218,34 @@ async function refusalFor(
   if (row.messages_today >= LIMITS.messagesPerDay) {
     return { ok: false, reason: 'messages_today', retryAt: day + DAY_MS };
   }
+  if (withImage && row.images_today >= LIMITS.imagesPerDay) {
+    return { ok: false, reason: 'images_today', retryAt: day + DAY_MS };
+  }
   if (row.last_sent !== null && row.last_sent > now - LIMITS.gapMs) {
     return { ok: false, reason: 'too_fast', retryAt: row.last_sent + LIMITS.gapMs };
   }
-  return { ok: false, reason: 'not_found' };
+  return null;
+}
+
+/** Why a write by this account was refused, read after the insert changed
+ *  nothing. A retry of a stored send comes first. */
+async function refusalFor(db: D1Db, userId: string, now: number, newThread: boolean, withImage: boolean): Promise<Refused> {
+  return (await limitsRefusal(db, userId, now, newThread, withImage)) ?? { ok: false, reason: 'not_found' };
+}
+
+/** The screenshot's row, written in its message's batch, and the delete of
+ *  its uploads row once that row exists (4.11 step 4). */
+function imageStatements(db: D1Db, messageId: string, image: StoredImage | null | undefined, now: number): D1Stmt[] {
+  if (!image) return [];
+  return [
+    db
+      .prepare(
+        `INSERT INTO attachments (id, thread_id, message_id, object_key, type, bytes, width, height, orientation, sha256, removed, removed_by, created_at)
+         SELECT ?1, m.thread_id, m.id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, NULL, ?9 FROM messages m WHERE m.id = ?10`
+      )
+      .bind(newId(), image.objectKey, image.kind, image.bytes, image.width, image.height, image.orientation, image.sha256, now, messageId),
+    db.prepare('DELETE FROM uploads WHERE object_key = ?1 AND EXISTS (SELECT 1 FROM attachments WHERE object_key = ?1)').bind(image.objectKey),
+  ];
 }
 
 async function pendingNotices(db: D1Db, messageId: string): Promise<PendingNotice[]> {
@@ -228,6 +271,20 @@ async function replayOf(db: D1Db, userId: string, clientKey: string): Promise<st
   const row = await db
     .prepare(`${FIRST_WITH_KEY} LIMIT 1`)
     .bind(userId, clientKey)
+    .first<{ short_id: string }>();
+  return row?.short_id ?? null;
+}
+
+/** The thread a send with this key already went to, or null: a new
+ *  thread's first message, or a message in the named thread. */
+export async function sentBefore(db: D1Db, userId: string, clientKey: string, shortId: string | null): Promise<string | null> {
+  if (shortId === null) return replayOf(db, userId, clientKey);
+  const row = await db
+    .prepare(
+      `SELECT t.short_id FROM messages m JOIN threads t ON t.id = m.thread_id
+       WHERE t.short_id = ?1 AND t.user_id = ?2 AND m.author = 'customer' AND m.client_key = ?3`
+    )
+    .bind(shortId, userId, clientKey)
     .first<{ short_id: string }>();
   return row?.short_id ?? null;
 }
@@ -263,6 +320,7 @@ export async function createThread(db: D1Db, input: NewThreadInput): Promise<Wri
                            WHERE t.user_id = ?1 AND m.author = 'customer' AND m.client_key = ?10 AND m.created_at = t.created_at)
            AND (SELECT count(*) FROM threads WHERE user_id = ?1 AND created_at >= ?2) < ${LIMITS.threadsPerDay}
            AND ${MESSAGES_TODAY} < ${LIMITS.messagesPerDay}
+           AND (?12 IS NULL OR ${IMAGES_TODAY} < ${LIMITS.imagesPerDay})
            AND coalesce(${LAST_SENT}, 0) <= ?6 - ${LIMITS.gapMs}`
       )
       .bind(
@@ -276,7 +334,8 @@ export async function createThread(db: D1Db, input: NewThreadInput): Promise<Wri
         input.sourceClient,
         input.appVersion,
         input.clientKey,
-        holdAtCreation(input.kind, input.body)
+        holdAtCreation(input.kind, input.body),
+        input.image ? 1 : null
       );
     const insertMessage = db
       .prepare(
@@ -292,7 +351,7 @@ export async function createThread(db: D1Db, input: NewThreadInput): Promise<Wri
     ];
     let results: D1RunResult[];
     try {
-      results = await db.batch([insertThread, insertMessage, ...notices]);
+      results = await db.batch([insertThread, insertMessage, ...imageStatements(db, messageId, input.image, input.now), ...notices]);
     } catch (err) {
       // A short id already taken fails the whole batch; draw again.
       if (attempt + 1 < MAX_SHORT_ID_TRIES && /UNIQUE/i.test(String((err as Error)?.message ?? ''))) {
@@ -305,7 +364,7 @@ export async function createThread(db: D1Db, input: NewThreadInput): Promise<Wri
     if ((results[0]?.meta?.changes ?? 0) === 0) {
       const again = await replayOf(db, input.userId, input.clientKey);
       if (again) return { ok: true, shortId: again, replayed: true, notices: [] };
-      return refusalFor(db, input.userId, input.now, true);
+      return refusalFor(db, input.userId, input.now, true, Boolean(input.image));
     }
     return { ok: true, shortId, replayed: false, notices: await pendingNotices(db, messageId) };
   }
@@ -317,6 +376,8 @@ export interface AppendInput {
   body: string;
   clientKey: string;
   now: number;
+  /** A screenshot already written under its own key (4.11), or none. */
+  image?: StoredImage | null;
 }
 
 /** The person writes again in one of their own threads (4.1's states). */
@@ -339,9 +400,10 @@ export async function appendMessage(db: D1Db, input: AppendInput): Promise<Writt
        WHERE t.short_id = ?7 AND t.user_id = ?1
          AND ${NOT_BLOCKED}
          AND ${MESSAGES_TODAY} < ${LIMITS.messagesPerDay}
+         AND (?8 IS NULL OR ${IMAGES_TODAY} < ${LIMITS.imagesPerDay})
          AND coalesce(${LAST_SENT}, 0) <= ?6 - ${LIMITS.gapMs}`
     )
-    .bind(input.userId, day, messageId, input.clientKey, input.body, input.now, input.shortId);
+    .bind(input.userId, day, messageId, input.clientKey, input.body, input.now, input.shortId, input.image ? 1 : null);
   // The notices read the thread as it was before this message: it starts
   // waiting unless it was already waiting.
   const threadSql = 'SELECT * FROM threads WHERE short_id = ?1 AND user_id = ?2';
@@ -362,7 +424,7 @@ export async function appendMessage(db: D1Db, input: AppendInput): Promise<Writt
     .bind(messageId, input.now, asksForDeletion(input.body) ? 1 : 0);
   let results: D1RunResult[];
   try {
-    results = await db.batch([insertMessage, ...notices, updateThread]);
+    results = await db.batch([insertMessage, ...imageStatements(db, messageId, input.image, input.now), ...notices, updateThread]);
   } catch (err) {
     // Two sends with one key at once: the second meets the unique key, which
     // only the person's own messages in this thread share.
@@ -393,7 +455,7 @@ export async function appendMessage(db: D1Db, input: AppendInput): Promise<Writt
       .bind(input.shortId, input.userId)
       .first();
     if (!owned) return { ok: false, reason: 'not_found' };
-    return refusalFor(db, input.userId, input.now, false);
+    return refusalFor(db, input.userId, input.now, false, Boolean(input.image));
   }
   return { ok: true, shortId: input.shortId, replayed: false, notices: await pendingNotices(db, messageId) };
 }
@@ -450,19 +512,45 @@ export async function readThread(
   if (!row) return null;
   const { results } = await db
     .prepare(
-      `SELECT m.author, m.body, m.removed, m.created_at FROM messages m JOIN threads t ON t.id = m.thread_id
+      `SELECT m.author, m.body, m.removed, m.created_at,
+              a.id AS a_id, a.type AS a_type, a.bytes AS a_bytes, a.width AS a_width, a.height AS a_height,
+              a.orientation AS a_orientation, a.removed AS a_removed,
+              CASE WHEN a.id IS NOT NULL AND EXISTS (SELECT 1 FROM report_holds h WHERE h.object_key = a.object_key) THEN 1 ELSE 0 END AS a_held
+       FROM messages m JOIN threads t ON t.id = m.thread_id LEFT JOIN attachments a ON a.message_id = m.id
        WHERE t.short_id = ?1 AND t.user_id = ?2 ORDER BY m.created_at, m.rowid`
     )
     .bind(shortId, userId)
-    .all<{ author: PersonMessage['author']; body: string; removed: number; created_at: number }>();
+    .all<MessageRow>();
   return {
     thread: personThread(row),
     messages: results.map((m) => ({
       author: m.author,
       body: m.removed === 1 ? REMOVED_TEXT : m.body,
       createdAt: m.created_at,
+      image: personImageOf(m),
     })),
   };
+}
+
+interface MessageRow {
+  author: PersonMessage['author'];
+  body: string;
+  removed: number;
+  created_at: number;
+  a_id: string | null;
+  a_type: 'png' | 'jpg' | null;
+  a_bytes: number | null;
+  a_width: number | null;
+  a_height: number | null;
+  a_orientation: number | null;
+  a_removed: number | null;
+  a_held: number;
+}
+
+function personImageOf(m: MessageRow): PersonMessage['image'] {
+  if (m.a_id === null || m.a_type === null) return null;
+  if (m.a_removed === 1 || m.a_held === 1 || m.removed === 1) return 'removed';
+  return { id: m.a_id, kind: m.a_type, bytes: m.a_bytes ?? 0, width: m.a_width ?? 0, height: m.a_height ?? 0, orientation: m.a_orientation ?? 1 };
 }
 
 /** The person opened the thread and saw everything up to `seenUpTo`: the

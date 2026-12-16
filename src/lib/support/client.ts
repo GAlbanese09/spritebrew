@@ -7,6 +7,10 @@
 
 import { BODY_MAX, codePoints, kindLabel, parseSourcePage, type InboxKind } from './text';
 
+import { frameSend, IMAGE_SEND_TYPE } from './frame';
+
+export { frameSend, IMAGE_SEND_TYPE };
+
 export const SUPPORT_ADDRESS = 'support@spritebrew.com';
 
 export interface ThreadSummary {
@@ -24,6 +28,53 @@ export interface ThreadMessage {
   author: 'customer' | 'admin';
   body: string;
   createdAt: number;
+  /** The message's screenshot, "removed", or null (4.11). */
+  image?: { id: string; kind: 'png' | 'jpg'; bytes: number; width: number; height: number; orientation: number } | 'removed' | null;
+}
+
+// ---------------------------------------------------------------------------
+// Screenshots (4.11; DESIGN screens.md section 1).
+
+export const ADD_SCREENSHOT = 'Add a screenshot';
+export const SCREENSHOT_HINT = 'PNG or JPG, up to 5 MB';
+export const IMAGE_REMOVED_LINE = 'Screenshot removed';
+export const REMOVE_LABEL = 'Remove';
+export const IMAGE_ALT = 'Your screenshot';
+export const MAX_PICK_BYTES = 5 * 1024 * 1024;
+
+export function imageLine(kind: 'png' | 'jpg'): string {
+  return `Screenshot, ${kind === 'png' ? 'PNG' : 'JPG'}`;
+}
+
+/** A line for a picked file before any send, from what the browser says of
+ *  it; only a hint, since the server reads the file itself. */
+export function pickedFileHint(file: { size: number; type: string }): 'too_large' | 'not_image' | null {
+  if (file.type !== 'image/png' && file.type !== 'image/jpeg') return 'not_image';
+  if (file.size > MAX_PICK_BYTES) return 'too_large';
+  return null;
+}
+
+/** How to show a picture by its EXIF orientation: mirror it, then turn it
+ *  clockwise; `swap` when its width and height trade places. */
+export function orientationOf(o: number): { turn: 0 | 90 | 180 | 270; mirror: boolean; swap: boolean } {
+  switch (o) {
+    case 2:
+      return { turn: 0, mirror: true, swap: false };
+    case 3:
+      return { turn: 180, mirror: false, swap: false };
+    case 4:
+      return { turn: 180, mirror: true, swap: false };
+    case 5:
+      return { turn: 270, mirror: true, swap: true };
+    case 6:
+      return { turn: 90, mirror: false, swap: true };
+    case 7:
+      return { turn: 90, mirror: true, swap: true };
+    case 8:
+      return { turn: 270, mirror: false, swap: true };
+    default:
+      return { turn: 0, mirror: false, swap: false };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -122,6 +173,12 @@ export function badgeAnnouncement(n: number): string {
 export type SendError =
   | 'threads_today'
   | 'messages_today'
+  | 'images_today'
+  | 'not_image'
+  | 'unreadable'
+  | 'too_large'
+  | 'bad_size'
+  | 'slow'
   | 'too_fast'
   | 'blocked'
   | 'too_long'
@@ -138,6 +195,17 @@ export function sendErrorLine(error: SendError, retryAt: number | null, timeZone
       return `You've reached today's limit of 3 new conversations.${at ? ` You can start another at ${at}.` : ''} You can still reply in the ones you have.`;
     case 'messages_today':
       return `You've sent 20 messages today.${at ? ` You can write again at ${at}.` : ''}`;
+    case 'images_today':
+      return `You've added 5 screenshots today.${at ? ` You can add more at ${at};` : ''} the text can go now.`;
+    case 'not_image':
+    case 'unreadable':
+      return 'PNG or JPG only.';
+    case 'too_large':
+      return 'That screenshot is over 5 MB. Crop it, or capture a single window, and try again.';
+    case 'bad_size':
+      return 'That screenshot is over 4,096 pixels on a side. Crop it, or capture a single window, and try again.';
+    case 'slow':
+      return 'Your connection is slow. Try a smaller screenshot, or send the text on its own.';
     case 'too_fast':
       return 'Please wait a few seconds before sending again.';
     case 'blocked':
@@ -164,7 +232,7 @@ export type GetToken = (opts?: { fresh?: boolean }) => Promise<string | null>;
 
 export type CallResult<T> = { ok: true; data: T } | { ok: false; error: SendError; retryAt: number | null; status: number };
 
-async function call<T>(getToken: GetToken, url: string, init: RequestInit = {}): Promise<CallResult<T>> {
+async function call<T>(getToken: GetToken, url: string, init: RequestInit = {}, image = false): Promise<CallResult<T>> {
   let res: Response;
   try {
     const send = async (fresh: boolean): Promise<Response | null> => {
@@ -176,7 +244,8 @@ async function call<T>(getToken: GetToken, url: string, init: RequestInit = {}):
         headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` },
       });
     };
-    const first = await send(false);
+    // The page gets a fresh token before a screenshot send (4.11 step 2).
+    const first = await send(image);
     if (!first) return { ok: false, error: 'signin', retryAt: null, status: 401 };
     res = first;
     // A send whose token aged past the server's 5 minutes (4.11 step 7):
@@ -196,7 +265,13 @@ async function call<T>(getToken: GetToken, url: string, init: RequestInit = {}):
     // An empty or broken answer is a failure below.
   }
   if (res.ok) return { ok: true, data: body as T };
-  const known: SendError[] = ['threads_today', 'messages_today', 'too_fast', 'blocked', 'too_long', 'empty', 'not_found', 'signin'];
+  // A screenshot send refused for its token's age twice (4.11 step 7).
+  // Only the token-age refusal is "slow" (AUDIT inbox-3 r1 L10).
+  if (image && res.status === 401 && body.reason === 'token_age') return { ok: false, error: 'slow', retryAt: null, status: 401 };
+  const known: SendError[] = [
+    'threads_today', 'messages_today', 'images_today', 'not_image', 'unreadable', 'too_large', 'bad_size',
+    'too_fast', 'blocked', 'too_long', 'empty', 'not_found', 'signin',
+  ];
   const error = known.includes(body.error as SendError) ? (body.error as SendError) : res.status === 401 ? 'signin' : 'failed';
   return { ok: false, error, retryAt: typeof body.retryAt === 'number' ? body.retryAt : null, status: res.status };
 }
@@ -215,23 +290,46 @@ export function fetchUnread(getToken: GetToken) {
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-export function startThread(
-  getToken: GetToken,
-  input: { kind: InboxKind | null; body: string; clientKey: string; sourcePage: string | null }
-) {
-  return call<{ shortId: string; replayed: boolean }>(getToken, '/api/inbox/threads', {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify(input),
-  });
+/** A send's body: JSON, or with a screenshot one frame (frame.ts). */
+function sendInit(fields: Record<string, unknown>, image: Uint8Array | null | undefined): RequestInit {
+  if (!image) return { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(fields) };
+  return { method: 'POST', headers: { 'Content-Type': IMAGE_SEND_TYPE }, body: frameSend(fields, image) as BodyInit };
 }
 
-export function sendReply(getToken: GetToken, shortId: string, input: { body: string; clientKey: string }) {
-  return call<{ shortId: string; replayed: boolean }>(getToken, `/api/inbox/threads/${encodeURIComponent(shortId)}/messages`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify(input),
-  });
+export function startThread(
+  getToken: GetToken,
+  input: { kind: InboxKind | null; body: string; clientKey: string; sourcePage: string | null },
+  image?: Uint8Array | null
+) {
+  return call<{ shortId: string; replayed: boolean }>(getToken, '/api/inbox/threads', sendInit(input, image), Boolean(image));
+}
+
+export function sendReply(getToken: GetToken, shortId: string, input: { body: string; clientKey: string }, image?: Uint8Array | null) {
+  return call<{ shortId: string; replayed: boolean }>(
+    getToken,
+    `/api/inbox/threads/${encodeURIComponent(shortId)}/messages`,
+    sendInit(input, image),
+    Boolean(image)
+  );
+}
+
+const imageUrl = (shortId: string, imageId: string) => `/api/inbox/threads/${encodeURIComponent(shortId)}/images/${encodeURIComponent(imageId)}`;
+
+/** The person's own screenshot as a blob, kept only in memory; null when it
+ *  is gone or the call fails. */
+export async function fetchImage(getToken: GetToken, shortId: string, imageId: string): Promise<Blob | null> {
+  try {
+    const token = await getToken();
+    if (!token) return null;
+    const res = await fetch(imageUrl(shortId, imageId), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } });
+    return res.ok ? await res.blob() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function removeImage(getToken: GetToken, shortId: string, imageId: string) {
+  return call<{ ok: true }>(getToken, imageUrl(shortId, imageId), { method: 'POST', headers: JSON_HEADERS, body: '{}' });
 }
 
 export function markSeen(getToken: GetToken, shortId: string, seenUpTo: number) {

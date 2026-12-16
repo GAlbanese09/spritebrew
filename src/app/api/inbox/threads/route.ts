@@ -4,8 +4,8 @@
 
 import { registerPipeline } from '@/lib/continuation';
 import { CURRENT_VERSION } from '@/lib/changelog';
-import { createThread, listThreads } from '@/lib/support/store';
-import { addressCheck, gate, logCode, notify, readJson, refused, sendFields, staleAfterBody } from '@/lib/support/routes';
+import { createThread, listThreads, sentBefore } from '@/lib/support/store';
+import { addressCheck, gate, logCode, notify, readSend, refused, sendFields, staleAfterBody, writeWithImage } from '@/lib/support/routes';
 import { json } from '@/lib/support/env';
 import { parseKind, parseSourcePage, sourceClientOf } from '@/lib/support/text';
 
@@ -29,10 +29,11 @@ export function POST(request: Request): Promise<Response> {
 async function handlePost(request: Request): Promise<Response> {
   const g = await gate(request, true);
   if (!g.ok) return g.response;
-  const input = await readJson(request);
+  const sent = await readSend(request);
   const stale = staleAfterBody(g);
   if (stale) return stale;
-  if (!input) return json({ error: 'bad_request' }, 400);
+  if (!sent.ok) return sent.response;
+  const input = sent.input;
   const f = sendFields(input);
   if (!f.ok) return f.response;
   const kind = parseKind(input.kind);
@@ -45,16 +46,23 @@ async function handlePost(request: Request): Promise<Response> {
     // 3 seconds (4.11 step 2; AUDIT inbox-2 r1 L2).
     const late = staleAfterBody(g);
     if (late) return late;
-    const r = await createThread(g.db, {
-      userId: g.userId,
-      kind,
-      body: f.body,
-      clientKey: f.clientKey,
-      sourcePage,
-      sourceClient: sourceClientOf(request.headers.get('User-Agent')),
-      appVersion: CURRENT_VERSION,
-      now: Date.now(),
-    });
+    const write = (image: Parameters<typeof createThread>[1]['image']) =>
+      createThread(g.db, {
+        userId: g.userId,
+        kind,
+        body: f.body,
+        clientKey: f.clientKey,
+        sourcePage,
+        sourceClient: sourceClientOf(request.headers.get('User-Agent')),
+        appVersion: CURRENT_VERSION,
+        now: Date.now(),
+        image,
+      });
+    // A screenshot goes in by 4.11's order of writes (routes.ts).
+    const r = sent.image
+      ? await writeWithImage(g, sent.image, true, () => sentBefore(g.db, g.userId, f.clientKey, null), write)
+      : await write(null);
+    if (r instanceof Response) return r;
     if (!r.ok) {
       logCode('threads_post', r.reason);
       return refused(r);

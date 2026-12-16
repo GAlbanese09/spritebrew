@@ -24,6 +24,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { ArrowLeft } from 'lucide-react';
 import { Show, SignInButton, useAuth, useReverification } from '@clerk/react';
 import { kindLabel } from '@/lib/support/text';
+import { uprightUrl } from '@/lib/support/upright';
 import { counterText, newClientKey, overLimit, sendErrorLine, shortIdLabel, type GetToken } from '@/lib/support/client';
 import {
   ADMIN_HEADING,
@@ -38,6 +39,22 @@ import {
   READER_BAR,
   READER_LABEL,
   REMOVE_ASK,
+  HELD_REMOVE_LINE,
+  HOLD_ASK,
+  HOLD_GONE_LINE,
+  HOLD_UNCHECKED_LINE,
+  ownerImageState,
+  IMAGE_HIDE,
+  IMAGE_EXPORT,
+  IMAGE_HELD,
+  IMAGE_HOLD,
+  IMAGE_LIFT,
+  IMAGE_REMOVED,
+  IMAGE_VIEW,
+  LIFT_ASK,
+  READER_IMAGE_LINE,
+  adminFile,
+  imagePlaceholder,
   REPLY_HINT,
   STEP_BUTTON,
   STEP_TEXT,
@@ -83,7 +100,7 @@ const DANGER =
   'inline-flex min-h-11 items-center justify-center rounded-md border border-red-400/50 px-3 text-sm font-mono text-red-300 hover:bg-red-500/10 disabled:opacity-40 md:min-h-9 md:pointer-coarse:min-h-11 cursor-pointer';
 
 type Gate = 'loading' | 'step' | 'hidden' | 'open' | 'failed';
-type Dialog = { kind: 'block' } | { kind: 'remove'; messageId: string };
+type Dialog = { kind: 'block' } | { kind: 'remove'; messageId: string } | { kind: 'hold'; imageId: string } | { kind: 'lift'; imageId: string };
 
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(false);
@@ -153,6 +170,19 @@ function AdminInbox() {
   // A call a click made: when the step is due, Clerk's dialog opens and the
   // call runs again once it is passed. A cancelled dialog reads as "step".
   const withStep = useReverification(fetchBody);
+  // A file the owner asked for (View, Export for report), behind the same step.
+  const fetchFile = useCallback(
+    async (url: string): Promise<{ blob: Blob } | AdminBody> => {
+      const fresh = stepAsked.current;
+      stepAsked.current = false;
+      const token: GetToken = (o) => getToken(fresh || o?.fresh ? { skipCache: true } : undefined);
+      const r = await adminFile(token, url);
+      if (!('blob' in r) && isStepHint(r)) stepAsked.current = true;
+      return r;
+    },
+    [getToken]
+  );
+  const fileWithStep = useReverification(fetchFile);
   const act = useCallback(
     async (url: string, init?: RequestInit): Promise<AdminBody> => {
       try {
@@ -173,6 +203,17 @@ function AdminInbox() {
   const [card, setCard] = useState<CardData | null>(null);
   const [email, setEmail] = useState<{ address: string | null; left: number } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The one screenshot on show: an object URL, released on Close and when
+  // the thread closes (4.11).
+  const [shown, setShown] = useState<{ imageId: string; url: string } | null>(null);
+  const openShort = opened?.thread.shortId ?? null;
+  useEffect(() => {
+    return () => setShown(null);
+  }, [openShort]);
+  useEffect(() => {
+    if (!shown) return;
+    return () => URL.revokeObjectURL(shown.url);
+  }, [shown]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [announce, setAnnounce] = useState('');
   const [now, setNow] = useState(() => Date.now());
@@ -508,6 +549,40 @@ function AdminInbox() {
 
   const reader = list.role === 'reader';
   const ownerView = !reader;
+  const viewImage = async (imageId: string, orientation: number) => {
+    const shortId = openRef.current;
+    if (!shortId) return;
+    try {
+      const r = await fileWithStep(adminUrls.image(shortId, imageId));
+      if (openRef.current !== shortId) return;
+      const blob = blobOf(r);
+      if (blob) setShown({ imageId, url: await uprightUrl(blob, orientation) });
+      else setActionError(FAILED_LINE);
+    } catch {
+      setActionError(FAILED_LINE);
+    }
+  };
+
+  const exportImage = async (imageId: string) => {
+    const shortId = openRef.current;
+    if (!shortId) return;
+    try {
+      const r = await fileWithStep(adminUrls.exportReport(shortId, imageId));
+      const blob = blobOf(r);
+      if (!blob) {
+        setActionError(FAILED_LINE);
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `report-${shortId}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch {
+      setActionError(FAILED_LINE);
+    }
+  };
   const showList = !narrow || view.kind === 'list';
   const showMain = !narrow || view.kind === 'thread';
   const held = reader && list.held ? heldLine(list.held, now) : null;
@@ -702,6 +777,50 @@ function AdminInbox() {
                             )}
                           </p>
                           <p className="mt-1 whitespace-pre-wrap text-sm text-text-primary [overflow-wrap:anywhere]">{m.body}</p>
+                          {m.image && 'notShown' in m.image && <p className="mt-2 text-xs text-text-muted">{READER_IMAGE_LINE}</p>}
+                          {m.image && !('notShown' in m.image) && (() => {
+                            const img = m.image;
+                            const state = ownerImageState(img);
+                            if (state === 'removed') return <p className="mt-2 text-xs text-text-muted">{IMAGE_REMOVED}</p>;
+                            const link =
+                              'min-h-11 min-w-11 px-1 text-xs text-text-secondary underline hover:text-text-primary md:min-h-6 md:min-w-0 md:pointer-coarse:min-h-11 md:pointer-coarse:min-w-11 cursor-pointer';
+                            if (state === 'held') {
+                              return (
+                                <p className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-text-muted">
+                                  <span>{IMAGE_HELD}</span>
+                                  <button type="button" className={link} onClick={() => void exportImage(img.id)}>
+                                    {IMAGE_EXPORT}
+                                  </button>
+                                  <button type="button" className={link} onClick={(e) => openDialog({ kind: 'lift', imageId: img.id }, e.currentTarget)}>
+                                    {IMAGE_LIFT}
+                                  </button>
+                                </p>
+                              );
+                            }
+                            return (
+                              <div className="mt-2">
+                                {shown?.imageId === img.id && (
+                                  // eslint-disable-next-line @next/next/no-img-element -- an object URL from memory, released on Close
+                                  <img src={shown.url} alt={imagePlaceholder(img)} className="mb-1 block max-h-96 max-w-full rounded border border-border-default object-contain" />
+                                )}
+                                <p className="flex flex-wrap items-center gap-x-3 text-xs text-text-muted">
+                                  <span className="[overflow-wrap:anywhere]">{imagePlaceholder(img)}</span>
+                                  {shown?.imageId === img.id ? (
+                                    <button type="button" className={link} onClick={() => setShown(null)}>
+                                      {IMAGE_HIDE}
+                                    </button>
+                                  ) : (
+                                    <button type="button" className={link} onClick={() => void viewImage(img.id, img.orientation)}>
+                                      {IMAGE_VIEW}
+                                    </button>
+                                  )}
+                                  <button type="button" className={link} onClick={(e) => openDialog({ kind: 'hold', imageId: img.id }, e.currentTarget)}>
+                                    {IMAGE_HOLD}
+                                  </button>
+                                </p>
+                              </div>
+                            );
+                          })()}
                         </div>
                       ))}
                     </div>
@@ -725,18 +844,33 @@ function AdminInbox() {
       </div>
       {dialog && (
         <ConfirmDialog
-          text={dialog.kind === 'block' ? BLOCK_ASK : REMOVE_ASK}
-          confirm={dialog.kind === 'block' ? 'Block account' : 'Remove'}
+          text={dialog.kind === 'block' ? BLOCK_ASK : dialog.kind === 'remove' ? REMOVE_ASK : dialog.kind === 'hold' ? HOLD_ASK : LIFT_ASK}
+          confirm={dialog.kind === 'block' ? 'Block account' : dialog.kind === 'remove' ? 'Remove' : dialog.kind === 'hold' ? IMAGE_HOLD : IMAGE_LIFT}
           onCancel={closeDialog}
           onConfirm={() => {
             const d = dialog;
             closeDialog();
-            void (d.kind === 'block' ? doAction('block') : doAction('remove', { messageId: d.messageId }));
+            void (async () => {
+              if (d.kind === 'block') await doAction('block');
+              else if (d.kind === 'remove') {
+                const r = await doAction('remove', { messageId: d.messageId });
+                if (r && r.httpStatus === 409) setActionError(HELD_REMOVE_LINE);
+              } else if (d.kind === 'hold') {
+                setShown(null);
+                const r = await doAction('hold-report', { imageId: d.imageId });
+                if (r && isOk(r) && r.present === false) setActionError(HOLD_GONE_LINE);
+                if (r && isOk(r) && r.present === null) setActionError(HOLD_UNCHECKED_LINE);
+              } else await doAction('lift-report', { imageId: d.imageId });
+            })();
           }}
         />
       )}
     </>
   );
+}
+
+function blobOf(r: { blob: Blob } | AdminBody): Blob | null {
+  return 'blob' in r && r.blob instanceof Blob ? r.blob : null;
 }
 
 function CardRow({ label, children }: { label: string; children: ReactNode }) {

@@ -24,7 +24,11 @@ export type AdminAction =
   | 'remove_message'
   | 'block'
   | 'unblock'
-  | 'unblock_address';
+  | 'unblock_address'
+  | 'view_image'
+  | 'report_hold'
+  | 'lift_report_hold'
+  | 'export_report';
 
 /** Who is acting: the account, its role, and the Clerk session it used. */
 export interface Who {
@@ -304,16 +308,6 @@ export async function liftHold(db: D1Db, threadId: string): Promise<boolean> {
   const r = await db
     .prepare('UPDATE threads SET held = 0, held_reason = NULL, held_at = NULL WHERE id = ?1')
     .bind(threadId)
-    .run();
-  return (r.meta?.changes ?? 0) > 0;
-}
-
-/** The text replaced by "Removed" for both sides, for a pasted card number
- *  or password (4.3). */
-export async function removeMessage(db: D1Db, threadId: string, messageId: string): Promise<boolean> {
-  const r = await db
-    .prepare('UPDATE messages SET body = ?3, removed = 1 WHERE id = ?1 AND thread_id = ?2')
-    .bind(messageId, threadId, REMOVED_TEXT)
     .run();
   return (r.meta?.changes ?? 0) > 0;
 }

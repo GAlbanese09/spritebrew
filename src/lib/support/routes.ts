@@ -6,6 +6,8 @@
  */
 
 import { getAuthedUserId } from '@/lib/edgeAuth';
+import { addressBlocked, liveAddressBlock } from './adminStore';
+import { blockHashOf, blockKey } from './blockHash';
 import { verifiedPrimaryEmail } from './clerkEmail';
 import { json, originAllowed, setting, siteOrigin, supportDb, supportEnv } from './env';
 import { sendNotices, type NoticeSettings } from './notify';
@@ -15,17 +17,65 @@ import { checkBody, isClientKey, isShortId } from './text';
 /** The largest send we read: a 4,000 code point body is at most 16 KB. */
 export const MAX_REQUEST_BYTES = 32 * 1024;
 
-export type Gate = { ok: true; userId: string; db: D1Db } | { ok: false; response: Response };
+export type Gate = { ok: true; userId: string; issuedAt: number | null; db: D1Db } | { ok: false; response: Response };
 
-/** Signed in, an allowed origin, and the store bound. */
+/** A write's session token must be at most this old (spec 4.5, 4.11).
+ *  Clerk renews a token every minute, so a real page never meets it; a
+ *  token taken from a page and replayed later does. */
+export const TOKEN_MAX_AGE_MS = 5 * 60_000;
+
+/** Signed in, an allowed origin, a fresh token for a write, and the store bound. */
 export async function gate(request: Request, write: boolean): Promise<Gate> {
   if (!originAllowed(request, write)) return { ok: false, response: json({ error: 'origin' }, 403) };
   const auth = await getAuthedUserId(request);
   if ('error' in auth) return { ok: false, response: json({ error: 'signin', message: auth.error }, auth.status) };
+  if (write && (auth.issuedAt === undefined || Date.now() - auth.issuedAt > TOKEN_MAX_AGE_MS)) {
+    logCode('gate', 'token_age');
+    return { ok: false, response: json({ error: 'signin' }, 401) };
+  }
   const db = supportDb();
   if (!db) return { ok: false, response: json({ error: 'unavailable' }, 503) };
-  return { ok: true, userId: auth.userId, db };
+  return { ok: true, userId: auth.userId, issuedAt: auth.issuedAt ?? null, db };
 }
+
+/** The token's age checked again once a write's body is read (4.11 step
+ *  2): a body held open past 5 minutes stores nothing. Null when fresh. */
+export function staleAfterBody(g: { issuedAt: number | null }): Response | null {
+  if (g.issuedAt !== null && Date.now() - g.issuedAt <= TOKEN_MAX_AGE_MS) return null;
+  logCode('gate', 'token_age');
+  return json({ error: 'signin' }, 401);
+}
+
+/**
+ * 4.13: while any address block is live, a person's write reads the
+ * account's verified primary address from Clerk and is refused as blocked
+ * when its hash matches. No verified address is not blocked. A failed read,
+ * or a missing key, refuses the write (fail closed). With no live block,
+ * Clerk is not read. Null when the write may go on.
+ */
+export async function addressCheck(db: D1Db, userId: string): Promise<Response | null> {
+  const now = Date.now();
+  if (!(await liveAddressBlock(db, now))) return null;
+  // No key: refuse before reading Clerk (AUDIT inbox-2 r1 L6); the owner's
+  // list says why people cannot write.
+  const key = blockKey();
+  if (!key) {
+    logCode('address_check', 'no_key');
+    return json({ error: 'unavailable' }, 503);
+  }
+  const r = await verifiedPrimaryEmail(userId, AbortSignal.timeout(CLERK_LOOKUP_MS));
+  if (!r.ok) {
+    logCode('address_check', 'lookup_failed');
+    return json({ error: 'unavailable' }, 503);
+  }
+  if (r.email === null) return null;
+  if (!(await addressBlocked(db, await blockHashOf(r.email, key), now))) return null;
+  logCode('address_check', 'blocked');
+  return json({ error: 'blocked' }, 403);
+}
+
+/** How long a person's write waits on Clerk for 4.13's check. */
+export const CLERK_LOOKUP_MS = 3000;
 
 /** The JSON body of a send, read up to the limit. */
 export async function readJson(request: Request): Promise<Record<string, unknown> | null> {

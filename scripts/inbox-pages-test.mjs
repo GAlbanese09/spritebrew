@@ -96,6 +96,26 @@ check('1j a client key is the server\'s shape', /^[A-Za-z0-9_-]{8,64}$/.test(c.n
   globalThis.fetch = async () => { throw new Error('offline'); };
   const r5 = await c.markSeen(tok, '7K2Q9XMA', 5);
   check('2e offline reads as failed', !r5.ok && r5.error === 'failed');
+
+  // PR 2 (spec 4.11 step 7): a 401 on a send gets a fresh token and is sent
+  // once more with the same body and key; a second 401 stays signed out.
+  const sends = [];
+  const asked = [];
+  let answers = [{ status: 401, body: { error: 'signin' } }, { status: 201, body: { shortId: '7K2Q9XMA', replayed: false } }];
+  globalThis.fetch = async (url, init) => { sends.push({ url, init }); const a = answers.shift(); return new Response(JSON.stringify(a.body), { status: a.status }); };
+  const tok2 = async (opts) => { asked.push(Boolean(opts?.fresh)); return opts?.fresh ? 'tok-fresh' : 'tok-old'; };
+  const r6 = await c.sendReply(tok2, '7K2Q9XMA', { body: 'Hi', clientKey: 'k_12345678' });
+  check('2f a send refused 401 is sent once more with a fresh token, the same body and key',
+    r6.ok && sends.length === 2 && asked.join() === 'false,true' && sends[1].init.headers.Authorization === 'Bearer tok-fresh'
+    && sends[0].init.body === sends[1].init.body && JSON.parse(sends[1].init.body).clientKey === 'k_12345678');
+  answers = [{ status: 401, body: { error: 'signin' } }, { status: 401, body: { error: 'signin' } }, { status: 200, body: {} }];
+  sends.length = 0;
+  const r7 = await c.startThread(tok2, { kind: null, body: 'Hi', clientKey: 'k_12345678', sourcePage: null });
+  answers = [{ status: 401, body: { error: 'signin' } }, { status: 200, body: { threads: [] } }];
+  const before = sends.length;
+  const r8 = await c.fetchThreads(tok2);
+  check('2g only once, and only for a send: a second 401 stays signed out, and a read is not sent again',
+    !r7.ok && r7.error === 'signin' && before === 2 && !r8.ok && r8.error === 'signin' && sends.length === 3);
 }
 
 // 3. The badge's count belongs to one account.

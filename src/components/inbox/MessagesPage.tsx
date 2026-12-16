@@ -173,7 +173,10 @@ function Inbox() {
     setTimeout(() => setAnnounce(words), 60);
   }, []);
 
-  const token = useCallback(() => getToken(), [getToken]);
+  const token = useCallback(
+    (opts?: { fresh?: boolean }) => getToken(opts?.fresh ? { skipCache: true } : undefined),
+    [getToken]
+  );
   const forAccount = useCallback(<T,>(account: string | null | undefined, apply: () => T): T | undefined => {
     if (accountRef.current !== account) return undefined;
     return apply();

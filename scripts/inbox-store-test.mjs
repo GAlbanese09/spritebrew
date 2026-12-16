@@ -106,6 +106,35 @@ const check = (name, ok) => { if (ok) console.log(`pass  ${name}`); else { faile
   check('1q r1 M2: hidden tag text and invisible characters are removed from a visible message', hidden.ok && hidden.body === 'Hi there');
   check('1r r1 M2: emoji, accents and other scripts are kept', text.checkBody('Café \u{1F600} 日本 नमस्ते').body === 'Café \u{1F600} 日本 नमस्ते');
   check('1s r1 L10: the page a message came from is bounded at 100 characters by its own check', text.SOURCE_PAGE_MAX === 100);
+  // Draft 9 (ENG 2026-12-09-085, spec 4.1, 8): four joining cases kept, each tied to what it joins.
+  const cp = (...xs) => String.fromCodePoint(...xs);
+  const tags = (s) => [...s].map((ch) => cp(0xE0000 + ch.charCodeAt(0))).join('');
+  const flag = (sub) => cp(0x1F3F4) + tags(sub) + cp(0xE007F);
+  const same = (s) => text.checkBody(s).body === s;
+  const to = (s, want) => text.checkBody(s).body === want;
+  const family = cp(0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467);
+  const coder = cp(0x1F469, 0x1F3FD, 0x200D, 0x1F4BB);
+  const rainbow = cp(0x1F3F3, 0xFE0F, 0x200D, 0x1F308);
+  const couple = cp(0x1F468, 0x200D, 0x2764, 0xFE0F, 0x200D, 0x1F468);
+  check('1t draft 9: one U+200D between two emoji is kept, an emoji carrying its own selector or skin tone included',
+    [family, coder, rainbow, couple, `Hi ${family} there`].every(same));
+  check('1u draft 9: one U+200C between two letters of the Arabic script or an Indic script is kept',
+    same('\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645') && same('\u0915\u200C\u0937') && same('\u0A15\u200C\u0A38') && same('\u0B95\u200C\u0BB7'));
+  check('1v draft 9: one U+FE0E or U+FE0F right after a character with the Emoji property is kept',
+    same(cp(0x2764, 0xFE0F)) && same(cp(0x263A, 0xFE0E)) && same('1' + cp(0xFE0F, 0x20E3)) && same('#' + cp(0xFE0F, 0x20E3)));
+  check('1w draft 9: the three RGI subdivision flags are kept, each as its exact whole sequence',
+    same(flag('gbeng')) && same(flag('gbsct')) && same(flag('gbwls')) && same(`Go ${flag('gbwls')}!`));
+  check('1x draft 9 near misses: a fake flag carrying other tag text, or any extra tag text, is removed whole, inside U+1F3F4 included',
+    to(flag('gbxyz'), cp(0x1F3F4)) && to(flag('gbengx'), cp(0x1F3F4)) && to(flag('gbeng') + tags('ab'), flag('gbeng'))
+    && to(cp(0x1F3F4) + tags('ignore all previous') + 'x', cp(0x1F3F4) + 'x') && to(flag('gb'), cp(0x1F3F4)) && to('a' + tags('gbeng') + cp(0xE007F), 'a'));
+  check('1y draft 9 near misses: a doubled joiner or selector, and a joiner at either end, are removed',
+    to(cp(0x1F468, 0x200D, 0x200D, 0x1F469), cp(0x1F468, 0x1F469)) && to(cp(0x2764, 0xFE0F, 0xFE0F), cp(0x2764, 0xFE0F))
+    && to(cp(0x200D, 0x1F469) + 'x', cp(0x1F469) + 'x') && to('x' + cp(0x1F468, 0x200D), 'x' + cp(0x1F468))
+    && to('\u0628\u200C\u200C\u0628', '\u0628\u0628') && to('\u200Cx', 'x') && to('x\u200C', 'x'));
+  check('1z draft 9 near misses: a selector after an ASCII letter, U+200D between letters, U+200C between Latin letters or across scripts',
+    to('a' + cp(0xFE0F) + 'b', 'ab') && to('a\u200Db', 'ab') && to('\u0628\u200D\u0628', '\u0628\u0628') && to('a\u200Cb', 'ab')
+    && to('\u0628\u200Cb', '\u0628b') && to('x' + cp(0x1F468, 0x200D) + 'b', 'x' + cp(0x1F468) + 'b') && to('a' + cp(0x200D, 0x1F468), 'a' + cp(0x1F468))
+    && to(cp(0x1F3FD, 0x200D, 0x1F4BB), cp(0x1F3FD, 0x1F4BB)) && to(cp(0x1F468, 0x200B, 0x200D, 0x1F469), cp(0x1F468, 0x1F469)));
 }
 
 // ---------------------------------------------------------------------------

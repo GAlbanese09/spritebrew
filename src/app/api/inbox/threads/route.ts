@@ -5,7 +5,7 @@
 import { registerPipeline } from '@/lib/continuation';
 import { CURRENT_VERSION } from '@/lib/changelog';
 import { createThread, listThreads } from '@/lib/support/store';
-import { gate, logCode, notify, readJson, refused, sendFields } from '@/lib/support/routes';
+import { addressCheck, gate, logCode, notify, readJson, refused, sendFields, staleAfterBody } from '@/lib/support/routes';
 import { json } from '@/lib/support/env';
 import { parseKind, parseSourcePage, sourceClientOf } from '@/lib/support/text';
 
@@ -30,6 +30,8 @@ async function handlePost(request: Request): Promise<Response> {
   const g = await gate(request, true);
   if (!g.ok) return g.response;
   const input = await readJson(request);
+  const stale = staleAfterBody(g);
+  if (stale) return stale;
   if (!input) return json({ error: 'bad_request' }, 400);
   const f = sendFields(input);
   if (!f.ok) return f.response;
@@ -37,6 +39,12 @@ async function handlePost(request: Request): Promise<Response> {
   const sourcePage = parseSourcePage(input.sourcePage);
   if (kind === undefined || sourcePage === undefined) return json({ error: 'bad_request' }, 400);
   try {
+    const blocked = await addressCheck(g.db, g.userId);
+    if (blocked) return blocked;
+    // Again just before the write: the check above may read Clerk for up to
+    // 3 seconds (4.11 step 2; AUDIT inbox-2 r1 L2).
+    const late = staleAfterBody(g);
+    if (late) return late;
     const r = await createThread(g.db, {
       userId: g.userId,
       kind,

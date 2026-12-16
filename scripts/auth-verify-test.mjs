@@ -194,6 +194,28 @@ setEnv('dev', dev.pem, KID.dev);
 check('helper: dev token under dev config -> ok', 'userId' in await auth.getAuthedUserId(req(await sign(dev, hdr('dev'), claims('dev')))));
 check('helper: production token under dev config -> invalid', !('userId' in await auth.getAuthedUserId(req(valid))));
 
+// The inbox's additive fields (specs/support-inbox.md draft 8, 4.3, 4.5, 4.11;
+// spec 9: issuedAt for the 5-minute rule, the session id for admin_log, and
+// the factor ages Clerk's reverification reads). Old callers read only userId.
+setEnv('production', prod.pem, KID.production);
+{
+  const at = Math.floor(Date.now() / 1000) - 30;
+  const r = await auth.getAuthedUserId(req(await sign(prod, hdr('production'), claims('production', { iat: at, nbf: at, sid: 'sess_inbox', fva: [3, -1] }))));
+  check('helper: a valid token also gives issuedAt (ms), the session id and the factor ages', r.userId === 'user_TESTTESTTESTTESTTESTTESTTEST'
+    && r.issuedAt === at * 1000 && r.sessionId === 'sess_inbox' && JSON.stringify(r.factorAge) === '[3,-1]');
+  for (const bad of ['x', [1], [1, 'a'], [1, 2, 3], [-2, 1], [1.5, 2]]) {
+    const b = await auth.getAuthedUserId(req(await sign(prod, hdr('production'), claims('production', { fva: bad }))));
+    check(`helper: a malformed fva (${JSON.stringify(bad)}) gives no factor ages, and the sign-in still holds`, 'userId' in b && b.factorAge === undefined);
+  }
+  const none = await auth.getAuthedUserId(req(valid));
+  check('helper: no fva gives no factor ages', 'userId' in none && none.factorAge === undefined && typeof none.issuedAt === 'number');
+  // AUDIT inbox-2 r1 L7 (mutant M43): the factor ages come from the verified
+  // payload only, never from the token's header.
+  const inHeader = await auth.getAuthedUserId(req(await sign(prod, hdr('production', { fva: [0, 0], iat: 1 }), claims('production'))));
+  check('helper: factor ages and the issue time in the header, not the payload, are not read', 'userId' in inHeader && inHeader.factorAge === undefined
+    && inHeader.issuedAt !== 1000);
+}
+
 // Missing or bad configuration fails closed.
 for (const [label, e] of [['no CLERK_JWT_KEY', ['production', null, null]], ['APP_ENV unset', [null, prod.pem, null]],
   ['APP_ENV "preview"', ['preview', prod.pem, null]], ['wrong PEM', ['production', dev.pem, null]]]) {

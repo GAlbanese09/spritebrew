@@ -59,3 +59,21 @@ export async function setAccountStatus(
   // No TTL — account locks are permanent until manually cleared
   await kv.put(`account_status:${userId}`, JSON.stringify(record));
 }
+
+/**
+ * The status as the support inbox's card shows it (specs/support-inbox.md
+ * draft 9, 4.3): 'unknown' for a missing binding, a failed read or a record
+ * it cannot read, where getAccountStatus answers 'active'. Reads only.
+ */
+export async function readAccountStatusStrict(userId: string): Promise<AccountStatus | 'unknown'> {
+  const kv = getKV();
+  if (!kv) return 'unknown';
+  try {
+    const raw = await kv.get(`account_status:${userId}`);
+    if (raw === null) return 'active';
+    const status = (JSON.parse(raw) as Partial<AccountStatusRecord> | null)?.status;
+    return status === 'active' || status === 'refund_locked' || status === 'disputed' ? status : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}

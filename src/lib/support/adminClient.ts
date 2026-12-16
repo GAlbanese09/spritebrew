@@ -1,0 +1,246 @@
+/**
+ * The admin page's words and calls (specs/support-inbox.md draft 9, 4.3;
+ * DESIGN design/support-inbox/screens.md section 2). The server decides
+ * what each role sees; this only shows it. Nothing here keeps an email or
+ * an account id beyond the call that asked for it.
+ */
+
+import { messageWhen, shortIdLabel, type GetToken } from './client';
+import { kindLabel, type InboxKind } from './text';
+
+export const ADMIN_HEADING = 'Support inbox';
+export const STEP_TITLE = "Confirm it's you";
+export const STEP_TEXT =
+  'Account details, emails and screenshots open only after you confirm with your sign-in. This lasts for a short while, then asks again.';
+export const STEP_BUTTON = "Confirm it's you";
+export const READER_LABEL = 'Reader';
+export const READER_BAR = 'Reader: emails, numbers, account ids and held threads are hidden.';
+export const NOT_AVAILABLE = 'This page is not available.';
+export const LIST_LABEL = 'Threads, waiting first';
+export const CARD_TITLE = 'Account card';
+export const CARD_NOTE = 'opening it is logged';
+export const REPLY_HINT = 'The customer gets an email that a reply is waiting. Plain text only.';
+export const NEWER_LINE = 'A newer message came in. Read it, then send again.';
+export const HELD_TAIL =
+  'Only the owner sees this thread, and no chat is told its text. Follow the deletion runbook, then lift the hold.';
+export const BLOCK_ASK = 'Block this account from writing? Its messages are kept, and its email address stays blocked for 12 months.';
+export const REMOVE_ASK = 'Remove this message? Both sides will see "Removed".';
+export const UNBLOCK_ADDRESS_TITLE = 'Unblock an address';
+export const UNBLOCK_ADDRESS_LABEL = 'Email address';
+export const FAILED_LINE = 'That did not work. Try again in a minute.';
+
+export interface AdminRow {
+  shortId: string;
+  kind: InboxKind | null;
+  state: 'new' | 'open' | 'answered' | 'closed';
+  held?: boolean;
+  waitingSince: number | null;
+  messages: number;
+  updatedAt: number;
+}
+
+export interface AdminListData {
+  role: 'owner' | 'reader';
+  threads: AdminRow[];
+  waiting: { count: number; oldestSince: number | null };
+  held?: { count: number; oldestSince: number | null };
+  notices: { failed: number; heldBack: number };
+  warnings?: string[];
+}
+
+/** What the owner's list says about a setup problem (AUDIT inbox-2 r1 L6). */
+export const WARNING_LINES: Record<string, string> = {
+  block_key_missing: 'People cannot send messages: an address block is on and BLOCK_HASH_KEY is not set.',
+};
+
+export function warningLines(list: Pick<AdminListData, 'warnings'>): string[] {
+  return (list.warnings ?? []).map((w) => WARNING_LINES[w]).filter((x): x is string => typeof x === 'string');
+}
+
+export interface AdminThreadData {
+  role: 'owner' | 'reader';
+  thread: {
+    shortId: string;
+    kind: InboxKind | null;
+    state: AdminRow['state'];
+    held: boolean;
+    heldReason?: 'kind' | 'screen' | 'marked' | null;
+    blocked?: boolean;
+    sourcePage: string | null;
+    sourceClient: string | null;
+    createdAt: number;
+    waitingSince: number | null;
+  };
+  messages: Array<{ id: string; author: 'customer' | 'admin'; body: string; removed: boolean; createdAt: number }>;
+}
+
+export interface CardData {
+  account?: string;
+  signedUp: string | null;
+  plan: 'paid' | 'free' | 'unknown';
+  balance: number | 'none' | 'unknown';
+  status: 'active' | 'locked' | 'unknown';
+  sentFrom: { page: string | null; client: string | null };
+}
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "4 min", "3 h", "1 d 4 h", for a list row. */
+export function ageShort(ms: number): string {
+  const m = Math.max(0, Math.floor(ms / MIN));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(ms / HOUR);
+  if (h < 24) return `${h} h`;
+  const d = Math.floor(ms / DAY);
+  const rest = h - d * 24;
+  return rest ? `${d} d ${rest} h` : `${d} d`;
+}
+
+/** "4 min", "3 h", "1 day 4 h", "2 days", for a sentence. */
+export function ageLong(ms: number): string {
+  const m = Math.max(0, Math.floor(ms / MIN));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(ms / HOUR);
+  if (h < 24) return `${h} h`;
+  const d = Math.floor(ms / DAY);
+  const rest = h - d * 24;
+  return rest ? `${plural(d, 'day')} ${rest} h` : plural(d, 'day');
+}
+
+/** "3 waiting · oldest 1 day 4 h · 1 notice failed · 2 notices held back". */
+export function listHeader(list: Pick<AdminListData, 'waiting' | 'notices'>, now: number): string {
+  let line = `${list.waiting.count} waiting`;
+  if (list.waiting.count > 0 && list.waiting.oldestSince !== null) line += ` · oldest ${ageLong(now - list.waiting.oldestSince)}`;
+  if (list.notices.failed > 0) line += ` · ${plural(list.notices.failed, 'notice')} failed`;
+  if (list.notices.heldBack > 0) line += ` · ${plural(list.notices.heldBack, 'notice')} held back`;
+  return line;
+}
+
+/** The reader's line for the held threads it may not see. */
+export function heldLine(held: NonNullable<AdminListData['held']>, now: number): string | null {
+  if (held.count === 0) return null;
+  const oldest = held.oldestSince === null ? '' : `, oldest ${ageLong(now - held.oldestSince)}`;
+  return `Held: ${plural(held.count, 'thread')}${oldest}. Only the owner sees held threads.`;
+}
+
+export type AdminChip = 'Waiting' | 'Answered' | 'Closed' | 'Held';
+
+export function adminChip(t: { held?: boolean; state: AdminRow['state']; waitingSince: number | null }): AdminChip {
+  if (t.held) return 'Held';
+  if (t.state === 'closed') return 'Closed';
+  return t.waitingSince !== null ? 'Waiting' : 'Answered';
+}
+
+/** "Bug · waiting 1 d 4 h · 3 messages". */
+export function rowLine(t: AdminRow, now: number): string {
+  const waiting = t.waitingSince !== null ? ` · waiting ${ageShort(now - t.waitingSince)}` : '';
+  return `${kindLabel(t.kind)}${waiting} · ${plural(t.messages, 'message')}`;
+}
+
+/** A row as a screen reader hears it. */
+export function rowName(t: AdminRow, now: number): string {
+  return `${shortIdLabel(t.shortId)}, ${adminChip(t)}, ${rowLine(t, now)}`;
+}
+
+export function heldNote(reason: AdminThreadData['thread']['heldReason'], kind: InboxKind | null): string {
+  if (reason === 'screen') return 'Held: its words ask for deletion.';
+  if (reason === 'marked') return 'Held: marked by hand.';
+  return kind === 'refund' ? 'Held: its kind is Refund.' : 'Held: its kind asks for deletion.';
+}
+
+export function adminAuthor(author: 'customer' | 'admin'): string {
+  return author === 'customer' ? 'Customer' : 'SpriteBrew';
+}
+
+export const whenLine = messageWhen;
+
+export function replyLabel(shortId: string): string {
+  return `Reply to ${shortIdLabel(shortId)}`;
+}
+
+export function sendLabel(shortId: string): string {
+  return `Send to ${shortIdLabel(shortId)}`;
+}
+
+export function planLabel(p: CardData['plan']): string {
+  return p === 'paid' ? 'Paid' : p === 'free' ? 'Free' : 'Unknown';
+}
+
+export function statusLabel(s: CardData['status']): string {
+  return s === 'active' ? 'Active' : s === 'locked' ? 'Locked' : 'Unknown';
+}
+
+export function balanceLabel(b: CardData['balance']): string {
+  if (b === 'none') return 'No balance yet';
+  if (b === 'unknown') return 'Unknown';
+  return `${b.toLocaleString('en-US')} tokens`;
+}
+
+export function sentFromLabel(f: CardData['sentFrom']): string {
+  return [f.page ?? 'Unknown page', f.client ?? 'Unknown browser'].join(' · ');
+}
+
+export function hidesIn(seconds: number): string {
+  return `hides in ${seconds} s`;
+}
+
+// ---------------------------------------------------------------------------
+// Calls. Every answer comes back as its parsed body with its status, so
+// Clerk's useReverification can read its step answer and retry the call.
+
+export type AdminBody = Record<string, unknown> & { httpStatus: number };
+
+export const adminUrls = {
+  list: (refresh = false) => `/api/admin/inbox/threads${refresh ? '?refresh=1' : ''}`,
+  thread: (shortId: string, refresh = false) =>
+    `/api/admin/inbox/threads/${encodeURIComponent(shortId)}${refresh ? '?refresh=1' : ''}`,
+  action: (shortId: string, action: string) =>
+    `/api/admin/inbox/threads/${encodeURIComponent(shortId)}/${encodeURIComponent(action)}`,
+  unblockAddress: () => '/api/admin/inbox/unblock-address',
+};
+
+/** One call: the session's token, no-store, and for a write refused 401,
+ *  once more with a fresh token. Never throws. */
+export async function adminFetch(getToken: GetToken, url: string, init: RequestInit = {}): Promise<AdminBody> {
+  try {
+    const send = async (fresh: boolean): Promise<Response | null> => {
+      const token = await getToken(fresh ? { fresh: true } : undefined);
+      if (!token) return null;
+      return fetch(url, {
+        ...init,
+        cache: 'no-store',
+        headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` },
+      });
+    };
+    let res = await send(false);
+    if (res && res.status === 401 && init.method === 'POST') res = await send(true);
+    if (!res) return { httpStatus: 401, error: 'signin' };
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = await res.json();
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+    } catch {
+      // An empty or broken answer reads as a failure by its status.
+    }
+    return { ...body, httpStatus: res.status };
+  } catch {
+    return { httpStatus: 0, error: 'failed' };
+  }
+}
+
+export function postJson(body: unknown): RequestInit {
+  return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+/** The server's answer that the person-only step is due. */
+export function isStepHint(body: unknown): boolean {
+  const e = (body as { clerk_error?: { type?: unknown; reason?: unknown } } | null)?.clerk_error;
+  return e?.type === 'forbidden' && e?.reason === 'reverification-error';
+}
+
+export function isOk(body: AdminBody): boolean {
+  return body.httpStatus >= 200 && body.httpStatus < 300;
+}

@@ -44,7 +44,9 @@ const authStub = {
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
       contents: `export async function getAuthedUserId(request) {
         const u = request.headers.get('x-test-user');
-        return u ? { userId: u } : { error: 'Please sign in to continue.', status: 401, reason: 'missing' };
+        const iat = request.headers.get('x-test-iat');
+        return u ? { userId: u, sessionId: 'sess_test', issuedAt: iat === null ? Date.now() : iat === 'none' ? undefined : Number(iat) }
+          : { error: 'Please sign in to continue.', status: 401, reason: 'missing' };
       }`,
       loader: 'js',
     }));
@@ -466,6 +468,65 @@ const tick = (ms = 11_000) => { now += ms; };
   const newLogs = logs.slice(before).join('\n');
   check('7g r1 L11: a store error on every route answers 503 and logs its code only', answers.every((r) => r.status === 503)
     && (newLogs.match(/"code":"store_error"/g) ?? []).length === 6 && !newLogs.includes('SECRET') && !newLogs.includes('leak'));
+}
+
+// 8. PR 2: the 5-minute token rule on every write (spec 4.5, 4.11).
+{
+  env.SUPPORT_DB = await freshDb();
+  tick();
+  const fresh = await (await post(newBody(), { headers: { 'x-test-iat': String(now - 5 * 60_000) } })).json();
+  tick();
+  const old = await post(newBody(), { headers: { 'x-test-iat': String(now - 5 * 60_000 - 1) } });
+  const none = await post(newBody(), { headers: { 'x-test-iat': 'none' } });
+  const oldReply = await messages.POST(req(`/api/inbox/threads/${fresh.shortId}/messages`, { method: 'POST', body: { body: 'Hi', clientKey: key() }, headers: { 'x-test-iat': String(now - 6 * 60_000) } }), ctx(fresh.shortId));
+  const oldMark = await readRoute.POST(req(`/api/inbox/threads/${fresh.shortId}/read`, { method: 'POST', body: { seenUpTo: now }, headers: { 'x-test-iat': String(now - 6 * 60_000) } }), ctx(fresh.shortId));
+  const oldRead = await one.GET(req(`/api/inbox/threads/${fresh.shortId}`, { headers: { 'x-test-iat': String(now - 60 * 60_000) } }), ctx(fresh.shortId));
+  check('8a PR 2: a write whose token is over 5 minutes old, or has no issue time, is 401 and stores nothing; exactly 5 minutes passes; a read is not touched',
+    fresh.shortId && old.status === 401 && none.status === 401 && oldReply.status === 401 && oldMark.status === 401 && oldRead.status === 200
+    && (await env.SUPPORT_DB.prepare('SELECT count(*) AS n FROM threads').first()).n === 1 && (await env.SUPPORT_DB.prepare('SELECT count(*) AS n FROM messages').first()).n === 1);
+}
+
+// 8b. PR 2 (spec 4.11 step 2, section 8): a send whose body is held open
+// past 5 minutes stores nothing; the age is checked again once it is read.
+{
+  env.SUPPORT_DB = await freshDb();
+  tick();
+  const issued = now;
+  const slow = (minutes) => {
+    const text = JSON.stringify(newBody());
+    const stream = new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode(text.slice(0, 5))); },
+      pull(c) { now += minutes * 60_000; c.enqueue(new TextEncoder().encode(text.slice(5))); c.close(); },
+    });
+    return new Request(`${OURS}/api/inbox/threads`, { method: 'POST', body: stream, duplex: 'half',
+      headers: { 'x-test-user': A, 'x-test-iat': String(issued), Origin: OURS, 'Content-Type': 'application/json' } });
+  };
+  const held = await threads.POST(slow(6));
+  now = issued + 60_000;
+  const quick = await threads.POST(slow(1));
+  check('8b a send whose body is held open past 5 minutes is 401 and stores nothing; one read in time is stored',
+    held.status === 401 && quick.status === 201 && (await env.SUPPORT_DB.prepare('SELECT count(*) AS n FROM threads').first()).n === 1);
+}
+
+// 8c. AUDIT inbox-2 r1 L1: mark-read checks the token's age again once its
+// body is read, like every other write.
+{
+  env.SUPPORT_DB = await freshDb();
+  tick();
+  const made = await (await post(newBody())).json();
+  tick();
+  await lib.reply(env.SUPPORT_DB, (await env.SUPPORT_DB.prepare('SELECT id FROM threads WHERE short_id = ?1').bind(made.shortId).first()).id, now);
+  const seenUpTo = (await env.SUPPORT_DB.prepare("SELECT max(created_at) AS t FROM messages").first()).t;
+  const issued = now;
+  const text = JSON.stringify({ seenUpTo });
+  const stream = new ReadableStream({
+    start(c) { c.enqueue(new TextEncoder().encode(text.slice(0, 1))); },
+    pull(c) { now += 6 * 60_000; c.enqueue(new TextEncoder().encode(text.slice(1))); c.close(); },
+  });
+  const r = await readRoute.POST(new Request(`${OURS}/api/inbox/threads/${made.shortId}/read`, { method: 'POST', body: stream, duplex: 'half',
+    headers: { 'x-test-user': A, 'x-test-iat': String(issued), Origin: OURS, 'Content-Type': 'application/json' } }), ctx(made.shortId));
+  const row = await env.SUPPORT_DB.prepare('SELECT customer_unread FROM threads WHERE short_id = ?1').bind(made.shortId).first();
+  check('8c a mark-read whose body arrives past 5 minutes is 401 and clears nothing', r.status === 401 && row.customer_unread === 1);
 }
 
 // 6. Logs.

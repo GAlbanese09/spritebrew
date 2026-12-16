@@ -159,20 +159,33 @@ export function sendErrorLine(error: SendError, retryAt: number | null, timeZone
 // Calls. Every call names the account it was made for; the page drops an
 // answer whose account is no longer the one signed in (4.2).
 
-export type GetToken = () => Promise<string | null>;
+/** The session's token; `fresh` asks Clerk for a new one, not its cache. */
+export type GetToken = (opts?: { fresh?: boolean }) => Promise<string | null>;
 
 export type CallResult<T> = { ok: true; data: T } | { ok: false; error: SendError; retryAt: number | null; status: number };
 
 async function call<T>(getToken: GetToken, url: string, init: RequestInit = {}): Promise<CallResult<T>> {
   let res: Response;
   try {
-    const token = await getToken();
-    if (!token) return { ok: false, error: 'signin', retryAt: null, status: 401 };
-    res = await fetch(url, {
-      ...init,
-      cache: 'no-store',
-      headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` },
-    });
+    const send = async (fresh: boolean): Promise<Response | null> => {
+      const token = await getToken(fresh ? { fresh: true } : undefined);
+      if (!token) return null;
+      return fetch(url, {
+        ...init,
+        cache: 'no-store',
+        headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` },
+      });
+    };
+    const first = await send(false);
+    if (!first) return { ok: false, error: 'signin', retryAt: null, status: 401 };
+    res = first;
+    // A send whose token aged past the server's 5 minutes (4.11 step 7):
+    // once more with a fresh token, the same body and the same key.
+    if (res.status === 401 && init.method === 'POST') {
+      const again = await send(true);
+      if (!again) return { ok: false, error: 'signin', retryAt: null, status: 401 };
+      res = again;
+    }
   } catch {
     return { ok: false, error: 'failed', retryAt: null, status: 0 };
   }

@@ -40,9 +40,79 @@ export const BODY_MAX = 4000;
  * the line feed, every format character, and every default-ignorable code
  * point, the ones above U+FFFF included (the tag block, the variation
  * selectors), and the line and paragraph separators. A carriage return
- * becomes a line feed first.
+ * becomes a line feed first. Draft 9 (spec 4.1, ENG -085) keeps four
+ * cases that only join visible text; see keepJoiner.
  */
-const STRIP_RE = /(?![\n])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
+const STRIP_ONE = /^[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]$/u;
+
+const ZWJ = 0x200d;
+const ZWNJ = 0x200c;
+const VS15 = 0xfe0e;
+const VS16 = 0xfe0f;
+const WAVING_BLACK_FLAG = 0x1f3f4;
+const CANCEL_TAG = 0xe007f;
+/** The three RGI subdivision flags' tag letters: England, Scotland, Wales. */
+const FLAG_TAGS = ['gbeng', 'gbsct', 'gbwls'].map((s) => [...s].map((ch) => 0xe0000 + ch.charCodeAt(0)));
+
+const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
+const EMOJI = /^\p{Emoji}$/u;
+const EMOJI_MODIFIER = /^\p{Emoji_Modifier}$/u;
+/** A letter of the Arabic script or an Indic script (Script_Extensions). */
+const JOINING_LETTER =
+  /^(?=\p{L})[\p{scx=Arab}\p{scx=Deva}\p{scx=Beng}\p{scx=Guru}\p{scx=Gujr}\p{scx=Orya}\p{scx=Taml}\p{scx=Telu}\p{scx=Knda}\p{scx=Mlym}\p{scx=Sinh}]$/u;
+
+const is = (re: RegExp, c: number | undefined) => c !== undefined && re.test(String.fromCodePoint(c));
+
+/** Where each kept flag's tag characters sit: exact whole sequences only. */
+function flagTagSpots(cps: number[]): Set<number> {
+  const spots = new Set<number>();
+  for (let i = 0; i < cps.length; i++) {
+    if (cps[i] !== WAVING_BLACK_FLAG) continue;
+    for (const letters of FLAG_TAGS) {
+      const end = i + 1 + letters.length;
+      if (letters.every((c, k) => cps[i + 1 + k] === c) && cps[end] === CANCEL_TAG) {
+        for (let k = i + 1; k <= end; k++) spots.add(k);
+        break;
+      }
+    }
+  }
+  return spots;
+}
+
+/** The emoji that ends at i, as Unicode's emoji ZWJ sequences count one:
+ *  a pictograph, alone or with its own U+FE0F or skin tone modifier. */
+function emojiEndsAt(cps: number[], i: number): boolean {
+  if (is(PICTOGRAPH, cps[i])) return true;
+  if (cps[i] === VS16) return is(PICTOGRAPH, cps[i - 1]) && is(EMOJI, cps[i - 1]);
+  return is(EMOJI_MODIFIER, cps[i]) && is(PICTOGRAPH, cps[i - 1]);
+}
+
+/**
+ * Draft 9's four kept cases, each decided on its unremoved neighbours, so
+ * a doubled joiner or selector, or one at either end, joins nothing and goes:
+ * one U+200D between two emoji; one U+200C between two Arabic or Indic
+ * letters; one U+FE0E or U+FE0F right after an Emoji character; and the tag
+ * characters of the three RGI subdivision flags, as exact whole sequences.
+ */
+function keepJoiner(cps: number[], i: number, flagSpots: Set<number>): boolean {
+  const c = cps[i];
+  if (c === ZWJ) return emojiEndsAt(cps, i - 1) && is(PICTOGRAPH, cps[i + 1]);
+  if (c === ZWNJ) return is(JOINING_LETTER, cps[i - 1]) && is(JOINING_LETTER, cps[i + 1]);
+  if (c === VS15 || c === VS16) return is(EMOJI, cps[i - 1]);
+  return flagSpots.has(i);
+}
+
+function strip(text: string): string {
+  const cps = [...text].map((ch) => ch.codePointAt(0) as number);
+  const flagSpots = flagTagSpots(cps);
+  let out = '';
+  for (let i = 0; i < cps.length; i++) {
+    const c = cps[i];
+    if (c !== 0x0a && is(STRIP_ONE, c) && !keepJoiner(cps, i, flagSpots)) continue;
+    out += String.fromCodePoint(c);
+  }
+  return out;
+}
 
 /** A character a person can see: a letter, digit, mark of punctuation or
  *  symbol that is not one of the blank-looking ones. */
@@ -50,7 +120,7 @@ const VISIBLE_RE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const BLANK_LOOKING = new Set([0x2800, 0xfffc, 0x3164, 0xffa0, 0x115f, 0x1160]);
 
 export function cleanBody(raw: string): string {
-  return raw.replace(/\r\n?/g, '\n').replace(STRIP_RE, '').trim();
+  return strip(raw.replace(/\r\n?/g, '\n')).trim();
 }
 
 function hasVisible(text: string): boolean {

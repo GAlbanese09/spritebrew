@@ -13,6 +13,7 @@
  * - No text, address or account id is ever logged from here.
  */
 
+import { asksForDeletion } from './screen';
 import { newId, newShortId, type InboxKind } from './text';
 
 export interface D1Meta {
@@ -233,6 +234,13 @@ async function replayOf(db: D1Db, userId: string, clientKey: string): Promise<st
 
 const MAX_SHORT_ID_TRIES = 3;
 
+/** Why a new thread is held as it is made (4.3): its kind asks for a
+ *  refund or a deletion, or its first message asks for a deletion. */
+export function holdAtCreation(kind: InboxKind | null, body: string): 'kind' | 'screen' | null {
+  if (kind === 'refund' || kind === 'delete') return 'kind';
+  return asksForDeletion(body) ? 'screen' : null;
+}
+
 /** A new thread with its first message (4.1, 4.5). */
 export async function createThread(db: D1Db, input: NewThreadInput): Promise<Written | Refused> {
   const replay = await replayOf(db, input.userId, input.clientKey);
@@ -246,8 +254,10 @@ export async function createThread(db: D1Db, input: NewThreadInput): Promise<Wri
     const insertThread = db
       .prepare(
         `INSERT INTO threads (id, short_id, user_id, kind, state, created_at, updated_at, last_customer_at,
-                              customer_unread, admin_unread, source_page, source_client, app_version)
-         SELECT ?3, ?4, ?1, ?5, 'new', ?6, ?6, ?6, 0, 1, ?7, ?8, ?9
+                              customer_unread, admin_unread, source_page, source_client, app_version,
+                              held, held_reason, held_at)
+         SELECT ?3, ?4, ?1, ?5, 'new', ?6, ?6, ?6, 0, 1, ?7, ?8, ?9,
+                CASE WHEN ?11 IS NULL THEN 0 ELSE 1 END, ?11, CASE WHEN ?11 IS NULL THEN NULL ELSE ?6 END
          WHERE ${NOT_BLOCKED}
            AND NOT EXISTS (SELECT 1 FROM messages m JOIN threads t ON t.id = m.thread_id
                            WHERE t.user_id = ?1 AND m.author = 'customer' AND m.client_key = ?10 AND m.created_at = t.created_at)
@@ -265,7 +275,8 @@ export async function createThread(db: D1Db, input: NewThreadInput): Promise<Wri
         input.sourcePage,
         input.sourceClient,
         input.appVersion,
-        input.clientKey
+        input.clientKey,
+        holdAtCreation(input.kind, input.body)
       );
     const insertMessage = db
       .prepare(
@@ -338,12 +349,17 @@ export async function appendMessage(db: D1Db, input: AppendInput): Promise<Writt
     ...noticeStatements(db, 'to_support', messageId, input.now, threadSql, [input.shortId, input.userId], `NOT ${WAITING}`),
     ...noticeStatements(db, 'discord', messageId, input.now, threadSql, [input.shortId, input.userId], `NOT ${WAITING}`),
   ];
+  // A message that asks for a deletion holds its thread, earlier messages
+  // included; a hold already there keeps its first reason (4.3).
   const updateThread = db
     .prepare(
-      `UPDATE threads SET state = 'open', updated_at = ?2, last_customer_at = ?2, admin_unread = 1
+      `UPDATE threads SET state = 'open', updated_at = ?2, last_customer_at = ?2, admin_unread = 1,
+              held_reason = CASE WHEN held = 1 OR ?3 = 0 THEN held_reason ELSE 'screen' END,
+              held_at = CASE WHEN held = 1 OR ?3 = 0 THEN held_at ELSE ?2 END,
+              held = CASE WHEN ?3 = 1 THEN 1 ELSE held END
        WHERE id = (SELECT thread_id FROM messages WHERE id = ?1)`
     )
-    .bind(messageId, input.now);
+    .bind(messageId, input.now, asksForDeletion(input.body) ? 1 : 0);
   let results: D1RunResult[];
   try {
     results = await db.batch([insertMessage, ...notices, updateThread]);
@@ -489,6 +505,9 @@ export interface ReplyInput {
   /** The newest customer message the sender saw (its time); a newer one
    *  refuses the send. */
   seenCustomerAt: number;
+  /** That message's id, so a customer message in the same millisecond but
+   *  written after it still counts as newer (AUDIT inbox-2 r1 L3). */
+  seenMessageId?: string;
   clientKey: string;
   now: number;
 }
@@ -513,9 +532,12 @@ export async function adminReply(db: D1Db, input: ReplyInput): Promise<ReplyResu
       `INSERT INTO messages (id, thread_id, author, admin_id, client_key, body, removed, created_at)
        SELECT ?1, t.id, 'admin', ?2, ?3, ?4, 0, ?5 FROM threads t
        WHERE t.id = ?6
-         AND NOT EXISTS (SELECT 1 FROM messages c WHERE c.thread_id = t.id AND c.author = 'customer' AND c.created_at > ?7)`
+         AND NOT EXISTS (SELECT 1 FROM messages c WHERE c.thread_id = t.id AND c.author = 'customer'
+                           AND (c.created_at > ?7
+                                OR (?8 IS NOT NULL AND c.created_at = ?7 AND c.id <> ?8
+                                    AND c.rowid > (SELECT s.rowid FROM messages s WHERE s.id = ?8))))`
     )
-    .bind(messageId, input.adminId, input.clientKey, input.body, input.now, input.threadId, input.seenCustomerAt);
+    .bind(messageId, input.adminId, input.clientKey, input.body, input.now, input.threadId, input.seenCustomerAt, input.seenMessageId ?? null);
   const threadSql = 'SELECT * FROM threads WHERE id = ?1';
   const notices = noticeStatements(
     db,

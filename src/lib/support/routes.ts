@@ -1,0 +1,111 @@
+/**
+ * What every person route under /api/inbox shares (specs/support-inbox.md
+ * draft 8, 4.2, 4.5): the sign-in, the origin rule, the store, the bounds on
+ * a send, the answers for a refusal, and the notices. The account always
+ * comes from the session, never from the body. Routes log codes only.
+ */
+
+import { getAuthedUserId } from '@/lib/edgeAuth';
+import { verifiedPrimaryEmail } from './clerkEmail';
+import { json, originAllowed, setting, siteOrigin, supportDb, supportEnv } from './env';
+import { sendNotices, type NoticeSettings } from './notify';
+import type { D1Db, PendingNotice, Refused } from './store';
+import { checkBody, isClientKey, isShortId } from './text';
+
+/** The largest send we read: a 4,000 code point body is at most 16 KB. */
+export const MAX_REQUEST_BYTES = 32 * 1024;
+
+export type Gate = { ok: true; userId: string; db: D1Db } | { ok: false; response: Response };
+
+/** Signed in, an allowed origin, and the store bound. */
+export async function gate(request: Request, write: boolean): Promise<Gate> {
+  if (!originAllowed(request, write)) return { ok: false, response: json({ error: 'origin' }, 403) };
+  const auth = await getAuthedUserId(request);
+  if ('error' in auth) return { ok: false, response: json({ error: 'signin', message: auth.error }, auth.status) };
+  const db = supportDb();
+  if (!db) return { ok: false, response: json({ error: 'unavailable' }, 503) };
+  return { ok: true, userId: auth.userId, db };
+}
+
+/** The JSON body of a send, read up to the limit. */
+export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+  const declared = Number(request.headers.get('Content-Length') ?? '0');
+  if (declared > MAX_REQUEST_BYTES) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_REQUEST_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
+  try {
+    const v = JSON.parse(new TextDecoder().decode(bytes));
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type SendFields = { ok: true; body: string; clientKey: string } | { ok: false; response: Response };
+
+export function sendFields(input: Record<string, unknown>): SendFields {
+  if (!isClientKey(input.clientKey)) return { ok: false, response: json({ error: 'bad_request' }, 400) };
+  const b = checkBody(input.body);
+  if (!b.ok) return { ok: false, response: json({ error: b.reason === 'too_long' ? 'too_long' : 'empty' }, 400) };
+  return { ok: true, body: b.body, clientKey: input.clientKey };
+}
+
+export async function shortIdOf(context: { params: Promise<{ shortId: string }> | { shortId: string } }): Promise<string | null> {
+  const { shortId } = await Promise.resolve(context.params);
+  return isShortId(shortId) ? shortId : null;
+}
+
+/** 404 alike for "no such thread" and "not yours". */
+export function notFound(): Response {
+  return json({ error: 'not_found' }, 404);
+}
+
+/** A refused write: the reason, and for a limit when they can write again. */
+export function refused(r: Refused): Response {
+  if (r.reason === 'not_found') return notFound();
+  if (r.reason === 'blocked') return json({ error: 'blocked' }, 403);
+  return json({ error: r.reason, retryAt: r.retryAt ?? null }, 429);
+}
+
+export function noticeSettings(): NoticeSettings | null {
+  const env = supportEnv();
+  if (!env) return null;
+  return {
+    env,
+    origin: siteOrigin(env),
+    resendKey: setting('SUPPORT_RESEND_KEY'),
+    discordWebhook: setting('SUPPORT_DISCORD_WEBHOOK'),
+    notifyTo: setting('SUPPORT_NOTIFY_TO'),
+  };
+}
+
+/** The notices for a write, sent before the answer (4.4); never throws. */
+export async function notify(db: D1Db, notices: PendingNotice[]): Promise<void> {
+  if (notices.length === 0) return;
+  const s = noticeSettings();
+  if (!s) return;
+  await sendNotices(db, notices, s, { fetch: (input, init) => fetch(input, init), lookupEmail: (id, signal) => verifiedPrimaryEmail(id, signal) });
+}
+
+/** One code line per refusal or fault; never an id, an address or text. */
+export function logCode(route: string, code: string): void {
+  console.warn(JSON.stringify({ source: 'inbox', route, code }));
+}

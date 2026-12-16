@@ -198,6 +198,15 @@ export default function LandingPage() {
           </Show>
         </div>
       </nav>
+      {/* Spec 4.2: beside the sign-in button, a way to reach us when signing in fails. */}
+      <Show when="signed-out">
+        <p className="mx-auto max-w-6xl px-6 -mt-2 text-right text-xs text-text-muted [overflow-wrap:anywhere]">
+          Trouble signing in? Email{' '}
+          <a href="mailto:support@spritebrew.com" className="text-[#d4871c] underline">
+            support@spritebrew.com
+          </a>
+        </p>
+      </Show>
 
       {/* ── Hero ── */}
       <section className="text-center px-6 pt-16 pb-20 max-w-4xl mx-auto">
@@ -512,14 +521,16 @@ export default function LandingPage() {
             <a href="/refund-policy" className="hover:text-text-primary focus-visible:text-text-primary transition-colors inline-flex items-center pointer-coarse:min-h-11">
               Refund Policy
             </a>
-            <a
-              href="https://tally.so/r/Y5oGp6"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-text-primary focus-visible:text-text-primary transition-colors inline-flex items-center pointer-coarse:min-h-11"
-            >
-              Feedback
-            </a>
+            {/* Spec 4.2: Help & messages when signed in; signed out, the
+                Contact link above is the way to reach us. */}
+            <Show when="signed-in">
+              <a
+                href="/messages"
+                className="hover:text-text-primary focus-visible:text-text-primary transition-colors inline-flex items-center pointer-coarse:min-h-11"
+              >
+                Help &amp; messages
+              </a>
+            </Show>
           </div>
           <p className="text-center text-xs text-text-muted">
             <a href="/updates" title="See all updates" className="underline underline-offset-2 hover:text-text-primary focus-visible:text-text-primary transition-colors inline-flex items-center pointer-coarse:min-h-11">

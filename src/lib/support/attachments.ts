@@ -19,6 +19,7 @@
 
 import type { CleanImage, ImageKind } from './image';
 import { REMOVED_TEXT, type D1Db } from './store';
+import { logCode } from './log';
 import { newId } from './text';
 
 /** What the routes need of an R2 bucket. */
@@ -47,6 +48,22 @@ export function newObjectKey(): string {
   return `a/${newId()}`;
 }
 
+/** The only form of key a delete path deletes (spec draft 10, 4.11; ENG
+ *  2026-12-11-048 item 2): `a/` and 32 lower-case hex. */
+const OBJECT_KEY = /^a\/[0-9a-f]{32}$/;
+
+export function isObjectKey(key: string): boolean {
+  return OBJECT_KEY.test(key);
+}
+
+/** Any other key stops the delete: nothing is deleted, and it is reported
+ *  (the code only, never the key). */
+function keysOk(keys: string[]): boolean {
+  if (keys.every(isObjectKey)) return true;
+  logCode('delete', 'bad_key');
+  return false;
+}
+
 export function storedImage(objectKey: string, image: Pick<CleanImage, 'kind' | 'bytes' | 'width' | 'height' | 'orientation' | 'sha256'>): StoredImage {
   return {
     objectKey,
@@ -72,8 +89,10 @@ export async function putImage(bucket: R2Like, objectKey: string, image: Pick<Cl
   await bucket.put(objectKey, image.bytes, { httpMetadata: { contentType: CONTENT_TYPE[image.kind] } });
 }
 
-/** Deletes an object and checks that it answers "not found". */
+/** Deletes an object and checks that it answers "not found"; a key not of
+ *  the form `a/<32 hex>` deletes nothing and answers false. */
 export async function deleteChecked(bucket: R2Like, objectKey: string): Promise<boolean> {
+  if (!keysOk([objectKey])) return false;
   try {
     await bucket.delete(objectKey);
     return (await bucket.head(objectKey)) === null;
@@ -161,28 +180,49 @@ export interface OwnerImage {
   orientation: number;
   removed: boolean;
   held: boolean;
+  /** "Hold for report" is offered: a shown image not held, or a removed one
+   *  a freeze still keeps (spec draft 10, 4.12). */
+  holdable: boolean;
 }
 
 /** The thread's images as placeholders: never a key or a byte of the file. */
-export async function ownerImages(db: D1Db, threadId: string): Promise<OwnerImage[]> {
+export async function ownerImages(db: D1Db, threadId: string, bucket: R2Like | null = null): Promise<OwnerImage[]> {
   const { results } = await db
     .prepare(
-      `SELECT a.id, a.message_id, a.type, a.bytes, a.width, a.height, a.orientation, a.removed, ${HELD} AS held
-       FROM attachments a WHERE a.thread_id = ?1 ORDER BY a.created_at, a.rowid`
+      `SELECT a.id, a.message_id, a.object_key, a.type, a.bytes, a.width, a.height, a.orientation, a.removed, ${HELD} AS held, ${FROZEN} AS frozen
+       FROM attachments a JOIN threads t ON t.id = a.thread_id WHERE a.thread_id = ?1 ORDER BY a.created_at, a.rowid`
     )
     .bind(threadId)
-    .all<{ id: string; message_id: string; type: ImageKind; bytes: number; width: number; height: number; orientation: number; removed: number; held: number }>();
-  return results.map((r) => ({
-    id: r.id,
-    messageId: r.message_id,
-    kind: r.type,
-    bytes: r.bytes,
-    width: r.width,
-    height: r.height,
-    orientation: r.orientation,
-    removed: r.removed === 1,
-    held: r.held === 1,
-  }));
+    .all<{ id: string; message_id: string; object_key: string; type: ImageKind; bytes: number; width: number; height: number; orientation: number; removed: number; held: number; frozen: number }>();
+  const out: OwnerImage[] = [];
+  for (const r of results) {
+    const removedHoldable = r.removed === 1 && r.held !== 1 && r.frozen === 1 && (await stored(bucket, r.object_key));
+    out.push({
+      id: r.id,
+      messageId: r.message_id,
+      kind: r.type,
+      bytes: r.bytes,
+      width: r.width,
+      height: r.height,
+      orientation: r.orientation,
+      removed: r.removed === 1,
+      held: r.held === 1,
+      holdable: r.held !== 1 && (r.removed === 0 || removedHoldable),
+    });
+  }
+  return out;
+}
+
+/** Is the object still stored? A removed image under a freeze is kept; one
+ *  removed before the freeze is already deleted. No bucket, or a failed
+ *  check, reads as no. */
+async function stored(bucket: R2Like | null, objectKey: string): Promise<boolean> {
+  if (!bucket) return false;
+  try {
+    return (await bucket.head(objectKey)) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /** An image of this thread to show the owner on a click: not removed, not held. */
@@ -231,14 +271,27 @@ export async function ownerRemoveMessage(db: D1Db, bucket: R2Like | null, thread
  *  null, the check itself failed (AUDIT inbox-3 r1 L5). */
 export type HoldResult = { ok: true; present: boolean | null } | { ok: false };
 
-/** "Hold for report" (4.12): writes the hold row, then checks the object. */
+/** "Hold for report" (4.12): writes the hold row, then checks the object.
+ *  A removed image can be held only while a hold names its account and its
+ *  file is still stored (spec draft 10, 4.12); it gets its own row. */
 export async function holdForReport(db: D1Db, bucket: R2Like, threadId: string, imageId: string, now: number): Promise<HoldResult> {
+  const target = await db
+    .prepare(
+      `SELECT a.object_key, a.removed, ${FROZEN} AS frozen FROM attachments a JOIN threads t ON t.id = a.thread_id
+       WHERE a.id = ?1 AND a.thread_id = ?2`
+    )
+    .bind(imageId, threadId)
+    .first<{ object_key: string; removed: number; frozen: number }>();
+  if (!target) return { ok: false };
+  if (target.removed === 1 && (target.frozen !== 1 || !(await stored(bucket, target.object_key)))) return { ok: false };
+  // The freeze is checked again in the insert itself: a removed image is
+  // held only while a hold still names the account.
   await db
     .prepare(
       `INSERT INTO report_holds (object_key, user_id, thread_short_id, message_created_at, sha256, held_at, note)
        SELECT a.object_key, t.user_id, t.short_id, m.created_at, a.sha256, ?3, NULL
        FROM attachments a JOIN threads t ON t.id = a.thread_id JOIN messages m ON m.id = a.message_id
-       WHERE a.id = ?1 AND a.thread_id = ?2 AND a.removed = 0 AND NOT ${HELD}`
+       WHERE a.id = ?1 AND a.thread_id = ?2 AND (a.removed = 0 OR ${FROZEN}) AND NOT ${HELD}`
     )
     .bind(imageId, threadId, now)
     .run();
@@ -271,10 +324,13 @@ export async function liftReportHold(db: D1Db, bucket: R2Like, threadId: string,
     .bind(imageId, threadId)
     .first<{ object_key: string; user_id: string }>();
   if (!row) return 'not_found';
+  // The last lift checks every key it will delete before deleting any.
+  const holds = await db.prepare('SELECT count(*) AS n FROM report_holds WHERE user_id = ?1').bind(row.user_id).first<{ n: number }>();
+  const last = (holds?.n ?? 0) === 1;
+  if (!keysOk(last ? [row.object_key, ...(await keptBackKeys(db, row.user_id, row.object_key))] : [row.object_key])) return 'failed';
   await db.prepare("UPDATE attachments SET removed = 1, removed_by = coalesce(removed_by, 'owner') WHERE object_key = ?1").bind(row.object_key).run();
   if (!(await deleteChecked(bucket, row.object_key))) return 'failed';
-  const holds = await db.prepare('SELECT count(*) AS n FROM report_holds WHERE user_id = ?1').bind(row.user_id).first<{ n: number }>();
-  if ((holds?.n ?? 0) === 1 && !(await completeKeptBack(db, bucket, row.user_id, row.object_key))) return 'failed';
+  if (last && !(await completeKeptBack(db, bucket, row.user_id, row.object_key))) return 'failed';
   await db.prepare('DELETE FROM report_holds WHERE object_key = ?1').bind(row.object_key).run();
   return 'lifted';
 }
@@ -298,7 +354,9 @@ export async function keptBackKeys(db: D1Db, userId: string, liftedKey: string):
 /** The deletes and body replacements a freeze kept back for an account;
  *  a hold placed meanwhile stops them. */
 async function completeKeptBack(db: D1Db, bucket: R2Like, userId: string, liftedKey: string): Promise<boolean> {
-  for (const key of await keptBackKeys(db, userId, liftedKey)) {
+  const keys = await keptBackKeys(db, userId, liftedKey);
+  if (!keysOk(keys)) return false;
+  for (const key of keys) {
     const still = await db.prepare(`SELECT ${NO_OTHER_HOLD} AS free`).bind(userId, liftedKey).first<{ free: number }>();
     if (still?.free !== 1) return false;
     if (!(await deleteChecked(bucket, key))) return false;

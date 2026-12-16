@@ -9,6 +9,7 @@
 import type { InboxRole } from './inboxAccess';
 import { heldBackSinceLastSent, REMOVED_TEXT, type D1Db } from './store';
 import { blockKey } from './blockHash';
+import { pastRetention } from './sweeper';
 import { newId, type InboxKind } from './text';
 
 export type AdminAction =
@@ -120,6 +121,11 @@ export interface AdminList {
   /** Reader only: the held threads it may not see, as a count and an age. */
   held?: { count: number; oldestSince: number | null };
   notices: { failed: number; heldBack: number };
+  /** Owner only: the last completed sweep and what is past retention now
+   *  (spec 4.9). A run that died has no end and is not taken for one. */
+  sweep?: { last: { startedAt: number; deleted: number; failed: number } | null; pastRetention: number; since: number | null; stopped: number | null };
+  /** Owner only: the number of screenshots held for report, no names (4.12). */
+  reportHolds?: number;
 }
 
 /** Each thread with its waiting time (4.1's one definition) and count. */
@@ -135,6 +141,9 @@ const WITH_WAITING = `WITH w AS (
 /** A notice that failed, or has sat pending this long, counts as failed. */
 const STUCK_MS = 5 * 60_000;
 const NOTICE_WINDOW_MS = 24 * 60 * 60_000;
+/** An open sweep older than this has stopped: a scheduled run is cut off at
+ *  15 minutes (Cloudflare Workers, Cron Triggers). */
+const SWEEP_STOPPED_MS = 30 * 60_000;
 
 /** Waiting first, the longest-waiting first; the rest newest first. A
  *  reader's list leaves held threads out and carries their count. */
@@ -188,6 +197,27 @@ export async function adminList(db: D1Db, role: InboxRole, now: number): Promise
     warnings: role === 'owner' && !blockKey() && (await liveAddressBlock(db, now)) ? ['block_key_missing'] : [],
   };
   if (role === 'reader') list.held = { count: sums?.held_count ?? 0, oldestSince: sums?.held_oldest ?? null };
+  if (role === 'owner') {
+    const last = await db
+      .prepare('SELECT started_at, deleted, failed_deletes FROM sweeps WHERE ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 1')
+      .first<{ started_at: number; deleted: number; failed_deletes: number }>();
+    // A newer run opened long enough ago that it cannot still be running (a
+    // scheduled run is cut off well before) and never closed (AUDIT inbox-4 r1 L1).
+    const stopped = await db
+      .prepare('SELECT max(started_at) AS t FROM sweeps WHERE ended_at IS NULL AND started_at > ?1 AND started_at < ?2')
+      .bind(last?.started_at ?? -1, now - SWEEP_STOPPED_MS)
+      .first<{ t: number | null }>();
+    list.sweep = {
+      last: last ? { startedAt: last.started_at, deleted: last.deleted, failed: last.failed_deletes } : null,
+      // What the last completed run should have cleared and did not: counted
+      // at its start, so items that crossed their line since, which the next
+      // run is due to clear, do not warn (AUDIT inbox-4 r1 M1).
+      pastRetention: last ? await pastRetention(db, last.started_at) : 0,
+      since: (await db.prepare('SELECT MIN(created_at) AS t FROM threads').first<{ t: number | null }>())?.t ?? null,
+      stopped: stopped?.t ?? null,
+    };
+    list.reportHolds = (await db.prepare('SELECT count(*) AS n FROM report_holds').first<{ n: number }>())?.n ?? 0;
+  }
   return list;
 }
 
@@ -316,7 +346,9 @@ export async function liftHold(db: D1Db, threadId: string): Promise<boolean> {
 // Blocks (4.13).
 
 /** Stops the account writing, and keeps its address's hash for 12 months
- *  so a new account on the same address is stopped too. */
+ *  so a new account on the same address is stopped too. Block again after
+ *  the address changed keeps the earlier hash on the same row, and with no
+ *  verified address keeps what the row holds (spec draft 10, 4.13). */
 export async function blockAccount(
   db: D1Db,
   userId: string,
@@ -327,7 +359,14 @@ export async function blockAccount(
   const block = db
     .prepare(
       `INSERT INTO blocks (user_id, email_hash, created_at) VALUES (?1, ?2, ?3)
-       ON CONFLICT (user_id) DO UPDATE SET email_hash = excluded.email_hash`
+       ON CONFLICT (user_id) DO UPDATE SET
+         earlier_hashes = CASE
+           WHEN blocks.email_hash IS NULL OR excluded.email_hash IS NULL OR blocks.email_hash = excluded.email_hash
+             OR EXISTS (SELECT 1 FROM json_each(blocks.earlier_hashes) WHERE value = blocks.email_hash)
+           THEN blocks.earlier_hashes
+           ELSE json_insert(blocks.earlier_hashes, '$[#]', blocks.email_hash)
+         END,
+         email_hash = coalesce(excluded.email_hash, blocks.email_hash)`
     )
     .bind(userId, emailHash, now);
   if (emailHash === null) {
@@ -343,12 +382,19 @@ export async function blockAccount(
   await db.batch([block, address]);
 }
 
-/** Deletes the account's block and its address row, found by the hash on
- *  the block. */
+/** Every hash a block holds: the current one and the earlier ones. */
+const HASHES_OF = (who: string) => `SELECT email_hash AS h FROM blocks WHERE ${who} AND email_hash IS NOT NULL
+  UNION SELECT j.value FROM blocks, json_each(blocks.earlier_hashes) AS j WHERE ${who} AND j.value IS NOT NULL`;
+
+/** Deletes the address row of every hash on the account's block, except a
+ *  hash another block also holds, then the block (spec draft 10, 4.13). */
 export async function unblockAccount(db: D1Db, userId: string): Promise<void> {
   await db.batch([
     db
-      .prepare('DELETE FROM blocked_emails WHERE email_hash = (SELECT email_hash FROM blocks WHERE user_id = ?1)')
+      .prepare(
+        `DELETE FROM blocked_emails WHERE email_hash IN (${HASHES_OF('user_id = ?1')})
+           AND email_hash NOT IN (${HASHES_OF('user_id <> ?1')})`
+      )
       .bind(userId),
     db.prepare('DELETE FROM blocks WHERE user_id = ?1').bind(userId),
   ]);

@@ -50,6 +50,7 @@ import {
   IMAGE_HOLD,
   IMAGE_LIFT,
   IMAGE_REMOVED,
+  IMAGE_REMOVED_KEPT,
   IMAGE_VIEW,
   LIFT_ASK,
   READER_IMAGE_LINE,
@@ -72,6 +73,7 @@ import {
   isOk,
   isStepHint,
   listHeader,
+  sweepLines,
   planLabel,
   postJson,
   replyLabel,
@@ -609,6 +611,26 @@ function AdminInbox() {
                 {w}
               </p>
             ))}
+            {(() => {
+              // The retention check (spec 4.9): the owner's only.
+              const sweep = ownerView && list.sweep ? sweepLines(list.sweep, now) : null;
+              if (!sweep) return null;
+              return (
+                <>
+                  {sweep.line && (
+                    <p className="mb-3 text-xs font-mono text-text-muted">{sweep.line}</p>
+                  )}
+                  {sweep.notice && (
+                    <p className="mb-3 text-xs font-mono text-text-muted">{sweep.notice}</p>
+                  )}
+                  {sweep.warnings.map((w) => (
+                    <p key={w} className="mb-3 text-xs font-mono text-red-300">
+                      {w}
+                    </p>
+                  ))}
+                </>
+              );
+            })()}
             {held && <p className="mb-3 text-xs font-mono text-red-300">{held}</p>}
             <ul className="space-y-2">
               {list.threads.map((t) => {
@@ -715,7 +737,7 @@ function AdminInbox() {
                         if ((e.currentTarget as HTMLDetailsElement).open) void loadCard();
                       }}
                     >
-                      <summary className="min-h-11 cursor-pointer py-2 text-sm text-text-primary md:min-h-0">
+                      <summary className="min-h-11 cursor-pointer py-2 text-sm text-text-primary md:min-h-0 md:pointer-coarse:min-h-11">
                         {CARD_TITLE} <span className="text-xs text-text-muted">({CARD_NOTE})</span>
                       </summary>
                       {card ? (
@@ -766,7 +788,9 @@ function AdminInbox() {
                             <span>
                               {adminAuthor(m.author)} &middot; {whenLine(m.createdAt, now)}
                             </span>
-                            {ownerView && !m.removed && (
+                            {/* Not on a screenshot held for a report: its placeholder
+                                offers Lift report hold (DESIGN 2026-12-14-041 item 4.4). */}
+                            {ownerView && !m.removed && !(m.image && 'held' in m.image && m.image.held) && (
                               <button
                                 type="button"
                                 className="min-h-11 px-1 text-xs text-red-300 underline md:min-h-6 md:pointer-coarse:min-h-11 cursor-pointer"
@@ -784,6 +808,17 @@ function AdminInbox() {
                             if (state === 'removed') return <p className="mt-2 text-xs text-text-muted">{IMAGE_REMOVED}</p>;
                             const link =
                               'min-h-11 min-w-11 px-1 text-xs text-text-secondary underline hover:text-text-primary md:min-h-6 md:min-w-0 md:pointer-coarse:min-h-11 md:pointer-coarse:min-w-11 cursor-pointer';
+                            // Spec draft 10, 4.12: a removed image a freeze still keeps can be held.
+                            if (state === 'removed_holdable') {
+                              return (
+                                <p className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-text-muted">
+                                  <span>{IMAGE_REMOVED_KEPT}</span>
+                                  <button type="button" className={link} onClick={(e) => openDialog({ kind: 'hold', imageId: img.id }, e.currentTarget)}>
+                                    {IMAGE_HOLD}
+                                  </button>
+                                </p>
+                              );
+                            }
                             if (state === 'held') {
                               return (
                                 <p className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-text-muted">
@@ -1015,7 +1050,7 @@ function UnblockAddress({
   };
   return (
     <details className="mt-6 rounded-lg border border-border-default bg-bg-surface px-3 py-2 font-mono">
-      <summary className="min-h-11 cursor-pointer py-2 text-sm text-text-primary md:min-h-0">{UNBLOCK_ADDRESS_TITLE}</summary>
+      <summary className="min-h-11 cursor-pointer py-2 text-sm text-text-primary md:min-h-0 md:pointer-coarse:min-h-11">{UNBLOCK_ADDRESS_TITLE}</summary>
       <form onSubmit={onSubmit} className="pb-2">
         <label htmlFor="inbox-unblock-address" className="mb-1 block text-xs uppercase tracking-wider text-text-muted">
           {UNBLOCK_ADDRESS_LABEL}

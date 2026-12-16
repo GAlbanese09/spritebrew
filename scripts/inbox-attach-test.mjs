@@ -269,5 +269,226 @@ const count = async (db, table) => (await db.prepare(`SELECT count(*) AS n FROM 
   await mf.dispose();
 }
 
+// --- 6. A hold placed mid-step (AUDIT inbox-3 r2 N1) ------------------------
+// Each test places a hold at the moment named, through the real database,
+// and checks that the re-check just before a delete keeps the file.
+
+/** The database, with a hook that runs once just after the first read whose
+ *  SQL starts with `startsWith` has answered. Every other statement is the
+ *  real one, so batches still work. */
+function hookAfterRead(db, startsWith, hook) {
+  let fired = false;
+  return {
+    prepare(sql) {
+      const st = db.prepare(sql);
+      if (fired || !sql.trimStart().startsWith(startsWith)) return st;
+      return {
+        bind: (...b) => {
+          const bound = st.bind(...b);
+          return { first: async (...a) => { const r = await bound.first(...a); if (!fired) { fired = true; await hook(); } return r; } };
+        },
+      };
+    },
+    batch: (stmts) => db.batch(stmts),
+  };
+}
+{
+  const { mf, db, bucket } = await fresh();
+  // A thread with three images: X to remove, W to hold mid-step, V for the owner.
+  const t = await newThread(db, A, T0, await upload(db, bucket, A, T0, 1));
+  await append(db, A, t.shortId, T0 + 10_000, await upload(db, bucket, A, T0 + 10_000, 2));
+  await append(db, A, t.shortId, T0 + 20_000, await upload(db, bucket, A, T0 + 20_000, 3));
+  const tid = (await one(db, 'SELECT id FROM threads WHERE short_id = ?1', t.shortId)).id;
+  const [x, w, v] = (await db.prepare('SELECT id, message_id, object_key FROM attachments WHERE thread_id = ?1 ORDER BY rowid').bind(tid).all()).results;
+
+  // The person's Remove has read "not held"; a hold on W lands before its delete.
+  const raced = hookAfterRead(db, 'SELECT a.object_key, EXISTS', () => att.holdForReport(db, bucket, tid, w.id, T0 + 30_000));
+  const pr = await att.personRemoveImage(raced, bucket, A, t.shortId, x.id);
+  check('a17 a hold placed just after the person\'s Remove read "not held" keeps the file: the image is only marked',
+    pr === 'marked' && (await bucket.head(x.object_key)) !== null && (await one(db, 'SELECT removed FROM attachments WHERE id = ?1', x.id)).removed === 1, pr);
+  await att.liftReportHold(db, bucket, tid, w.id);
+
+  // The owner's Remove has read its row; a hold on another image of the account lands before its delete.
+  const t2 = await newThread(db, A, T0 + DAY, await upload(db, bucket, A, T0 + DAY, 4));
+  const tid2 = (await one(db, 'SELECT id FROM threads WHERE short_id = ?1', t2.shortId)).id;
+  const u = await one(db, 'SELECT id FROM attachments WHERE thread_id = ?1', tid2);
+  const raced2 = hookAfterRead(db, 'SELECT a.object_key, a.removed AS a_removed', () => att.holdForReport(db, bucket, tid2, u.id, T0 + DAY + 1_000));
+  const or = await att.ownerRemoveMessage(raced2, bucket, tid, v.message_id);
+  check('a17b a hold placed just after the owner\'s Remove read its row keeps the file: the message is only marked',
+    or === 'marked' && (await bucket.head(v.object_key)) !== null && (await one(db, 'SELECT removed FROM messages WHERE id = ?1', v.message_id)).removed === 1, or);
+
+  await mf.dispose();
+}
+{
+  // The last lift, part-way through the kept-back deletes: a hold placed
+  // after the first of them stops the rest. Account B: H held, K1 and K2
+  // removed under the freeze (files kept back), Q to hold mid-step.
+  const { mf, db, bucket } = await fresh();
+  const t = await newThread(db, B, T0, await upload(db, bucket, B, T0, 1));
+  for (const [i, n] of [[1, 2], [2, 3], [3, 4]]) await append(db, B, t.shortId, T0 + i * 10_000, await upload(db, bucket, B, T0 + i * 10_000, n));
+  const tid = (await one(db, 'SELECT id FROM threads WHERE short_id = ?1', t.shortId)).id;
+  const [h, k1, k2, q] = (await db.prepare('SELECT id, message_id, object_key FROM attachments WHERE thread_id = ?1 ORDER BY rowid').bind(tid).all()).results;
+  await att.holdForReport(db, bucket, tid, h.id, T0 + 60_000);
+  const marked = [await att.ownerRemoveMessage(db, bucket, tid, k1.message_id), await att.ownerRemoveMessage(db, bucket, tid, k2.message_id)];
+  const keptBack = [k1.object_key, k2.object_key];
+  let placedAfter = null;
+  const midway = {
+    put: bucket.put.bind(bucket), get: bucket.get.bind(bucket), head: (k) => bucket.head(k),
+    delete: async (k) => {
+      await bucket.delete(k);
+      if (placedAfter === null && keptBack.includes(k)) { placedAfter = k; await att.holdForReport(db, bucket, tid, q.id, T0 + 70_000); }
+    },
+  };
+  const lift = await att.liftReportHold(db, midway, tid, h.id);
+  const left = [];
+  for (const k of keptBack) if ((await bucket.head(k)) !== null) left.push(k);
+  check('a17c a hold placed after the last lift\'s first kept-back delete stops the next one; the lift asks to be pressed again',
+    JSON.stringify(marked) === '["marked","marked"]' && placedAfter !== null && lift === 'failed' && left.length === 1 && !left.includes(placedAfter)
+    && (await one(db, 'SELECT count(*) AS n FROM report_holds WHERE object_key = ?1', h.object_key)).n === 1, { marked, placedAfter, lift, left: left.length });
+  await mf.dispose();
+}
+
+// --- 7. Only keys of the form a/<32 hex> are deleted (spec draft 10, 4.11;
+// ENG 2026-12-11-048 item 2; AUDIT inbox-3 r1 L6) ------------------------
+{
+  const { mf, db, bucket } = await fresh();
+  const warned = [];
+  const realWarn = console.warn;
+  console.warn = (line) => warned.push(String(line));
+  let deletes = 0;
+  const counting = { put: bucket.put.bind(bucket), get: bucket.get.bind(bucket), head: (k) => bucket.head(k), delete: async (k) => { deletes++; return bucket.delete(k); } };
+  const bad = ['s/legacy0001', 'a/' + 'g'.repeat(32), 'a/' + 'a'.repeat(31), 'a/' + 'a'.repeat(32) + '/x', 'A/' + 'a'.repeat(32), 'a/' + 'A'.repeat(32), '../a/' + 'a'.repeat(32), ''];
+  let allRefused = true;
+  for (const k of bad) if ((await att.deleteChecked(counting, k)) !== false) allRefused = false;
+  const reports = warned.filter((l) => { try { const j = JSON.parse(l); return j.source === 'inbox' && j.route === 'delete' && j.code === 'bad_key'; } catch { return false; } });
+  check('k1 a delete given a key not of the form a/<32 hex> deletes nothing, answers failed, and reports it without the key',
+    allRefused && deletes === 0 && reports.length === bad.length && reports.every((l) => !l.includes('legacy')), { deletes, reports: reports.length });
+  check('k1b the key form is exactly a/ and 32 lower-case hex', typeof att.isObjectKey === 'function' && att.isObjectKey('a/' + '0123456789abcdef'.repeat(2)) && bad.every((k) => !att.isObjectKey(k)));
+
+  // The person's Remove on a row whose key is not of the form.
+  const t = await newThread(db, A, T0, await upload(db, bucket, A, T0, 1));
+  const x = await one(db, 'SELECT id, object_key FROM attachments');
+  await bucket.put('s/legacy0001', new Uint8Array([1, 2, 3]));
+  await db.prepare("UPDATE attachments SET object_key = 's/legacy0001' WHERE id = ?1").bind(x.id).run();
+  deletes = 0;
+  const pr = await att.personRemoveImage(db, counting, A, t.shortId, x.id);
+  check('k2 the person\'s Remove on a row whose key is not of the form deletes nothing and marks nothing',
+    pr === 'failed' && deletes === 0 && (await bucket.head('s/legacy0001')) !== null && (await one(db, 'SELECT removed FROM attachments WHERE id = ?1', x.id)).removed === 0, pr);
+
+  // dropUpload on a key not of the form keeps the object and the row.
+  await db.prepare("INSERT INTO uploads (object_key, user_id, created_at) VALUES ('s/legacy0002', ?1, ?2)").bind(A, T0).run();
+  deletes = 0;
+  check('k3 dropping an upload whose key is not of the form deletes nothing and keeps its row',
+    (await att.dropUpload(db, counting, 's/legacy0002')) === false && deletes === 0 && (await one(db, "SELECT count(*) AS n FROM uploads WHERE object_key = 's/legacy0002'")).n === 1);
+
+  // The last lift with a kept-back key not of the form: nothing is deleted.
+  const t2 = await newThread(db, B, T0, await upload(db, bucket, B, T0, 2));
+  for (const [i, n] of [[1, 3], [2, 4]]) await append(db, B, t2.shortId, T0 + i * 10_000, await upload(db, bucket, B, T0 + i * 10_000, n));
+  const tid2 = (await one(db, 'SELECT id FROM threads WHERE short_id = ?1', t2.shortId)).id;
+  const [h, k1, k2] = (await db.prepare('SELECT id, message_id, object_key FROM attachments WHERE thread_id = ?1 ORDER BY rowid').bind(tid2).all()).results;
+  await att.holdForReport(db, bucket, tid2, h.id, T0 + 60_000);
+  await att.ownerRemoveMessage(db, bucket, tid2, k1.message_id);
+  await att.ownerRemoveMessage(db, bucket, tid2, k2.message_id);
+  await bucket.put('s/legacy0003', new Uint8Array([4]));
+  await db.prepare("UPDATE attachments SET object_key = 's/legacy0003' WHERE id = ?1").bind(k2.id).run();
+  deletes = 0;
+  const lift = await att.liftReportHold(db, counting, tid2, h.id);
+  check('k4 the last lift with a kept-back key not of the form deletes nothing, not even the held file, and keeps its hold to press again',
+    lift === 'failed' && deletes === 0 && (await bucket.head(h.object_key)) !== null && (await bucket.head(k1.object_key)) !== null && (await bucket.head('s/legacy0003')) !== null
+    && (await count(db, 'report_holds')) === 1, { lift, deletes });
+  // A kept-back key that turns bad after the lift's up-front check, before
+  // its kept-back deletes: completeKeptBack checks its own list again.
+  await db.prepare('UPDATE attachments SET object_key = ?2 WHERE id = ?1').bind(k2.id, k2.object_key).run();
+  await bucket.put(k2.object_key, new Uint8Array([5]));
+  let turned = false;
+  const turning = {
+    put: bucket.put.bind(bucket), get: bucket.get.bind(bucket), head: (k) => bucket.head(k),
+    delete: async (k) => {
+      deletes++;
+      await bucket.delete(k);
+      if (!turned && k === h.object_key) { turned = true; await db.prepare("UPDATE attachments SET object_key = 's/legacy0004' WHERE id = ?1").bind(k2.id).run(); }
+    },
+  };
+  deletes = 0;
+  const lift2 = await att.liftReportHold(db, turning, tid2, h.id);
+  check('k4b a kept-back key that turns bad after the lift\'s first check stops the kept-back deletes before any of them',
+    turned && lift2 === 'failed' && deletes === 1 && (await bucket.head(k1.object_key)) !== null && (await count(db, 'report_holds')) === 1, { turned, lift2, deletes });
+  console.warn = realWarn;
+  await mf.dispose();
+}
+
+// --- 8. A removed image a freeze still keeps can be held (spec draft 10,
+// 4.12; ENG 2026-12-11-048 item 1; AUDIT inbox-3 r1 L12) ------------------
+{
+  const { mf, db, bucket } = await fresh();
+  // Account A, one thread: G removed before any hold (its file deleted), W to
+  // hold (the freeze), R removed under the freeze (its file kept), S shown.
+  const t = await newThread(db, A, T0, await upload(db, bucket, A, T0, 1));
+  for (const [i, n] of [[1, 2], [2, 3], [3, 4]]) await append(db, A, t.shortId, T0 + i * 10_000, await upload(db, bucket, A, T0 + i * 10_000, n));
+  const tid = (await one(db, 'SELECT id FROM threads WHERE short_id = ?1', t.shortId)).id;
+  const [g, w, r, sh] = (await db.prepare('SELECT id, message_id, object_key FROM attachments WHERE thread_id = ?1 ORDER BY rowid').bind(tid).all()).results;
+  const byId = async () => new Map((await att.ownerImages(db, tid, bucket)).map((i) => [i.id, i]));
+
+  check('h0 outside a freeze, a removed image cannot be held: no button, and the hold is refused with no row',
+    (await att.ownerRemoveMessage(db, bucket, tid, g.message_id)) === 'removed' && (await byId()).get(g.id).holdable === false
+    && (await att.holdForReport(db, bucket, tid, g.id, T0 + 40_000)).ok === false && (await count(db, 'report_holds')) === 0);
+  await att.holdForReport(db, bucket, tid, w.id, T0 + 50_000);
+  const rm = await att.ownerRemoveMessage(db, bucket, tid, r.message_id);
+  const v1 = await byId();
+  check('h1 during a freeze, a removed image whose file is kept is holdable; one already deleted, a held one and a shown one read as they should',
+    rm === 'marked' && v1.get(r.id).removed === true && v1.get(r.id).holdable === true && v1.get(g.id).holdable === false
+    && v1.get(w.id).holdable === false && v1.get(sh.id).holdable === true && !('objectKey' in v1.get(r.id)), [...v1.values()].map((i) => [i.removed, i.held, i.holdable]));
+  check('h1b with no file bucket, a removed image reads as not holdable', (await att.ownerImages(db, tid, null)).find((i) => i.id === r.id).holdable === false);
+  const hr = await att.holdForReport(db, bucket, tid, r.id, T0 + 60_000);
+  const own = await one(db, 'SELECT count(*) AS n FROM report_holds WHERE object_key = ?1', r.object_key);
+  check('h2 holding it works as for any other image: its own report_holds row, the file there', hr.ok && hr.present === true && own.n === 1 && (await count(db, 'report_holds')) === 2);
+  check('h2b during a freeze, a removed image whose file is already gone is refused, with no row',
+    (await att.holdForReport(db, bucket, tid, g.id, T0 + 61_000)).ok === false && (await count(db, 'report_holds')) === 2);
+  check('h3 it stays unviewable: the owner\'s and the person\'s image reads find nothing, and the person sees removed',
+    (await att.ownerImage(db, tid, r.id)) === null && (await att.personImage(db, A, t.shortId, r.id)) === null
+    && (await store.readThread(db, A, t.shortId)).messages[2].image === 'removed');
+  const ex = await att.exportReport(db, bucket, tid, r.id);
+  check('h3b only Export serves it, inside a zip', ex !== null && /\.zip$/.test(ex.fileName));
+  const liftW = await att.liftReportHold(db, bucket, tid, w.id);
+  check('h4 lifting the other hold never deletes it: its file and its hold stay',
+    liftW === 'lifted' && (await bucket.head(r.object_key)) !== null && (await one(db, 'SELECT count(*) AS n FROM report_holds WHERE object_key = ?1', r.object_key)).n === 1);
+  const liftR = await att.liftReportHold(db, bucket, tid, r.id);
+  check('h5 lifting its own hold, the last, deletes it and ends the freeze', liftR === 'lifted' && (await bucket.head(r.object_key)) === null && (await count(db, 'report_holds')) === 0);
+  check('h5b after the freeze, the removed images read as not holdable', [...(await byId()).values()].filter((i) => i.removed).every((i) => i.holdable === false));
+  await mf.dispose();
+}
+{
+  // The freeze ends just after the hold's own checks: the insert checks the
+  // freeze again, so no hold is written on a file the last lift deletes.
+  const { mf, db, bucket } = await fresh();
+  const t = await newThread(db, B, T0, await upload(db, bucket, B, T0, 1));
+  await append(db, B, t.shortId, T0 + 10_000, await upload(db, bucket, B, T0 + 10_000, 2));
+  const tid = (await one(db, 'SELECT id FROM threads WHERE short_id = ?1', t.shortId)).id;
+  const [w, r] = (await db.prepare('SELECT id, message_id, object_key FROM attachments WHERE thread_id = ?1 ORDER BY rowid').bind(tid).all()).results;
+  await att.holdForReport(db, bucket, tid, w.id, T0 + 20_000);
+  await att.ownerRemoveMessage(db, bucket, tid, r.message_id);
+  // The moment: just after the hold has found the removed image's file
+  // stored, before its insert.
+  let lifted = false;
+  const atHead = {
+    put: bucket.put.bind(bucket), get: bucket.get.bind(bucket), delete: (k) => bucket.delete(k),
+    head: async (k) => { const h = await bucket.head(k); if (!lifted && k === r.object_key) { lifted = true; await att.liftReportHold(db, bucket, tid, w.id); } return h; },
+  };
+  const hr = await att.holdForReport(db, atHead, tid, r.id, T0 + 30_000);
+  check('h2c a freeze that ends just after the hold found the removed image stored writes no hold on it',
+    lifted &&
+    hr.ok === false && (await count(db, 'report_holds')) === 0 && (await bucket.head(r.object_key)) === null, hr);
+  // A removed image whose file is somehow still stored, with no hold on the
+  // account: not holdable, and the hold is refused.
+  const t5 = await newThread(db, B, T0 + DAY, await upload(db, bucket, B, T0 + DAY, 3));
+  const tid5 = (await one(db, 'SELECT id FROM threads WHERE short_id = ?1', t5.shortId)).id;
+  const z = await one(db, 'SELECT id, object_key FROM attachments WHERE thread_id = ?1', tid5);
+  await db.prepare("UPDATE attachments SET removed = 1, removed_by = 'owner' WHERE id = ?1").bind(z.id).run();
+  check('h5c outside a freeze, a removed image still stored reads as not holdable, and its hold is refused',
+    (await bucket.head(z.object_key)) !== null && (await att.ownerImages(db, tid5, bucket))[0].holdable === false
+    && (await att.holdForReport(db, bucket, tid5, z.id, T0 + DAY + 1_000)).ok === false && (await count(db, 'report_holds')) === 0);
+  await mf.dispose();
+}
+
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

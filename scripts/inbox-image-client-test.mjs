@@ -113,6 +113,10 @@ check('c6b the owner\'s file urls', a.adminUrls.image('ABCDEFGH', 'f'.repeat(32)
 check('c8 a held screenshot reads as held, with Export and Lift, whatever "removed" says; then removed; then shown',
   a.ownerImageState({ held: true, removed: true }) === 'held' && a.ownerImageState({ held: true, removed: false }) === 'held'
   && a.ownerImageState({ held: false, removed: true }) === 'removed' && a.ownerImageState({ held: false, removed: false }) === 'shown');
+check('c8c its line says the file is kept while the hold is on (DESIGN 2026-12-13-022)', a.IMAGE_REMOVED_KEPT === 'Screenshot removed · kept while a report hold is on');
+check('c8b a removed screenshot a freeze still keeps reads as removed with Hold for report; without holdable, plain removed (spec draft 10, 4.12)',
+  a.ownerImageState({ held: false, removed: true, holdable: true }) === 'removed_holdable' && a.ownerImageState({ held: false, removed: true, holdable: false }) === 'removed'
+  && a.ownerImageState({ held: true, removed: true, holdable: true }) === 'held' && a.ownerImageState({ held: false, removed: false, holdable: true }) === 'shown');
 
 // --- Orientation ----------------------------------------------------------------
 const o = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => c.orientationOf(n));

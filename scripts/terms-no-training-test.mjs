@@ -84,14 +84,16 @@ const HOWEVER = "However, AI-generated pixel art is produced by Retro Diffusion'
 const dateOn = (page) => (text(page).match(/Last updated: ([A-Z][a-z]+ \d{1,2}, \d{4})/) ?? [])[1];
 const td = dateOn(T);
 const pd = dateOn(P);
-const top = log.RELEASES[0];
+// Release 0.6.6 by its number: newer releases follow it (the support inbox's
+// HELP & MESSAGES, which also moves the privacy page's date).
+const top = log.RELEASES.find((r) => r.version === '0.6.6');
 const asDate = (s) => new Date(`${s} 12:00 UTC`);
 // The ship day itself (AUDIT terms-no-training-1 r1 L1): #129 shipped on
 // December 13, 2026, the day the pages carry.
-check('t6b the day is December 13, 2026, on both pages, and DEC 13, 2026 on release 0.6.6', td === 'December 13, 2026' && pd === 'December 13, 2026' && log.RELEASES.find((r) => r.version === '0.6.6')?.date === 'DEC 13, 2026', { td, pd });
-check('t6 "Last updated" is the same day on both pages and on the Updates entry, and later than before (December 3, 2026)',
-  td && td === pd && asDate(td).getTime() === asDate(top.date.replace(/^([A-Z]{3})/, (m) => m[0] + m.slice(1).toLowerCase())).getTime() && asDate(td) > asDate('December 3, 2026'), { td, pd, entry: top.date });
-check('t7 the newest release is 0.6.6, TERMS AND PRIVACY, with DESIGN\'s one entry',
+check('t6b the day is December 13, 2026, on the Terms, and DEC 13, 2026 on release 0.6.6; the privacy page is later (the inbox release, inbox-privacy-test g12)', td === 'December 13, 2026' && !!pd && asDate(pd) > asDate(td) && top?.date === 'DEC 13, 2026', { td, pd });
+check('t6 "Last updated" on the Terms is the day of release 0.6.6, and later than before (December 3, 2026)',
+  td && asDate(td).getTime() === asDate(top.date.replace(/^([A-Z]{3})/, (m) => m[0] + m.slice(1).toLowerCase())).getTime() && asDate(td) > asDate('December 3, 2026'), { td, pd, entry: top.date });
+check('t7 release 0.6.6 is TERMS AND PRIVACY, with DESIGN\'s one entry',
   top.version === '0.6.6' && top.title === 'TERMS AND PRIVACY' && top.entries.length === 1 && top.entries[0].title === 'Terms and Privacy updated'
   && top.entries[0].emoji === String.fromCodePoint(0x1f4dc)
   && top.entries[0].description === "You still own what you make, but art made with SpriteBrew may not be used to train AI without written permission from the service that generates it. Our Privacy Policy now says what that service may do with the art, and the Terms name more of what is not allowed.");

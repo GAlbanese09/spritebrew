@@ -205,6 +205,11 @@ const headersOk = (r, want = HEADERS) => Object.entries(want).every(([k, v]) => 
   // the stored message, not a refusal.
   const lateRetry = await sayWith(P1, s, PNG, { key });
   check('r3c a retry of a stored screenshot send after the limit is reached answers the stored message (200)', lateRetry.status === 200 && lateRetry.json.replayed === true, lateRetry);
+  // AUDIT inbox-3 r2 N1: the day's limit is checked before the file is
+  // read, so a broken file over the limit gets the limit's answer.
+  const overBroken = await sayWith(P1, s, Buffer.from('GIF89a........', 'latin1'));
+  check('r4b over the day\'s five, even a file that is not an image is refused 429 images_today, before it is read',
+    overBroken.status === 429 && overBroken.json.error === 'images_today' && (await count(db, 'uploads')) === 0, overBroken);
   // AUDIT inbox-3 r1 L9: the uploads row is written before the object.
   let rowAtPut = null;
   env.SUPPORT_FILES = { put: async (...a) => { rowAtPut = await count(db, 'uploads'); return bucket.put(...a); }, get: (k) => bucket.get(k), head: (k) => bucket.head(k), delete: (k) => bucket.delete(k) };
@@ -365,6 +370,24 @@ let ownerCase;
     && (await getAct(s, 'image', id2)).status === 404);
   check('r13b the reader cannot hold, lift or export (403)', (await doAct(s, 'hold-report', { imageId: id2 }, { user: READER, fva: null })).status === 403
     && (await doAct(s, 'lift-report', { imageId: id2 }, { user: READER, fva: null })).status === 403 && (await getAct(s, 'export', id2, { user: READER, fva: null })).status === 403);
+
+  // Spec draft 10, 4.12 (ENG 2026-12-11-048 item 1): a removed image the
+  // freeze still keeps can be held; outside a freeze it cannot.
+  const imageOf = async (imageId) => (await (await viewAs(s)).json()).messages.find((m) => m.image?.id === imageId)?.image;
+  check('r14 outside a freeze, the owner\'s view says a removed image is not holdable, and holding it is 404',
+    (await imageOf(id2))?.holdable === false && (await doAct(s, 'hold-report', { imageId: id2 })).status === 404 && (await count(db, 'report_holds')) === 0);
+  await sayWith(P2, s, PNG);
+  await sayWith(P2, s, PNG);
+  const ids = (await (await viewAs(s)).json()).messages.map((m) => m.image?.id).filter(Boolean).slice(-2);
+  const [wId, rId] = ids;
+  await doAct(s, 'hold-report', { imageId: wId });
+  const rmUnder = await doAct(s, 'remove', { messageId: await msgOf(rId) });
+  const shownR = await imageOf(rId);
+  check('r14b during a freeze, the owner\'s view says the removed image is removed and holdable', rmUnder.status === 200 && shownR?.removed === true && shownR?.holdable === true && shownR?.held === false, shownR);
+  const hR = await doAct(s, 'hold-report', { imageId: rId });
+  check('r14c holding it is 200 with the file there; both image routes still answer 404; Export serves it',
+    hR.status === 200 && (await hR.json()).present === true && (await getAct(s, 'image', rId)).status === 404 && (await personGet(P2, s, rId)).status === 404
+    && (await getAct(s, 'export', rId)).status === 200 && (await imageOf(rId))?.held === true);
   await mf.dispose();
 }
 

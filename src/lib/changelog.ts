@@ -70,6 +70,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    // The support inbox (specs/support-inbox.md draft 10; words DESIGN in
+    // design/support-inbox/privacy-words.md, approved by HQ 2026-12-14-029).
+    // The number and the date are set at the final rebase before the ship,
+    // and the privacy page's date moves with them.
+    version: '0.6.7',
+    date: 'JAN 14, 2027',
+    title: 'HELP & MESSAGES',
+    entries: [
+      {
+        emoji: '\u{1F4AC}',
+        title: 'Write to us in the app',
+        description:
+          'Open Help & messages to ask a question, report a bug or ask for a refund, with a screenshot if it helps. We answer within 3 business days and email you when a reply is waiting. The feedback form is retired, and our Privacy Policy says what we keep.',
+        links: [
+          { label: 'Help & messages', href: '/messages' },
+          { label: 'Privacy Policy', href: '/privacy' },
+        ],
+      },
+    ],
+  },
+  {
     // The Terms change: no AI training on generated art, as the generating
     // service's terms require (specs/terms-no-training.md; words DESIGN
     // 2026-12-12-011, without the service's name since DESIGN 2026-12-13-021).

@@ -9,7 +9,7 @@
 import { adminMessages, coveredByOpen } from '@/lib/support/adminStore';
 import { ownerImages } from '@/lib/support/attachments';
 import { adminGate, logFirst, threadFor } from '@/lib/support/adminRoutes';
-import { json } from '@/lib/support/env';
+import { json, supportFiles } from '@/lib/support/env';
 import { logCode } from '@/lib/support/routes';
 import { maskForReader } from '@/lib/support/screen';
 
@@ -33,10 +33,10 @@ export async function GET(request: Request, context: { params: Promise<{ shortId
     // Every thread has a message: none for a reader means it was held since
     // its lookup (AUDIT inbox-2 r1 L8).
     if (read.length === 0) return json({ error: 'not_found' }, 404);
-    const images = new Map((await ownerImages(g.db, thread.id)).map((i) => [i.messageId, i]));
+    const images = new Map((await ownerImages(g.db, thread.id, owner ? supportFiles() : null)).map((i) => [i.messageId, i]));
     const messages = read.map((m) => {
       const i = images.get(m.id);
-      const image = !i ? null : owner ? { id: i.id, kind: i.kind, bytes: i.bytes, width: i.width, height: i.height, orientation: i.orientation, removed: i.removed, held: i.held } : { notShown: true };
+      const image = !i ? null : owner ? { id: i.id, kind: i.kind, bytes: i.bytes, width: i.width, height: i.height, orientation: i.orientation, removed: i.removed, held: i.held, holdable: i.holdable } : { notShown: true };
       return owner ? { ...m, image } : { ...m, body: maskForReader(m.body), image };
     });
     return json({

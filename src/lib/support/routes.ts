@@ -14,6 +14,7 @@ import { blockHashOf, blockKey } from './blockHash';
 import { verifiedPrimaryEmail } from './clerkEmail';
 import { json, originAllowed, setting, siteOrigin, supportDb, supportEnv, supportFiles } from './env';
 import { sendNotices, type NoticeSettings } from './notify';
+import { logCode } from './log';
 import { limitsRefusal, type D1Db, type PendingNotice, type Refused, type Written } from './store';
 import { checkBody, isClientKey, isShortId } from './text';
 
@@ -252,6 +253,4 @@ export async function notify(db: D1Db, notices: PendingNotice[]): Promise<void> 
 }
 
 /** One code line per refusal or fault; never an id, an address or text. */
-export function logCode(route: string, code: string): void {
-  console.warn(JSON.stringify({ source: 'inbox', route, code }));
-}
+export { logCode } from './log';

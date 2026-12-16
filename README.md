@@ -198,7 +198,7 @@ Name and logo. The SpriteBrew name and logo are not covered by the AGPL-3.0 lice
 ## Contributing
 
 - **Before you start:** open an issue to discuss what you would like to work on. A Contributor License Agreement (CLA) is needed before a pull request is merged.
-- **Bug reports and ideas:** welcome through [GitHub Issues](https://github.com/GAlbanese09/spritebrew/issues) or [the feedback form](https://tally.so/r/Y5oGp6).
+- **Bug reports and ideas:** welcome through [GitHub Issues](https://github.com/GAlbanese09/spritebrew/issues), or from [Help & messages](https://spritebrew.com/messages) in the app.
 
 ---
 

@@ -571,6 +571,64 @@ const isReverify = async (r) => {
   const ub = await doAs(s, 'unblock', {});
   check('5n Unblock deletes the account\'s block and its address row, found by the hash on the block',
     ub.status === 200 && (await count(db, 'SELECT count(*) AS n FROM blocks WHERE user_id = ?1', P1)) === 0 && (await count(db, 'SELECT count(*) AS n FROM blocked_emails')) === 0);
+
+  // Block again after an address change keeps the earlier hash on the same
+  // row; Unblock clears every hash on it except one another block holds
+  // (spec draft 10, 4.13; ENG 2026-12-11-048 item 3; AUDIT inbox-2 r1 L4).
+  const hashOf = (addr) => createHmac('sha256', BLOCK_KEY).update(addr).digest('hex');
+  const [hA, hB] = [hashOf('jo.person@example.com'), hashOf('jo.new@example.com')];
+  const emails = async () => (await db.prepare('SELECT email_hash FROM blocked_emails ORDER BY email_hash').all()).results.map((r) => r.email_hash);
+  const rowOf = (u) => db.prepare('SELECT * FROM blocks WHERE user_id = ?1').bind(u).first();
+  const earlierOf = (r) => { try { return JSON.parse(r.earlier_hashes); } catch { return null; } };
+  clerkUser(P1, 'jo.person@example.com');
+  const b1 = await doAs(s, 'block', {});
+  clerkUser(P1, 'jo.new@example.com');
+  const b2 = await doAs(s, 'block', {});
+  const rb1 = await rowOf(P1);
+  check('5o Block again after the address changed: the new hash on the row, the earlier one kept beside it, both address rows live',
+    b1.status === 200 && b2.status === 200 && rb1.email_hash === hB && JSON.stringify(earlierOf(rb1)) === JSON.stringify([hA])
+    && JSON.stringify(await emails()) === JSON.stringify([hA, hB].sort()), { rb1, emails: await emails() });
+  const b3 = await doAs(s, 'block', {});
+  check('5o2 Block again with the same address adds no second copy of a hash', b3.status === 200 && JSON.stringify(earlierOf(await rowOf(P1))) === JSON.stringify([hA]));
+  clerkUser(P1, 'jo.new@example.com', { verified: false });
+  const b4 = await doAs(s, 'block', {});
+  const rb4 = await rowOf(P1);
+  check('5o3 Block again with no verified address keeps the hashes already on the row',
+    b4.status === 200 && rb4.email_hash === hB && JSON.stringify(earlierOf(rb4)) === JSON.stringify([hA]), rb4);
+  const ub1 = await doAs(s, 'unblock', {});
+  check('5p0 Unblock with no other block clears the current and the earlier hash alike', ub1.status === 200 && (await rowOf(P1)) === null && (await emails()).length === 0, { emails: await emails() });
+  // Again: P1 blocked on the first address, then on the new one.
+  clerkUser(P1, 'jo.person@example.com');
+  await doAs(s, 'block', {});
+  clerkUser(P1, 'jo.new@example.com');
+  await doAs(s, 'block', {});
+  // P2's block holds the first address too.
+  clerkUser(P2, 'jo.person@example.com');
+  const b5 = await doAs(s3, 'block', {});
+  const ub2 = await doAs(s, 'unblock', {});
+  check('5p Unblock deletes the address row of every hash on the block, except a hash another block holds, then the block',
+    b5.status === 200 && (await rowOf(P2)).email_hash === hA && ub2.status === 200 && (await rowOf(P1)) === null
+    && JSON.stringify(await emails()) === JSON.stringify([hA]), { emails: await emails() });
+  // P2's block now holds the first address only as an earlier hash; P1's
+  // block holds it again as its current one.
+  clerkUser(P2, 'third.address@example.com');
+  await doAs(s3, 'block', {});
+  clerkUser(P1, 'jo.person@example.com');
+  await doAs(s, 'block', {});
+  const ub4 = await doAs(s, 'unblock', {});
+  check('5p2 a hash another block holds as an earlier one is kept too', ub4.status === 200 && (await rowOf(P1)) === null
+    && JSON.stringify(earlierOf(await rowOf(P2))) === JSON.stringify([hA]) && (await emails()).includes(hA), { emails: await emails() });
+  const ub3 = await doAs(s3, 'unblock', {});
+  check('5q the last block holding a hash clears it', ub3.status === 200 && (await rowOf(P2)) === null && (await emails()).length === 0, { emails: await emails() });
+  // Back and forth between two addresses: each hash is kept once.
+  for (const addr of ['jo.person@example.com', 'jo.new@example.com', 'jo.person@example.com', 'jo.new@example.com']) { clerkUser(P1, addr); await doAs(s, 'block', {}); }
+  const rb5 = await rowOf(P1);
+  check('5o4 switching back and forth keeps each earlier hash once', rb5.email_hash === hB && JSON.stringify(earlierOf(rb5)) === JSON.stringify([hA, hB]), rb5);
+  await doAs(s, 'unblock', {});
+  check('5r the earlier hashes hold no readable address', !JSON.stringify(rb1).includes('@') && !JSON.stringify(rb1).toLowerCase().includes('jo.'));
+  // Put back the stand-in accounts as the later sections expect them.
+  clerkUser(P1, 'jo.person@example.com');
+  clerkUsers.delete(P2);
 }
 
 // ---------------------------------------------------------------------------

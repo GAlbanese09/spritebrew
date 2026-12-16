@@ -80,6 +80,9 @@ CREATE INDEX mail_log_by_thread ON mail_log (thread_id, channel, created_at);
 CREATE TABLE blocks (
   user_id TEXT PRIMARY KEY,
   email_hash TEXT,
+  -- The earlier hashes a Block again kept after the address changed, as a
+  -- JSON array of hex strings (4.13; spec draft 10).
+  earlier_hashes TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(earlier_hashes) AND json_type(earlier_hashes) = 'array'),
   created_at INTEGER NOT NULL
 );
 

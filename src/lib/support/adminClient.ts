@@ -46,6 +46,20 @@ export interface AdminListData {
   held?: { count: number; oldestSince: number | null };
   notices: { failed: number; heldBack: number };
   warnings?: string[];
+  /** Owner only (spec 4.9, 4.12). */
+  sweep?: SweepStatus;
+  reportHolds?: number;
+}
+
+export interface SweepStatus {
+  last: { startedAt: number; deleted: number; failed: number } | null;
+  pastRetention: number;
+  /** When the inbox's first message came, or null before any: the 36 hours
+   *  before a first sweep is overdue count from it (DESIGN 2026-12-14-026). */
+  since: number | null;
+  /** When a newer run started that stopped before it finished, or null
+   *  (AUDIT inbox-4 r1 L1). */
+  stopped?: number | null;
 }
 
 /** What the owner's list says about a setup problem (AUDIT inbox-2 r1 L6). */
@@ -60,7 +74,7 @@ export function warningLines(list: Pick<AdminListData, 'warnings'>): string[] {
 /** A message's screenshot in the thread view: the owner's placeholder
  *  facts, or for the reader only that one is there (4.11). */
 export type AdminImageView =
-  | { id: string; kind: 'png' | 'jpg'; bytes: number; width: number; height: number; orientation: number; removed: boolean; held: boolean }
+  | { id: string; kind: 'png' | 'jpg'; bytes: number; width: number; height: number; orientation: number; removed: boolean; held: boolean; holdable?: boolean }
   | { notShown: true };
 
 export interface AdminThreadData {
@@ -116,13 +130,67 @@ export function ageLong(ms: number): string {
   return rest ? `${plural(d, 'day')} ${rest} h` : plural(d, 'day');
 }
 
-/** "3 waiting · oldest 1 day 4 h · 1 notice failed · 2 notices held back". */
-export function listHeader(list: Pick<AdminListData, 'waiting' | 'notices'>, now: number): string {
-  let line = `${list.waiting.count} waiting`;
-  if (list.waiting.count > 0 && list.waiting.oldestSince !== null) line += ` · oldest ${ageLong(now - list.waiting.oldestSince)}`;
-  if (list.notices.failed > 0) line += ` · ${plural(list.notices.failed, 'notice')} failed`;
-  if (list.notices.heldBack > 0) line += ` · ${plural(list.notices.heldBack, 'notice')} held back`;
-  return line;
+/** "3 waiting · oldest 1 day 4 h · 1 notice failed · 2 notices held back",
+ *  and for the owner " · 1 screenshot held for report" while there are some
+ *  (DESIGN 2026-12-13-022). */
+export function listHeader(list: Pick<AdminListData, 'waiting' | 'notices' | 'reportHolds'>, now: number): string {
+  const parts = [`${list.waiting.count} waiting`];
+  if (list.waiting.count > 0 && list.waiting.oldestSince !== null) parts.push(`oldest ${ageLong(now - list.waiting.oldestSince)}`);
+  if (list.notices.failed > 0) parts.push(`${plural(list.notices.failed, 'notice')} failed`);
+  if (list.notices.heldBack > 0) parts.push(`${plural(list.notices.heldBack, 'notice')} held back`);
+  if ((list.reportHolds ?? 0) > 0) parts.push(`${plural(list.reportHolds ?? 0, 'screenshot')} held for report`);
+  // Each part kept whole, with the "·" ending the part before it, so a narrow
+  // column never starts a line with "·" (DESIGN 2026-12-14-041 item 4.1).
+  return parts.map(whole).join(`${NBSP}· `);
+}
+
+const NBSP = '\u00a0';
+/** A phrase that does not break inside. */
+function whole(text: string): string {
+  return text.replace(/ /g, NBSP);
+}
+
+/** A sweep not run for longer than this warns (spec 4.9). */
+const SWEEP_STALE_MS = 36 * HOUR;
+
+/** "today 3:17 AM", "yesterday 3:17 AM" or "Dec 26 2:00 AM", in the
+ *  viewer's time zone (or the one given). */
+function sweepWhen(at: number, now: number, timeZone?: string): string {
+  const day = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t);
+  const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(at);
+  if (day(at) === day(now)) return `today ${time}`;
+  if (day(at) === day(now - DAY)) return `yesterday ${time}`;
+  return `${new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(at)} ${time}`;
+}
+
+const NOT_RUN_YET = 'The daily sweep has not run yet.';
+const SWEEP_STOPPED = 'The last sweep stopped before it finished.';
+
+/** The retention line and its warnings, in DESIGN's words
+ *  (design/support-inbox/screens.md line 107; spec 4.9). Before the first
+ *  sweep, "not run yet" is a plain notice; it becomes a warning once 36 hours
+ *  have passed since the first message (DESIGN 2026-12-14-026 item 4). */
+export function sweepLines(sweep: SweepStatus, now: number, timeZone?: string): { line: string | null; failed: boolean; notice: string | null; warnings: string[] } {
+  const warnings: string[] = [];
+  const last = sweep.last;
+  const overdue = !last && sweep.since !== null && now - sweep.since > SWEEP_STALE_MS;
+  if (overdue) warnings.push(NOT_RUN_YET);
+  else if (last && now - last.startedAt > SWEEP_STALE_MS) warnings.push(`The daily sweep has not run for ${Math.floor((now - last.startedAt) / HOUR)} hours.`);
+  if (last && last.failed > 0) {
+    // Its own line, first, in the warning colour (DESIGN 2026-12-14-041 item 4.2;
+    // spec 4.9). True by 4.14: what is left goes on the next run.
+    warnings.unshift(last.failed === 1 ? '1 delete failed. The next sweep tries it again.' : `${last.failed} deletes failed. The next sweep tries them again.`);
+  }
+  // After the failed deletes, before the rest (AUDIT inbox-4 r1 L1; words of
+  // BUILD's, for DESIGN).
+  if (sweep.stopped != null) warnings.splice(last && last.failed > 0 ? 1 : 0, 0, SWEEP_STOPPED);
+  if (sweep.pastRetention > 0) warnings.push(sweep.pastRetention === 1 ? '1 item is past retention.' : `${sweep.pastRetention} items are past retention.`);
+  return {
+    line: last ? `Last sweep ${sweepWhen(last.startedAt, now, timeZone)}: ${whole(`${last.deleted} deleted`)}, ${whole(`${last.failed} failed`)}.` : null,
+    failed: (last?.failed ?? 0) > 0,
+    notice: !last && !overdue ? NOT_RUN_YET : null,
+    warnings,
+  };
 }
 
 /** The reader's line for the held threads it may not see. */
@@ -198,6 +266,8 @@ export const IMAGE_VIEW = 'View';
 export const IMAGE_HOLD = 'Hold for report';
 export const IMAGE_HELD = 'Held for report';
 export const IMAGE_REMOVED = 'Screenshot removed';
+/** A removed screenshot a report hold still keeps (DESIGN 2026-12-13-022). */
+export const IMAGE_REMOVED_KEPT = 'Screenshot removed · kept while a report hold is on';
 export const IMAGE_EXPORT = 'Export for report';
 export const IMAGE_LIFT = 'Lift report hold';
 export const IMAGE_HIDE = 'Hide';
@@ -215,9 +285,10 @@ const TIMES = String.fromCodePoint(0xd7);
 /** What the owner's page shows for a screenshot: held decides first, so a
  *  held file that is also marked removed keeps Export and Lift (AUDIT
  *  inbox-3 r1 H1). */
-export function ownerImageState(i: { held: boolean; removed: boolean }): 'held' | 'removed' | 'shown' {
+export function ownerImageState(i: { held: boolean; removed: boolean; holdable?: boolean }): 'held' | 'removed' | 'removed_holdable' | 'shown' {
   if (i.held) return 'held';
-  return i.removed ? 'removed' : 'shown';
+  if (i.removed) return i.holdable === true ? 'removed_holdable' : 'removed';
+  return 'shown';
 }
 
 /** "Screenshot, PNG, 1.2 MB, 1170 x 2532", with a multiplication sign; the

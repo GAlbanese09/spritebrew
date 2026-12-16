@@ -387,7 +387,10 @@ attempt('ED-05 g: a sheet keeps the keyboard: Escape closes it alone, Tab goes r
   /window\.addEventListener\('keydown', onKey, true\);/.test(sheetSrc) && /nextTrapIndex\(items\.length/.test(sheetSrc)
   && /sheetRef\.current\?\.focus\(\);/.test(sheetSrc) && /returnFocusTo\.current\?\.focus\(\);/.test(sheetSrc) && /e\.stopPropagation\(\);\s*onClose\(\);/.test(sheetSrc));
 attempt('ED-05 h: every tool button says whether it is on (aria-pressed), and the column\'s carry their key in the tooltip', () =>
-  (body.match(/aria-pressed=\{tool === id\}/g) || []).length === 3 && /title=\{toolTitle\(label, key(, hint)?\)\}/.test(body));
+  (body.match(/aria-pressed=\{tool === id\}/g) || []).length === 3
+  // Since the tool cards (DESIGN editor-tool-cards.md, section 2), the column's
+  // name tip says what its title said: toolTitle's text.
+  && (/title=\{toolTitle\(label, key(, hint)?\)\}/.test(body) || /toolTitle\(def\.label, def\.key, def\.hint\)/.test(body)));
 attempt('ED-05 i: 44 px on a touch screen: the column\'s buttons, the phone bar\'s, the option rows and the palette cells', () =>
   /const RAIL_BUTTON = `shrink-0 h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11/.test(body) && /const BAR_BUTTON = `shrink-0 h-11 w-11/.test(body)
   && (body.match(/min-h-8 pointer-coarse:min-h-11/g) || []).length >= 4

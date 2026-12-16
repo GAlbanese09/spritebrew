@@ -10,6 +10,21 @@ import EditorSheet from './EditorSheet';
 import EditorKeysDialog from './EditorKeysDialog';
 import EditorReplaceColor from './EditorReplaceColor';
 import EditorRemapColors from './EditorRemapColors';
+import { CHECKERBOARD_STYLE, EditorToolDemo, ToolCardFloat, useCoarsePointer, useToolCards, type FloatInfo } from './EditorToolCards';
+import {
+  CARDS_SWITCH_LABEL,
+  CARD_WORDS,
+  IMAGE_LINES_LABEL,
+  cardLine,
+  cardParts,
+  demoScale,
+  hasCard,
+  imageLinesFirstOpen,
+  markImageLinesSeen,
+  readCardsOn,
+  writeCardsOn,
+  type CardId,
+} from '@/lib/editorToolCards';
 import {
   useEditorStore,
   selectCanUndo,
@@ -117,18 +132,6 @@ const RESIDUE_RESCAN_MS = 150;
  *  one, nearest first; null where a frame has no image (W2). */
 export type OnionSources = OnionNeighbours<string | null>;
 
-/** The transparency checkerboard behind the image (Wave 1c): a fixed 16px
- *  screen tile. With onion skin on it moves to the onion layer, which sits
- *  under the image, so the checkerboard stays at the bottom. */
-const CHECKERBOARD_STYLE = {
-  backgroundColor: '#1e1b18',
-  backgroundImage:
-    'linear-gradient(45deg, #2a2725 25%, transparent 25%, transparent 75%, #2a2725 75%, #2a2725), ' +
-    'linear-gradient(45deg, #2a2725 25%, transparent 25%, transparent 75%, #2a2725 75%, #2a2725)',
-  backgroundSize: '16px 16px',
-  backgroundPosition: '0 0, 8px 8px',
-} as const;
-
 /** The tools' icons (DESIGN's tools batch, A5). */
 const TOOL_ICONS: Record<ToolId, typeof Pencil> = {
   pencil: Pencil,
@@ -158,6 +161,15 @@ const previewOf = (points: LoopPoint[], mask: Uint8Array, plan: MagicPlan, fillG
   ({ points, mask, plan, removed: plan.removed, filled: plan.filled, gaps: plan.gaps, art: plan.art, fillGaps, fixArt });
 /** What Fix changes with both ticks off: a tick says "Also" only beside it. */
 const magicBase = (p: MagicPreview) => p.removed + p.filled - (p.fillGaps ? p.gaps.pixels : 0) - (p.fixArt ? p.art.pixels : 0);
+/** localStorage, or null where the browser refuses it. */
+function safeStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** The tool column's buttons: 32 px by mouse, 44 px wherever the pointer is
  *  coarse (A5); the phone bar's, 44 px. A visible ring on keyboard focus. */
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
@@ -165,6 +177,10 @@ const RAIL_BUTTON = `shrink-0 h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 ro
 const BAR_BUTTON = `shrink-0 h-11 w-11 rounded flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
 const RAIL_ON = 'bg-accent-amber text-bg-primary';
 const RAIL_OFF = 'text-text-muted hover:text-text-primary hover:bg-bg-hover';
+/** The span around a rail or IMAGE button that takes its hover for the tool
+ *  cards: a disabled button passes the pointer through to it. */
+const RAIL_ANCHOR = 'flex has-[:disabled]:cursor-not-allowed [&>button:disabled]:pointer-events-none';
+const IMAGE_ANCHOR = 'flex flex-col has-[:disabled]:cursor-not-allowed [&>button:disabled]:pointer-events-none';
 /** A labelled button in the side panel or a sheet: 44 px tall by touch. */
 /** A button in a phone sheet: icon over its name, 44 px tall at least. */
 const SHEET_BUTTON = `flex flex-col items-center justify-center gap-1 min-h-14 px-1 py-1.5 rounded text-xs leading-tight font-mono text-center text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
@@ -658,6 +674,27 @@ export default function PixelEditorBody({
     setKeysOpen(true);
   }, []);
   const closeKeys = useCallback(() => setKeysOpen(false), []);
+  // The tool cards (DESIGN's spec design/tickets/editor-tool-cards.md): the
+  // off switch, remembered on the device; a card only on a fine pointer; the
+  // tip and card beside the rail and IMAGE buttons; the panel's demo, which
+  // loads once a tool is picked, so nothing loads when the editor opens; and
+  // the IMAGE lines, open the first time on a touch device.
+  const coarse = useCoarsePointer();
+  const [cardsOn, setCardsOn] = useState(() => typeof window === 'undefined' || readCardsOn(safeStorage()));
+  const changeCardsOn = useCallback((on: boolean) => {
+    setCardsOn(on);
+    writeCardsOn(on, safeStorage());
+  }, []);
+  const cards = useToolCards(cardsOn && !coarse);
+  const [demoAsked, setDemoAsked] = useState(false);
+  useEffect(() => useEditorStore.subscribe((st, prev) => {
+    if (st.activeTool !== prev.activeTool) setDemoAsked(true);
+  }), []);
+  const [imageLinesOpen, setImageLinesOpen] = useState(() => typeof window !== 'undefined' && imageLinesFirstOpen(window.matchMedia('(pointer: coarse)').matches, safeStorage()));
+  useEffect(() => {
+    if (imageLinesOpen && coarse) markImageLinesSeen(safeStorage());
+  }, [imageLinesOpen, coarse]);
+  const [panelDemoWidth, setPanelDemoWidth] = useState(192);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const optionsReturnRef = useRef<HTMLElement | null>(null);
   // Mirror drawing's first-time note (A4).
@@ -1988,8 +2025,9 @@ export default function PixelEditorBody({
   }, [endMagic, say]);
 
   // A tool's button (A5). On a phone, pressing the tool in use again opens
-  // its options; the first time a tool with options is chosen there, a
-  // hint says so. A tool chosen in the More tools sheet closes the sheet.
+  // its sheet: its line and demo, then its options if it has any (DESIGN's
+  // tool cards, section 4); the first time a tool with options is chosen
+  // there, a hint says so. A tool chosen in the More tools sheet closes it.
   const narrowRef = useRef(false);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
@@ -2002,7 +2040,7 @@ export default function PixelEditorBody({
   const pressTool = useCallback((id: ToolId, el: HTMLElement | null) => {
     const phone = window.matchMedia('(max-width: 767px)').matches;
     const def = toolDef(id);
-    if (phone && useEditorStore.getState().activeTool === id && toolHasOptions(id) && def?.phone !== 'more') {
+    if (phone && useEditorStore.getState().activeTool === id && def && def.phone !== 'more' && !(def.phone === 'bar360' && narrowRef.current)) {
       optionsReturnRef.current = el;
       setOptionsOpen(true);
       return;
@@ -3788,6 +3826,54 @@ export default function PixelEditorBody({
     </div>
   ) : null;
   const activeDef = toolDef(tool);
+  const EditorHeading = layout === 'page' ? 'h1' : 'h2';
+
+  // The panel's demo fits its room by whole pixels: 192, then 96.
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const fit = () => setPanelDemoWidth(demoScale(el.clientWidth - 24 - 2));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // What the tip and the card say for each rail and IMAGE button: the tip is
+  // what the native title said; the card adds the line, and while a button
+  // is greyed, when it becomes available.
+  const floatFor = (id: string): FloatInfo | null => {
+    const info = (cid: CardId, tip: string, name: string, keyName: string | null, greyed: boolean, side: 'left' | 'right'): FloatInfo =>
+      ({ tip, name, keyName, ...cardParts(cid, greyed), demo: hasCard(cid), side });
+    const def = toolDef(id);
+    if (def) return info(def.id, toolTitle(def.label, def.key, def.hint), def.label, def.key, false, 'right');
+    switch (id) {
+      case 'mirror': return info('mirror', toolTitle(MIRROR_LABEL, MIRROR_KEY), MIRROR_LABEL, MIRROR_KEY, false, 'right');
+      case 'showleftover': return info('showleftover', SHOW_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL, null, !hasPixels, 'right');
+      case 'showoutline': return info('showoutline', 'Show outline', 'Show outline', null, !hasPixels, 'right');
+      case 'onion': return info('onion', 'Onion skin (O)', 'Onion skin', 'O', false, 'right');
+      case 'undo': return info('undo', 'Undo (Ctrl+Z)', 'Undo', 'Ctrl+Z', !canUndo, 'right');
+      case 'redo': return info('redo', 'Redo (Ctrl+Shift+Z)', 'Redo', 'Ctrl+Shift+Z', !canRedo, 'right');
+      case 'revert': return info('revert', 'Revert to original (undoable)', 'Revert to original', null, !isDirty, 'left');
+      case 'flip': return info('flip', 'Flip image', 'Flip image', null, !hasPixels, 'left');
+      case 'replace': return info('replace', REPLACE_COLOR_LABEL, REPLACE_COLOR_LABEL, null, !hasPixels, 'left');
+      case 'remap': return info('remap', REMAP_COLORS_LABEL, REMAP_COLORS_LABEL, null, !hasPixels, 'left');
+      case 'cleanleftover': return info('cleanleftover', CLEAN_LEFTOVER_LABEL, CLEAN_LEFTOVER_LABEL, null, !hasPixels, 'left');
+      case 'cleanoutline': return info('cleanoutline', cleanOutlineOn ? 'Clean outline' : NO_OUTLINE_TITLE, 'Clean outline', null, !cleanOutlineOn, 'left');
+      default: return null;
+    }
+  };
+  // On a phone: a tool's line and demo, at the top of its options sheet, or
+  // of More tools for a tool kept there (section 4).
+  const toolLearn = (id: ToolId, load: boolean) => (
+    <div className="flex flex-col gap-2">
+      <p className="text-[11px] font-mono leading-snug text-text-secondary">{CARD_WORDS[id].line}</p>
+      <EditorToolDemo key={id} id={id} name={toolDef(id)?.label ?? id} width={192} mode="twice" load={load} />
+    </div>
+  );
+  // The IMAGE group's lines, under "What do these do?".
+  const imageLine = (id: CardId, greyed: boolean) =>
+    imageLinesOpen ? <p className="px-2 pb-1 text-[11px] font-mono leading-snug text-text-muted">{cardLine(id, greyed)}</p> : null;
 
   // The Tolerance control: "Erase area" and the Select tool's Same color
   // share one value.
@@ -3827,12 +3913,18 @@ export default function PixelEditorBody({
     >
       {/* Header */}
       <header className="[grid-area:header] flex items-center justify-between gap-2 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-3 border-b border-border-default bg-bg-primary">
-        <h2 className="flex-1 min-w-0 truncate text-sm font-mono font-semibold text-text-primary">
-          <span className="hidden md:inline">Pixel Editor</span>
-          <span className="sr-only md:not-sr-only md:ml-2 text-text-muted font-normal">
+        {/* The page's own heading while editing: an h1 on /editor, which has
+            no other (AUDIT 2026-12-14-046 L1); an h2 in the dialog, over a
+            page with its own. */}
+        <EditorHeading className="flex-1 min-w-0 truncate text-sm font-mono font-semibold text-text-primary">
+          {/* A space, not a margin, between the name and the size, so the
+              heading reads "Pixel Editor 32 × 32" (AUDIT r1 L2); the space is
+              the gap the margin made. */}
+          <span className="sr-only md:not-sr-only">Pixel Editor</span>{' '}
+          <span className="sr-only md:not-sr-only text-text-muted font-normal">
             {frameWidth} × {frameHeight}
           </span>
-        </h2>
+        </EditorHeading>
 
         {layout === 'modal' ? (
           <div className="flex items-center gap-2 shrink-0">
@@ -3914,6 +4006,7 @@ export default function PixelEditorBody({
       <aside
         ref={railRef}
         aria-label="Tools"
+        {...cards.groupProps()}
         onScroll={measureRails}
         style={{ touchAction: 'pan-y' }}
         className="[grid-area:toolbar] hidden md:flex relative flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-r border-border-default bg-bg-secondary py-2"
@@ -3921,92 +4014,108 @@ export default function PixelEditorBody({
         {(railShort ? ['history', 'tools', 'toggles'] : ['tools', 'toggles', 'history']).map((group, i) => (
           <div key={group} className="flex flex-col items-center gap-1">
             {i > 0 && <div className="w-8 h-px bg-border-subtle my-1" />}
-            {group === 'tools' && TOOL_DEFS.map(({ id, label, key, hint }) => {
+            {/* Each button sits in a span that takes the hover for its tip
+                and card (section 2 and 3 of DESIGN's tool cards spec): a
+                disabled button gets no pointer events in some browsers. */}
+            {group === 'tools' && TOOL_DEFS.map(({ id, label }) => {
               const Icon = TOOL_ICONS[id];
               return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={(e) => pressTool(id, e.currentTarget)}
-                  title={toolTitle(label, key, hint)}
-                  aria-label={label}
-                  aria-pressed={tool === id}
-                  className={`${RAIL_BUTTON} ${tool === id ? RAIL_ON : RAIL_OFF}`}
-                >
-                  <Icon size={16} />
-                </button>
+                <span key={id} {...cards.anchorProps(id, true)} className={RAIL_ANCHOR}>
+                  <button
+                    type="button"
+                    onClick={(e) => pressTool(id, e.currentTarget)}
+                    aria-label={label}
+                    aria-pressed={tool === id}
+                    aria-describedby={cards.describedBy(id)}
+                    className={`${RAIL_BUTTON} ${tool === id ? RAIL_ON : RAIL_OFF}`}
+                  >
+                    <Icon size={16} />
+                  </button>
+                </span>
               );
             })}
             {group === 'toggles' && (
               <>
-                <button
-                  type="button"
-                  onClick={toggleMirror}
-                  title={toolTitle(MIRROR_LABEL, MIRROR_KEY)}
-                  aria-label={MIRROR_LABEL}
-                  aria-pressed={mirror}
-                  className={`${RAIL_BUTTON} ${mirror ? RAIL_ON : RAIL_OFF}`}
-                >
-                  <SquareSplitHorizontal size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleShowResidue}
-                  title={SHOW_LEFTOVER_LABEL}
-                  aria-label={SHOW_LEFTOVER_LABEL}
-                  aria-pressed={showResidue}
-                  disabled={!hasPixels}
-                  className={`${RAIL_BUTTON} ${showResidue ? RAIL_ON : RAIL_OFF}`}
-                >
-                  <ScanEye size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleShowOutline}
-                  title="Show outline"
-                  aria-label="Show outline"
-                  aria-pressed={showOutline}
-                  disabled={!hasPixels}
-                  className={`${RAIL_BUTTON} ${showOutline ? RAIL_ON : RAIL_OFF}`}
-                >
-                  <Scan size={16} />
-                </button>
-                {onionAvailable && (
+                <span {...cards.anchorProps('mirror', true)} className={RAIL_ANCHOR}>
                   <button
                     type="button"
-                    onClick={toggleOnion}
-                    title="Onion skin (O)"
-                    aria-label="Onion skin"
-                    aria-pressed={onionOn}
-                    className={`${RAIL_BUTTON} ${onionOn ? RAIL_ON : RAIL_OFF}`}
+                    onClick={toggleMirror}
+                    aria-label={MIRROR_LABEL}
+                    aria-pressed={mirror}
+                    aria-describedby={cards.describedBy('mirror')}
+                    className={`${RAIL_BUTTON} ${mirror ? RAIL_ON : RAIL_OFF}`}
                   >
-                    <Layers size={16} />
+                    <SquareSplitHorizontal size={16} />
                   </button>
+                </span>
+                <span {...cards.anchorProps('showleftover', true)} className={RAIL_ANCHOR}>
+                  <button
+                    type="button"
+                    onClick={toggleShowResidue}
+                    aria-label={SHOW_LEFTOVER_LABEL}
+                    aria-pressed={showResidue}
+                    aria-describedby={cards.describedBy('showleftover')}
+                    disabled={!hasPixels}
+                    className={`${RAIL_BUTTON} ${showResidue ? RAIL_ON : RAIL_OFF}`}
+                  >
+                    <ScanEye size={16} />
+                  </button>
+                </span>
+                <span {...cards.anchorProps('showoutline', true)} className={RAIL_ANCHOR}>
+                  <button
+                    type="button"
+                    onClick={toggleShowOutline}
+                    aria-label="Show outline"
+                    aria-pressed={showOutline}
+                    aria-describedby={cards.describedBy('showoutline')}
+                    disabled={!hasPixels}
+                    className={`${RAIL_BUTTON} ${showOutline ? RAIL_ON : RAIL_OFF}`}
+                  >
+                    <Scan size={16} />
+                  </button>
+                </span>
+                {onionAvailable && (
+                  <span {...cards.anchorProps('onion', true)} className={RAIL_ANCHOR}>
+                    <button
+                      type="button"
+                      onClick={toggleOnion}
+                      aria-label="Onion skin"
+                      aria-pressed={onionOn}
+                      aria-describedby={cards.describedBy('onion')}
+                      className={`${RAIL_BUTTON} ${onionOn ? RAIL_ON : RAIL_OFF}`}
+                    >
+                      <Layers size={16} />
+                    </button>
+                  </span>
                 )}
               </>
             )}
             {group === 'history' && (
               <>
-                <button
-                  type="button"
-                  onClick={undo}
-                  title="Undo (Ctrl+Z)"
-                  aria-label="Undo"
-                  disabled={!canUndo}
-                  className={`${RAIL_BUTTON} ${RAIL_OFF}`}
-                >
-                  <Undo2 size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={redo}
-                  title="Redo (Ctrl+Shift+Z)"
-                  aria-label="Redo"
-                  disabled={!canRedo}
-                  className={`${RAIL_BUTTON} ${RAIL_OFF}`}
-                >
-                  <Redo2 size={16} />
-                </button>
+                <span {...cards.anchorProps('undo', false)} className={RAIL_ANCHOR}>
+                  <button
+                    type="button"
+                    onClick={undo}
+                    aria-label="Undo"
+                    aria-describedby={cards.describedBy('undo')}
+                    disabled={!canUndo}
+                    className={`${RAIL_BUTTON} ${RAIL_OFF}`}
+                  >
+                    <Undo2 size={16} />
+                  </button>
+                </span>
+                <span {...cards.anchorProps('redo', false)} className={RAIL_ANCHOR}>
+                  <button
+                    type="button"
+                    onClick={redo}
+                    aria-label="Redo"
+                    aria-describedby={cards.describedBy('redo')}
+                    disabled={!canRedo}
+                    className={`${RAIL_BUTTON} ${RAIL_OFF}`}
+                  >
+                    <Redo2 size={16} />
+                  </button>
+                </span>
               </>
             )}
           </div>
@@ -4675,6 +4784,7 @@ export default function PixelEditorBody({
           surfaced inline in the mobile bottom bar). */}
       <aside
         ref={panelRef}
+        data-card-side=""
         onScroll={measureRails}
         style={{ touchAction: 'pan-x pan-y' }}
         className="[grid-area:sidepanel] hidden md:flex relative flex-col gap-4 border-l border-border-default bg-bg-secondary overflow-y-auto [scrollbar-gutter:stable] p-3"
@@ -4715,6 +4825,24 @@ export default function PixelEditorBody({
           {activeDef && (
             <div className="text-xs font-mono text-text-primary">{toolTitle(activeDef.label, activeDef.key)}</div>
           )}
+          {/* The tool's line and its demo (DESIGN's tool cards, section 4):
+              the demo plays twice when a tool is picked, then stops; a
+              press plays it twice again. It loads only once a tool has
+              been picked, or its box pressed. */}
+          {activeDef && (
+            <>
+              <p className="text-[11px] font-mono leading-snug text-text-secondary">{CARD_WORDS[activeDef.id].line}</p>
+              <EditorToolDemo
+                key={activeDef.id}
+                id={activeDef.id}
+                name={activeDef.label}
+                width={panelDemoWidth}
+                mode="twice"
+                load={wide && demoAsked}
+                onAskLoad={() => setDemoAsked(true)}
+              />
+            </>
+          )}
           {toolOptions('panel')}
           {mirrorOptions && (
             <div className="flex flex-col gap-1 pt-1 border-t border-border-subtle">
@@ -4731,6 +4859,17 @@ export default function PixelEditorBody({
           >
             {KEYS_LINK_LABEL}
           </button>
+          {/* The off switch (section 7): cards on hover, on fine pointers
+              only. The tips and this panel stay either way. */}
+          <label className="pointer-coarse:hidden flex items-center gap-2 min-h-8 text-[11px] font-mono text-text-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={cardsOn}
+              onChange={(e) => changeCardsOn(e.target.checked)}
+              className="accent-[var(--accent-amber)] w-4 h-4 cursor-pointer"
+            />
+            {CARDS_SWITCH_LABEL}
+          </label>
         </div>
         )}
 
@@ -4788,52 +4927,81 @@ export default function PixelEditorBody({
         {/* Image: what changes the whole picture (A5: moved here from the
             tool column). Onion skin's settings sit here under its name when
             it is on. */}
-        <div role="group" aria-label="Image" className="flex flex-col gap-1">
-          <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider mb-1">
+        <div role="group" aria-label="Image" {...cards.groupProps()} className="flex flex-col gap-1">
+          <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
             Image
           </div>
-          <button type="button" onClick={revertToOriginal} disabled={!isDirty} title="Revert to original (undoable)" aria-label="Revert to original" className={PANEL_BUTTON}>
-            <History size={14} /> Revert to original
+          {/* Each action's line under it (DESIGN's tool cards, section 4):
+              closed, and open the first time on a touch device. */}
+          <button
+            type="button"
+            onClick={() => setImageLinesOpen((v) => !v)}
+            aria-expanded={imageLinesOpen}
+            className={`self-start mb-1 text-[11px] font-mono text-text-muted hover:text-text-primary underline underline-offset-2 cursor-pointer rounded pointer-coarse:min-h-11 ${FOCUS_RING}`}
+          >
+            {IMAGE_LINES_LABEL}
           </button>
+          <span {...cards.anchorProps('revert', true)} className={IMAGE_ANCHOR}>
+            <button type="button" onClick={revertToOriginal} disabled={!isDirty} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
+              <History size={14} /> Revert to original
+            </button>
+          </span>
+          {imageLine('revert', !isDirty)}
           {/* "Flip image", as in More tools on a phone: the selection bar's
               "Flip horizontally" flips only the piece (DESIGN 2026-11-30-102). */}
-          <button type="button" onClick={flipHorizontal} disabled={!hasPixels} aria-label="Flip image" className={PANEL_BUTTON}>
-            <FlipHorizontal size={14} /> Flip image
-          </button>
-          <button
-            type="button"
-            data-replace-trigger=""
-            onClick={(e) => { const el = e.currentTarget; openReplace({ returnTo: () => el }); }}
-            disabled={!hasPixels}
-            aria-expanded={!!replaceUi}
-            className={PANEL_BUTTON}
-          >
-            <Replace size={14} /> {REPLACE_COLOR_LABEL}
-          </button>
-          <button
-            type="button"
-            data-remap-trigger=""
-            onClick={(e) => { const el = e.currentTarget; openRemap({ returnTo: () => el }); }}
-            disabled={!hasPixels}
-            aria-expanded={remapOpen}
-            className={PANEL_BUTTON}
-          >
-            <Palette size={14} /> {REMAP_COLORS_LABEL}
-          </button>
-          <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} className={PANEL_BUTTON}>
-            <Sparkles size={14} /> {CLEAN_LEFTOVER_LABEL}
-          </button>
-          <button
-            type="button"
-            onClick={handleCleanOutline}
-            aria-label="Clean outline"
-            aria-disabled={!cleanOutlineOn || undefined}
-            aria-describedby={cleanOutlineOn ? undefined : noOutlineId}
-            title={cleanOutlineOn ? 'Clean outline' : NO_OUTLINE_TITLE}
-            className={`${PANEL_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed hover:bg-transparent'}`}
-          >
-            <WandSparkles size={14} /> Clean outline
-          </button>
+          <span {...cards.anchorProps('flip', true)} className={IMAGE_ANCHOR}>
+            <button type="button" aria-describedby={cards.describedBy('flip')} onClick={flipHorizontal} disabled={!hasPixels} aria-label="Flip image" className={PANEL_BUTTON}>
+              <FlipHorizontal size={14} /> Flip image
+            </button>
+          </span>
+          {imageLine('flip', !hasPixels)}
+          <span {...cards.anchorProps('replace', true)} className={IMAGE_ANCHOR}>
+            <button
+              type="button"
+              data-replace-trigger=""
+              onClick={(e) => { const el = e.currentTarget; openReplace({ returnTo: () => el }); }}
+              disabled={!hasPixels}
+              aria-expanded={!!replaceUi}
+              aria-describedby={cards.describedBy('replace')}
+              className={PANEL_BUTTON}
+            >
+              <Replace size={14} /> {REPLACE_COLOR_LABEL}
+            </button>
+          </span>
+          {imageLine('replace', !hasPixels)}
+          <span {...cards.anchorProps('remap', true)} className={IMAGE_ANCHOR}>
+            <button
+              type="button"
+              data-remap-trigger=""
+              onClick={(e) => { const el = e.currentTarget; openRemap({ returnTo: () => el }); }}
+              disabled={!hasPixels}
+              aria-expanded={remapOpen}
+              aria-describedby={cards.describedBy('remap')}
+              className={PANEL_BUTTON}
+            >
+              <Palette size={14} /> {REMAP_COLORS_LABEL}
+            </button>
+          </span>
+          {imageLine('remap', !hasPixels)}
+          <span {...cards.anchorProps('cleanleftover', true)} className={IMAGE_ANCHOR}>
+            <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-describedby={cards.describedBy('cleanleftover')} className={PANEL_BUTTON}>
+              <Sparkles size={14} /> {CLEAN_LEFTOVER_LABEL}
+            </button>
+          </span>
+          {imageLine('cleanleftover', !hasPixels)}
+          <span {...cards.anchorProps('cleanoutline', true)} className={IMAGE_ANCHOR}>
+            <button
+              type="button"
+              onClick={handleCleanOutline}
+              aria-label="Clean outline"
+              aria-disabled={!cleanOutlineOn || undefined}
+              aria-describedby={cards.describedBy('cleanoutline', cleanOutlineOn ? undefined : noOutlineId)}
+              className={`${PANEL_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed hover:bg-transparent'}`}
+            >
+              <WandSparkles size={14} /> Clean outline
+            </button>
+          </span>
+          {imageLine('cleanoutline', !cleanOutlineOn)}
           <span id={noOutlineId} hidden>{NO_OUTLINE_TITLE}</span>
         </div>
 
@@ -5023,10 +5191,11 @@ export default function PixelEditorBody({
         when it lives here, then the tools and actions that are not in the
         bar. A tool chosen here closes the sheet. */}
     <EditorSheet open={moreOpen} onClose={closeMore} label={MORE_TOOLS_LABEL} returnFocusTo={moreTriggerRef}>
-      {moreSelected && toolHasOptions(moreSelected.id) && (
-        <div role="group" aria-label={`${moreSelected.label} options`} className="flex flex-col gap-2 pb-3 border-b border-border-subtle">
+      {moreSelected && (
+        <div role="group" aria-label={toolHasOptions(moreSelected.id) ? `${moreSelected.label} options` : moreSelected.label} className="flex flex-col gap-2 pb-3 border-b border-border-subtle">
           <span className="text-xs font-mono text-text-primary">{moreSelected.label}</span>
-          {toolOptions('sheet')}
+          {toolLearn(moreSelected.id, moreOpen)}
+          {toolHasOptions(moreSelected.id) && toolOptions('sheet')}
         </div>
       )}
       <div className="grid grid-cols-4 gap-1">
@@ -5107,10 +5276,13 @@ export default function PixelEditorBody({
     <EditorSheet
       open={optionsOpen}
       onClose={closeOptions}
-      label={activeDef ? `${activeDef.label} options` : 'Tool options'}
+      label={activeDef ? (toolHasOptions(activeDef.id) ? `${activeDef.label} options` : activeDef.label) : 'Tool options'}
       returnFocusTo={optionsReturnRef}
     >
-      <div className="flex flex-col gap-2">{toolOptions('sheet')}</div>
+      <div className="flex flex-col gap-2">
+        {activeDef && toolLearn(activeDef.id, optionsOpen)}
+        {toolOptions('sheet')}
+      </div>
     </EditorSheet>
     {/* ED-06 on a phone: Replace color as a sheet with no backdrop, so the
         picture above it can still be pressed to pick From. */}
@@ -5162,6 +5334,7 @@ export default function PixelEditorBody({
     )}
     {keysOpen && <EditorKeysDialog onClose={closeKeys} returnFocusTo={keysReturnRef} frames={framesMode} />}
     <div ref={setPaletteDialogHost} />
+    <ToolCardFloat state={cards.state} info={cards.state ? floatFor(cards.state.id) : null} anchorOf={cards.anchorOf} />
     {layout === 'page' && (
       <EditorLeaveDialog open={leaveAsk !== null} saveState={leaveSaveState} onStay={stayInEditor} onLeave={leaveEditor} onDownload={doSaveAsDownload} />
     )}

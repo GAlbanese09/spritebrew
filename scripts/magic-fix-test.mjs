@@ -553,7 +553,9 @@ attempt('c2: its icon is lucide Lasso, used nowhere else in the editor (DESIGN -
   return { ok: /magicfix: Lasso,/.test(bodySrc) && uses === 2, detail: uses };
 });
 attempt('c3: the rail\'s tool buttons take the tooltip with its hint; the cursor is a crosshair; the brush footprint stays hidden', () => {
-  return /title=\{toolTitle\(label, key, hint\)\}/.test(bodySrc)
+  // Since the tool cards (DESIGN editor-tool-cards.md, section 2), the rail's
+  // name tip carries what its title did: toolTitle's text, with the hint.
+  return (/title=\{toolTitle\(label, key, hint\)\}/.test(bodySrc) || /toolTitle\(def\.label, def\.key, def\.hint\)/.test(bodySrc))
     && /tool === 'magicfix' \|\| tool === 'erasearea' \|\| tool === 'fill' \? 'crosshair'/.test(bodySrc)
     && /tool !== 'magicfix' && tool !== 'eyedropper' && tool !== 'erasearea' && tool !== 'select' && tool !== 'fill' \? 'block' : 'none'/.test(bodySrc);
 });

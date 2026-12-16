@@ -562,7 +562,10 @@ attempt('c1: no "Show residue" or "Clean residue" is left for a person to read o
 attempt('c2: the rail\'s Show and the More sheet\'s Show take the Show label as their name, the rail\'s as its title too', () => {
   const show = body.match(/onClick=\{toggleShowResidue\}[\s\S]{0,500}?>/);
   const sheet = body.match(/fromMore\(toggleShowResidue\)[\s\S]{0,500}?<\/button>/);
-  return show && sheet && /title=\{SHOW_LEFTOVER_LABEL\}/.test(show[0]) && /aria-label=\{SHOW_LEFTOVER_LABEL\}/.test(show[0])
+  // Since the tool cards (DESIGN editor-tool-cards.md, section 2), the rail's
+  // name tip says what its title said.
+  const tip = /title=\{SHOW_LEFTOVER_LABEL\}/.test(show?.[0] ?? '') || /case 'showleftover': return info\('showleftover', SHOW_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL,/.test(body);
+  return show && sheet && tip && /aria-label=\{SHOW_LEFTOVER_LABEL\}/.test(show[0])
     && /aria-label=\{SHOW_LEFTOVER_LABEL\}/.test(sheet[0]) && /<span>\{SHOW_LEFTOVER_LABEL\}<\/span>/.test(sheet[0]);
 });
 attempt('c3: the panel\'s and the More sheet\'s Clean take the Clean label as their name and their text', () => {

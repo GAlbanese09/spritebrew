@@ -11,7 +11,6 @@ import {
   Sparkles,
   Images,
   Coins,
-  MessageCircle,
   Pencil,
   Scaling,
   X,
@@ -20,7 +19,9 @@ import {
 import { Show, SignInButton, useClerk, useUser, useAuth } from '@clerk/react';
 import Badge from '@/components/ui/Badge';
 import { useSpriteStore } from '@/stores/spriteStore';
-import { FEEDBACK_URL, BETA_TOOLTIP } from '@/lib/externalLinks';
+import { BETA_TOOLTIP } from '@/lib/externalLinks';
+import InboxNavLink from '@/components/inbox/InboxNavLink';
+import { SUPPORT_ADDRESS } from '@/lib/support/client';
 import EmailListPanel from '@/components/account/EmailListPanel';
 import FlameIcon from '@/components/rewards/FlameIcon';
 import { CURRENT_VERSION } from '@/lib/changelog';
@@ -91,17 +92,31 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
               SpriteBrew
             </span>
           </Link>
-          <a
-            href={FEEDBACK_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={BETA_TOOLTIP}
-            className="text-[9px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded
-              bg-accent-amber text-bg-primary hover:bg-accent-amber/80 transition-colors
-              cursor-pointer select-none"
-          >
-            BETA
-          </a>
+          {/* BETA leads to Help & messages when signed in, and to our
+              address when signed out (spec 4.6). */}
+          <Show when="signed-in">
+            <Link
+              href="/messages"
+              onClick={close}
+              title={BETA_TOOLTIP}
+              className="text-[9px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded
+                bg-accent-amber text-bg-primary hover:bg-accent-amber/80 transition-colors
+                cursor-pointer select-none"
+            >
+              BETA
+            </Link>
+          </Show>
+          <Show when="signed-out">
+            <a
+              href={`mailto:${SUPPORT_ADDRESS}`}
+              title={BETA_TOOLTIP}
+              className="text-[9px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded
+                bg-accent-amber text-bg-primary hover:bg-accent-amber/80 transition-colors
+                cursor-pointer select-none"
+            >
+              BETA
+            </a>
+          </Show>
           <button
             ref={closeButtonRef}
             type="button"
@@ -160,21 +175,10 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
           })}
         </nav>
 
-        {/* Feedback link */}
+        {/* Help & messages, with the unread badge (spec 4.2); it replaces
+            the old Feedback link. */}
         <div className="px-3 pb-2">
-          <a
-            href={FEEDBACK_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-mono
-              text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-all duration-150 group"
-          >
-            <MessageCircle
-              size={18}
-              className="text-text-muted group-hover:text-text-primary"
-            />
-            <span>Feedback</span>
-          </a>
+          <InboxNavLink active={pathname === '/messages'} fromPath={pathname} onNavigate={close} />
         </div>
 
         {/* Auth section */}
@@ -188,6 +192,13 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
                 Sign In to Generate
               </button>
             </SignInButton>
+            {/* Spec 4.2: a way to reach us when signing in fails. */}
+            <p className="mt-2 px-1 text-xs font-mono text-text-muted [overflow-wrap:anywhere]">
+              Trouble signing in? Email{' '}
+              <a href={`mailto:${SUPPORT_ADDRESS}`} className="text-accent-amber underline">
+                {SUPPORT_ADDRESS}
+              </a>
+            </p>
           </Show>
           <Show when="signed-in">
             <UserIdentity />
@@ -223,8 +234,8 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
               Refunds
             </a>
             <span className="text-text-muted/40">&middot;</span>
-            <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer" className="text-text-muted hover:text-text-primary transition-colors">
-              Feedback
+            <a href="/messages" onClick={close} className="text-text-muted hover:text-text-primary transition-colors">
+              Help
             </a>
           </div>
         </div>

@@ -90,9 +90,11 @@ check('5: the README roadmap names no "existing isometric style"', !/existing is
   // Moved again by the Terms change (specs/terms-no-training.md 1.6); its ship
   // date is pinned in scripts/terms-no-training-test.mjs.
   check('6d: the page\'s last updated date moved', !/Last updated: December (1|3), 2026/.test(pv) && /Last updated: [A-Z][a-z]+ \d{1,2}, \d{4}/.test(pv));
-  // The follow-ons (DESIGN -006): Tally runs the feedback and survey forms.
-  check('6e: section 4 names the feedback and survey forms', flat.includes('If you send feedback through our feedback and survey forms, it is collected by Tally.') && !flat.includes('through our feedback form,'));
-  check('6f: the services list names them too', flat.includes('<strong className="text-text-primary">Tally</strong> (tally.so): our feedback and survey forms.') && !flat.includes('(tally.so): the feedback form.'));
+  // The follow-ons (DESIGN -006), then the support inbox (piece G, DESIGN's
+  // privacy-words.md): the feedback form is retired, so Tally runs only the
+  // survey. The new section 4 and 5 words are pinned in inbox-privacy-test.
+  check('6e: section 4 names the survey, and no feedback form', flat.includes('If you answer our survey, your answers are collected by Tally.') && !flat.includes('through our feedback form,') && !flat.includes('our feedback and survey forms'));
+  check('6f: the services list names it too', flat.includes('<strong className="text-text-primary">Tally</strong> (tally.so): our survey form.') && !flat.includes('(tally.so): the feedback form.'));
   check('6g: section 6 still says prompts and images do not train AI models', flat.includes('We do not use your prompts or images to train AI models'));
   check('6h: no em dash on the page', !pv.includes(DASH));
 }

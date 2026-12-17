@@ -86,8 +86,10 @@ check('seen before the oldest release: everything', releasesSince('0.0.1').lengt
     labels.every(Boolean) && labels.every((l) => said.includes(l)));
   check('each of the three has its own entry, with a "Try:" example',
     labels.every((l) => newest.entries.some((e) => e.title.startsWith(l) && /Try/.test(e.description))));
+  // Newer releases come above 0.6.6 (the support inbox's HELP & MESSAGES).
+  const at66 = RELEASES.findIndex((r) => r.version === '0.6.6');
   check('release 0.6.5 is dated NOV 25, 2026, and is the release just before 0.6.6',
-    newest.date === 'NOV 25, 2026' && newest.title === 'THREE WAYS TO MAKE A SPRITE' && RELEASES[0].version === '0.6.6' && RELEASES[1] === newest);
+    newest.date === 'NOV 25, 2026' && newest.title === 'THREE WAYS TO MAKE A SPRITE' && at66 >= 0 && RELEASES[at66 + 1] === newest);
   check('the earlier notes stay as history (0.6.4, ANIMATION PRICES)',
     RELEASES.some((r) => r.version === '0.6.4' && r.title === 'ANIMATION PRICES' && r.entries[0].title === 'Two animation styles now cost 50 tokens'));
   check('no entry of release 0.6.5 has an em dash', !said.includes('\u2014'));

@@ -44,8 +44,25 @@ const DEFAULT_MESSAGES: AuthMessages = {
 };
 
 export type AuthResult =
-  | { userId: string }
+  | {
+      userId: string;
+      /** When the session token was issued, in ms (its verified `iat`). The
+       *  support inbox refuses a write from a token over 5 minutes old. */
+      issuedAt?: number;
+      /** The session id (`sid`), for the inbox's admin log. */
+      sessionId?: string;
+      /** Minutes since the first and second factor were last verified
+       *  (Clerk's `fva`, -1 for none), which Clerk's reverification reads. */
+      factorAge?: readonly [number, number];
+    }
   | { error: string; status: number; reason: AuthFailureReason };
+
+function factorAgeOf(value: unknown): readonly [number, number] | undefined {
+  if (!Array.isArray(value) || value.length !== 2) return undefined;
+  const [a, b] = value as unknown[];
+  const ok = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= -1;
+  return ok(a) && ok(b) ? [a as number, b as number] : undefined;
+}
 
 /** Reason codes only; never token content. `azp_missing` is counted for a
  *  week (auth-verify.md 003) to learn whether real sessions arrive without it. */
@@ -134,5 +151,11 @@ export async function getAuthedUserId(
   }
   if (!pins.origins.includes(payload.azp)) return fail('invalid');
 
-  return { userId: payload.sub };
+  // Additive (spec 9): every older caller reads only userId.
+  return {
+    userId: payload.sub,
+    issuedAt: finiteNumber(payload.iat) ? payload.iat * 1000 : undefined,
+    sessionId: payload.sid,
+    factorAge: factorAgeOf(payload.fva),
+  };
 }

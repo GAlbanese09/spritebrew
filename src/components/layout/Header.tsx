@@ -3,6 +3,8 @@
 import type { RefObject } from 'react';
 import { usePathname } from 'next/navigation';
 import { Menu } from 'lucide-react';
+import { useInboxStore } from '@/stores/inboxStore';
+import { badgeAnnouncement } from '@/lib/support/client';
 
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
@@ -15,6 +17,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/buy-tokens': 'Buy Tokens',
   '/refund-policy': 'Refund Policy',
   '/updates': 'Updates',
+  '/messages': 'Help & messages',
 };
 
 interface HeaderProps {
@@ -28,6 +31,9 @@ interface HeaderProps {
 export default function Header({ onMenuClick, menuOpen, menuButtonRef }: HeaderProps) {
   const pathname = usePathname();
   const title = PAGE_TITLES[pathname] ?? 'SpriteBrew';
+  // A reply waiting: a dot on the menu button, where the sidebar is a closed
+  // drawer, and one polite announcement when the count changes (spec 4.2).
+  const unread = useInboxStore((s) => s.unread);
 
   return (
     // `relative z-10`: the header has its own level above the page, so
@@ -42,10 +48,18 @@ export default function Header({ onMenuClick, menuOpen, menuButtonRef }: HeaderP
         aria-label="Menu"
         aria-expanded={menuOpen}
         aria-controls="app-sidebar"
-        className="lg:hidden p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
+        className="relative lg:hidden p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
+        aria-describedby={unread > 0 ? 'menu-unread-note' : undefined}
       >
         <Menu size={20} aria-hidden="true" />
+        {unread > 0 && <span aria-hidden="true" className="absolute top-1 right-1 h-2 w-2 rounded-full bg-accent-amber" />}
       </button>
+      <span id="menu-unread-note" className="sr-only">
+        {unread > 0 ? 'A reply is waiting in Help & messages.' : ''}
+      </span>
+      <p className="sr-only" aria-live="polite">
+        {unread > 0 ? badgeAnnouncement(unread) : ''}
+      </p>
       {/* The page's name, not a heading: each page has its own h1 (AUDIT
           home-words-r1: two "Export" h1s on /export, and the same on every
           page). */}

@@ -399,6 +399,9 @@ export default function PixelEditorBody({
   const setTool = useEditorStore((s) => s.setActiveTool);
   const color = useEditorStore((s) => s.foregroundColor);
   const setColor = useEditorStore((s) => s.setForegroundColor);
+  // A pick keeps a color tool in hand; the eyedropper hands back to the
+  // tool it came from (HQ 2026-12-16-043).
+  const pickColor = useEditorStore((s) => s.pickColor);
   // See-through paint from the eyedropper (SB-28): its opacity, shown under
   // the swatch with Make opaque; the native pickers show the opaque colour.
   const colorAlpha = hexAlpha(color);
@@ -2316,13 +2319,10 @@ export default function PixelEditorBody({
         erasePixel(x, y);
       } else if (tool === 'eyedropper') {
         const hex = eyedrop(x, y);
-        if (hex) {
-          setColor(hex);
-          setTool('pencil');
-        }
+        if (hex) pickColor(hex);
       }
     },
-    [tool, color, paintPixel, erasePixel, eyedrop, setColor, setTool]
+    [tool, color, paintPixel, erasePixel, eyedrop, pickColor]
   );
 
   // Interpolated line stamp for mid-stroke pointermove. Single store action
@@ -3413,12 +3413,10 @@ export default function PixelEditorBody({
     c.getContext('2d')!.putImageData(new ImageData(magicOverlay(plan), plan.width, plan.height), 0, 0);
   }, [magicPreview]);
   // The bar sits 8 px above the zoom pill, or the frame strip when it
-  // shows, measured, since both change height by pointer and width; the
-  // canvas view ends 8 px above the bar.
-  const magicInsetRef = useRef(0);
-  useLayoutEffect(() => {
-    if (!magicRoom) magicInsetRef.current = 0;
-  }, [magicRoom]);
+  // shows, measured, since both change height by pointer and width. It
+  // floats over the bottom of the canvas area: the canvas view keeps its
+  // size, so the picture never moves while the bar shows (DESIGN
+  // 2026-12-16-046, in place of -069's room above the bar).
   useLayoutEffect(() => {
     if (!magicShown) return;
     const measure = () => {
@@ -3430,11 +3428,6 @@ export default function PixelEditorBody({
       const bottom = Math.round(area.getBoundingClientRect().bottom - below + 8);
       const height = magicBarRef.current ? Math.ceil(magicBarRef.current.getBoundingClientRect().height) : 0;
       const top = bottom + height;
-      // The view grows shorter: a picture shown whole stays whole above the
-      // bar (the fit follows it), as below Select's bars.
-      const was = magicInsetRef.current;
-      if (top > was) keepWholeRef.current = true;
-      magicInsetRef.current = top;
       setMagicBarAt((old) => (old.bottom === bottom && old.top === top ? old : { bottom, top }));
     };
     measure();
@@ -4362,8 +4355,10 @@ export default function PixelEditorBody({
             and the tick for spots that look like art (closed-in key color
             the frames call art), both starting off; Fix and Cancel. Above
             the zoom pill, and the frame strip when it shows; the canvas
-            width less 16 px a side under 640. The canvas view ends 8 px
-            above it, so it never covers the picture. Outside the
+            width less 16 px a side under 640. It floats over the bottom of
+            the canvas area and the canvas keeps its size and place (DESIGN
+            2026-12-16-046), with a shadow that shows on the dark theme so it
+            lifts off the art it covers (-019, -029). Outside the
             pointer-capturing container, as the zoom pill is, so its presses
             reach it. Its count is said politely as it appears. */}
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-magic-status="">{magicSay}</span>
@@ -4373,7 +4368,7 @@ export default function PixelEditorBody({
             role="group"
             aria-label={MAGIC_FIX_LABEL}
             data-magic-bar=""
-            className="absolute z-20 left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-max sm:max-w-[calc(100%-2rem)] flex flex-wrap items-center gap-x-3 gap-y-2 p-2 rounded-xl bg-bg-elevated border border-border-strong text-[13px] leading-snug font-mono text-text-primary"
+            className="absolute z-20 left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-max sm:max-w-[calc(100%-2rem)] flex flex-wrap items-center gap-x-3 gap-y-2 p-2 rounded-xl bg-bg-elevated border border-border-strong shadow-lg shadow-black/50 text-[13px] leading-snug font-mono text-text-primary"
             style={{ bottom: magicBarAt.bottom }}
           >
             <p className="min-w-0">
@@ -4543,10 +4538,10 @@ export default function PixelEditorBody({
           style={{
             // Below the Select tool's bars, so they never cover the picture.
             ...(tool === 'select' && selInset > 0 ? { top: selInset } : {}),
-            // Above Replace color's sheet on a phone (DESIGN -081), or 8 px
-            // above Magic fix's bar while it shows (DESIGN 2026-12-02-069).
+            // Above Replace color's sheet on a phone (DESIGN -081). Magic
+            // fix's bar floats over the view and does not shorten it
+            // (DESIGN 2026-12-16-046).
             ...(replaceInset > 0 ? { bottom: replaceInset } : {}),
-            ...(replaceInset === 0 && magicRoom && magicBarAt.top > 0 ? { bottom: magicBarAt.top + 8 } : {}),
             // Wave 2a touch CSS: kill browser's default touch behaviors so
             // one-finger drags hit our pointer handlers instead of scrolling
             // the page, two-finger gestures don't trigger pinch-zoom of the
@@ -4769,9 +4764,9 @@ export default function PixelEditorBody({
               className={`absolute ${framesMode ? 'bottom-[10.5rem]' : 'bottom-16'} left-1/2 -translate-x-1/2 z-10 w-max max-w-[calc(100%-1rem)] px-3 py-1.5 rounded bg-black/80 text-amber-300 text-xs font-mono pointer-events-none`}
               role="status"
               aria-live="polite"
-              // The view ends above Magic fix's bar (and the frame strip
-              // under it) while the bar shows.
-              style={magicRoom ? { bottom: '4rem' } : undefined}
+              // 8 px above Magic fix's bar (and the frame strip under it)
+              // while the bar shows.
+              style={magicRoom && magicBarAt.top > 0 ? { bottom: magicBarAt.top + 8 } : undefined}
             >
               {brushToast}
             </div>
@@ -4912,7 +4907,7 @@ export default function PixelEditorBody({
             book={palettes}
             imageColors={palette}
             color={color}
-            onPick={(c) => { setColor(c); setTool('pencil'); }}
+            onPick={(c) => pickColor(c)}
             onStatus={sayPalette}
             onOpenChange={setPaletteUiOpen}
             dialogHost={paletteDialogHost}
@@ -5180,7 +5175,7 @@ export default function PixelEditorBody({
           book={palettes}
           imageColors={palette}
           color={color}
-          onPick={(c) => { setColor(c); setTool('pencil'); setSheetOpen(false); }}
+          onPick={(c) => { pickColor(c); setSheetOpen(false); }}
           onOpenChange={setPaletteUiOpen}
           dialogHost={paletteDialogHost}
           emptyText="Colors from your source image appear here when you upload one."

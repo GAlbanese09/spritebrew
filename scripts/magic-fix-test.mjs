@@ -567,9 +567,10 @@ attempt('c4: the bar holds DESIGN\'s line, Fix and Cancel, and says the count po
 attempt('c5: on a phone the first choice of Magic fix shows DESIGN\'s hint once per browser, in the tools\' hint line (-069)', () => {
   return /if \(phone && id === 'magicfix'\) \{[\s\S]{0,300}?OPTIONS_HINT_KEY \+ id[\s\S]{0,200}?\n\s*if \(!seen\) say\(MAGIC_FIX_PHONE_HINT, 3000\);/.test(bodySrc);
 });
-attempt('c6: while the bar shows the canvas view ends 8 px above it, so fit and centre work above it (DESIGN -069, as Select\'s bars, -013); the room stays while a new loop is drawn, so the picture never moves under it', () => {
-  return /const magicRoom = magicPreview !== null;/.test(bodySrc) && /magicRoom && magicBarAt\.top > 0 \? \{ bottom: magicBarAt\.top \+ 8 \}/.test(bodySrc)
-    && /if \(top > was\) keepWholeRef\.current = true;/.test(bodySrc) && !/magicShown && magicBarAt\.top > 0/.test(bodySrc);
+attempt('c6: while the bar shows it floats over the bottom of the canvas area and the canvas view keeps its size, so the picture never moves under it (DESIGN 2026-12-16-046, in place of -069\'s room above the bar)', () => {
+  const view = bodySrc.match(/ref=\{containerRef\}[\s\S]*?touchAction: 'none'/);
+  return /const magicRoom = magicPreview !== null;/.test(bodySrc) && !!view && !/magic/i.test(view[0])
+    && !/if \(top > was\) keepWholeRef\.current = true;/.test(bodySrc) && !/magicShown && magicBarAt\.top > 0/.test(bodySrc);
 });
 attempt('c7: a loop holding only holes says "No specks here." with the tick unworded "Also", and says so politely', () => {
   return /: NO_SPECKS\}/.test(bodySrc) && /holeTickLine\(magicPreview\.gaps\.count, magicPreview\.gaps\.pixels, magicBase\(magicPreview\) > 0\)/.test(bodySrc)

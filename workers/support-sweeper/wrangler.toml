@@ -1,0 +1,67 @@
+# The support inbox's daily sweeper (specs/support-inbox.md draft 10, 4.14).
+# A Worker of its own, kept out of the consumer so the money Worker never
+# binds support data. It binds only SUPPORT_DB and SUPPORT_FILES, has no
+# route, keeps workers_dev off, and holds no secret. Deployed by PILOT's
+# ship plan (a new Worker and a daily schedule, so George's go on). The four
+# stores were made empty by ENG on George's go on (2026-12-16-003); the app's
+# wrangler.toml binds the same ones (scripts/inbox-sweeper-test.mjs w6, w7).
+#
+# Nothing at the top level acts: it names no entry, no schedule and no
+# binding, so a wrangler command with no --env has nothing to deploy or run
+# against. Production and preview carry the app's environment names
+# (AUDIT inbox-4 r1 M4). Its name is no Worker's, so a name-only command
+# (delete, secret, tail, versions) with no --env acts on nothing that
+# exists (AUDIT inbox-4 r2 N1).
+name = "spritebrew-support-sweeper-no-env"
+compatibility_date = "2026-04-03"
+workers_dev = false
+
+# === Production ===
+[env.production]
+name = "spritebrew-support-sweeper"
+main = "src/index.ts"
+workers_dev = false
+
+[env.production.triggers]
+crons = ["17 3 * * *"]
+
+[[env.production.d1_databases]]
+binding = "SUPPORT_DB"
+database_name = "spritebrew-support"
+database_id = "094ab445-33c8-4b91-a468-8721c43dc3b0"
+migrations_dir = "../../migrations-support"
+
+[[env.production.r2_buckets]]
+binding = "SUPPORT_FILES"
+bucket_name = "spritebrew-support-files"
+
+# Logs kept, as the consumer's are, so a refusal's one line (a bad_key, an
+# item_failed) is there to read (AUDIT inbox-4 r1 L2).
+[env.production.observability.logs]
+enabled = true
+invocation_logs = true
+persist = true
+
+# === Preview (dev) ===
+[env.preview]
+name = "spritebrew-support-sweeper-dev"
+main = "src/index.ts"
+workers_dev = false
+
+[env.preview.triggers]
+crons = ["17 3 * * *"]
+
+[[env.preview.d1_databases]]
+binding = "SUPPORT_DB"
+database_name = "spritebrew-support-dev"
+database_id = "4f12da85-1004-4313-8835-39da5e5c27b9"
+migrations_dir = "../../migrations-support"
+
+[[env.preview.r2_buckets]]
+binding = "SUPPORT_FILES"
+bucket_name = "spritebrew-support-files-dev"
+
+[env.preview.observability.logs]
+enabled = true
+invocation_logs = true
+persist = true

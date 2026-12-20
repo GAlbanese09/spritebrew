@@ -13,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <div className="max-w-2xl mx-auto px-6 py-12">
       <h1 className="text-lg font-display text-accent-amber mb-1">Privacy Policy</h1>
-      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 13, 2026</p>
+      <p className="text-xs font-mono text-text-muted mb-8">Last updated: January 14, 2027</p>
 
       <div className="space-y-6 text-sm font-mono text-text-secondary leading-relaxed">
         <p>
@@ -102,7 +102,8 @@ export default function PrivacyPage() {
               a copy of your token balance, and your last sprite sheet in Sheet Tools, with its
               frames and groups. Deleting a generation from your gallery does not
               remove it from this list. Clearing your browser data removes these. It does not delete
-              anything saved to your account.
+              anything saved to your account. Nothing from your support messages is kept on your
+              device.
             </p>
           </div>
         </section>
@@ -145,7 +146,7 @@ export default function PrivacyPage() {
 
         <section>
           <h2 className="text-sm font-display text-text-primary mb-3">
-            4. Newsletter, waitlist and feedback
+            4. Newsletter, waitlist, survey and support messages
           </h2>
           <div className="space-y-3">
             <p>
@@ -157,10 +158,36 @@ export default function PrivacyPage() {
               If you join the Pixel Pass waitlist, we keep your email address until you ask us to
               remove it.
             </p>
+            <p>If you answer our survey, your answers are collected by Tally.</p>
             <p>
-              If you send feedback through our feedback and survey forms, it is collected by
-              Tally. If you email us, we keep the conversation.
+              If you send us a message in the app, we keep it with its topic (such as a question or
+              a refund), the page you sent it from, your browser family, whether you were on a phone
+              or a computer, and the app version. We also keep our replies, which messages have been
+              read, a log of each thing our staff do in the support inbox (such as opening or
+              replying to your conversation, with your account id, the staff member&apos;s account and
+              the sign-in session they used), and a log of each notice we send about it. Only our
+              admins read your messages.
             </p>
+            <p>
+              You can attach a screenshot to a message. Before we store it, we remove details kept in
+              the file besides the picture, such as location.
+            </p>
+            <p>
+              We delete a conversation, with its screenshots, 365 days after its last message. Logs
+              of what our staff do are deleted after 365 days, and logs of notices after 90 days.
+            </p>
+            <p>
+              If we block an account for abuse, we keep a record of the block (the account and when)
+              until we lift it or the account is deleted. We also keep a coded form of its email
+              address, which is not readable, for one year, so the same address cannot write to us
+              again from a new account.
+            </p>
+            <p>
+              If we hold a screenshot for a report the law may require, we keep a record of the hold
+              (the account, the conversation, the message&apos;s time and a fingerprint of the file)
+              for as long as the hold lasts.
+            </p>
+            <p>If you email us, we keep the conversation.</p>
           </div>
         </section>
 
@@ -186,11 +213,20 @@ export default function PrivacyPage() {
               </li>
               <li>
                 <strong className="text-text-primary">Resend</strong> (resend.com): sends the
-                newsletter if you subscribe, and a daily operations report to our own inbox that
-                includes shortened generation-job identifiers and failure and refund details.
+                newsletter if you subscribe, a daily operations report to our own inbox that
+                includes shortened generation-job identifiers and failure and refund details, and
+                support notices to our inbox and to you, which carry no message text.
               </li>
               <li>
-                <strong className="text-text-primary">Tally</strong> (tally.so): our feedback and survey forms.
+                <strong className="text-text-primary">Discord</strong> (discord.com): sends us a
+                notice when a support message is waiting, with no message or account details.
+              </li>
+              <li>
+                <strong className="text-text-primary">Purelymail</strong> (purelymail.com): holds our
+                email, including conversations with support@spritebrew.com.
+              </li>
+              <li>
+                <strong className="text-text-primary">Tally</strong> (tally.so): our survey form.
               </li>
             </ul>
             <p>Each service&apos;s own privacy policy applies to the data it handles.</p>
@@ -229,9 +265,17 @@ export default function PrivacyPage() {
               <a href="mailto:support@spritebrew.com" className={TEXT_LINK}>
                 support@spritebrew.com
               </a>{' '}
-              from your account&apos;s email address. We delete your account, balance and history,
-              images, newsletter subscription and generation records, and email you when it is done.
-              If you write from another address, we first confirm with your account email.
+              from your account&apos;s email address, or ask us in{' '}
+              <a href="/messages" className={TEXT_LINK}>
+                Help &amp; messages
+              </a>{' '}
+              in the app. If you ask in the app, we first confirm by email to your account&apos;s
+              address before we delete anything. We delete your account, balance and history,
+              images, newsletter subscription, generation records, and support messages with their
+              screenshots and logs, and email you when it is done. When you delete your account, we
+              delete your messages and screenshots at once. Our database keeps automatic backup
+              copies for 30 days, and then they are gone too. If you write from another address, we
+              first confirm with your account email.
             </p>
             <p>
               We keep a record that you asked and that we deleted your data. Payment, refund and
@@ -239,9 +283,14 @@ export default function PrivacyPage() {
               where we need them to handle disputes or prevent fraud. Stripe keeps its own payment
               records. Operations reports already emailed to our own inbox, which name jobs only by
               shortened identifiers, are not deleted. Backups clear themselves within 30 days, and
-              logs within 7 days.
+              logs within 7 days. Resend keeps its own logs of the notices it sent for 30 days; they
+              carry no message text. A screenshot is also deleted with its message or conversation.
+              If the law requires us to keep something, we keep it only as long as the law requires,
+              and then delete it. If we hold a screenshot for a report the law may require, we keep
+              all of that account&apos;s support messages and screenshots, including any removed,
+              until every such hold is lifted, and then delete them as this section says.
             </p>
-            <p>You can also ask us for a copy of your data.</p>
+            <p>You can also ask us for a copy of your data, including your messages and screenshots.</p>
             <p>Clearing your browser data removes only what is on your device (see section 2).</p>
           </div>
         </section>
@@ -261,7 +310,11 @@ export default function PrivacyPage() {
           <h2 className="text-sm font-display text-text-primary mb-3">9. Changes to this policy</h2>
           <p>
             We update this policy when SpriteBrew changes how it handles data, and change the date at
-            the top. Significant changes are noted on the site.
+            the top. Significant changes are noted on our{' '}
+            <a href="/updates" className={TEXT_LINK}>
+              Updates page
+            </a>
+            .
           </p>
         </section>
       </div>

@@ -29,8 +29,9 @@ const privacy = await bundle('src/app/privacy/page.tsx', 'privacy');
 const log = await bundle('src/lib/changelog.ts', 'changelog');
 
 // The privacy page's whole text at inbox PR 4: main's words with DESIGN's
-// (privacy-words.md c1ee6506) and ENG's two facts in place.
-const PAGE_WORDS_SHA = '6196bb12ef2b09918ed4deaa0fbae4d682c01e065752d95fb28a13a91631d1ca';
+// (privacy-words.md v2, the coded address "for one year", DESIGN -032) and
+// ENG's two facts in place.
+const PAGE_WORDS_SHA = '6f2bff366dabd6608360e7728f64dc9bb834aeda5dcf8424351dd57122649e11';
 
 let failed = 0;
 const check = (name, ok, detail) => {
@@ -61,13 +62,16 @@ const blocks = (section) => [...section.matchAll(/<(p|li)[^>]*>([\s\S]*?)<\/\1>/
     'If you subscribe to the newsletter inside the app, we add your account email address to our mailing list at Resend and give you a one-time token bonus. Ask us at any time and we will remove you.',
     'If you join the Pixel Pass waitlist, we keep your email address until you ask us to remove it.',
     'If you answer our survey, your answers are collected by Tally.',
-    'If you send us a message in the app, we keep it with its topic (such as a question or a refund), the page you sent it from, your browser family, whether you were on a phone or a computer, and the app version. We also keep our replies, which messages have been read, a log of each time we open your conversation (with your account id), and a log of each notice we send about it. Only our admins read your messages.',
+    'If you send us a message in the app, we keep it with its topic (such as a question or a refund), the page you sent it from, your browser family, whether you were on a phone or a computer, and the app version. We also keep our replies, which messages have been read, a log of each thing our staff do in the support inbox (such as opening or replying to your conversation, with your account id, the staff member\'s account and the sign-in session they used), and a log of each notice we send about it. Only our admins read your messages.',
     'You can attach a screenshot to a message. Before we store it, we remove details kept in the file besides the picture, such as location.',
-    'We delete a conversation, with its screenshots, 12 months after its last message. Logs of when we opened a conversation are deleted after 12 months, and logs of notices after 90 days.',
-    'If we block an account for abuse, we keep a coded form of its email address, which is not readable, for 12 months, so the same address cannot write to us again from a new account.',
+    'We delete a conversation, with its screenshots, 365 days after its last message. Logs of what our staff do are deleted after 365 days, and logs of notices after 90 days.',
+    // The coded address's code (blockHash.ts blockExpiry) adds 12 calendar
+    // months: "for one year" (DESIGN 2026-12-16-032).
+    'If we block an account for abuse, we keep a record of the block (the account and when) until we lift it or the account is deleted. We also keep a coded form of its email address, which is not readable, for one year, so the same address cannot write to us again from a new account.',
+    'If we hold a screenshot for a report the law may require, we keep a record of the hold (the account, the conversation, the message\'s time and a fingerprint of the file) for as long as the hold lasts.',
     'If you email us, we keep the conversation.',
   ];
-  check('g3 section 4 holds the eight paragraphs in order, word for word', JSON.stringify(s4) === JSON.stringify(want), s4);
+  check('g3 section 4 holds the nine paragraphs in order, word for word (privacy-words.md v2)', JSON.stringify(s4) === JSON.stringify(want), s4);
 }
 
 // --- Section 5: services ---
@@ -92,7 +96,7 @@ const blocks = (section) => [...section.matchAll(/<(p|li)[^>]*>([\s\S]*?)<\/\1>/
   const acct = s7.find((t) => t.startsWith('To delete your account'));
   check('g5 section 7: the account paragraph, word for word', acct === "To delete your account and everything tied to it, email support@spritebrew.com from your account's email address, or ask us in Help & messages in the app. If you ask in the app, we first confirm by email to your account's address before we delete anything. We delete your account, balance and history, images, newsletter subscription, generation records, and support messages with their screenshots and logs, and email you when it is done. When you delete your account, we delete your messages and screenshots at once. Our database keeps automatic backup copies for 30 days, and then they are gone too. If you write from another address, we first confirm with your account email.", acct);
   const record = s7.find((t) => t.startsWith('We keep a record that you asked'));
-  check('g6 section 7: the record paragraph ends with the notices, screenshots and law sentences (ENG: 30 days)', !!record && record.endsWith('Backups clear themselves within 30 days, and logs within 7 days. Resend keeps its own logs of the notices it sent for 30 days; they carry no message text. A screenshot is also deleted with its message or conversation. If the law requires us to keep something, we keep only that, only as long as the law requires, and then delete it.'), record);
+  check('g6 section 7: the record paragraph ends with the notices, screenshots, law and hold sentences (ENG: 30 days; v2)', !!record && record.endsWith('Backups clear themselves within 30 days, and logs within 7 days. Resend keeps its own logs of the notices it sent for 30 days; they carry no message text. A screenshot is also deleted with its message or conversation. If the law requires us to keep something, we keep it only as long as the law requires, and then delete it. If we hold a screenshot for a report the law may require, we keep all of that account\'s support messages and screenshots, including any removed, until every such hold is lifted, and then delete them as this section says.'), record);
   check('g7 section 7: the copy sentence names messages and screenshots; the browser sentence stays', s7.includes('You can also ask us for a copy of your data, including your messages and screenshots.') && s7.includes('Clearing your browser data removes only what is on your device (see section 2).'), s7.slice(-3));
   const s7html = sectionOf('7. Deleting your data');
   check('g7b "Help & messages" in section 7 links to /messages', /<a [^>]*href="\/messages"[^>]*>Help &amp; messages<\/a>/.test(s7html));

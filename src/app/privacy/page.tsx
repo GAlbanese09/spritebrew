@@ -163,22 +163,29 @@ export default function PrivacyPage() {
               If you send us a message in the app, we keep it with its topic (such as a question or
               a refund), the page you sent it from, your browser family, whether you were on a phone
               or a computer, and the app version. We also keep our replies, which messages have been
-              read, a log of each time we open your conversation (with your account id), and a log of
-              each notice we send about it. Only our admins read your messages.
+              read, a log of each thing our staff do in the support inbox (such as opening or
+              replying to your conversation, with your account id, the staff member&apos;s account and
+              the sign-in session they used), and a log of each notice we send about it. Only our
+              admins read your messages.
             </p>
             <p>
               You can attach a screenshot to a message. Before we store it, we remove details kept in
               the file besides the picture, such as location.
             </p>
             <p>
-              We delete a conversation, with its screenshots, 12 months after its last message. Logs
-              of when we opened a conversation are deleted after 12 months, and logs of notices after
-              90 days.
+              We delete a conversation, with its screenshots, 365 days after its last message. Logs
+              of what our staff do are deleted after 365 days, and logs of notices after 90 days.
             </p>
             <p>
-              If we block an account for abuse, we keep a coded form of its email address, which is
-              not readable, for 12 months, so the same address cannot write to us again from a new
-              account.
+              If we block an account for abuse, we keep a record of the block (the account and when)
+              until we lift it or the account is deleted. We also keep a coded form of its email
+              address, which is not readable, for one year, so the same address cannot write to us
+              again from a new account.
+            </p>
+            <p>
+              If we hold a screenshot for a report the law may require, we keep a record of the hold
+              (the account, the conversation, the message&apos;s time and a fingerprint of the file)
+              for as long as the hold lasts.
             </p>
             <p>If you email us, we keep the conversation.</p>
           </div>
@@ -278,8 +285,10 @@ export default function PrivacyPage() {
               shortened identifiers, are not deleted. Backups clear themselves within 30 days, and
               logs within 7 days. Resend keeps its own logs of the notices it sent for 30 days; they
               carry no message text. A screenshot is also deleted with its message or conversation.
-              If the law requires us to keep something, we keep only that, only as long as the law
-              requires, and then delete it.
+              If the law requires us to keep something, we keep it only as long as the law requires,
+              and then delete it. If we hold a screenshot for a report the law may require, we keep
+              all of that account&apos;s support messages and screenshots, including any removed,
+              until every such hold is lifted, and then delete them as this section says.
             </p>
             <p>You can also ask us for a copy of your data, including your messages and screenshots.</p>
             <p>Clearing your browser data removes only what is on your device (see section 2).</p>

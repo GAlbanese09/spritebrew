@@ -9,7 +9,7 @@
 import type { InboxRole } from './inboxAccess';
 import { heldBackSinceLastSent, REMOVED_TEXT, type D1Db } from './store';
 import { blockKey } from './blockHash';
-import { pastRetention } from './sweeper';
+import { pastRetention, unreadableFiles } from './sweeper';
 import { newId, type InboxKind } from './text';
 
 export type AdminAction =
@@ -123,7 +123,7 @@ export interface AdminList {
   notices: { failed: number; heldBack: number };
   /** Owner only: the last completed sweep and what is past retention now
    *  (spec 4.9). A run that died has no end and is not taken for one. */
-  sweep?: { last: { startedAt: number; deleted: number; failed: number } | null; pastRetention: number; since: number | null; stopped: number | null };
+  sweep?: { last: { startedAt: number; deleted: number; failed: number } | null; pastRetention: number; since: number | null; stopped: number | null; unreadable: number };
   /** Owner only: the number of screenshots held for report, no names (4.12). */
   reportHolds?: number;
 }
@@ -215,6 +215,9 @@ export async function adminList(db: D1Db, role: InboxRole, now: number): Promise
       pastRetention: last ? await pastRetention(db, last.started_at) : 0,
       since: (await db.prepare('SELECT MIN(created_at) AS t FROM threads').first<{ t: number | null }>())?.t ?? null,
       stopped: stopped?.t ?? null,
+      // Stored files the sweep can never delete, as of the same start
+      // (DESIGN 2026-12-16-027, AUDIT inbox-4 r1 L2).
+      unreadable: last ? await unreadableFiles(db, last.started_at) : 0,
     };
     list.reportHolds = (await db.prepare('SELECT count(*) AS n FROM report_holds').first<{ n: number }>())?.n ?? 0;
   }

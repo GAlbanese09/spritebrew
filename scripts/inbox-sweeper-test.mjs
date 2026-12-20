@@ -179,14 +179,16 @@ async function world() {
     && (await count(db, 'admin_log', "id = 'al3'")) === 1 && (await count(db, 'mail_log', "id = 'ml3'")) === 1
     && (await one(db, 'SELECT body FROM messages WHERE id = ?1', w.h1i[1].message_id)).body !== store.REMOVED_TEXT);
   const reports = warned.filter((l) => { try { const j = JSON.parse(l); return j.source === 'inbox' && j.route === 'delete' && j.code === 'bad_key'; } catch { return false; } });
-  check('s7 a key not of the form a/<32 hex> stops that thread: nothing of it is deleted, the failure is counted and reported without the key',
-    (await count(db, 'threads', 'short_id = ?1', w.b1.shortId)) === 1 && (await bucket.head('s/legacy0001')) !== null && r.failedDeletes >= 1 && reports.length >= 1 && warned.every((l) => !l.includes('legacy')), { failedDeletes: r.failedDeletes, reports: reports.length });
+  // DESIGN 2026-12-16-027 (L2): such a file is not a failed delete, which
+  // promises a retry; the owner's page counts it on a line of its own.
+  check('s7 a key not of the form a/<32 hex> stops that thread: nothing of it is deleted, it is reported without the key, and it is not counted as a failed delete',
+    (await count(db, 'threads', 'short_id = ?1', w.b1.shortId)) === 1 && (await bucket.head('s/legacy0001')) !== null && r.failedDeletes === 0 && reports.length >= 1 && warned.every((l) => !l.includes('legacy')), { failedDeletes: r.failedDeletes, reports: reports.length });
   check('s8 counts: everything deleted is counted (1 thread, 1 upload, the old log rows and hash, 1 removed object); what is still past retention (the bad key\'s thread) is counted at the end',
-    oldMail >= 1 && r.deleted === 1 + 1 + 2 + oldMail + 1 + 1 && r.failedDeletes === 1 && r.leftPastRetention === 1, { r, oldMail });
+    oldMail >= 1 && r.deleted === 1 + 1 + 2 + oldMail + 1 + 1 && r.failedDeletes === 0 && r.leftPastRetention === 1, { r, oldMail });
   check('s9 R2 keys are deleted many to a call: the expired thread\'s two objects went in one delete call', c.deleteCalls.some((n) => n >= 2), c.deleteCalls);
   const r2 = await sw.runSweep(db, bucket, NOW + DAY);
-  check('s10 a second run the next day deletes only the upload that has since passed its hour, and counts the bad key again',
-    r2.deleted === 1 && (await count(db, 'uploads', 'object_key = ?1', w.freshKey)) === 0 && r2.failedDeletes === 1 && r2.leftPastRetention === 1 && (await count(db, 'sweeps')) === 2, r2);
+  check('s10 a second run the next day deletes only the upload that has since passed its hour; the bad key\'s thread is still past retention',
+    r2.deleted === 1 && (await count(db, 'uploads', 'object_key = ?1', w.freshKey)) === 0 && r2.failedDeletes === 0 && r2.leftPastRetention === 1 && (await count(db, 'sweeps')) === 2, r2);
   await w.mf.dispose();
 }
 
@@ -213,6 +215,10 @@ async function world() {
   // run left counts (the bad key's thread).
   check('p6 (M1) "past retention" counts only what was past its line when the last completed run started', owner.sweep.pastRetention === 1, owner.sweep.pastRetention);
   check('p6b (M1) before any run there is nothing a run left: 0 (the "not run yet" line speaks for it)', before.sweep.pastRetention === 0, before.sweep.pastRetention);
+  // DESIGN 2026-12-16-027 (L2): files the sweep can never delete, counted as
+  // of the last completed run, apart from the failed deletes.
+  check('p8 (L2) the owner\'s list counts the stored files the sweep cannot delete (the bad key\'s screenshot), and none before any run',
+    owner.sweep.unreadable === 1 && before.sweep.unreadable === 0 && owner.sweep.last.failed === 0, owner.sweep);
   // L1: the run opened at NOW + DAY and never closed, an hour before the page.
   check('p7 (L1) a newer run that was opened over 30 minutes ago and never closed is named as stopped', owner.sweep.stopped === NOW + DAY, owner.sweep);
   await db.prepare('INSERT INTO sweeps (id, started_at) VALUES (?1, ?2)').bind('running', NOW + 2 * DAY).run();
@@ -468,10 +474,16 @@ const adminSays = (db, tid, at) =>
   const b2 = await newThread(db, B, NOW - 5 * DAY, await upload(db, bucket, B, NOW - 5 * DAY, 8));
   const b2i = await keysOf(db, await tidOf(db, b2.shortId));
   await bucket.put('s/legacy0003', new Uint8Array([1]));
+  // Of the right length and prefix, but not hex: not of the form either.
+  const notHex = 'a/' + 'g'.repeat(32);
+  await db.prepare('INSERT INTO uploads (object_key, user_id, created_at) VALUES (?1, ?2, ?3)').bind(notHex, B, NOW - 2 * 3_600_000).run();
+  await bucket.put(notHex, new Uint8Array([1]));
   await db.prepare("UPDATE attachments SET object_key = 's/legacy0003', removed = 1, removed_by = 'customer' WHERE id = ?1").bind(b2i[0].id).run();
   await sw.runSweep(db, bucket, NOW);
   check('s21 (L7) pass 2 deletes no file whose key is not of the form; its row stays', (await bucket.head('s/legacy0002')) !== null && (await count(db, 'uploads', "object_key = 's/legacy0002'")) === 1);
   check('s22 (L7) pass 4 deletes no file whose key is not of the form', (await bucket.head('s/legacy0003')) !== null);
+  const listed = await adm.adminList(db, 'owner', NOW + 3_600_000);
+  check('s29 (L2) the owner\'s count of files the sweep cannot delete takes each pass\'s: a thread\'s, two uploads\' (one of the right length but not hex) and a removed screenshot\'s', listed.sweep.unreadable === 4 && listed.sweep.last.failed === 0 && (await bucket.head(notHex)) !== null, listed.sweep);
   await w.mf.dispose();
 }
 // Y1, Y2 (L7): the work behind 100 items that fail is still reached.
@@ -531,7 +543,7 @@ const adminSays = (db, tid, at) =>
   try { r = await sw.runSweep(flaky, bucket, NOW); } catch { r = null; }
   const row = await one(db, 'SELECT * FROM sweeps');
   check('s28 (L1) a statement that fails skips its thread; the later passes still run and the run closes its row, counting the failure',
-    thrown && r !== null && row.ended_at !== null && r.failedDeletes >= 2 && (await count(db, 'uploads', 'object_key = ?1', w.stale)) === 0 && (await count(db, 'admin_log', "id = 'al1'")) === 0, { r, row });
+    thrown && r !== null && row.ended_at !== null && r.failedDeletes >= 1 && (await count(db, 'uploads', 'object_key = ?1', w.stale)) === 0 && (await count(db, 'admin_log', "id = 'al1'")) === 0, { r, row });
   await w.mf.dispose();
 }
 // L11: a null among another block's earlier hashes does not stop Unblock.
@@ -668,10 +680,10 @@ const adminSays = (db, tid, at) =>
   for (const env of ['production', 'preview']) {
     const app = stores(appToml, env);
     const swp = stores(code, env);
-    check(`w6 (M5) ${env}: the app binds SUPPORT_DB and SUPPORT_FILES once each, to the stores ENG made (real ids)`, JSON.stringify(app) === JSON.stringify(want[env]), app);
-    check(`w7 (M5) ${env}: the sweeper binds the same database, id and bucket as the app`, JSON.stringify(swp) === JSON.stringify(app), { app, swp });
+    check(`w9 (M5) ${env}: the app binds SUPPORT_DB and SUPPORT_FILES once each, to the stores ENG made (real ids)`, JSON.stringify(app) === JSON.stringify(want[env]), app);
+    check(`w10 (M5) ${env}: the sweeper binds the same database, id and bucket as the app`, JSON.stringify(swp) === JSON.stringify(app), { app, swp });
   }
-  check('w8 (M5) no placeholder id is left in either file, and the support code reads those two bindings',
+  check('w11 (M5) no placeholder id is left in either file, and the support code reads those two bindings',
     !/SET_AT_SHIP/.test(appToml + code) && /\.SUPPORT_DB\b/.test(fs.readFileSync('src/lib/support/env.ts', 'utf8')) && /\.SUPPORT_FILES\b/.test(fs.readFileSync('src/lib/support/env.ts', 'utf8')));
   let entry = null;
   try { entry = await bundle('workers/support-sweeper/src/index.ts', 'worker'); } catch { entry = null; }

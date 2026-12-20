@@ -60,6 +60,9 @@ export interface SweepStatus {
   /** When a newer run started that stopped before it finished, or null
    *  (AUDIT inbox-4 r1 L1). */
   stopped?: number | null;
+  /** Stored files the sweep cannot delete, as of the last completed run
+   *  (DESIGN 2026-12-16-027, AUDIT inbox-4 r1 L2). */
+  unreadable?: number;
 }
 
 /** What the owner's list says about a setup problem (AUDIT inbox-2 r1 L6). */
@@ -164,7 +167,11 @@ function sweepWhen(at: number, now: number, timeZone?: string): string {
 }
 
 const NOT_RUN_YET = 'The daily sweep has not run yet.';
-const SWEEP_STOPPED = 'The last sweep stopped before it finished.';
+const SWEEP_STOPPED = 'The last sweep stopped before it finished. The next sweep picks up what is left.';
+const unreadableLine = (n: number) =>
+  n === 1
+    ? "1 screenshot's stored file can't be deleted by the sweep. Ask ENG to clear it; the log has its name."
+    : `${n} screenshots' stored files can't be deleted by the sweep. Ask ENG to clear them; the log has their names.`;
 
 /** The retention line and its warnings, in DESIGN's words
  *  (design/support-inbox/screens.md line 107; spec 4.9). Before the first
@@ -181,9 +188,13 @@ export function sweepLines(sweep: SweepStatus, now: number, timeZone?: string): 
     // spec 4.9). True by 4.14: what is left goes on the next run.
     warnings.unshift(last.failed === 1 ? '1 delete failed. The next sweep tries it again.' : `${last.failed} deletes failed. The next sweep tries them again.`);
   }
-  // After the failed deletes, before the rest (AUDIT inbox-4 r1 L1; words of
-  // BUILD's, for DESIGN).
-  if (sweep.stopped != null) warnings.splice(last && last.failed > 0 ? 1 : 0, 0, SWEEP_STOPPED);
+  // After the failed deletes, in this order: the files the sweep cannot
+  // delete, then a run that stopped (DESIGN 2026-12-16-027).
+  const after = [
+    ...(sweep.unreadable && sweep.unreadable > 0 ? [unreadableLine(sweep.unreadable)] : []),
+    ...(sweep.stopped != null ? [SWEEP_STOPPED] : []),
+  ];
+  warnings.splice(last && last.failed > 0 ? 1 : 0, 0, ...after);
   if (sweep.pastRetention > 0) warnings.push(sweep.pastRetention === 1 ? '1 item is past retention.' : `${sweep.pastRetention} items are past retention.`);
   return {
     line: last ? `Last sweep ${sweepWhen(last.startedAt, now, timeZone)}: ${whole(`${last.deleted} deleted`)}, ${whole(`${last.failed} failed`)}.` : null,

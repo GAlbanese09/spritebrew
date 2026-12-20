@@ -120,10 +120,13 @@ export async function runSweep(db: D1Db, bucket: R2Like, now: number, budget: nu
     }
     return gone;
   };
+  /** A key not of the form: nothing of its item is deleted, and it is
+   *  logged. It is not a failed delete, whose line promises a retry; the
+   *  owner's page counts such files on a line of their own (DESIGN
+   *  2026-12-16-027, AUDIT inbox-4 r1 L2; `unreadableFiles`). */
   const badKeys = (keys: string[]): boolean => {
     if (keys.every(isObjectKey)) return false;
     logCode('delete', 'bad_key');
-    result.failedDeletes++;
     return true;
   };
   /** The accounts among `userIds` that no hold names: one statement, run
@@ -357,6 +360,30 @@ export async function runSweep(db: D1Db, bucket: R2Like, now: number, budget: nu
 
 /** Items past retention on accounts with no hold: expired threads, stale
  *  uploads, old log rows and expired hashes. Also read by George's page. */
+/** `k` is a stored-file name of the form a/<32 hex>, in SQL (the same test
+ *  as `isObjectKey`; D1 refuses a GLOB pattern as long as the plain one). */
+const KEY_OK = (k: string) => `(length(${k}) = 34 AND substr(${k}, 1, 2) = 'a/' AND substr(${k}, 3) NOT GLOB '*[^0-9a-f]*')`;
+
+/** How many stored files the sweep cannot delete because their names are
+ *  not of the form, among what it would delete at `now`: an expired
+ *  thread's screenshots, a stale upload, a removed screenshot; held
+ *  accounts left out (DESIGN 2026-12-16-027, AUDIT inbox-4 r1 L2). */
+export async function unreadableFiles(db: D1Db, now: number): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT count(DISTINCT k) AS n FROM (
+         SELECT a.object_key AS k FROM attachments a JOIN threads t ON t.id = a.thread_id
+           WHERE ${LAST_OF('t')} < ?1 AND ${NOT_HELD('t.user_id')}
+         UNION ALL SELECT u.object_key FROM uploads u WHERE u.created_at < ?2 AND ${NOT_HELD('u.user_id')}
+         UNION ALL SELECT a.object_key FROM attachments a JOIN threads t ON t.id = a.thread_id
+           WHERE a.removed = 1 AND ${NOT_HELD('t.user_id')}
+       ) WHERE NOT ${KEY_OK('k')}`
+    )
+    .bind(now - RETENTION.threadMs, now - RETENTION.uploadMs)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 export async function pastRetention(db: D1Db, now: number): Promise<number> {
   const LAST = LAST_OF('t');
   const row = await db

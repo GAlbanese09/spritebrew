@@ -83,7 +83,14 @@ check('1b2 the owner\'s header counts screenshots held for report, and only whil
   // for DESIGN): after the failed deletes, before the others.
   const stopped = a.sweepLines({ last: { startedAt: at(2026, 11, 27, 8, 17), deleted: 3, failed: 2 }, pastRetention: 1, since: n - 30 * DAY, stopped: at(2026, 11, 28, 8, 17) }, n, tz);
   check('1h (L1) a run that stopped: its own warning, after the failed deletes and before the rest',
-    JSON.stringify(stopped.warnings) === JSON.stringify(['2 deletes failed. The next sweep tries them again.', 'The last sweep stopped before it finished.', '1 item is past retention.']), stopped);
+    JSON.stringify(stopped.warnings) === JSON.stringify(['2 deletes failed. The next sweep tries them again.', 'The last sweep stopped before it finished. The next sweep picks up what is left.', '1 item is past retention.']), stopped);
+  // DESIGN 2026-12-16-027 (L2): files the sweep can never delete, on their own
+  // line after the failed deletes.
+  const stuck = (k) => a.sweepLines({ last: { startedAt: at(2026, 11, 28, 8, 17), deleted: 3, failed: 2 }, pastRetention: 0, since: n - 30 * DAY, stopped: at(2026, 11, 28, 9, 17), unreadable: k }, n, tz).warnings;
+  check('1i (L2) one stored file the sweep cannot delete: DESIGN\'s line, after the failed deletes and before a stopped run',
+    JSON.stringify(stuck(1)) === JSON.stringify(['2 deletes failed. The next sweep tries them again.', "1 screenshot's stored file can't be deleted by the sweep. Ask ENG to clear it; the log has its name.", 'The last sweep stopped before it finished. The next sweep picks up what is left.']), stuck(1));
+  check('1i2 (L2) two: the plural', stuck(2)[1] === "2 screenshots' stored files can't be deleted by the sweep. Ask ENG to clear them; the log has their names.", stuck(2));
+  check('1i3 (L2) none: no such line', !stuck(0).some((w) => /stored file/.test(w)));
   check('1h2 (L1) no stopped run, no such line', !s({ startedAt: at(2026, 11, 28, 8, 17), deleted: 1, failed: 0 }).warnings.some((w) => /stopped/.test(w)));
   const old = s({ startedAt: at(2026, 11, 26, 7, 0), deleted: 0, failed: 0 });
   check('1g one over 36 hours old: its date, and the warning in hours', sp(old.line) === 'Last sweep Dec 26 2:00 AM: 0 deleted, 0 failed.' && JSON.stringify(old.warnings) === JSON.stringify(['The daily sweep has not run for 56 hours.']), old);

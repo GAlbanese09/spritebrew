@@ -183,7 +183,7 @@ async function record(browser, demo) {
   }, DEMO_PALETTE);
   const page = await context.newPage();
   await page.clock.install({ time: START });
-  const ctx = { page, mouse: null };
+  const ctx = { page, mouseArt: null };
   const place = (box) => {
     ctx.box = box;
     ctx.clip = { x: Math.round(box.x + demo.at[0] * ZOOM), y: Math.round(box.y + demo.at[1] * ZOOM), width: W, height: H };
@@ -197,23 +197,39 @@ async function record(browser, demo) {
   const after = await page.locator(EDITOR_CANVAS).last().boundingBox();
   if (!after) throw new Error(`${demo.id}: no canvas after setup`);
   place(after);
-  const { box, clip } = ctx;
+  const first = ctx.box;
   await page.clock.pauseAt(new Date(START.getTime() + 600000));
   const frames = [];
+  const moves = [];
   for (let f = 0; f < demo.frames; f++) {
     for (const step of demo.steps.filter((s) => s.at === f)) await step.do(ctx);
     await page.clock.runFor(TICK);
+    // The editor can move the canvas mid-demo: Magic fix's bar shortens the
+    // canvas view so it never covers the picture, and the canvas centres
+    // again in what is left. The window follows the canvas, measured every
+    // frame, so the picture stays put in the demo (HQ 2026-12-16-042).
+    const now = await page.locator(EDITOR_CANVAS).last().boundingBox();
+    if (!now || now.width !== first.width || now.height !== first.height) throw new Error(`${demo.id}: frame ${f}: the canvas changed size`);
+    if (now.x !== ctx.box.x || now.y !== ctx.box.y) {
+      moves.push(`frame ${f}: ${Math.round(now.x - ctx.box.x)},${Math.round(now.y - ctx.box.y)}`);
+      place(now);
+    }
     // CSS animations (the selection's marching ants) run on the browser's own
     // clock, not the page's: stilled, so a second run makes the same frames.
+    const { clip } = ctx;
     const shot = await page.screenshot({ clip, animations: 'disabled', caret: 'hide' });
     const { data } = await sharp(shot).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     const rgba = new Uint8ClampedArray(data);
     if (demo.chip) drawChip(rgba, await page.inputValue('aside[data-card-side] input[type="color"]'));
-    if (ctx.mouse) drawPointer(rgba, ctx.mouse.x - clip.x, ctx.mouse.y - clip.y);
+    // The pointer is drawn where it last went on the picture, so it moves
+    // with the picture if the canvas does.
+    if (ctx.mouseArt) {
+      const p = ctx.art(...ctx.mouseArt);
+      drawPointer(rgba, p.x - clip.x, p.y - clip.y);
+    }
     frames.push(rgba);
   }
-  const end = await page.locator(EDITOR_CANVAS).last().boundingBox();
-  if (!end || end.x !== box.x || end.y !== box.y) throw new Error(`${demo.id}: the canvas moved during the demo`);
+  if (moves.length) console.log(`${demo.id}: the canvas moved, and the window with it, at ${moves.join('; ')}`);
   await context.close();
   return frames;
 }
@@ -221,7 +237,7 @@ async function record(browser, demo) {
 // Mouse helpers: every move goes through page.mouse, so the editor sees real
 // pointer events; the pointer drawn on the frame follows it.
 function to(x, y) {
-  return { do: async (c) => { const p = c.art(x, y); c.mouse = p; await c.page.mouse.move(p.x, p.y); } };
+  return { do: async (c) => { const p = c.art(x, y); c.mouseArt = [x, y]; await c.page.mouse.move(p.x, p.y); } };
 }
 function down() { return { do: async (c) => { await c.page.mouse.down(); } }; }
 function up() { return { do: async (c) => { await c.page.mouse.up(); } }; }
@@ -324,8 +340,11 @@ const DEMOS = [
     id: 'magicfix', at: [12, 0], frames: 36, picture: 'specks',
     setup: async (c) => { await c.page.keyboard.press('w'); },
     steps: [
-      at(0, to(30, 4)), at(3, to(35, 5)), at(4, down()), ...walk(5, loop(43, 5, 8, 4, 14)), at(20, up()), at(20, to(43, 14)),
-      at(23, press('[data-magic-bar] button', 'Fix')),
+      // The drag starts where the loop's first point is, so the loop is one
+      // clean oval with no line across it; the specks show marked for half a
+      // second before Fix, then the clean picture holds (HQ 2026-12-16-042).
+      at(0, to(57, 9)), at(3, to(51, 5)), at(4, down()), ...walk(5, loop(43, 5, 8, 4, 14)), at(20, up()), at(20, to(43, 14)),
+      at(26, press('[data-magic-bar] button', 'Fix')),
     ],
   },
   {
@@ -352,7 +371,7 @@ const DEMOS = [
     setup: async (c) => {
       await c.page.keyboard.press('g');
       await run(c, set(`${TOOL_PANEL} input[type="range"]`, '64'), set(COLOR, '#3f9d5a'), to(22, 35), down(), up(), to(35, 44), down(), up());
-      c.mouse = null;
+      c.mouseArt = null;
     },
     steps: [at(12, press(IMAGE('Revert to original')))],
   },

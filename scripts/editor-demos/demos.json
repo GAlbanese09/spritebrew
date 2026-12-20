@@ -49,9 +49,9 @@
   },
   "magicfix": {
     "frames": 36,
-    "bytes": 29592,
-    "frames_sha256": "0dc6af1c441b51d4b73e70cbe52470567209a1093548749458da117af2f7e962",
-    "file_sha256": "9973af0eba95389b1923ab1d43359d38c9a0cdc2aaddad104d0bea0fac00304f"
+    "bytes": 20532,
+    "frames_sha256": "1be3129f3693df0031a9fd1503187f2f304ce1bf51afd1e506bf1a6adf5fb76b",
+    "file_sha256": "33d23b1fcf54225cdc98680c2d68662ca0e1ed9ade17924bc8fde6c5eb8b8f8c"
   },
   "mirror": {
     "frames": 30,

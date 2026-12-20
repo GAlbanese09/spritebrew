@@ -13,6 +13,7 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, 'local', '.editor-tool-cards-test');
@@ -324,6 +325,61 @@ attempt('6e: the demo script is in the repo, drives the editor and uses our own 
   const s = read('scripts/editor-demos/make-demos.mjs');
   return /hero-wizard-walk\.png/.test(s) && /clock/.test(s) && /lossless/.test(s) && /chromium/.test(s);
 });
+
+// 6f. No demo jumps (HQ 2026-12-16-042: the live Magic fix demo jumped out
+//     of frame and back). Between two frames in a row, no move of the whole
+//     picture may explain the change better than the tool's own edit does:
+//     where much of a frame changes, every shift up to 64 px each way is
+//     tried, and a shift that leaves half the change or less, and little of
+//     it, is a jump. The demos are decoded with sharp, installed with Next.
+let sharp = null;
+try { sharp = createRequire(import.meta.url)('sharp'); } catch { /* reported by 6f */ }
+const FW = 192; const FH = 144;
+function changed(a, b, dx, dy) {
+  let n = 0; let d = 0;
+  for (let y = 0; y < FH; y += 3) {
+    const ya = y - dy; if (ya < 0 || ya >= FH) continue;
+    for (let x = 0; x < FW; x += 3) {
+      const xa = x - dx; if (xa < 0 || xa >= FW) continue;
+      const i = (y * FW + x) * 4; const j = (ya * FW + xa) * 4;
+      n++;
+      if (Math.abs(b[i] - a[j]) + Math.abs(b[i + 1] - a[j + 1]) + Math.abs(b[i + 2] - a[j + 2]) > 48) d++;
+    }
+  }
+  return n ? d / n : 1;
+}
+function demoJump(frames) {
+  for (let f = 1; f < frames.length; f++) {
+    const still = changed(frames[f - 1], frames[f], 0, 0);
+    if (still < 0.08) continue;
+    let best = { left: 1, dx: 0, dy: 0 };
+    for (let dy = -64; dy <= 64; dy++) for (let dx = -64; dx <= 64; dx++) {
+      if (!dx && !dy) continue;
+      const left = changed(frames[f - 1], frames[f], dx, dy);
+      if (left < best.left) best = { left, dx, dy };
+    }
+    if (best.left <= still / 2 && best.left < 0.08) return { frame: f, still: +still.toFixed(3), ...best, left: +best.left.toFixed(3) };
+  }
+  return null;
+}
+const jumps = {};
+if (sharp) {
+  for (const id of DEMO_IDS) {
+    const f = path.join(ROOT, 'public', 'editor-demos', `${id}.webp`);
+    if (!fs.existsSync(f)) { jumps[id] = 'missing'; continue; }
+    const { data, info } = await sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const frames = [];
+    for (let k = 0; k < info.width / FW; k++) {
+      const fr = new Uint8Array(FW * FH * 4);
+      for (let y = 0; y < FH; y++) fr.set(data.subarray((y * info.width + k * FW) * 4, (y * info.width + k * FW + FW) * 4), y * FW * 4);
+      frames.push(fr);
+    }
+    jumps[id] = demoJump(frames);
+  }
+}
+for (const id of DEMO_IDS) {
+  attempt(`6f ${id}: the picture never jumps between frames (HQ -042)`, () => ({ ok: !!sharp && jumps[id] === null, detail: sharp ? jumps[id] : 'sharp did not load' }));
+}
 
 // ---------------------------------------------------------------------------
 // 7. The editor's wiring (read from the source; the browser checks the rest).

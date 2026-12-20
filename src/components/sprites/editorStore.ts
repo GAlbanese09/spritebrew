@@ -72,6 +72,16 @@ import {
 } from '@/lib/editorFrames';
 
 export type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'erasearea' | 'select' | 'fill' | 'line' | 'rect' | 'magicfix';
+/** The tools that draw with the current color: a color pick keeps them in
+ *  hand (HQ 2026-12-16-043). */
+export const COLOR_TOOLS: readonly Tool[] = ['pencil', 'fill', 'line', 'rect'];
+/** The tool to hold after a color is picked, given the tool it was picked
+ *  for (the eyedropper's is the tool it came from): a color tool stays, and
+ *  so does Select, so a selection or a lifted piece stays (DESIGN
+ *  2026-12-20-019); any other tool hands over to Pencil. */
+export function toolAfterPick(from: Tool): Tool {
+  return COLOR_TOOLS.includes(from) || from === 'select' ? from : 'pencil';
+}
 /** The shapes the Line and Rectangle tools draw (DESIGN's tools batch, A3). */
 export type ShapeKind = 'line' | 'rect';
 
@@ -263,6 +273,8 @@ export interface PixelEditorState {
   originalPixels: Uint8ClampedArray | null;
 
   activeTool: Tool;
+  /** The tool in hand when the eyedropper was chosen: a pick hands back to it. */
+  toolBeforeEyedropper: Tool;
   foregroundColor: string;
   brushSize: BrushSize;
 
@@ -518,6 +530,9 @@ export interface PixelEditorState {
   settleSelection: () => void;
 
   setActiveTool: (tool: Tool) => void;
+  /** A color picked from a palette or by the eyedropper: it becomes the
+   *  current color, and the tool follows toolAfterPick. */
+  pickColor: (hex: string) => void;
   setForegroundColor: (color: string) => void;
   setBrushSize: (size: BrushSize) => void;
   reset: () => void;
@@ -872,6 +887,7 @@ export const useEditorStore = create<PixelEditorState>()(
     originalPixels: null,
     hasAttemptedEdit: false,
     activeTool: 'pencil',
+    toolBeforeEyedropper: 'pencil',
     foregroundColor: '#d4871c',
     brushSize: 1,
     lastDirtyRect: null,
@@ -1832,7 +1848,17 @@ export const useEditorStore = create<PixelEditorState>()(
     setActiveTool: (tool) => {
       // Another tool puts a lifted piece down and ends the selection.
       if (tool !== 'select') get().settleSelection();
-      set({ activeTool: tool });
+      const was = get().activeTool;
+      if (tool === 'eyedropper' && was !== 'eyedropper') set({ activeTool: tool, toolBeforeEyedropper: was });
+      else set({ activeTool: tool });
+    },
+    pickColor: (hex) => {
+      // HQ 2026-12-16-043: a pick no longer always hands over to Pencil.
+      // With the eyedropper in hand the pick is for the tool it came from.
+      const { activeTool, toolBeforeEyedropper } = get();
+      const next = toolAfterPick(activeTool === 'eyedropper' ? toolBeforeEyedropper : activeTool);
+      set({ foregroundColor: hex });
+      if (next !== activeTool) get().setActiveTool(next);
     },
     setForegroundColor: (color) => set({ foregroundColor: color }),
     setBrushSize: (size) => set({ brushSize: size }),
@@ -1857,6 +1883,7 @@ export const useEditorStore = create<PixelEditorState>()(
         originalPixels: null,
         hasAttemptedEdit: false,
         activeTool: 'pencil',
+        toolBeforeEyedropper: 'pencil',
         foregroundColor: '#d4871c',
         brushSize: 1,
         lastDirtyRect: null,

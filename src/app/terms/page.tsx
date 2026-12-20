@@ -13,7 +13,7 @@ export default function TermsPage() {
   return (
     <div className="max-w-2xl mx-auto px-6 py-12">
       <h1 className="text-lg font-display text-accent-amber mb-1">Terms of Service</h1>
-      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 13, 2026</p>
+      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 23, 2026</p>
 
       <div className="space-y-6 text-sm font-mono text-text-secondary leading-relaxed">
         <p>By using SpriteBrew, you agree to these terms.</p>
@@ -73,9 +73,10 @@ export default function TermsPage() {
             SpriteBrew&apos;s AI art is made with Retro Diffusion&apos;s models, and their terms
             require this rule. Unless Retro Diffusion has given you written permission, you may not
             use art generated with SpriteBrew to train, fine-tune, distill, evaluate or otherwise
-            improve any AI or machine-learning model, build a dataset for that, or let anyone else
-            do any of this. This covers the art in any format, and edited copies of it. It applies
-            even though you own the art. It does not cover pictures you drew yourself and upload
+            improve any AI or machine-learning model, benchmark one to build a competing model or
+            service, build a dataset for any of these, or let anyone else do any of this. This
+            covers the art in any format, and edited copies of it. It applies even though you own
+            the art. It does not cover pictures you drew yourself and upload
             (not ones made with SpriteBrew or another AI tool), or your own edits of them.
           </p>
         </section>
@@ -100,7 +101,8 @@ export default function TermsPage() {
             threaten, defame, defraud or impersonate anyone, or to promote violence or hatred.
             Don&apos;t upload malware, try to break SpriteBrew&apos;s security, or abuse free
             tokens, promotions or refunds. Don&apos;t attempt to reverse-engineer, scrape, or abuse
-            the API.
+            the API. Don&apos;t try to work out the AI models behind SpriteBrew, such as their
+            weights, design or training data, by reverse engineering, probing or any other means.
             Don&apos;t create multiple accounts to circumvent free tier limits. Don&apos;t use
             automated tools or bots to generate content in bulk.
           </p>

@@ -14,7 +14,10 @@
 // added but the eyedropper's color chip. The frames are joined side by side
 // into one lossless WebP, public/editor-demos/{id}.webp, 192 px a frame by
 // 144 high, and their sha256 goes to scripts/editor-demos/demos.json, so a
-// second run can show it made the same frames.
+// second run can show it made the same frames. The first 8 hex digits of
+// each file's sha256 go to src/lib/editorDemoVersions.ts, the ?v= on the
+// demo's address (HQ 2026-12-20-082), so a remade strip reaches browsers at
+// once instead of after the 4 hours they may keep the old one.
 //
 // Usage: start the app (`npm run dev`), then from the repo root
 //   node scripts/editor-demos/make-demos.mjs [--base http://localhost:3000] [--only fill,line] [--check]
@@ -45,6 +48,7 @@ const FRAMES_DIR = arg('frames', null);
 const SAMPLE = path.join(ROOT, 'public', 'hero-wizard-walk.png');
 const OUT_DIR = path.join(ROOT, 'public', 'editor-demos');
 const MANIFEST = path.join(ROOT, 'scripts', 'editor-demos', 'demos.json');
+const VERSIONS = path.join(ROOT, 'src', 'lib', 'editorDemoVersions.ts');
 
 const W = 192; // a frame's width, screen px
 const H = 144;
@@ -448,5 +452,15 @@ await browser.close();
 if (!CHECK) {
   const sorted = Object.fromEntries(Object.keys(manifest).sort().map((k) => [k, manifest[k]]));
   fs.writeFileSync(MANIFEST, `${JSON.stringify(sorted, null, 2)}\n`);
+  const lines = Object.keys(sorted).map((k) => `  ${k}: '${sorted[k].file_sha256.slice(0, 8)}',`);
+  fs.writeFileSync(VERSIONS, [
+    '// Made by scripts/editor-demos/make-demos.mjs from demos.json; do not edit.',
+    "// The first 8 hex digits of each demo file's sha256, the ?v= on its address",
+    '// (HQ 2026-12-20-082), so a remade strip reaches browsers at once.',
+    'export const DEMO_VERSIONS: Readonly<Record<string, string>> = {',
+    ...lines,
+    '};',
+    '',
+  ].join('\n'));
 }
 process.exit(bad ? 1 : 0);

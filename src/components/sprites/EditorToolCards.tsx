@@ -19,6 +19,7 @@ import {
   demoFrames,
   demoLabel,
   demoSrc,
+  keyOnShown,
   placeFloat,
   type CardId,
   type HoverState,
@@ -89,17 +90,37 @@ export function useToolCards(cardsAllowed: boolean) {
   }, [ctl, cardsAllowed]);
   useEffect(() => () => ctlRef.current?.destroy(), []);
 
-  // Escape, any key, a click anywhere or a scroll closes it (section 3).
+  // Escape or any key closes it (section 3), and Escape stops there
+  // (REV-L1): the same press closes neither the frame editor's dialog nor a
+  // selection nor Magic fix's preview. The listener is added once, as the
+  // editor mounts, so on the window's capture phase it comes before the
+  // editor's own key listeners, which are added later, when their tool,
+  // preview or panel opens; stopImmediatePropagation then keeps the key from
+  // all of them.
+  const heldRef = useRef(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const next = keyOnShown(e.key, e.repeat, !!ctlRef.current?.state, heldRef.current);
+      heldRef.current = next.held;
+      if (next.stop) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      if (next.close) ctl().dismiss();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [ctl]);
+
+  // A click anywhere or a scroll closes it (section 3).
   useEffect(() => {
     if (!state) return;
     const close = () => ctl().dismiss();
     const opts = { capture: true, passive: true } as const;
-    window.addEventListener('keydown', close, true);
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('scroll', close, true);
     window.addEventListener('wheel', close, opts);
     return () => {
-      window.removeEventListener('keydown', close, true);
       window.removeEventListener('pointerdown', close, true);
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('wheel', close, opts);

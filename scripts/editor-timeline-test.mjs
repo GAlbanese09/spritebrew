@@ -330,7 +330,7 @@ attempt('c4: the keys list shows a Frames group only with frames open; without, 
 });
 attempt('c5: Delete is dimmed on the last frame and says why; Add and Duplicate are dimmed at the session cap', () =>
   /aria-disabled=\{last \|\| undefined\}/.test(strip) && /title=\{last \? LAST_FRAME_REASON : DELETE_FRAME_LABEL\}/.test(strip)
-  && /const last = frames\.length <= 1;/.test(strip) && /const canGrow = sessionFits\(width, height, frames\.length \+ 1\);/.test(strip)
+  && /const last = frames\.length <= 1;/.test(strip) && /const canGrow = layersFit\(width, height, frames\.length \+ 1, Math\.max\(1, layers\.length\)\);/.test(strip)
   && (strip.match(/aria-disabled=\{!canGrow \|\| undefined\}/g) ?? []).length === 2);
 attempt('c6: Duration reads the selection ("Mixed" when it differs), refuses off the range with DESIGN\'s line, and sets every selected frame', () =>
   /const shared = sharedDuration\(frames, selected\);/.test(strip) && /placeholder=\{shared === 'mixed' \? MIXED_LABEL : undefined\}/.test(strip)
@@ -727,12 +727,12 @@ attempt('h12: framesForDraft: every frame, the active one as on screen (the stor
   return { ok: sameObj && copied && framesForDraft(s()) === undefined, detail: { sameObj, copied } };
 });
 attempt('h13: the saver hands every frame over; the page restores them; the body opens them with the strip', () =>
-  /const frames = framesForDraft\(s\);\s*if \(frames && frames\.length === project\.frames\.length\) return \{ project, bytes: frames\[0\]\.bytes, frames \};/.test(recoveryHook)
+  /const frames = framesForDraft\(s\);\s*if \(frames && frames\.length === celIds\(project\)\.length\) return \{ project, bytes: frames\[0\]\.bytes, frames \};/.test(recoveryHook)
   && /await store\.saveDraft\(\{ projectKey, project: snap\.project, bytes: snap\.bytes, frames: snap\.frames, reason, owner, surface \}\);/.test(recoveryHook)
   && /show\(\{ kind: 'restore', draftKey: draftId, envelope: draft\.project, bytes: draft\.bytes, frames: draft\.frames \}\);/.test(editorPage)
   && /restore=\{\{ envelope: pending\.envelope, bytes: pending\.bytes, frames: pending\.frames \}\}/.test(editorPage)
   && /const ok = loadProject\(restore\.envelope, restore\.bytes, restore\.frames\);/.test(bodySrc)
-  && /const framesMode = \(!!frameSources && frameSources\.length > 0\) \|\| \(restore\?\.frames\?\.length \?\? 0\) > 1;/.test(bodySrc));
+  && /const framesMode = \(!!frameSources && frameSources\.length > 0\) \|\| \(restore\?\.envelope\.frames\.length \?\? 0\) > 1;/.test(bodySrc));
 
 // ---- i. Round 2 (AUDIT 2026-12-01-045, audit/editor-timeline-r1.md; DESIGN
 // 2026-12-01-044) ----

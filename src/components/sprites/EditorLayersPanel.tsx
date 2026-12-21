@@ -1,0 +1,211 @@
+'use client';
+
+/**
+ * Layers L1 (build/layers-l1-design.md, UI; DESIGN's words 2026-12-21-035):
+ * the editor's "Layers" group. On wide screens it sits in the right panel
+ * above Color; on phones it is a section of More tools. Rows run top layer
+ * first, as in Aseprite; each has its eye and lock. Add, Delete, Move up,
+ * Move down and Rename sit at the group's foot. Every change is one undo
+ * step in the store, with no confirm. A refused change (the last layer, no
+ * room) says why in the group's own status line, which a phone's sheet does
+ * not cover.
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, LockOpen, PenLine, Plus, Trash2 } from 'lucide-react';
+import { useEditorStore } from './editorStore';
+import {
+  ADD_LAYER_LABEL,
+  DELETE_LAYER_LABEL,
+  LAST_LAYER_REASON,
+  LAYER_LIMIT_LINE,
+  LAYERS_LABEL,
+  LOCKED_DELETE_LINE,
+  MOVE_LAYER_DOWN_LABEL,
+  MOVE_LAYER_UP_LABEL,
+  RENAME_LAYER_LABEL,
+  SAVE_HIDDEN_LINE,
+  layersFit,
+  someHidden,
+  lockLabel,
+  visibilityLabel,
+} from '@/lib/editorLayers';
+
+const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
+/** How long a refusal's line stays. */
+const LINE_MS = 5000;
+
+export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' }) {
+  const layers = useEditorStore((s) => s.layers);
+  const active = useEditorStore((s) => s.activeLayer);
+  const frames = useEditorStore((s) => s.frames.length);
+  const width = useEditorStore((s) => s.width);
+  const height = useEditorStore((s) => s.height);
+  const hasPixels = useEditorStore((s) => s.pixels !== null);
+  const [line, setLine] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ index: number; text: string } | null>(null);
+  const lineTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  // Set once Enter or Escape has ended a rename, so the blur that follows
+  // (the field going away) does not end it again.
+  const renameDone = useRef(false);
+  const st = () => useEditorStore.getState();
+  const listRef = useRef<HTMLUListElement>(null);
+  // The layer drawn on stays in sight in the capped list; only the list
+  // scrolls, so Color keeps its place in the panel. A move changes the
+  // active index, not the id or the count (AUDIT layers-l1 r3 R3-L2).
+  const activeId = layers[active]?.id;
+  useEffect(() => {
+    const ul = listRef.current;
+    if (!activeId || !ul) return;
+    const row = ul.querySelector<HTMLElement>(`[data-layer-row="${CSS.escape(activeId)}"]`);
+    if (!row) return;
+    const top = row.offsetTop; // the list is the rows' offset parent (relative)
+    if (top < ul.scrollTop) ul.scrollTop = top;
+    else if (top + row.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = top + row.offsetHeight - ul.clientHeight;
+  }, [activeId, active, layers.length]);
+
+  const lineRef = useRef<HTMLParagraphElement>(null);
+  const say = useCallback((text: string) => {
+    if (lineTimer.current) clearTimeout(lineTimer.current);
+    // Cleared first, so a repeated refusal is said again (AUDIT layers-l1 r1
+    // LOW-6), then brought into sight (LOW-7).
+    setLine(null);
+    requestAnimationFrame(() => {
+      setLine(text);
+      requestAnimationFrame(() => lineRef.current?.scrollIntoView({ block: 'nearest' }));
+    });
+    lineTimer.current = setTimeout(() => setLine(null), LINE_MS);
+  }, []);
+  useEffect(() => () => { if (lineTimer.current) clearTimeout(lineTimer.current); }, []);
+  // The name is selected once, as the rename opens; typing then replaces it
+  // and goes on (AUDIT layers-l1 r1 MED-1: selecting on every key kept only
+  // the last letter).
+  const renamingIndex = renaming ? renaming.index : null;
+  useEffect(() => { if (renamingIndex !== null) renameInput.current?.select(); }, [renamingIndex]);
+
+  const sheet = where === 'sheet';
+  const last = layers.length <= 1;
+  const room = layersFit(width, height, Math.max(1, frames), layers.length + 1);
+
+  const add = () => {
+    if (!room) { say(LAYER_LIMIT_LINE); return; }
+    if (st().addLayer()) setLine(null);
+  };
+  // A locked layer refuses Delete (DESIGN 2026-12-21-084).
+  const lockedHere = layers[active]?.locked ?? false;
+  const remove = () => {
+    if (last) { say(LAST_LAYER_REASON); return; }
+    if (lockedHere) { say(LOCKED_DELETE_LINE); return; }
+    if (st().deleteLayer()) setLine(null);
+  };
+  const startRename = () => {
+    if (!layers[active]) return;
+    renameDone.current = false;
+    setRenaming({ index: active, text: layers[active].name });
+  };
+  const endRename = (keep: boolean, refocus: boolean) => {
+    if (renameDone.current) return;
+    renameDone.current = true;
+    const r = renaming;
+    setRenaming(null);
+    if (keep && r) st().renameLayer(r.index, r.text);
+    // Back to Rename layer after Enter or Escape; a click or Tab elsewhere
+    // keeps the focus where it went (AUDIT layers-l1 r1 LOW-5).
+    if (refocus) requestAnimationFrame(() => renameButton.current?.focus());
+  };
+
+  if (!hasPixels || layers.length === 0) return null;
+
+  const rowHeight = sheet ? 'min-h-11' : 'min-h-8 pointer-coarse:min-h-11';
+  const iconButton = `shrink-0 flex items-center justify-center ${sheet ? 'w-11 h-11' : 'w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11'} rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
+  const footButton = `flex flex-col items-center justify-center gap-0.5 ${sheet ? 'min-h-14' : 'min-h-11'} px-1 py-1 rounded text-[10px] leading-tight font-mono text-center text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed aria-disabled:opacity-40 ${FOCUS_RING}`;
+  // Top layer first.
+  const order = layers.map((_, i) => layers.length - 1 - i);
+
+  return (
+    <div role="group" aria-label={LAYERS_LABEL} data-layers-panel={where} className={`flex flex-col gap-1 ${sheet ? 'pt-2 border-t border-border-subtle' : ''}`}>
+      <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">{LAYERS_LABEL}</div>
+      {/* At most about 4 rows show; more scroll inside the list (DESIGN
+          2026-12-21-084, AUDIT layers-l1 r1 LOW-8). */}
+      <ul ref={listRef} className={`relative flex flex-col gap-0.5 overflow-y-auto overscroll-contain ${sheet ? 'max-h-[11.75rem]' : 'max-h-[8.75rem] pointer-coarse:max-h-[11.75rem]'}`}>
+        {order.map((i) => {
+          const l = layers[i];
+          const on = i === active;
+          return (
+            <li key={l.id} className={`flex items-center gap-1 rounded ${on ? 'bg-accent-amber/15' : ''}`} data-layer-row={l.id}>
+              <button
+                type="button"
+                onClick={() => st().setLayerVisible(i, !l.visible)}
+                aria-label={visibilityLabel(l.name, l.visible)}
+                className={iconButton}
+              >
+                {l.visible ? <Eye size={16} aria-hidden="true" /> : <EyeOff size={16} aria-hidden="true" className="text-text-muted" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => st().setLayerLocked(i, !l.locked)}
+                aria-label={lockLabel(l.name, l.locked)}
+                className={iconButton}
+              >
+                {l.locked ? <Lock size={16} aria-hidden="true" className="text-accent-amber" /> : <LockOpen size={16} aria-hidden="true" className="text-text-muted" />}
+              </button>
+              {renaming && renaming.index === i ? (
+                <input
+                  ref={renameInput}
+                  type="text"
+                  value={renaming.text}
+                  maxLength={64}
+                  aria-label={RENAME_LAYER_LABEL}
+                  onChange={(e) => setRenaming({ index: i, text: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') { e.preventDefault(); endRename(true, true); }
+                    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endRename(false, true); }
+                  }}
+                  onBlur={() => endRename(true, false)}
+                  className={`flex-1 min-w-0 ${rowHeight} px-2 rounded bg-bg-primary border border-border-default text-xs font-mono text-text-primary ${FOCUS_RING}`}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => st().setActiveLayer(i)}
+                  onDoubleClick={() => { st().setActiveLayer(i); renameDone.current = false; setRenaming({ index: i, text: l.name }); }}
+                  aria-pressed={on}
+                  className={`flex-1 min-w-0 ${rowHeight} px-2 rounded text-left text-xs font-mono truncate cursor-pointer ${on ? 'text-accent-amber' : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'} ${l.visible ? '' : 'opacity-60'} ${FOCUS_RING}`}
+                >
+                  {l.name}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="grid grid-cols-5 gap-1">
+        <button type="button" onClick={add} aria-disabled={!room} aria-label={ADD_LAYER_LABEL} className={footButton}>
+          <Plus size={16} aria-hidden="true" /><span>{ADD_LAYER_LABEL}</span>
+        </button>
+        <button type="button" onClick={remove} aria-disabled={last || lockedHere} aria-label={DELETE_LAYER_LABEL} title={last ? LAST_LAYER_REASON : lockedHere ? LOCKED_DELETE_LINE : undefined} className={footButton}>
+          <Trash2 size={16} aria-hidden="true" /><span>{DELETE_LAYER_LABEL}</span>
+        </button>
+        {/* At the ends they stay focusable (aria-disabled), so a keyboard
+            keeps its place (AUDIT layers-l1 r1 LOW-4). */}
+        <button type="button" onClick={() => { if (active < layers.length - 1) st().moveLayer(active, active + 1); }} aria-disabled={active >= layers.length - 1} aria-label={MOVE_LAYER_UP_LABEL} className={footButton}>
+          <ArrowUp size={16} aria-hidden="true" /><span>{MOVE_LAYER_UP_LABEL}</span>
+        </button>
+        <button type="button" onClick={() => { if (active > 0) st().moveLayer(active, active - 1); }} aria-disabled={active <= 0} aria-label={MOVE_LAYER_DOWN_LABEL} className={footButton}>
+          <ArrowDown size={16} aria-hidden="true" /><span>{MOVE_LAYER_DOWN_LABEL}</span>
+        </button>
+        <button ref={renameButton} type="button" onClick={startRename} aria-label={RENAME_LAYER_LABEL} className={footButton}>
+          <PenLine size={16} aria-hidden="true" /><span>{RENAME_LAYER_LABEL}</span>
+        </button>
+      </div>
+      {/* With a layer hidden, Save leaves it out (DESIGN 2026-12-21-084). */}
+      {someHidden(layers) && <p className="text-[11px] font-mono leading-snug text-text-muted">{SAVE_HIDDEN_LINE}</p>}
+      {/* In the page while empty, so a screen reader hears it when set
+          (AUDIT layers-l1 r1 LOW-6). Its scroll margin brings it into
+          sight above the panel's bottom fade (r3 R3-L3). */}
+      <p ref={lineRef} role="status" aria-live="polite" className="text-[11px] font-mono leading-snug text-amber-300 min-h-[1px] scroll-mb-10">{line ?? ''}</p>
+    </div>
+  );
+}

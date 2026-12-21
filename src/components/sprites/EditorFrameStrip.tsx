@@ -42,15 +42,29 @@ import {
   frameAtTime,
   frameLabel,
   parseDuration,
-  sessionFits,
   setForLabel,
   sharedDuration,
   type PlayMode,
 } from '@/lib/editorFrames';
+import { FRAME_LIMIT_LINE, forgetShown, frameShown, layersFit, livePicture, type EditorLayer } from '@/lib/editorLayers';
+import type { EditorFrame } from '@/lib/editorFrames';
 import { insertionIndex, type Box } from '@/lib/frameDragMath';
 import { nextTrapIndex, tabbableIn } from '@/lib/focusTrap';
 
 const THUMB = 56;
+
+/** Layers L1: a frame as shown, its visible layers laid down; while Remap
+ *  colors previews it, with the layer drawn on remapped. */
+const previewPictures = new WeakMap<Uint8ClampedArray, { f: EditorFrame; layers: readonly EditorLayer[]; activeLayer: number; img: Uint8ClampedArray }>();
+function framePicture(f: EditorFrame, layers: readonly EditorLayer[], activeLayer: number, width: number, height: number, preview?: Uint8ClampedArray): Uint8ClampedArray {
+  if (!preview) return frameShown(f, layers, width, height);
+  // Kept per preview, so a playing preview lays each frame down once.
+  const hit = previewPictures.get(preview);
+  if (hit && hit.f === f && hit.layers === layers && hit.activeLayer === activeLayer) return hit.img;
+  const img = livePicture(f, layers, width, height, activeLayer, preview);
+  previewPictures.set(preview, { f, layers, activeLayer, img });
+  return img;
+}
 
 /** A frame drawn at a whole zoom from 1x up to 4x within the box, or scaled
  *  down to fit when it is bigger. */
@@ -92,11 +106,18 @@ export function FramePreview({ playing, mode, previews }: { playing: boolean; mo
       shown = px;
       ctx.putImageData(new ImageData(new Uint8ClampedArray(px), width, height), 0, 0);
     };
-    const pick = (f: { id: string; pixels: Uint8ClampedArray } | undefined) => (f ? previews?.get(f.id) ?? f.pixels : undefined);
+    const pick = (f: EditorFrame | undefined) => {
+      if (!f) return undefined;
+      const s = useEditorStore.getState();
+      return framePicture(f, s.layers, s.activeLayer, width, height, previews?.get(f.id));
+    };
     if (!playing) {
       const paint = () => { const s = useEditorStore.getState(); draw(pick(s.frames[s.activeFrame])); };
       paint();
-      return useEditorStore.subscribe((s) => s.frames[s.activeFrame]?.pixels, paint);
+      // Layers L1: a change of cels or of the layers repaints it too.
+      const unFrame = useEditorStore.subscribe((s) => s.frames[s.activeFrame]?.cels ?? s.frames[s.activeFrame]?.pixels, paint);
+      const unLayers = useEditorStore.subscribe((s) => s.layers, paint);
+      return () => { unFrame(); unLayers(); };
     }
     const start = performance.now();
     let raf = 0;
@@ -250,6 +271,13 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
   const selected = useEditorStore((s) => s.selectedFrameIds);
   const width = useEditorStore((s) => s.width);
   const height = useEditorStore((s) => s.height);
+  const layers = useEditorStore((s) => s.layers);
+  const activeLayer = useEditorStore((s) => s.activeLayer);
+  // Layers L1: one shown picture per frame on screen; a frame that is gone
+  // gives its picture up, and all go when the strip does (AUDIT layers-l1
+  // r1 MED-4).
+  useEffect(() => { forgetShown(frames.map((f) => f.id)); }, [frames]);
+  useEffect(() => () => forgetShown(), []);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const tiles = useRef<(HTMLDivElement | null)[]>([]);
@@ -260,7 +288,8 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
   const listRef = useRef<HTMLDivElement>(null);
 
   const last = frames.length <= 1;
-  const canGrow = sessionFits(width, height, frames.length + 1);
+  // Layers L1: the cap counts frames times layers.
+  const canGrow = layersFit(width, height, frames.length + 1, Math.max(1, layers.length));
   const st = () => useEditorStore.getState();
 
   const openSheet = useCallback((open: boolean) => {
@@ -390,11 +419,13 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
         {mode === 'loop' ? <Repeat size={14} /> : <Repeat1 size={14} />}
         <span className={inSheet ? '' : 'sr-only'}>{PING_PONG_LABEL}</span>
       </button>
-      <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().addFrame(); } }} aria-label={ADD_FRAME_LABEL} title={ADD_FRAME_LABEL}>
+      {/* At the limit the dimmed buttons' tip says why (DESIGN 2026-12-21-084,
+          AUDIT layers-l1 r1 LOW-9). */}
+      <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().addFrame(); } }} aria-label={ADD_FRAME_LABEL} aria-describedby={canGrow ? undefined : `${listId}-room`} title={canGrow ? ADD_FRAME_LABEL : FRAME_LIMIT_LINE}>
         <Plus size={14} />
         <span className={inSheet ? '' : 'sr-only'}>{ADD_FRAME_LABEL}</span>
       </button>
-      <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().duplicateFrame(); } }} aria-label={DUPLICATE_FRAME_LABEL} title={DUPLICATE_FRAME_LABEL}>
+      <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().duplicateFrame(); } }} aria-label={DUPLICATE_FRAME_LABEL} aria-describedby={canGrow ? undefined : `${listId}-room`} title={canGrow ? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE}>
         <Copy size={14} />
         <span className={inSheet ? '' : 'sr-only'}>{DUPLICATE_FRAME_LABEL}</span>
       </button>
@@ -482,7 +513,7 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
               >
                 {dropAt === i && <span aria-hidden="true" className="absolute -left-1 top-1 bottom-1 w-0.5 rounded bg-accent-amber" />}
                 <div className="flex items-center justify-center" style={{ width: THUMB, height: THUMB }}>
-                  <FrameThumb pixels={previews?.get(f.id) ?? f.pixels} width={width} height={height} />
+                  <FrameThumb pixels={framePicture(f, layers, activeLayer, width, height, previews?.get(f.id))} width={width} height={height} />
                 </div>
                 <span className="text-xs font-mono leading-none text-text-primary tabular-nums">{i + 1}</span>
                 <span className="text-xs font-mono leading-none text-text-muted tabular-nums">{durationText(f.durationMs)}</span>
@@ -493,6 +524,7 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
         </div>
         <FramePreview playing={playing} mode={mode} previews={previews} />
         {last && <span id={`${listId}-last`} hidden>{LAST_FRAME_REASON}</span>}
+        {!canGrow && <span id={`${listId}-room`} hidden>{FRAME_LIMIT_LINE}</span>}
       </div>
 
       {/* The Frames sheet (phones): the strip's buttons and the timing. */}

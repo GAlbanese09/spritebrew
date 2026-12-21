@@ -1,0 +1,912 @@
+// scripts/editor-layers-test.mjs
+//
+// Layers L1 (HQ 2026-12-21-031; build/layers-plan.md and
+// build/layers-l1-design.md; DESIGN's words 2026-12-21-035): the document's
+// schema v2 in src/lib/spriteProject.ts, the pure layer helpers in
+// src/lib/editorLayers.ts, the store's layers in
+// src/components/sprites/editorStore.ts, and a layered draft through the
+// real IndexedDbDraftStore over an in-memory stand-in for idb. Run from the
+// repo root: `node scripts/editor-layers-test.mjs`. Every picture is made up
+// here. It runs on a tree without layers too, and fails there.
+
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const ROOT = process.cwd();
+const OUT = path.join(ROOT, 'local', '.editor-layers-test');
+fs.mkdirSync(OUT, { recursive: true });
+const has = (rel) => fs.existsSync(path.join(ROOT, rel));
+const read = (rel) => (has(rel) ? fs.readFileSync(path.join(ROOT, rel), 'utf8') : '');
+
+let failed = 0;
+let passed = 0;
+function check(name, ok, detail) {
+  console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : `  ${JSON.stringify(detail)}`}`);
+  if (ok) passed++; else failed++;
+}
+async function attempt(name, fn) {
+  try {
+    const r = await fn();
+    if (r && typeof r === 'object' && 'ok' in r) check(name, r.ok, r.detail);
+    else check(name, !!r);
+  } catch (e) { check(name, false, { error: String(e && e.message ? e.message : e).slice(0, 200) }); }
+}
+
+// An in-memory stand-in for the idb package: enough of openDB for the draft
+// store (keyPath manifests with two indexes, out-of-line payloads).
+const FAKE_IDB = `
+const dbs = (globalThis.__idb ??= new Map());
+function storeOf(db, name) {
+  if (!db.stores.has(name)) db.stores.set(name, new Map());
+  return db.stores.get(name);
+}
+function api(db, name) {
+  const m = storeOf(db, name);
+  return {
+    async get(k) { return m.get(k); },
+    async put(v, k) { m.set(k ?? v.draftId, v); },
+    async delete(k) { m.delete(k); },
+    async getAll() { return [...m.values()]; },
+    async getAllKeys() { return [...m.keys()]; },
+  };
+}
+export async function openDB(name) {
+  if (!dbs.has(name)) dbs.set(name, { stores: new Map() });
+  const db = dbs.get(name);
+  return {
+    get: (s, k) => api(db, s).get(k),
+    getAllFromIndex: async (s, index, value) => {
+      const all = [...storeOf(db, s).values()];
+      const field = index === 'by-projectKey' ? 'projectKey' : 'updatedAt';
+      const hit = value === undefined ? all : all.filter((m) => m[field] === value);
+      return hit.sort((a, b) => a[field] < b[field] ? -1 : a[field] > b[field] ? 1 : 0);
+    },
+    transaction: (stores) => {
+      const list = Array.isArray(stores) ? stores : [stores];
+      return { objectStore: (s) => api(db, s), store: api(db, list[0]), done: Promise.resolve() };
+    },
+    close() {},
+  };
+}
+`;
+fs.writeFileSync(path.join(OUT, 'fake-idb.mjs'), FAKE_IDB);
+
+const entries = {
+  spriteProject: path.join(ROOT, 'src/lib/spriteProject.ts'),
+  editorFrames: path.join(ROOT, 'src/lib/editorFrames.ts'),
+  editorStore: path.join(ROOT, 'src/components/sprites/editorStore.ts'),
+};
+if (has('src/lib/editorLayers.ts')) entries.editorLayers = path.join(ROOT, 'src/lib/editorLayers.ts');
+entries.draftStore = path.join(ROOT, 'src/lib/editorRecovery/indexedDbDraftStore.ts');
+entries.editorCopy = path.join(ROOT, 'src/lib/editorCopy.ts');
+await build({
+  entryPoints: entries,
+  bundle: true, platform: 'node', format: 'esm', outdir: OUT, logLevel: 'error',
+  tsconfig: path.join(ROOT, 'tsconfig.json'), outExtension: { '.js': '.mjs' },
+  external: ['zustand', 'zustand/*'],
+  plugins: [{ name: 'fake-idb', setup(b) { b.onResolve({ filter: /^idb$/ }, () => ({ path: path.join(OUT, 'fake-idb.mjs') })); } }],
+});
+const load = (name) => (entries[name] ? import(pathToFileURL(path.join(OUT, `${name}.mjs`)).href) : Promise.resolve({}));
+const P = await load('spriteProject');
+const F = await load('editorFrames');
+const S = await load('editorStore');
+const Ly = await load('editorLayers');
+const D = await load('draftStore');
+const { useEditorStore, selectHasPixelChanges, selectHasPictureChanges, framesForDraft } = S;
+
+globalThis.ImageData ??= class ImageData {
+  constructor(data, width, height) { this.data = data; this.width = width; this.height = height; }
+};
+
+// ---- Pictures ----
+const W = 4, H = 3, SIZE = W * H * 4;
+const px = (rgba) => { const b = new Uint8ClampedArray(SIZE); for (let i = 0; i < SIZE; i += 4) b.set(rgba, i); return b; };
+const at = (buf, x, y) => Array.from(buf.slice((y * W + x) * 4, (y * W + x) * 4 + 4));
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const RED = [200, 10, 10, 255], BLUE = [10, 10, 200, 255];
+const key = (r, g, b) => (r << 16) | (g << 8) | b;
+const toGreen = () => new Map([[key(0, 0, 255), key(0, 255, 0)]]);
+const st = () => useEditorStore.getState();
+function fresh(frames = 1) {
+  st().reset();
+  if (frames === 1) {
+    st().loadFrame('current', px(RED), W, H);
+  } else {
+    st().loadFrames(Array.from({ length: frames }, (_, i) => ({ id: `f${i}`, durationMs: 100, pixels: px([i * 40, 0, 0, 255]) })), W, H);
+  }
+}
+const projected = () => st().frames.every((f) => !f.cels || f.cels[st().activeLayer] === f.pixels);
+const stroke = (x, y, color = '#0000ff') => { st().beginStroke(); st().paintPixel(x, y, color); st().endStroke(); };
+
+const v1 = () => P.createBlankProject?.({ width: W, height: H }) ?? null;
+function v2Doc(over = {}) {
+  const base = P.createBlankProject({ width: W, height: H });
+  const layers = [
+    { id: 'la', name: 'Layer 1', visible: true, locked: false, role: 'art' },
+    { id: 'lb', name: 'Layer 2', visible: true, locked: false, role: 'art' },
+  ];
+  const frames = base.frames.map((f) => ({ ...f, cels: layers.map((l) => ({ layerId: l.id, pixelRef: { kind: 'memory', key: `cel:${f.id}@${l.id}` } })) }));
+  return { ...base, schemaVersion: 2, layers, frames, ...over };
+}
+
+// ---- a. The document (schema v2) ----
+await attempt('a1: v2 is its own version beside v1, which stays the current one', () =>
+  P.SPRITE_PROJECT_SCHEMA_VERSION === 1 && P.SPRITE_PROJECT_SCHEMA_VERSION_LAYERS === 2 && P.DEFAULT_LAYER_NAME === 'Layer 1');
+await attempt('a2: a v1 document still validates', () => P.validateProject(v1()).ok === true);
+await attempt('a3: a v2 document with layers and aligned cels validates', () => {
+  const r = P.validateProject(v2Doc());
+  return { ok: r.ok === true, detail: r };
+});
+await attempt('a4: v2 is refused with no layers, a duplicate id, an id with @, no name, or non-boolean flags', () => {
+  const d = v2Doc();
+  const bad = [
+    { ...d, layers: [] },
+    { ...d, layers: [d.layers[0], { ...d.layers[1], id: 'la' }], frames: d.frames.map((f) => ({ ...f, cels: f.cels.map((c) => ({ ...c, layerId: 'la' })) })) },
+    { ...d, layers: [d.layers[0], { ...d.layers[1], id: 'l@b' }] },
+    { ...d, layers: [d.layers[0], { ...d.layers[1], name: '   ' }] },
+    { ...d, layers: [d.layers[0], { ...d.layers[1], visible: 'yes' }] },
+    { ...d, layers: [d.layers[0], { ...d.layers[1], locked: 1 }] },
+    { ...d, layers: [d.layers[0], { ...d.layers[1], role: 'reference' }] },
+  ];
+  const r = bad.map((b) => P.validateProject(b).ok);
+  return { ok: r.every((x) => x === false), detail: r };
+});
+await attempt('a5: v2 is refused when a frame\'s cels do not follow the layers one for one, in order, with valid refs', () => {
+  const d = v2Doc();
+  const f = d.frames[0];
+  const bad = [
+    { ...d, frames: [{ ...f, cels: undefined }] },
+    { ...d, frames: [{ ...f, cels: [f.cels[0]] }] },
+    { ...d, frames: [{ ...f, cels: [f.cels[1], f.cels[0]] }] },
+    { ...d, frames: [{ ...f, cels: [f.cels[0], { layerId: 'lb', pixelRef: { kind: 'nope' } }] }] },
+  ];
+  const r = bad.map((b) => P.validateProject(b).ok);
+  return { ok: r.every((x) => x === false), detail: r };
+});
+await attempt('a6: versions other than 1 and 2 are still refused; v1 never needs layers', () =>
+  P.validateProject({ ...v1(), schemaVersion: 3 }).ok === false && P.validateProject({ ...v1(), layers: 'ignored' }).ok === true);
+await attempt('a7: celIds: a v1 document\'s are its frame ids, a v2 document\'s frameId@layerId frame by frame', () => {
+  const d = v2Doc();
+  const fid = d.frames[0].id;
+  const one = v1();
+  return same(P.celIds(one), [one.frames[0].id]) && same(P.celIds(d), [`${fid}@la`, `${fid}@lb`]);
+});
+await attempt('a8: projectLayers gives v1 one default layer; activeSite finds the cel with the active key', () => {
+  const one = P.projectLayers(v1(), 'x');
+  const d = v2Doc();
+  d.frames[0].cels[1].pixelRef = { kind: 'memory', key: P.ACTIVE_FRAME_MEMORY_KEY };
+  const s2 = P.activeSite(d);
+  return one.length === 1 && one[0].id === 'x' && one[0].name === 'Layer 1' && one[0].visible && !one[0].locked
+    && s2.frame === 0 && s2.layer === 1 && P.isDefaultLayer(one[0]) && !P.isDefaultLayer({ ...one[0], name: 'Hero' });
+});
+
+// ---- b. The pure helpers ----
+await attempt('b1: DESIGN -035 words, as given', () =>
+  Ly.LAYERS_LABEL === 'Layers' && Ly.ADD_LAYER_LABEL === 'Add layer' && Ly.DELETE_LAYER_LABEL === 'Delete layer'
+  && Ly.MOVE_LAYER_UP_LABEL === 'Move layer up' && Ly.MOVE_LAYER_DOWN_LABEL === 'Move layer down' && Ly.RENAME_LAYER_LABEL === 'Rename layer'
+  && Ly.LAST_LAYER_REASON === 'A sprite needs at least one layer.'
+  && Ly.LOCKED_LAYER_LINE === 'This layer is locked. Unlock it to draw.'
+  && Ly.HIDDEN_LAYER_LINE === 'This layer is hidden. Show it to draw on it.'
+  && Ly.LAYER_LIMIT_LINE === 'No room for another layer at this size and frame count. Delete a layer, or work with fewer frames.'
+  && Ly.visibilityLabel('Hero', true) === 'Hide layer Hero' && Ly.visibilityLabel('Hero', false) === 'Show layer Hero'
+  && Ly.lockLabel('Hero', false) === 'Lock layer Hero' && Ly.lockLabel('Hero', true) === 'Unlock layer Hero');
+await attempt('b2: next layer names go one past the highest "Layer N"; names are trimmed to 64, empty refused', () => {
+  const L = (names) => names.map((name, i) => ({ id: `l${i}`, name, visible: true, locked: false, role: 'art' }));
+  return Ly.nextLayerName(L(['Layer 1'])) === 'Layer 2' && Ly.nextLayerName(L(['Layer 1', 'Layer 3'])) === 'Layer 4'
+    && Ly.nextLayerName(L(['Hero', 'Sword'])) === 'Layer 3'
+    && Ly.cleanLayerName('  a   b ') === 'a b' && Ly.cleanLayerName('   ') === null && Ly.cleanLayerName('x'.repeat(80)).length === 64;
+});
+await attempt('b3: a locked layer says so first, then a hidden one; a shown, unlocked layer allows drawing', () => {
+  const l = { id: 'a', name: 'A', visible: true, locked: false, role: 'art' };
+  return Ly.blockedReason(l) === null && Ly.blockedReason({ ...l, locked: true, visible: false }) === Ly.LOCKED_LAYER_LINE
+    && Ly.blockedReason({ ...l, visible: false }) === Ly.HIDDEN_LAYER_LINE && Ly.blockedReason(undefined) === null;
+});
+await attempt('b4: inserting, deleting and moving cels keeps every frame\'s pixels on the active layer, and never changes a cel', () => {
+  const a = px(RED), b = px(BLUE);
+  const frames = [{ id: 'f', durationMs: 100, pixels: a }];
+  const two = Ly.insertLayerCels(frames, 1, SIZE, 1);
+  const ok1 = two[0].cels.length === 2 && two[0].cels[0] === a && two[0].pixels === two[0].cels[1] && two[0].cels[1].every((v) => v === 0);
+  const withB = [{ ...two[0], cels: [a, b], pixels: b }];
+  const moved = Ly.moveLayerCels(withB, 1, 0, 0);
+  const ok2 = moved[0].cels[0] === b && moved[0].cels[1] === a && moved[0].pixels === b;
+  const gone = Ly.deleteLayerCels(withB, 1, 0);
+  const ok3 = gone[0].cels.length === 1 && gone[0].cels[0] === a && gone[0].pixels === a;
+  const last = Ly.deleteLayerCels(gone, 0, 0);
+  return { ok: ok1 && ok2 && ok3 && last[0].cels.length === 1 && same(a, px(RED)), detail: [ok1, ok2, ok3] };
+});
+await attempt('b5: the composite lays visible layers bottom to top at full opacity; hidden ones are left out; one shown layer is itself', () => {
+  const base = px(RED);
+  const top = new Uint8ClampedArray(SIZE); top.set(BLUE, 0); top.set([0, 255, 0, 128], 4);
+  const L = [{ id: 'a', visible: true }, { id: 'b', visible: true }];
+  const c = Ly.compositeCels([base, top], L, W, H);
+  const p1 = at(c, 0, 0), p2 = at(c, 1, 0), p3 = at(c, 2, 0);
+  const hidden = Ly.compositeCels([base, top], [L[0], { id: 'b', visible: false }], W, H);
+  const none = Ly.compositeCels([base, top], [{ id: 'a', visible: false }, { id: 'b', visible: false }], W, H);
+  return {
+    ok: same(p1, BLUE) && same(p3, RED) && p2[3] === 255 && p2[1] > 100 && p2[0] < 120
+      && hidden === base && none.every((v) => v === 0),
+    detail: [p1, p2, p3],
+  };
+});
+await attempt('b6: one pixel of the composite matches the whole composite there, live buffer included', () => {
+  const base = px(RED);
+  const top = new Uint8ClampedArray(SIZE); top.set([0, 255, 0, 128], 4);
+  const live = new Uint8ClampedArray(SIZE); live.set([9, 9, 9, 200], 8);
+  const L = [{ id: 'a', visible: true }, { id: 'b', visible: true }];
+  const whole = Ly.compositeCels([base, top], L, W, H, { layer: 1, pixels: live });
+  return [0, 4, 8, 12].every((i) => same(Ly.compositePixel([base, top], L, i, { layer: 1, pixels: live }), Array.from(whole.slice(i, i + 4))));
+});
+await attempt('b7: the limit counts frames times layers times the size', () =>
+  Ly.layersFit(512, 512, 64, 1) === true && Ly.layersFit(512, 512, 64, 2) === false && Ly.layersFit(512, 512, 32, 2) === true
+  && Ly.layersFit(256, 256, 64, 4) === true && Ly.layersFit(256, 256, 64, 5) === false);
+await attempt('b8: a blank frame has a blank cel on every layer and a copy copies every cel, each on the same layer', () => {
+  const a = px(RED), b = px(BLUE);
+  const frames = [{ id: 'f', durationMs: 120, pixels: b, cels: [a, b] }];
+  const blank = F.insertBlankAfter(frames, 0, W, H, 'g');
+  const copy = F.duplicateAt(frames, 0, 'h');
+  const nb = blank[1], nc = copy[1];
+  return nb.cels.length === 2 && nb.pixels === nb.cels[1] && nb.cels.every((c) => c.every((v) => v === 0)) && nb.durationMs === 120
+    && nc.cels.length === 2 && nc.pixels === nc.cels[1] && nc.cels[0] !== a && same(nc.cels[0], a) && same(nc.cels[1], b);
+});
+await attempt('b9: frames of one layer are made as before', () => {
+  const frames = [{ id: 'f', durationMs: 100, pixels: px(RED) }];
+  return F.insertBlankAfter(frames, 0, W, H, 'g')[1].cels === undefined && F.duplicateAt(frames, 0, 'h')[1].cels === undefined;
+});
+
+await attempt('b10: the canvas\'s picture: one shown layer is the live buffer itself; with more, the visible layers with the live one; a rectangle matches the whole', () => {
+  const base = px(RED), live = new Uint8ClampedArray(SIZE); live.set(BLUE, 4 * 5);
+  const one = [{ id: 'a', visible: true }];
+  const two = [{ id: 'a', visible: true }, { id: 'b', visible: true }];
+  const f1 = { id: 'f', durationMs: 100, pixels: base };
+  const f2 = { id: 'f', durationMs: 100, pixels: new Uint8ClampedArray(SIZE), cels: [base, new Uint8ClampedArray(SIZE)] };
+  const whole = Ly.livePicture(f2, two, W, H, 1, live);
+  const rect = { x: 1, y: 1, w: 2, h: 2 };
+  const part = Ly.liveRegion(f2, two, W, rect, 1, live);
+  let match = true;
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) if (!same(at(whole, x + 1, y + 1), Array.from(part.slice((y * 2 + x) * 4, (y * 2 + x) * 4 + 4)))) match = false;
+  const plainPart = Ly.liveRegion(f1, one, W, rect, 0, base);
+  return Ly.livePicture(f1, one, W, H, 0, live) === live && same(at(whole, 1, 1), BLUE) && same(at(whole, 0, 0), RED) && match && same(Array.from(plainPart.slice(0, 4)), RED)
+    && Ly.livePicture(f1, [{ id: 'a', visible: false }], W, H, 0, live).every((v) => v === 0);
+});
+await attempt('b11: a frame as shown is laid down once per cel list and layer list; switching the layer drawn on keeps it', () => {
+  const two = [{ id: 'a', visible: true }, { id: 'b', visible: true }];
+  const f = { id: 'f', durationMs: 100, pixels: px(RED), cels: [px(RED), px(BLUE)] };
+  f.pixels = f.cels[1];
+  const a = Ly.frameShown(f, two, W, H), b = Ly.frameShown(f, two, W, H);
+  const moved = Ly.projectFrames([f], 0)[0];
+  const c = Ly.frameShown(moved, two, W, H);
+  const hidden = [two[0], { id: 'b', visible: false }];
+  const d = Ly.frameShown(f, hidden, W, H);
+  return a === b && c === a && d !== a && same(at(a, 0, 0), BLUE) && same(at(d, 0, 0), RED) && Ly.frameShown(f, [{ id: 'a', visible: true }], W, H) === f.pixels;
+});
+
+// ---- c. The store ----
+await attempt('c1: a picture opens with one default layer and is written as v1', () => {
+  fresh();
+  const p = st().toProject();
+  return st().layers.length === 1 && st().layers[0].name === 'Layer 1' && st().activeLayer === 0 && p.schemaVersion === 1 && P.validateProject(p).ok;
+});
+await attempt('c2: Add layer puts a blank "Layer 2" above the active one, active, as one step; the document becomes v2', () => {
+  fresh();
+  const before = st().historyIndex;
+  const ok = st().addLayer();
+  const s = st();
+  const p = s.toProject();
+  return {
+    ok: ok && s.layers.length === 2 && s.layers[1].name === 'Layer 2' && s.activeLayer === 1 && s.historyIndex === before + 1
+      && s.pixels.every((v) => v === 0) && projected() && p.schemaVersion === 2 && P.validateProject(p).ok
+      && p.frames[0].cels[1].pixelRef.key === P.ACTIVE_FRAME_MEMORY_KEY && p.frames[0].pixelRef.key === p.frames[0].cels[0].pixelRef.key,
+    detail: { layers: s.layers.length, active: s.activeLayer, v: p.schemaVersion },
+  };
+});
+await attempt('c3: drawing on Layer 2 leaves Layer 1 as it was, and the canvas shows both', () => {
+  fresh(); st().addLayer();
+  stroke(1, 1, '#0000ff');
+  const f = st().frames[0];
+  const shown = Ly.frameImage(f, st().layers, W, H);
+  return same(at(f.cels[0], 1, 1), RED) && same(at(f.cels[1], 1, 1), [0, 0, 255, 255]) && same(at(f.cels[1], 0, 0), [0, 0, 0, 0])
+    && same(at(shown, 1, 1), [0, 0, 255, 255]) && same(at(shown, 0, 0), RED) && projected();
+});
+await attempt('c4: Undo takes the layer away again and Redo brings it back, blank', () => {
+  fresh(); st().addLayer();
+  st().undo();
+  const a = st().layers.length === 1 && st().activeLayer === 0 && same(at(st().pixels, 0, 0), RED) && !selectHasPixelChanges(st());
+  st().redo();
+  return a && st().layers.length === 2 && st().activeLayer === 1 && st().pixels.every((v) => v === 0) && projected();
+});
+await attempt('c5: the last layer cannot be deleted; deleting the active layer makes the one below active', () => {
+  fresh();
+  const refused = st().deleteLayer() === false && st().layers.length === 1;
+  st().addLayer(); st().addLayer();
+  const names = st().layers.map((l) => l.name).join(',');
+  const ok = st().deleteLayer();
+  const top = refused && names === 'Layer 1,Layer 2,Layer 3' && ok && st().layers.map((l) => l.name).join(',') === 'Layer 1,Layer 2' && st().activeLayer === 1 && projected();
+  // A middle layer going: the one below it, not the one above, is active.
+  st().addLayer(); st().setActiveLayer(1);
+  st().deleteLayer();
+  return { ok: top && st().activeLayer === 0 && st().layers.map((l) => l.name).join(',') === 'Layer 1,Layer 3', detail: { top, active: st().activeLayer, names: st().layers.map((l) => l.name) } };
+});
+await attempt('c6: deleting another layer keeps the active one; Undo brings the deleted layer and its art back, shown', () => {
+  fresh(); st().addLayer(); stroke(2, 2, '#0000ff');
+  st().setActiveLayer(0);
+  const keep = st().layers[0].id;
+  st().deleteLayer(1);
+  const a = st().layers.length === 1 && st().layers[0].id === keep && st().activeLayer === 0;
+  st().undo();
+  return a && st().layers.length === 2 && st().activeLayer === 1 && same(at(st().pixels, 2, 2), [0, 0, 255, 255]) && projected();
+});
+await attempt('c7: rename, move up and down are steps; a blank or unchanged name changes nothing', () => {
+  fresh(); st().addLayer();
+  const i0 = st().historyIndex;
+  const r1 = st().renameLayer(1, '  Sword ');
+  const r2 = st().renameLayer(1, 'Sword') === false && st().renameLayer(1, '  ') === false;
+  const id = st().layers[1].id;
+  const m1 = st().moveLayer(1, 0);
+  const a = st().layers[0].id === id && st().activeLayer === 0 && projected();
+  const m2 = st().moveLayer(0, 1) && st().layers[1].id === id && st().activeLayer === 1;
+  const m3 = st().moveLayer(1, 2) === false && st().moveLayer(1, 1) === false;
+  return r1 && r2 && st().layers[1].name === 'Sword' && m1 && a && m2 && m3 && st().historyIndex === i0 + 3;
+});
+await attempt('c8: hide and lock are steps; drawing on a hidden or locked layer changes nothing and is counted once a press', () => {
+  fresh(); st().addLayer();
+  st().setLayerVisible(1, false);
+  const n0 = st().drawRefused, i0 = st().historyIndex;
+  st().beginStroke(); st().paintPixel(1, 1, '#00ff00'); st().paintLine(0, 0, 3, 2, '#00ff00'); st().endStroke();
+  const hidden = st().drawRefused === n0 + 1 && st().historyIndex === i0 && st().pixels.every((v) => v === 0);
+  st().setLayerVisible(1, true); st().setLayerLocked(1, true);
+  const n1 = st().drawRefused;
+  st().beginStroke(); st().erasePixel(1, 1); st().endStroke();
+  const fill = st().fillAt(0, 0, '#00ff00', { contiguous: true, tolerance: 0 });
+  return { ok: hidden && st().drawRefused === n1 + 2 && fill === 0 && st().pixels.every((v) => v === 0), detail: { hidden, n: st().drawRefused - n1, fill } };
+});
+await attempt('c9: whole-picture changes, Replace, Remap and lifting a selection are refused on a locked layer', () => {
+  fresh(); st().addLayer(); stroke(0, 0, '#0000ff');
+  st().setLayerLocked(1, true);
+  const i0 = st().historyIndex;
+  st().flipHorizontal();
+  st().commitWhole(px(BLUE));
+  const rep = st().replaceColor({ from: [0, 0, 255], to: [0, 255, 0], tolerance: 0, scope: 'all' });
+  const rem = st().remapColors({ mapping: toGreen(), scope: 'all' });
+  const sel = new Uint8Array(W * H); sel[0] = 1;
+  st().setSelection(sel);
+  const lifted = st().liftSelection(false);
+  const gone = st().deleteSelection();
+  const kept = st().selection !== null;
+  const outline = st().cleanOutline(), area = st().eraseArea(0, 0, 0);
+  const blocked = st().historyIndex === i0 && rep.pixels === 0 && rem.pixels === 0 && lifted === false && outline === 0 && area === 0 && gone === 0 && kept
+    && same(at(st().pixels, 0, 0), [0, 0, 255, 255]);
+  // Unlocked, the same Replace and Remap would change it.
+  st().setLayerLocked(1, false);
+  const plan = st().replacePlan({ from: [0, 0, 255], tolerance: 0, scope: 'all' });
+  return { ok: blocked && plan.pixels === 1 && st().remapPlan({ mapping: toGreen(), scope: 'all' }).pixels === 1, detail: { i: st().historyIndex - i0, rep, rem, lifted, outline, area, gone, plan: plan.pixels } };
+});
+await attempt('c10: the eyedropper picks what the canvas shows, through an empty layer and past a hidden one', () => {
+  fresh(); st().addLayer();
+  const through = st().eyedrop(0, 0);
+  stroke(1, 0, '#0000ff');
+  const top = st().eyedrop(1, 0);
+  st().setLayerVisible(1, false);
+  const past = st().eyedrop(1, 0);
+  return { ok: through === '#c80a0a' && top === '#0000ff' && past === '#c80a0a', detail: [through, top, past] };
+});
+await attempt('c11: Save writes the visible layers as one picture, and says which frames changed', () => {
+  fresh(); st().addLayer();
+  const s0 = st().getFramesForSave();
+  stroke(1, 1, '#0000ff');
+  const s1 = st().getFramesForSave();
+  st().setLayerVisible(1, false);
+  const s2 = st().getFramesForSave();
+  return { ok: s0[0].changed === false && s0[0].cels === undefined && s1[0].changed === true && same(at(s1[0].pixels, 1, 1), [0, 0, 255, 255])
+    && same(at(s1[0].pixels, 0, 0), RED) && s2[0].changed === false && same(at(s2[0].pixels, 1, 1), RED), detail: [s0[0].changed, s1[0].changed, s2[0].changed] };
+});
+await attempt('c12: frames and layers: a new frame has a blank cel on every layer; a copy copies every cel; delete and move carry them', () => {
+  fresh(2); st().addLayer(); stroke(0, 0, '#0000ff');
+  st().addFrame();
+  const nf = st().frames[1];
+  const a = nf.cels.length === 2 && nf.cels.every((c) => c.every((v) => v === 0)) && st().activeLayer === 1 && projected();
+  st().setActiveFrame(0); st().duplicateFrame();
+  const dup = st().frames[1];
+  const b = same(dup.cels[0], st().frames[0].cels[0]) && same(at(dup.cels[1], 0, 0), [0, 0, 255, 255]) && dup.cels[1] !== st().frames[0].cels[1];
+  st().moveFrame(1, 3);
+  const c = st().frames[3].id === dup.id && st().frames[3].cels.length === 2 && projected();
+  st().deleteFrame();
+  return { ok: a && b && c && st().frames.every((f) => f.cels.length === 2) && projected(), detail: [a, b, c] };
+});
+await attempt('c13: no room: Add layer is refused past the pixel cap, and so is a new frame', () => {
+  st().reset();
+  const big = 512 * 512 * 4;
+  const list = Array.from({ length: 32 }, (_, i) => ({ id: `b${i}`, durationMs: 100, pixels: new Uint8ClampedArray(big) }));
+  st().loadFrames(list, 512, 512);
+  const add1 = st().addLayer();
+  const add2 = st().addLayer();
+  const n = st().frames.length;
+  st().addFrame();
+  return { ok: add1 === true && add2 === false && st().layers.length === 2 && st().frames.length === n, detail: { add1, add2, frames: st().frames.length } };
+});
+await attempt('c14: switching layers is no step; Undo shows the layer the undone step changed', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff');
+  const i0 = st().historyIndex;
+  st().setActiveLayer(0);
+  const a = st().historyIndex === i0 && st().activeLayer === 0 && same(at(st().pixels, 1, 1), RED) && projected();
+  st().undo();
+  return { ok: a && st().activeLayer === 1 && st().pixels.every((v) => v === 0) && projected(), detail: { a, active: st().activeLayer } };
+});
+await attempt('c15: changes count for Save and Undo: a hidden layer is a change, undoing it is not', () => {
+  fresh(); st().addLayer(); st().undo();
+  const clean = !selectHasPixelChanges(st());
+  st().addLayer(); st().setLayerVisible(0, false);
+  const dirty = selectHasPixelChanges(st());
+  st().undo(); st().undo();
+  return clean && dirty && !selectHasPixelChanges(st()) && st().hasAttemptedEdit === false;
+});
+await attempt('c16: a draft hands over one buffer per cel under celIds\' ids; one layer keeps frame ids as before', () => {
+  fresh(2);
+  const one = framesForDraft(st());
+  const ok1 = one.length === 2 && one.map((f) => f.id).join() === 'f0,f1';
+  st().addLayer();
+  const p = st().toProject();
+  const cels = framesForDraft(st());
+  return { ok: ok1 && cels.length === 4 && same(cels.map((c) => c.id), P.celIds(p)), detail: cels.map((c) => c.id) };
+});
+await attempt('c17: one frame with two layers hands a draft over too (two cels)', () => {
+  fresh(); st().addLayer();
+  const d = framesForDraft(st());
+  return Array.isArray(d) && d.length === 2;
+});
+await attempt('c18: a layered session round-trips: toProject and its cels open as the same layers, cels, frame and layer', () => {
+  fresh(2); st().addLayer(); stroke(3, 2, '#0000ff'); st().renameLayer(1, 'Sword'); st().setLayerLocked(0, true); st().setActiveFrame(1);
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  const before = { layers: JSON.stringify(st().layers), frame: st().activeFrame, layer: st().activeLayer, f0: Array.from(st().frames[0].cels[1]) };
+  st().reset();
+  const ok = st().loadProject(p, cels[0], cels);
+  return { ok: ok && JSON.stringify(st().layers) === before.layers && st().activeFrame === before.frame && st().activeLayer === before.layer
+    && same(Array.from(st().frames[0].cels[1]), before.f0) && projected() && !selectHasPixelChanges(st()), detail: { ok, frame: st().activeFrame, layer: st().activeLayer } };
+});
+await attempt('c19: a layered document is never opened flattened: without its cels, or with too few, it is refused', () => {
+  fresh(); st().addLayer();
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset();
+  const a = st().loadProject(p, cels[0]) === false && st().pixels === null;
+  const b = st().loadProject(p, cels[0], [cels[0]]) === false;
+  return a && b;
+});
+await attempt('c20: a v1 draft of several frames still opens as before, one default layer', () => {
+  fresh(3); st().setActiveFrame(2);
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const frames = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset();
+  return st().loadProject(p, frames[0], frames) && st().frames.length === 3 && st().activeFrame === 2 && st().layers.length === 1 && p.schemaVersion === 1;
+});
+await attempt('c21: Apply to a copy gives the frame as shown with the layer drawn on remapped', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff');
+  const r = st().remapCopies({ mapping: toGreen(), scope: 'all' });
+  const c = r.copies[0].pixels;
+  return { ok: r.pixels === 1 && same(at(c, 1, 1), [0, 255, 0, 255]) && same(at(c, 0, 0), RED), detail: [at(c, 1, 1), at(c, 0, 0)] };
+});
+await attempt('c22: Replace across frames changes the layer drawn on in every frame and leaves the others', () => {
+  fresh(2); st().addLayer(); stroke(0, 0, '#0000ff'); st().setActiveFrame(1); stroke(0, 0, '#0000ff');
+  const r = st().replaceColor({ from: [0, 0, 255], to: [0, 255, 0], tolerance: 0, scope: 'all' });
+  const ok = st().frames.every((f) => same(at(f.cels[1], 0, 0), [0, 255, 0, 255]) && !same(at(f.cels[0], 0, 0), [0, 255, 0, 255]));
+  return { ok: r.frames === 2 && ok && projected(), detail: r };
+});
+await attempt('c23: Revert to original goes back to what the layer drawn on opened with (a new layer has none)', () => {
+  fresh(); stroke(0, 0, '#0000ff');
+  const orig = st().originalPixels;
+  st().addLayer();
+  const none = st().originalPixels === null;
+  st().setActiveLayer(0);
+  const back = st().originalPixels !== null && same(at(st().originalPixels, 0, 0), RED);
+  st().setActiveLayer(1);
+  return orig !== null && none && back && st().originalPixels === null;
+});
+await attempt('c24: opened layered, a hidden layer alone counts as a change; so does a change to a layer not drawn on now', () => {
+  fresh(); st().addLayer(); st().setActiveLayer(0);
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  const clean = !selectHasPixelChanges(st()) && st().activeLayer === 0;
+  st().setLayerVisible(1, false);
+  const hidden = selectHasPixelChanges(st());
+  st().undo();
+  st().setActiveLayer(1); stroke(2, 2, '#0000ff'); st().setActiveLayer(0);
+  return { ok: clean && hidden && selectHasPixelChanges(st()), detail: { clean, hidden, after: selectHasPixelChanges(st()) } };
+});
+
+// ---- f. AUDIT layers-l1 round 1 fixes ----
+await attempt('f1 (HIGH-1): the picture Save writes for one picture is every visible layer, whichever layer is drawn on', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff');
+  const a = st().getShownPixels();
+  st().setActiveLayer(0);
+  const b = st().getShownPixels();
+  const ok = [a, b].every((p) => same(at(p, 1, 1), [0, 0, 255, 255]) && same(at(p, 0, 0), RED));
+  st().setLayerVisible(1, false);
+  const c = st().getShownPixels();
+  return { ok: ok && same(at(c, 1, 1), RED), detail: [at(a, 1, 1), at(b, 1, 1), at(c, 1, 1)] };
+});
+await attempt('f2 (HIGH-1): with one shown layer it is the live buffer itself, as before', () => {
+  fresh(); stroke(0, 0, '#0000ff');
+  return st().getShownPixels() === st().pixels;
+});
+await attempt('f3 (MED-2): Undo and Redo of another layer\'s eye or lock keep the layer drawn on', () => {
+  fresh(); st().addLayer(); st().addLayer(); st().setActiveLayer(0);
+  const keep = st().layers[0].id;
+  st().setLayerVisible(2, false); st().undo();
+  const a = st().layers[st().activeLayer].id === keep;
+  st().redo();
+  const b = st().layers[st().activeLayer].id === keep && st().layers[2].visible === false;
+  st().setLayerLocked(1, true); st().undo();
+  const c = st().layers[st().activeLayer].id === keep;
+  st().redo();
+  const d = st().layers[st().activeLayer].id === keep && st().layers[1].locked;
+  // Switched after the step: Undo keeps the layer switched to.
+  st().setActiveLayer(1); st().undo();
+  const e = st().activeLayer === 1 && !st().layers[1].locked;
+  return { ok: a && b && c && d && e && projected(), detail: [a, b, c, d, e] };
+});
+await attempt('f4 (MED-2): a stroke\'s Undo still shows the layer it changed', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff'); st().setActiveLayer(0); st().undo();
+  return st().activeLayer === 1;
+});
+await attempt('f5 (MED-3, R2-L1): a layer switch is no revision (no draft save per switch); the plans read the new layer and the panels follow activeLayer', () => {
+  fresh(); st().addLayer(); stroke(0, 0, '#0000ff');
+  const r0 = st().revision;
+  const before = st().replacePlan({ from: [0, 0, 255], tolerance: 0, scope: 'all' }).pixels;
+  st().setActiveLayer(0);
+  const after = st().replacePlan({ from: [0, 0, 255], tolerance: 0, scope: 'all' }).pixels;
+  const rep = read('src/components/sprites/EditorReplaceColor.tsx'), rem = read('src/components/sprites/EditorRemapColors.tsx');
+  const wired = /\}, \[from, tolerance, effectiveScope, revision, activeFrame, activeLayer\]\);/.test(rep)
+    && /\}, \[effectiveScope, revision, activeFrame, activeLayer, selectedKey\]\);/.test(rem) && /\}, \[mapping, effectiveScope, revision, activeLayer\]\);/.test(rem);
+  return { ok: st().revision === r0 && before === 1 && after === 0 && wired, detail: { r: st().revision - r0, before, after, wired } };
+});
+await attempt('f6 (MED-4): one shown picture per frame, however many Move layer presses; forgetShown drops frames that are gone', () => {
+  Ly.forgetShown();
+  fresh(4); st().addLayer(); st().addLayer();
+  for (let k = 0; k < 20; k++) {
+    st().moveLayer(st().activeLayer, st().activeLayer === 0 ? 1 : st().activeLayer - 1);
+    for (const f of st().frames) Ly.frameShown(f, st().layers, W, H);
+  }
+  const held = Ly.shownCount();
+  Ly.forgetShown(st().frames.slice(0, 2).map((f) => f.id));
+  const kept = Ly.shownCount();
+  Ly.forgetShown();
+  return { ok: held === 4 && kept === 2 && Ly.shownCount() === 0, detail: { held, kept } };
+});
+await attempt('f7 (MED-5): blank cels share one zeroed buffer per size, which no change ever writes into', () => {
+  fresh(3); st().addLayer();
+  const blank = st().frames[0].cels[1];
+  const shared = st().frames.every((f) => f.cels[1] === blank) && blank.every((v) => v === 0);
+  stroke(1, 1, '#0000ff'); st().addFrame(); st().duplicateFrame(); st().replaceColor({ from: [0, 0, 255], to: [0, 255, 0], tolerance: 0, scope: 'all' });
+  st().fillAt(0, 0, '#00ff00', { contiguous: true, tolerance: 0 }); st().flipHorizontal(); st().undo(); st().undo();
+  const frameBlank = st().frames.find((f) => f.cels.some((c) => c === blank));
+  return { ok: shared && blank.every((v) => v === 0) && !!frameBlank, detail: { shared, zero: blank.every((v) => v === 0) } };
+});
+await attempt('f8 (MED-5): 25 Add and Delete layer pairs hold no more distinct buffers than the frames had', () => {
+  fresh(4);
+  const held = () => { const set = new Set(); for (const d of st().historyDocs) for (const f of d.frames) for (const c of Ly.celsOf(f)) set.add(c); return set.size; };
+  const base = held();
+  for (let k = 0; k < 25; k++) { st().addLayer(); st().deleteLayer(); }
+  return { ok: held() <= base + 1, detail: { base, after: held() } };
+});
+await attempt('f9 (LOW-2): a press on a blocked layer that turns into a two-finger gesture says nothing; one that ends says it once', () => {
+  fresh(); st().addLayer(); st().setLayerLocked(1, true);
+  const n0 = st().drawRefused;
+  st().beginStroke(); st().paintPixel(1, 1, '#00ff00'); st().cancelStroke();
+  // A release after the gesture ended the stroke says nothing either.
+  st().endStroke();
+  const gesture = st().drawRefused === n0;
+  st().beginStroke(); st().paintPixel(1, 1, '#00ff00'); st().endStroke();
+  return gesture && st().drawRefused === n0 + 1 && st().pixels.every((v) => v === 0);
+});
+await attempt('f10 (LOW-11): Save has nothing to write after an empty layer, a rename, a lock, or a layer drawn on then hidden', () => {
+  fresh(); st().addLayer();
+  const empty = selectHasPictureChanges(st()) === false && selectHasPixelChanges(st()) === true;
+  st().renameLayer(1, 'Sword'); st().setLayerLocked(0, true);
+  const words = selectHasPictureChanges(st()) === false;
+  st().setLayerLocked(0, false); stroke(1, 1, '#0000ff');
+  const drawn = selectHasPictureChanges(st()) === true;
+  st().setLayerVisible(1, false);
+  const hidden = selectHasPictureChanges(st()) === false;
+  st().setLayerVisible(0, false);
+  const allHidden = selectHasPictureChanges(st()) === true;
+  return { ok: empty && words && drawn && hidden && allHidden, detail: { empty, words, drawn, hidden, allHidden } };
+});
+await attempt('f11 (LOW-11): with frames, a new order or duration is still a change to save', () => {
+  fresh(3); st().addLayer();
+  const a = selectHasPictureChanges(st()) === false;
+  st().moveFrame(0, 2);
+  const moved = selectHasPictureChanges(st()) === true;
+  st().undo();
+  const back = selectHasPictureChanges(st()) === false;
+  st().setFrameDurations([st().frames[1].id], 250);
+  return { ok: a && moved && back && selectHasPictureChanges(st()) === true, detail: { a, moved, back } };
+});
+await attempt('f12 (LOW-14): a shape\'s preview marks only the rectangle that changed, the old shape\'s place included', () => {
+  fresh(); st().addLayer();
+  st().beginStroke();
+  st().previewShape('line', 0, 0, 1, 0, '#0000ff', { filled: false });
+  const r1 = st().lastDirtyRect;
+  st().previewShape('line', 0, 2, 1, 2, '#0000ff', { filled: false });
+  const r2 = st().lastDirtyRect;
+  st().cancelStroke();
+  return { ok: !!r1 && r1.x === 0 && r1.y === 0 && r1.w === 2 && r1.h === 1 && !!r2 && r2.y === 0 && r2.h === 3 && r2.w === 2, detail: { r1, r2 } };
+});
+await attempt('f13 (LOW-14): diffRect gives null for the same bytes and the bounds of what differs', () => {
+  const a = px(RED), b = new Uint8ClampedArray(a); b.set([1, 2, 3, 4], ((2 * W) + 3) * 4);
+  const r = Ly.diffRect(a, b, W, H);
+  return Ly.diffRect(a, new Uint8ClampedArray(a), W, H) === null && r.x === 3 && r.y === 2 && r.w === 1 && r.h === 1;
+});
+await attempt('f14 (LOW-16): v2 refuses layer and cel fields it does not know (opacity, blend, bounds)', () => {
+  const d = v2Doc();
+  const r = [
+    P.validateProject({ ...d, layers: [{ ...d.layers[0], opacity: 128 }, d.layers[1]] }).ok,
+    P.validateProject({ ...d, layers: [d.layers[0], { ...d.layers[1], blend: 'multiply' }] }).ok,
+    P.validateProject({ ...d, frames: d.frames.map((f) => ({ ...f, cels: [f.cels[0], { ...f.cels[1], bounds: [0, 0, 1, 1] }] })) }).ok,
+  ];
+  return { ok: r.every((x) => x === false) && P.validateProject(d).ok, detail: r };
+});
+await attempt('f15 (LOW-18): erasing, a shape and a refused whole change leave a blocked layer as it was, the live pixels put back', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff'); st().setLayerLocked(1, true);
+  const before = new Uint8ClampedArray(st().pixels);
+  st().beginStroke(); st().erasePixel(1, 1); st().eraseLine(0, 0, 3, 2); st().previewShape('rect', 0, 0, 3, 2, '#00ff00', { filled: true }); st().endStroke();
+  const a = same(st().pixels, before);
+  st().commitWhole(px(BLUE));
+  return a && same(st().pixels, before) && st().cleanOutline() === 0 && st().cleanResidue().cleared === 0 && st().magicFix(new Uint8Array(W * H).fill(1)).removed === 0;
+});
+await attempt('f16 (LOW-18): the cap counts layers for Duplicate frame and for opening frames', () => {
+  st().reset();
+  const big = 512 * 512 * 4;
+  st().loadFrames(Array.from({ length: 32 }, (_, i) => ({ id: `b${i}`, durationMs: 100, pixels: new Uint8ClampedArray(big) })), 512, 512);
+  st().addLayer();
+  const n = st().frames.length;
+  st().duplicateFrame();
+  const dup = st().frames.length === n;
+  st().reset();
+  const layers = [{ id: 'a', name: 'Layer 1', visible: true, locked: false, role: 'art' }, { id: 'b', name: 'Layer 2', visible: true, locked: false, role: 'art' }];
+  const list = Array.from({ length: 33 }, (_, i) => ({ id: `c${i}`, durationMs: 100, pixels: new Uint8ClampedArray(big), cels: [new Uint8ClampedArray(big), new Uint8ClampedArray(big)] }));
+  const open = st().loadFrames(list, 512, 512, { layers }) === false;
+  const badCels = st().loadFrames([{ id: 'x', durationMs: 100, pixels: px(RED), cels: [px(RED)] }], W, H, { layers }) === false;
+  return { ok: dup && open && badCels, detail: { dup, open, badCels } };
+});
+await attempt('f17 (LOW-18): a lone "Layer 1" that is hidden or locked is written as v2; hide and lock are undo steps', () => {
+  fresh(); st().setLayerVisible(0, false);
+  const v2a = st().toProject().schemaVersion === 2;
+  st().undo();
+  const back = st().layers[0].visible && st().toProject().schemaVersion === 1;
+  st().setLayerLocked(0, true);
+  const v2b = st().toProject().schemaVersion === 2;
+  st().undo();
+  return v2a && back && v2b && !st().layers[0].locked;
+});
+await attempt('f18 (LOW-18): switching layers re-points the current history entry, puts a lifted piece down, and waits for a stroke to end; Add layer mid-stroke is refused', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff');
+  st().setActiveLayer(0);
+  const doc = st().historyDocs[st().historyIndex];
+  const repointed = doc.activeLayer === 0 && st().historyStack[st().historyIndex] === st().frames[0].cels[0];
+  const sel = new Uint8Array(W * H); sel[0] = 1; st().setSelection(sel); st().liftSelection(false);
+  st().setActiveLayer(1);
+  const putDown = st().floating === null && st().activeLayer === 1;
+  st().beginStroke();
+  st().setActiveLayer(0);
+  const waited = st().activeLayer === 1 && st().addLayer() === false;
+  st().endStroke();
+  return { ok: repointed && putDown && waited, detail: { repointed, putDown, waited } };
+});
+await attempt('f19 (LOW-18): the stroke patch leaves hidden layers out', () => {
+  const base = px(RED), top = px(BLUE);
+  const f = { id: 'f', durationMs: 100, pixels: top, cels: [base, top] };
+  const part = Ly.liveRegion(f, [{ id: 'a', visible: false }, { id: 'b', visible: true }], W, { x: 0, y: 0, w: 1, h: 1 }, 1, top);
+  const part2 = Ly.liveRegion(f, [{ id: 'a', visible: true }, { id: 'b', visible: false }], W, { x: 0, y: 0, w: 1, h: 1 }, 1, top);
+  return same(Array.from(part.slice(0, 4)), BLUE) && same(Array.from(part2.slice(0, 4)), RED);
+});
+await attempt('f20 (LOW-18): a restored layered draft opens with every frame on the layer that was drawn on', () => {
+  fresh(2); st().addLayer(); st().setActiveFrame(1); stroke(0, 0, '#0000ff'); st().setActiveLayer(0); st().setActiveLayer(1);
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  return st().activeLayer === 1 && st().frames.every((f) => f.pixels === f.cels[1]) && same(at(st().pixels, 0, 0), [0, 0, 255, 255]);
+});
+
+// ---- g. DESIGN 2026-12-21-084 ----
+await attempt('g1: DESIGN -084 words, as given', () =>
+  Ly.LOCKED_DELETE_LINE === 'This layer is locked. Unlock it to delete it.'
+  && Ly.FRAME_LIMIT_LINE === 'No room for another frame at this size and layer count. Delete a frame or a layer.'
+  && Ly.SAVE_HIDDEN_LINE === 'Hidden layers are left out of the saved picture.' && Ly.SAVE_ALL_HIDDEN_LINE === 'Show a layer to save.'
+  && Ly.someHidden([{ visible: true }, { visible: false }]) && !Ly.someHidden([{ visible: false }]) && Ly.allHidden([{ visible: false }]) && !Ly.allHidden([]));
+await attempt('g2: a locked layer refuses Delete, by the active layer or by index, and can still move', () => {
+  fresh(); st().addLayer(); st().addLayer(); st().setLayerLocked(2, true);
+  const i0 = st().historyIndex;
+  const refused = st().deleteLayer() === false && st().deleteLayer(2) === false && st().layers.length === 3 && st().historyIndex === i0;
+  const moved = st().moveLayer(2, 1) && st().layers[1].locked;
+  return refused && moved;
+});
+await attempt('g3: Revert with layers puts back the picture as opened: added layers removed, a deleted layer back, order, names and eyes as opened, as one step', () => {
+  fresh(2); st().addLayer(); stroke(0, 0, '#0000ff'); st().setActiveLayer(0); stroke(1, 1, '#0000ff');
+  // Save this as the opened state: a v2 document with two layers.
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  const opened = { layers: JSON.stringify(st().layers), f0: st().frames[0].cels.map((c) => Array.from(c)), f1: st().frames[1].cels.map((c) => Array.from(c)) };
+  // Change it: on frame 1, draw on layer 1 (kept); on frame 0, rename and hide layer 1, add a layer and
+  // draw on it, then delete layer 0.
+  st().setActiveFrame(1); st().setActiveLayer(1); stroke(3, 2, '#00ff00');
+  st().setActiveFrame(0);
+  st().renameLayer(1, 'Sword'); st().setLayerVisible(1, false); st().addLayer(); stroke(2, 2, '#00ff00');
+  st().setActiveLayer(0); st().deleteLayer();
+  const steps = st().historyIndex;
+  const why = st().revertToOriginal();
+  const back = why === null && JSON.stringify(st().layers) === opened.layers && st().historyIndex === steps + 1
+    && st().frames[0].cels.every((c, j) => same(Array.from(c), opened.f0[j])) && projected();
+  // Frame 1 keeps its own pixels on the layers kept (its stroke on layer 1); the deleted layer 0 is back as opened there.
+  const f1 = st().frames[1].cels;
+  const other = same(Array.from(f1[0]), opened.f1[0]) && same(at(f1[1], 3, 2), [0, 255, 0, 255]);
+  st().undo();
+  const undone = st().layers.some((l) => l.name === 'Layer 3') && st().layers.length === 2;
+  return { ok: back && other && undone, detail: { why, back, other, undone, layers: st().layers.map((l) => l.name) } };
+});
+await attempt('g4: Revert with layers is refused while a layer is locked, with its line; a frame added here has nothing to revert to', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff'); st().setLayerLocked(0, true);
+  const i0 = st().historyIndex;
+  const refused = st().revertToOriginal() === Ly.REVERT_LOCKED_LINE && st().historyIndex === i0 && st().layers.length === 2;
+  st().setLayerLocked(0, false);
+  const reverted = st().revertToOriginal() === null && st().layers.length === 1 && st().toProject().schemaVersion === 1 && !selectHasPixelChanges(st());
+  fresh(2); st().addLayer(); st().addFrame();
+  const i1 = st().historyIndex;
+  const none = st().revertToOriginal() === null && st().historyIndex === i1;
+  return { ok: refused && reverted && none, detail: { refused, reverted, none } };
+});
+await attempt('g5: one layer as opened: Revert puts the frame back as before L1', () => {
+  fresh(); stroke(0, 0, '#0000ff');
+  const r = st().revertToOriginal();
+  return r === null && same(at(st().pixels, 0, 0), RED) && st().layers.length === 1 && !selectHasPixelChanges(st());
+});
+await attempt('g12: DESIGN -092 words, as given', () =>
+  Ly.REVERT_LOCKED_LINE === 'Some layers are locked. Unlock them to revert.'
+  && Ly.REVERT_LIMIT_LINE === 'No room to bring back the deleted layers at this size and frame count. Delete some frames, then revert.'
+  && Ly.LEAVE_ALL_HIDDEN_LINE === 'Every layer is hidden. Keep editing and show a layer to save a copy.');
+await attempt('g8 (R3-M1): Revert refuses, with its line and no step, when the layers as opened would not fit the frames there are now; the cap is never passed, and a fit still reverts', () => {
+  // 1024 by 1024 frames: the 16 MP cap holds 16 cels (AUDIT's case).
+  const big = 1024, n = big * big * 4;
+  st().reset();
+  st().loadFrames([{ id: 'b0', durationMs: 100, pixels: new Uint8ClampedArray(n) }, { id: 'b1', durationMs: 100, pixels: new Uint8ClampedArray(n) }], big, big);
+  st().addLayer();
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  const opened2 = st().layers.length === 2 && st().frames.length === 2;
+  st().setActiveLayer(1); st().deleteLayer();
+  for (let k = 0; k < 20; k++) st().addFrame();
+  const before = { frames: st().frames.length, layers: st().layers.length, i: st().historyIndex };
+  st().setActiveFrame(0);
+  const why = st().revertToOriginal();
+  const refused = why === Ly.REVERT_LIMIT_LINE && st().historyIndex === before.i && st().layers.length === 1
+    && Ly.layersFit(big, big, st().frames.length, st().layers.length);
+  // Back to two frames, the opened layers fit again: Revert puts them back.
+  // The added frames sit at 1 to 14; down to 8 frames the opened layers fit (8 by 2 = 16 cels).
+  st().setActiveFrame(1); for (let k = 0; k < 8; k++) st().deleteFrame();
+  st().setActiveFrame(0);
+  const fits = st().frames.length === 8 && st().revertToOriginal() === null && st().layers.length === 2
+    && Ly.layersFit(big, big, st().frames.length, st().layers.length);
+  return { ok: opened2 && before.frames === 16 && before.layers === 1 && refused && fits, detail: { opened2, before, why, refused, fits, frames: st().frames.length, layers: st().layers.length } };
+});
+await attempt('g9 (R3-L4): Revert is dimmed only for a frame added here, not for a layer added here', () => {
+  fresh(2);
+  const start = S.selectNoOriginal(st()) === false;
+  st().addLayer(); stroke(0, 0, '#0000ff');
+  const addedLayer = S.selectNoOriginal(st()) === false && st().originalPixels === null;
+  st().addFrame();
+  const addedFrame = S.selectNoOriginal(st()) === true;
+  return { ok: start && addedLayer && addedFrame, detail: { start, addedLayer, addedFrame } };
+});
+await attempt('g10 (R3-L4): Revert with layers at the picture as opened adds no step', () => {
+  fresh(2); st().addLayer(); stroke(0, 0, '#0000ff');
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  const i0 = st().historyIndex;
+  const r1 = st().revertToOriginal();
+  st().setActiveFrame(1); st().setActiveLayer(0);
+  const r2 = st().revertToOriginal();
+  return { ok: st().layers.length === 2 && r1 === null && r2 === null && st().historyIndex === i0, detail: { r1, r2, i0, i: st().historyIndex } };
+});
+const copy = await import(pathToFileURL(path.join(OUT, 'editorCopy.mjs')).href).catch(() => ({}));
+await attempt('g6: the leave question\'s words with layers say they are merged (DESIGN -084); one layer reads as before', () =>
+  copy.leaveEditorText('unsaved', true) === 'Your edits could not be saved on this device. Use Download PNG to keep a copy of what shows, with the layers merged into one, or keep editing.'
+  && copy.leaveEditorText('unsaved') === 'Your edits could not be saved on this device. Use Download PNG to keep a copy, or keep editing.'
+  && copy.leaveDialogView('unsaved', false, true, true).text === copy.leaveEditorText('unsaved', true));
+// ---- d. Drafts through the real draft store ----
+await attempt('d1: a layered draft saves one record per cel and loads back cel for cel', async () => {
+  fresh(2); st().addLayer(); stroke(2, 1, '#0000ff'); st().setActiveFrame(1);
+  const project = st().toProject();
+  const frames = framesForDraft(st());
+  const store = new D.IndexedDbDraftStore();
+  const c = await store.saveDraft({ projectKey: 'k1', project, bytes: frames[0].bytes, frames, reason: 'edit' });
+  const recs = c.manifest.frameRecords;
+  const loaded = await store.loadDraft('k1');
+  const ok = recs.length === 4 && same(recs.map((r) => r.frameId), P.celIds(project)) && loaded.frames.length === 4
+    && loaded.frames.every((b, i) => same(Array.from(b), Array.from(frames[i].bytes)));
+  return { ok, detail: { recs: recs?.length, loaded: loaded.frames?.length } };
+});
+await attempt('d2: a draft whose records do not match its cels is refused as corrupt', async () => {
+  const store = new D.IndexedDbDraftStore();
+  fresh(); st().addLayer();
+  const project = st().toProject();
+  const frames = framesForDraft(st());
+  await store.saveDraft({ projectKey: 'k2', project, bytes: frames[0].bytes, frames, reason: 'edit' });
+  const db = globalThis.__idb.values().next().value;
+  const manifests = [...db.stores.values()].find((m) => m.has('k2'));
+  const m = manifests.get('k2');
+  manifests.set('k2', { ...m, frameRecords: [m.frameRecords[1], m.frameRecords[0]] });
+  try { await store.loadDraft('k2'); return false; } catch (e) { return /lists frames its project does not/.test(String(e.message)); }
+});
+await attempt('d3: a v2 draft of one cel (a renamed layer) saves as one payload and opens with its layer', async () => {
+  fresh(); st().renameLayer(0, 'Hero');
+  const project = st().toProject();
+  const d = framesForDraft(st());
+  const store = new D.IndexedDbDraftStore();
+  await store.saveDraft({ projectKey: 'k3', project, bytes: new Uint8ClampedArray(st().pixels), reason: 'edit' });
+  const loaded = await store.loadDraft('k3');
+  st().reset();
+  const ok = st().loadProject(loaded.project, loaded.bytes, loaded.frames);
+  return { ok: project.schemaVersion === 2 && d === undefined && ok && st().layers[0].name === 'Hero' && same(at(st().pixels, 0, 0), RED), detail: { v: project.schemaVersion, d, ok } };
+});
+
+// ---- e. Wiring ----
+const recovery = read('src/components/sprites/useEditorRecovery.ts');
+const draftStoreSrc = read('src/lib/editorRecovery/indexedDbDraftStore.ts');
+await attempt('e1: the saver checks a layered draft against celIds, and the draft store reads records by cel', () =>
+  /if \(frames && frames\.length === celIds\(project\)\.length\)/.test(recovery)
+  && /const ids = celIds\(project\);\s*if \(records\.length !== ids\.length \|\| records\.some\(\(r, i\) => r\.frameId !== ids\[i\]\)\)/.test(draftStoreSrc));
+
+const body = read('src/components/sprites/PixelEditorBody.tsx');
+const strip = read('src/components/sprites/EditorFrameStrip.tsx');
+const panelSrc = read('src/components/sprites/EditorLayersPanel.tsx');
+await attempt('e2: the canvas, its stroke patches, the stroke-end repaint and Save draw the visible layers; a change of layers repaints', () =>
+  /const shown = livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, live\);/.test(body)
+  && /const subData = liveRegion\(frames\[activeFrame\], layers, width, rect, activeLayer, pixels\);/.test(body)
+  && /new ImageData\(new Uint8ClampedArray\(livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, pixels\)\), width, height\)/.test(body)
+  && /const shown = st\.getShownPixels\(\);\s*if \(!shown\) return null;\s*return pixelsToPngDataUrl\(shown, st\.width, st\.height\);/.test(body)
+  && /useEditorStore\.subscribe\(\(s\) => s\.layers, \(\) => renderFullRef\.current\(\)\)/.test(body));
+await attempt('e3: onion skin, thumbnails and the preview show frames with their visible layers; the strip\'s cap counts layers', () =>
+  /pixels: frameShown\(f, storeLayers, editorWidth, editorHeight\)/.test(body) && /storeFrames, storeActive, storeLayers\]\);/.test(body)
+  && /<FrameThumb pixels=\{framePicture\(f, layers, activeLayer, width, height, previews\?\.get\(f\.id\)\)\}/.test(strip)
+  && /useEditorStore\.subscribe\(\(s\) => s\.layers, paint\)/.test(strip)
+  && /const canGrow = layersFit\(width, height, frames\.length \+ 1, Math\.max\(1, layers\.length\)\);/.test(strip));
+await attempt('e4: a refused press says why in the status toast', () =>
+  /useEditorStore\.subscribe\(\(st\) => st\.drawRefused, \(\) => \{\s*const st = useEditorStore\.getState\(\);\s*const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) say\(why, 3000\);/.test(body));
+await attempt('e5: the Layers group: below Color in the panel (DESIGN -084) and a section of More tools; Delete and Add stay pressable when refused and say why in the group', () => {
+  const panelAt = body.indexOf('<EditorLayersPanel where="panel" />'), colorAt = body.indexOf('<div role="group" aria-label="Color"');
+  const imageAt = body.indexOf('<div role="group" aria-label="Image" {...cards.groupProps()}');
+  const sheetAt = body.indexOf('<EditorSheet open={moreOpen}') > 0 ? body.indexOf('<EditorLayersPanel where="sheet" />') : -1, moreAt = body.indexOf('<EditorSheet open={moreOpen}');
+  return panelAt > colorAt && colorAt > 0 && panelAt < imageAt && sheetAt > moreAt && moreAt > 0
+    && /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}/.test(panelSrc) && /if \(last\) \{ say\(LAST_LAYER_REASON\); return; \}/.test(panelSrc)
+    && /aria-disabled=\{!room\}/.test(panelSrc) && /aria-disabled=\{last \|\| lockedHere\}/.test(panelSrc)
+    && /aria-label=\{visibilityLabel\(l\.name, l\.visible\)\}/.test(panelSrc) && /aria-label=\{lockLabel\(l\.name, l\.locked\)\}/.test(panelSrc)
+    && /<p ref=\{lineRef\} role="status" aria-live="polite"/.test(panelSrc);
+});
+
+const modalSrc = read('src/components/sprites/PixelEditor.tsx');
+const leaveSrc = read('src/components/sprites/EditorLeaveDialog.tsx');
+await attempt('g7: wiring: Save refuses with every layer hidden and says the hidden line after; the question refuses too; Delete refuses a locked layer; the strip\'s tip; the leave dialog knows layers', () =>
+  /if \(allHidden\(layersNow\)\) \{ say\(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS\); return; \}\s*fn\(\);\s*if \(someHidden\(layersNow\)\) say\(SAVE_HIDDEN_LINE, PALETTE_LINE_MS\);/.test(body)
+  && /if \(allHidden\(useEditorStore\.getState\(\)\.layers\)\) \{ setConfirmLine\(SAVE_ALL_HIDDEN_LINE\); return; \}/.test(modalSrc)
+  && /if \(lockedHere\) \{ say\(LOCKED_DELETE_LINE\); return; \}/.test(panelSrc) && /someHidden\(layers\) && <p[^>]*>\{SAVE_HIDDEN_LINE\}/.test(panelSrc)
+  && /title=\{canGrow \? ADD_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip) && /title=\{canGrow \? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip)
+  && /leaveDialogView\(saveState, waitedOut, savingShown, layered\)/.test(leaveSrc));
+await attempt('g11 (R3-L1, L2, L3): the leave question\'s Download is off and dimmed with every layer hidden, Keep editing has the focus and the line; a move keeps the active row in sight; the line clears the bottom fade; Revert reads its dimming from the store', () => {
+  const leave = /const noneShown = useEditorStore\(\(s\) => allHidden\(s\.layers\)\);/.test(leaveSrc)
+    && /<button autoFocus=\{noneShown\} onClick=\{onStay\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\}/.test(leaveSrc)
+    && /<button autoFocus=\{!noneShown\} onClick=\{onDownload\} disabled=\{noneShown\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\} className=\{noneShown \? held : primary\}>/.test(leaveSrc)
+    && /const held = `\$\{button\.replace\('cursor-pointer', 'cursor-not-allowed'\)\}[^`]* opacity-50`;/.test(leaveSrc)
+    && /view\.download && noneShown && <p id="leave-download-held"[^>]*>\{LEAVE_ALL_HIDDEN_LINE\}<\/p>/.test(leaveSrc);
+  const move = /\}, \[activeId, active, layers\.length\]\);/.test(panelSrc);
+  const fade = /<p ref=\{lineRef\} role="status"[^>]*className="[^"]*scroll-mb-10[^"]*"/.test(panelSrc);
+  const dim = /const noOriginal = useEditorStore\(selectNoOriginal\);/.test(body);
+  return { ok: leave && move && fade && dim, detail: { leave, move, fade, dim } };
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);

@@ -59,6 +59,8 @@ export default function EditorReplaceColor({ from, picking, onPickingChange, to,
   const hasSelection = useEditorStore((s) => s.selection !== null && s.floating === null);
   const revision = useEditorStore((s) => s.revision);
   const activeFrame = useEditorStore((s) => s.activeFrame);
+  // Layers L1: the plan reads the layer drawn on (AUDIT layers-l1 r1 MED-3).
+  const activeLayer = useEditorStore((s) => s.activeLayer);
   // "Selection" starts chosen while there is one; otherwise this frame.
   const [scope, setScope] = useState<ReplaceScope>(() => {
     if (initialScope) return initialScope;
@@ -74,11 +76,12 @@ export default function EditorReplaceColor({ from, picking, onPickingChange, to,
   const plan = useMemo(() => {
     void revision;
     void activeFrame;
+    void activeLayer;
     if (!fromRgb) return { mask: null, pixels: 0, frames: 0 };
     return useEditorStore.getState().replacePlan({ from: fromRgb, tolerance, scope: effectiveScope });
     // fromRgb is derived from `from`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, tolerance, effectiveScope, revision, activeFrame]);
+  }, [from, tolerance, effectiveScope, revision, activeFrame, activeLayer]);
   useEffect(() => { onPreview(plan.mask); }, [plan, onPreview]);
   useEffect(() => () => onPreview(null), [onPreview]);
 

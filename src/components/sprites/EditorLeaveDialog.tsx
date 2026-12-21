@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import { Dialog } from '@headlessui/react';
 import { Download } from 'lucide-react';
 import { DOWNLOAD_PNG_LABEL, leaveDialogView, leaveEditorText, type LeaveSaveState } from '@/lib/editorCopy';
+import { allHidden, LEAVE_ALL_HIDDEN_LINE } from '@/lib/editorLayers';
 import { useFreshPress } from './useFreshPress';
+import { useEditorStore } from './editorStore';
 
 /** How long the question waits for the save of what is on screen before it
  *  stops waiting and says the edits are not saved. */
@@ -64,11 +66,18 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
   // Leave and Leave anyway act only on a press that began a moment after the
   // question opened (AUDIT data-loss r1, M1).
   const press = useFreshPress(open);
-  const view = leaveDialogView(saveState, waitedOut, savingShown);
+  // Layers L1: with more than one layer the download merges them (LOW-17).
+  const layered = useEditorStore((s) => s.layers.length > 1);
+  // With every layer hidden the download would be a clear picture: it is
+  // dimmed and off, the question says how to get back to the layers, and
+  // Keep editing has the focus (AUDIT layers-l1 r3 R3-L1; DESIGN -092).
+  const noneShown = useEditorStore((s) => allHidden(s.layers));
+  const view = leaveDialogView(saveState, waitedOut, savingShown, layered);
   const button = 'w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 rounded text-xs font-mono whitespace-nowrap cursor-pointer';
   const primary = `${button} border border-transparent bg-accent-amber text-bg-primary hover:bg-accent-amber-strong disabled:opacity-50 disabled:cursor-wait`;
   const neutral = `${button} bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle`;
   const red = `${button} sm:mr-auto border border-transparent text-red-400 hover:text-red-300 hover:bg-red-500/10`;
+  const held = `${button.replace('cursor-pointer', 'cursor-not-allowed')} border border-transparent bg-accent-amber text-bg-primary opacity-50`;
   return (
     <Dialog open={open} onClose={onStay} className="relative z-[110]">
       <div className="fixed inset-0 bg-black/60" aria-hidden="true" />
@@ -85,6 +94,7 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
               {view.state === 'saving' && <span className="invisible col-start-1 row-start-1" aria-hidden="true">{leaveEditorText('saved')}</span>}
               {!view.quiet && <span className="col-start-1 row-start-1">{view.text}</span>}
             </p>
+            {view.download && noneShown && <p id="leave-download-held" className="text-xs font-mono text-amber-300 mt-1.5">{LEAVE_ALL_HIDDEN_LINE}</p>}
           </div>
           {/* DESIGN 2026-11-25-032: from 640 px one row, the red action at
               the left and the primary last; under 640 full width, stacked
@@ -97,10 +107,10 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
               <button onPointerDown={press.onPointerDown} onClick={(e) => { if (press.accept(e)) onLeave(); }} className={red}>
                 {view.leaveLabel}
               </button>
-              <button onClick={onStay} className={neutral}>
+              <button autoFocus={noneShown} onClick={onStay} aria-describedby={noneShown ? 'leave-download-held' : undefined} className={neutral}>
                 Keep editing
               </button>
-              <button autoFocus onClick={onDownload} className={primary}>
+              <button autoFocus={!noneShown} onClick={onDownload} disabled={noneShown} aria-describedby={noneShown ? 'leave-download-held' : undefined} className={noneShown ? held : primary}>
                 <Download size={14} aria-hidden="true" />
                 {DOWNLOAD_PNG_LABEL}
               </button>

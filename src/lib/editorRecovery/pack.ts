@@ -10,7 +10,7 @@
  * intentionally pure so the same helpers can back a remote (R2) adapter.
  */
 
-import type { SpriteProjectV1 } from '@/lib/spriteProject';
+import type { SpriteProject } from '@/lib/spriteProject';
 
 /** Feature-detect CompressionStream. Older Safari / locked-down webviews
  *  may not have it; we fall back to an uncompressed Blob so saves still
@@ -97,7 +97,7 @@ export async function sha256Hex(blob: Blob): Promise<string> {
  * enough to say "256×256, 8 frames, ~30s ago". Pure read off the envelope.
  */
 export function summarizeProject(
-  project: SpriteProjectV1,
+  project: SpriteProject,
 ): { width: number; height: number; frameCount: number } {
   return {
     width: project.canvas.width,

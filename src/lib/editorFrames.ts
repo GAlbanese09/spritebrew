@@ -75,8 +75,12 @@ export interface EditorFrame {
   id: string;
   /** How long the frame shows, in ms. */
   durationMs: number;
-  /** RGBA, width * height * 4. Never changed in place. */
+  /** RGBA, width * height * 4. Never changed in place. With layers, the
+   *  cel of the layer being drawn on (editorLayers.ts). */
   pixels: Uint8ClampedArray;
+  /** Layers L1: one cel per layer, bottom to top; absent for a frame of one
+   *  layer, whose only cel is `pixels`. */
+  cels?: Uint8ClampedArray[];
 }
 
 /** A frame as the pages hold it: an image, its id and its duration. The
@@ -178,15 +182,38 @@ export function newFrameId(): string {
 /** A blank frame after `index`, showing as long as that frame. */
 export function insertBlankAfter(frames: readonly EditorFrame[], index: number, width: number, height: number, id: string = newFrameId()): EditorFrame[] {
   if (index < 0 || index >= frames.length) return frames as EditorFrame[];
-  const blank: EditorFrame = { id, durationMs: frames[index].durationMs, pixels: new Uint8ClampedArray(width * height * 4) };
+  const src = frames[index];
+  const size = width * height * 4;
+  // Layers L1: a blank cel on every layer, `pixels` on the same layer as the
+  // frame it follows.
+  const cels = src.cels ? src.cels.map(() => blankCel(size)) : undefined;
+  const blank: EditorFrame = cels
+    ? { id, durationMs: src.durationMs, pixels: cels[activeCelIndex(src)], cels }
+    : { id, durationMs: src.durationMs, pixels: new Uint8ClampedArray(size) };
   return [...frames.slice(0, index + 1), blank, ...frames.slice(index + 1)];
 }
-/** A copy of the frame at `index`, right after it. */
+/** A copy of the frame at `index`, right after it (every layer's cel). */
 export function duplicateAt(frames: readonly EditorFrame[], index: number, id: string = newFrameId()): EditorFrame[] {
   if (index < 0 || index >= frames.length) return frames as EditorFrame[];
   const f = frames[index];
-  const copy: EditorFrame = { id, durationMs: f.durationMs, pixels: new Uint8ClampedArray(f.pixels) };
+  const cels = f.cels ? f.cels.map((c) => new Uint8ClampedArray(c)) : undefined;
+  const copy: EditorFrame = cels
+    ? { id, durationMs: f.durationMs, pixels: cels[activeCelIndex(f)], cels }
+    : { id, durationMs: f.durationMs, pixels: new Uint8ClampedArray(f.pixels) };
   return [...frames.slice(0, index + 1), copy, ...frames.slice(index + 1)];
+}
+/** Layers L1: one zeroed buffer of a size, shared by every blank cel of
+ *  that size. Cels are never changed in place (every change makes a new
+ *  buffer), so an empty layer costs nothing until it is drawn on (AUDIT
+ *  layers-l1 r1 MED-5). Only the latest size is kept. */
+let blank: Uint8ClampedArray | null = null;
+export function blankCel(size: number): Uint8ClampedArray {
+  if (!blank || blank.length !== size) blank = new Uint8ClampedArray(size);
+  return blank;
+}
+/** Layers L1: which of a frame's cels `pixels` is (0 without cels). */
+export function activeCelIndex(f: EditorFrame): number {
+  return f.cels ? Math.max(0, f.cels.indexOf(f.pixels)) : 0;
 }
 /** Without the frame at `index`; the last frame is never removed. */
 export function deleteAt(frames: readonly EditorFrame[], index: number): EditorFrame[] {

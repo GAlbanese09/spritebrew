@@ -35,9 +35,10 @@ import {
   editorDimsRejectionMessage,
   type Tool,
   type DirtyRect,
-  selectHasPixelChanges,
+  selectHasPictureChanges,
+  selectNoOriginal,
 } from './editorStore';
-import type { SpriteProjectSource, SpriteProjectV1 } from '@/lib/spriteProject';
+import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
 import { residueOverlay } from '@/lib/residueCleanup';
 import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
@@ -235,7 +236,9 @@ import { useSpriteStore } from '@/stores/spriteStore';
 import { extractPaletteFromImageData } from '@/lib/imagePalette';
 import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
+import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
+import { allHidden, blockedReason, frameShown, livePicture, liveRegion, SAVE_ALL_HIDDEN_LINE, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
@@ -301,7 +304,7 @@ interface PixelEditorBodyProps {
    * Page mode only, mount-stable (the body remounts for a restore, so this is
    * read once on mount). Omitted on the normal image-load path.
    */
-  restore?: { envelope: SpriteProjectV1; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
+  restore?: { envelope: SpriteProject; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
   /**
    * Stage 3 escape hatch for the corrupt-restore loop: when loadProject
    * fails on a recovered envelope, the only natural action (Go back) would
@@ -374,7 +377,9 @@ export default function PixelEditorBody({
   // ED-11: opened on an animation's frames (mount-stable, as the image is).
   // ED-11: an animation's frames, or a draft of several restored (spec
   // section 2, "Drafts").
-  const framesMode = (!!frameSources && frameSources.length > 0) || (restore?.frames?.length ?? 0) > 1;
+  // A restored draft of several frames (Layers L1: counted in its frames,
+  // not its cel records, which a layered draft of one frame has several of).
+  const framesMode = (!!frameSources && frameSources.length > 0) || (restore?.envelope.frames.length ?? 0) > 1;
   const [playing, setPlaying] = useState(false);
   const [playMode, setPlayMode] = useState<PlayMode>('loop');
   const [framesUiOpen, setFramesUiOpen] = useState(false);
@@ -409,6 +414,10 @@ export default function PixelEditorBody({
   const brushSize = useEditorStore((s) => s.brushSize);
   const setBrushSize = useEditorStore((s) => s.setBrushSize);
   const isDirty = useEditorStore((s) => s.historyIndex > 0);
+  // Layers L1: a frame added in this session has nothing to revert to, so
+  // Revert to original is dimmed there. With layers it puts back the
+  // picture as opened (DESIGN 2026-12-21-084; AUDIT layers-l1 r1 LOW-12).
+  const noOriginal = useEditorStore(selectNoOriginal);
   // Broader dirty signal (historyIndex > 0 || hasAttemptedEdit) — used ONLY
   // by the beforeunload guard so an iOS-cancelled-stroke session still
   // prompts on reload/close. Revert button keeps the narrower isDirty above
@@ -773,6 +782,7 @@ export default function PixelEditorBody({
   // `onion` sources they were decoded from, so a stale set is never drawn.
   // ED-11: with frames open, onion skin reads the editor's own neighbours.
   const storeFrames = useEditorStore((s) => s.frames);
+  const storeLayers = useEditorStore((s) => s.layers);
   const storeActive = useEditorStore((s) => s.activeFrame);
   // ED-12: the frames' timing in the side panel (placed by frame count below).
   const frameGroup = (
@@ -995,7 +1005,7 @@ export default function PixelEditorBody({
   // checkerboard lives in CSS on the canvas element; the grid lives in the
   // overlay canvas — neither is touched here.
   const renderCanvasesFull = useCallback(() => {
-    const { pixels, width, height, frames, activeFrame } = useEditorStore.getState();
+    const { pixels, width, height, frames, activeFrame, layers, activeLayer } = useEditorStore.getState();
     if (!pixels || width === 0 || height === 0) return;
 
     const ec = editorCanvasRef.current;
@@ -1011,7 +1021,9 @@ export default function PixelEditorBody({
       ec.style.height = `${height * zoom}px`;
       const ctx = ec.getContext('2d')!;
       // ED-16: while Remap colors previews this frame, it is drawn remapped.
-      const shown = remapPreviewRef.current?.get(frames[activeFrame]?.id ?? '') ?? pixels;
+      // Layers L1: the visible layers laid down, the layer drawn on live.
+      const live = remapPreviewRef.current?.get(frames[activeFrame]?.id ?? '') ?? pixels;
+      const shown = livePicture(frames[activeFrame], layers, width, height, activeLayer, live);
       ctx.putImageData(new ImageData(new Uint8ClampedArray(shown), width, height), 0, 0);
     }
 
@@ -1061,7 +1073,7 @@ export default function PixelEditorBody({
   // become transparent immediately — the CSS-bg checkerboard shows through
   // during the drag, not just after stroke-end.
   const patchDirtyRect = useCallback((rect: DirtyRect) => {
-    const { pixels, width, height } = useEditorStore.getState();
+    const { pixels, width, height, frames, activeFrame, layers, activeLayer } = useEditorStore.getState();
     if (!pixels || width === 0 || height === 0) return;
     const ec = editorCanvasRef.current;
     if (!ec) return;
@@ -1074,13 +1086,9 @@ export default function PixelEditorBody({
     }
 
     // Build a small ImageData containing only the dirty sub-region (row-by-row
-    // copy because the source rows aren't contiguous in the full-frame buffer).
-    const subData = new Uint8ClampedArray(rect.w * rect.h * 4);
-    for (let row = 0; row < rect.h; row++) {
-      const srcOffset = ((rect.y + row) * width + rect.x) * 4;
-      const dstOffset = row * rect.w * 4;
-      subData.set(pixels.subarray(srcOffset, srcOffset + rect.w * 4), dstOffset);
-    }
+    // copy because the source rows aren't contiguous in the full-frame buffer;
+    // Layers L1: the visible layers laid down there, the layer drawn on live).
+    const subData = liveRegion(frames[activeFrame], layers, width, rect, activeLayer, pixels);
     const subImageData = new ImageData(subData, rect.w, rect.h);
 
     // Single native-res write.
@@ -1295,7 +1303,8 @@ export default function PixelEditorBody({
     if (!oc) return;
     const own = (k: number) => {
       const f = storeFrames[storeActive + k];
-      return f ? { pixels: f.pixels, width: editorWidth, height: editorHeight } : null;
+      // Layers L1: a neighbour as shown, its visible layers laid down.
+      return f ? { pixels: frameShown(f, storeLayers, editorWidth, editorHeight), width: editorWidth, height: editorHeight } : null;
     };
     const frames = framesMode
       ? { back: [own(-1), own(-2), own(-3)], ahead: [own(1), own(2), own(3)] }
@@ -1310,7 +1319,7 @@ export default function PixelEditorBody({
     }
     const layer = onionLayer(frames, editorWidth, editorHeight, { back: onionBack, ahead: onionAhead, opacity: onionOpacity });
     oc.getContext('2d')!.putImageData(new ImageData(layer, editorWidth, editorHeight), 0, 0);
-  }, [onion, onionDecoded, onionShown, onionBack, onionAhead, onionOpacity, editorWidth, editorHeight, framesMode, storeFrames, storeActive]);
+  }, [onion, onionDecoded, onionShown, onionBack, onionAhead, onionOpacity, editorWidth, editorHeight, framesMode, storeFrames, storeActive, storeLayers]);
 
   // Pixel subscription — fires outside React reconciliation, no re-render.
   // Subscribes to `pixels` (always changes reference on any pixel mutation),
@@ -1318,6 +1327,10 @@ export default function PixelEditorBody({
   // We subscribe to pixels (not lastDirtyRect) so wholesale replacements
   // — undo/redo, which set lastDirtyRect: null — still trigger the listener
   // even when prior lastDirtyRect was also null (Object.is would miss that).
+  // Layers L1: hiding, showing or moving a layer changes the picture without
+  // changing the buffer drawn on: repaint it whole.
+  useEffect(() => useEditorStore.subscribe((s) => s.layers, () => renderFullRef.current()), []);
+
   useEffect(() => {
     renderCanvasesFull();
     drawGridOverlay();
@@ -1952,6 +1965,20 @@ export default function PixelEditorBody({
     setBrushToast(text);
     brushToastTimerRef.current = setTimeout(() => setBrushToast(null), ms);
   }, []);
+  // Revert to original: one step; with layers it is refused while a layer
+  // is locked, and says why (Layers L1).
+  const handleRevert = useCallback(() => {
+    const why = revertToOriginal();
+    if (why) say(why, 3000);
+  }, [revertToOriginal, say]);
+
+  // Layers L1: a press refused on a hidden or locked layer says why
+  // (DESIGN -035).
+  useEffect(() => useEditorStore.subscribe((st) => st.drawRefused, () => {
+    const st = useEditorStore.getState();
+    const why = blockedReason(st.layers[st.activeLayer]);
+    if (why) say(why, 3000);
+  }), [say]);
 
   // The palette's lines stay 5 s (PALETTE_LINE_MS). The Colors sheet shows
   // its own, under its menu: this toast sits behind the sheet on a phone
@@ -2191,8 +2218,13 @@ export default function PixelEditorBody({
 
   // A press on the picture while picking: its color is From, unless the
   // pixel is see-through (that press is ignored, and picking stays on).
+  // Layers L1: the color as shown, every visible layer, as the eyedropper
+  // picks; Replace then counts it on the layer drawn on (AUDIT layers-l1 r1
+  // LOW-13).
   const pickReplaceFrom = useCallback((x: number, y: number) => {
-    const { pixels, width, height } = useEditorStore.getState();
+    const st = useEditorStore.getState();
+    const { width, height } = st;
+    const pixels = st.getShownPixels();
     if (!pixels || x < 0 || y < 0 || x >= width || y >= height) return;
     const i = (y * width + x) * 4;
     if (pixels[i + 3] === 0) return;
@@ -2265,7 +2297,13 @@ export default function PixelEditorBody({
   // (AUDIT -179, M1). A press says so.
   const heldWhileRemap = useCallback((fn: () => unknown) => () => {
     if (remapOpenRef.current) { say(REMAP_HOLD_LINE, PALETTE_LINE_MS); return; }
+    // Layers L1 (DESIGN 2026-12-21-084, AUDIT layers-l1 r1 LOW-10): with
+    // every layer hidden there is nothing to save; with some hidden, the
+    // picture leaves them out, and an editor that stays open says so.
+    const layersNow = useEditorStore.getState().layers;
+    if (allHidden(layersNow)) { say(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS); return; }
     fn();
+    if (someHidden(layersNow)) say(SAVE_HIDDEN_LINE, PALETTE_LINE_MS);
   }, [say]);
 
   // The remapped frames on the canvas and the strip; null shows the frames
@@ -2785,14 +2823,14 @@ export default function PixelEditorBody({
           // visible canvas, in case per-event patches drifted from the store's
           // final state.
           const ec = editorCanvasRef.current;
-          const { pixels, width, height } = useEditorStore.getState();
+          const { pixels, width, height, frames, activeFrame, layers, activeLayer } = useEditorStore.getState();
           if (
             ec && pixels && width > 0 && height > 0 &&
             ec.width === width && ec.height === height
           ) {
             const ctx = ec.getContext('2d')!;
             ctx.putImageData(
-              new ImageData(new Uint8ClampedArray(pixels), width, height),
+              new ImageData(new Uint8ClampedArray(livePicture(frames[activeFrame], layers, width, height, activeLayer, pixels)), width, height),
               0, 0,
             );
           }
@@ -2976,11 +3014,14 @@ export default function PixelEditorBody({
   const holdLineId = useId();
   const downloadHint = downloadPngHint(source);
 
-  // Serialize current store pixels to a PNG dataURL.
+  // Serialize current store pixels to a PNG dataURL (Layers L1: the
+  // picture as shown, its visible layers laid down as one, through the one
+  // function the Unsaved changes question's Save uses too).
   const renderToDataUrl = useCallback((): string | null => {
-    const { pixels, width, height } = useEditorStore.getState();
-    if (!pixels) return null;
-    return pixelsToPngDataUrl(pixels, width, height);
+    const st = useEditorStore.getState();
+    const shown = st.getShownPixels();
+    if (!shown) return null;
+    return pixelsToPngDataUrl(shown, st.width, st.height);
   }, []);
 
   // Modal-mode Save: callback + dismiss (parent handles flow).
@@ -3001,9 +3042,11 @@ export default function PixelEditorBody({
     // a session that is dirty only via hasAttemptedEdit (a pinch-cancelled
     // stroke) has byte-identical pixels, and pushing them downstream falsely
     // flips "Edited" state. The test is the pixels, not the history index,
-    // which can read 0 with edits on the canvas (selectHasPixelChanges).
+    // which can read 0 with edits on the canvas (selectHasPictureChanges).
     // Still close either way.
-    if (selectHasPixelChanges(useEditorStore.getState())) {
+    // Layers L1: the picture to save, not the layers behind it (AUDIT
+    // layers-l1 r1 LOW-11: an empty layer or a rename alone saves nothing).
+    if (selectHasPictureChanges(useEditorStore.getState())) {
       if (framesMode && onSaveFrames) {
         // ED-11: every frame, in its order, with its duration.
         const st = useEditorStore.getState();
@@ -3223,6 +3266,10 @@ export default function PixelEditorBody({
   // art, or that none was found. The
   // overlay, when on, rescans through the pixel subscription.
   const handleCleanResidue = useCallback(() => {
+    // Layers L1: on a hidden or locked layer the store refuses, and the
+    // layer's line is said; no result line (AUDIT layers-l1 r1 LOW-1).
+    const now = useEditorStore.getState();
+    if (blockedReason(now.layers[now.activeLayer])) { cleanResidue(); return; }
     const { cleared, despilled, colors, left } = cleanResidue();
     const n = cleared + despilled;
     if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
@@ -3319,12 +3366,14 @@ export default function PixelEditorBody({
         e.preventDefault();
         e.stopPropagation();
       };
+      // A key typed in a field is the field's, Escape included: it ends a
+      // layer's rename and leaves the selection (AUDIT layers-l1 r1 LOW-3).
+      if (typing) return;
       if (e.key === 'Escape') {
         stop();
         cancelSelection();
         return;
       }
-      if (typing) return;
       const step = e.shiftKey ? NUDGE_SHIFT : NUDGE;
       const d =
         e.key === 'ArrowLeft' ? [-step, 0]
@@ -3847,7 +3896,7 @@ export default function PixelEditorBody({
       case 'onion': return info('onion', 'Onion skin (O)', 'Onion skin', 'O', false, 'right');
       case 'undo': return info('undo', 'Undo (Ctrl+Z)', 'Undo', 'Ctrl+Z', !canUndo, 'right');
       case 'redo': return info('redo', 'Redo (Ctrl+Shift+Z)', 'Redo', 'Ctrl+Shift+Z', !canRedo, 'right');
-      case 'revert': return info('revert', 'Revert to original (undoable)', 'Revert to original', null, !isDirty, 'left');
+      case 'revert': return info('revert', 'Revert to original (undoable)', 'Revert to original', null, !isDirty || noOriginal, 'left');
       case 'flip': return info('flip', 'Flip image', 'Flip image', null, !hasPixels, 'left');
       case 'replace': return info('replace', REPLACE_COLOR_LABEL, REPLACE_COLOR_LABEL, null, !hasPixels, 'left');
       case 'remap': return info('remap', REMAP_COLORS_LABEL, REMAP_COLORS_LABEL, null, !hasPixels, 'left');
@@ -4919,6 +4968,12 @@ export default function PixelEditorBody({
             after Color (DESIGN 2026-12-01-044): timing is the timeline's job. */}
         {framesMode && storeFrames.length > 1 && frameGroup}
 
+        {/* Layers L1: the sprite's layers, below Color and the palette, so
+            Color keeps its place (DESIGN 2026-12-21-084, AUDIT layers-l1 r1
+            LOW-8), and after the frames' timing, which DESIGN placed
+            straight after Color. */}
+        <EditorLayersPanel where="panel" />
+
         {/* Image: what changes the whole picture (A5: moved here from the
             tool column). Onion skin's settings sit here under its name when
             it is on. */}
@@ -4937,7 +4992,7 @@ export default function PixelEditorBody({
             {IMAGE_LINES_LABEL}
           </button>
           <span {...cards.anchorProps('revert', true)} className={IMAGE_ANCHOR}>
-            <button type="button" onClick={revertToOriginal} disabled={!isDirty} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
+            <button type="button" onClick={handleRevert} disabled={!isDirty || noOriginal} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
               <History size={14} /> Revert to original
             </button>
           </span>
@@ -5217,6 +5272,8 @@ export default function PixelEditorBody({
         </button>
       </div>
       {mirrorOptions}
+      {/* Layers L1: a section of More tools on phones. */}
+      <EditorLayersPanel where="sheet" />
       <div role="group" aria-label="Image" className="grid grid-cols-4 gap-1 pt-2 border-t border-border-subtle">
         <button type="button" onClick={fromMore(flipHorizontal)} disabled={!hasPixels} aria-label="Flip image" className={SHEET_BUTTON}>
           <FlipHorizontal size={18} /><span>Flip image</span>
@@ -5262,7 +5319,7 @@ export default function PixelEditorBody({
             <Layers size={18} /><span>Onion skin</span>
           </button>
         )}
-        <button type="button" onClick={fromMore(revertToOriginal)} disabled={!isDirty} aria-label="Revert to original" className={SHEET_BUTTON}>
+        <button type="button" onClick={fromMore(handleRevert)} disabled={!isDirty || noOriginal} aria-label="Revert to original" className={SHEET_BUTTON}>
           <History size={18} /><span>Revert</span>
         </button>
       </div>

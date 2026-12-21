@@ -13,7 +13,7 @@ import {
   type RecoveryManifestV1,
   type SaveReason,
 } from '@/lib/editorRecovery';
-import type { SpriteProjectV1 } from '@/lib/spriteProject';
+import { celIds, type SpriteProject } from '@/lib/spriteProject';
 import type { LeaveSaveState } from '@/lib/editorCopy';
 import { isDevHost } from '@/lib/isDevHost';
 
@@ -240,7 +240,7 @@ export function useEditorRecovery({
     // ED-11: a session of several frames hands over every frame
     // (framesForDraft: the active one as on screen, the others as the store
     // holds them, which never change in place), frame 0's as the bytes.
-    const snapshot = (): { project: SpriteProjectV1; bytes: Uint8ClampedArray; frames?: { id: string; bytes: Uint8ClampedArray }[] } | null => {
+    const snapshot = (): { project: SpriteProject; bytes: Uint8ClampedArray; frames?: { id: string; bytes: Uint8ClampedArray }[] } | null => {
       const s = useEditorStore.getState();
       if (s.historyIndex < 0) return null;
       if (!wrote && !selectHasPixelChanges(s)) return null;
@@ -248,7 +248,7 @@ export function useEditorRecovery({
       if (!project) return null;
       project.color.palette = getPaletteRef.current() ?? [];
       const frames = framesForDraft(s);
-      if (frames && frames.length === project.frames.length) return { project, bytes: frames[0].bytes, frames };
+      if (frames && frames.length === celIds(project).length) return { project, bytes: frames[0].bytes, frames };
       const bytes = s.getFramePixels(project.frames[0].id);
       if (!bytes) return null;
       return { project, bytes: new Uint8ClampedArray(bytes) };

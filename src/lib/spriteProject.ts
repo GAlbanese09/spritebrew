@@ -24,8 +24,13 @@ import { hexToRgb } from '@/lib/colorUtils';
 export const SPRITE_PROJECT_SCHEMA = 'spritebrew.project' as const;
 
 /** Current schema version. A bump here is a coordinated change with the
- *  validator + any persisted import paths. Today we only ever produce v1. */
+ *  validator + any persisted import paths. A sprite with one default layer
+ *  is still written as v1, so every older reader keeps working. */
 export const SPRITE_PROJECT_SCHEMA_VERSION = 1 as const;
+/** Layers L1 (build/layers-plan.md; HQ 2026-12-21-031): a sprite with more
+ *  than one layer, or one layer that is not the default, is written as v2.
+ *  Code before v2 refuses it, so a layered draft never opens flattened. */
+export const SPRITE_PROJECT_SCHEMA_VERSION_LAYERS = 2 as const;
 
 /** Default playback rate for newly created projects. Matches the existing
  *  `frameCount` semantics in the Animate flow — 12 fps is roughly the
@@ -130,6 +135,35 @@ export interface SpriteProjectSaveStateV1 {
   dirtySinceSave?: boolean;
 }
 
+// ── Layers (schema v2) ──────────────────────────────────────────────────────
+
+/** What a layer is for. L1 has art layers only; later slices add generated
+ *  (L2), reference (L2) and equipment (L3) layers. */
+export type SpriteLayerRole = 'art';
+
+export interface SpriteLayerV2 {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  role: SpriteLayerRole;
+}
+
+/** One layer's image in one frame. */
+export interface SpriteCelV2 {
+  layerId: string;
+  pixelRef: PixelRef;
+}
+
+export interface SpriteFrameV2 extends SpriteFrameV1 {
+  /** One cel per layer, in the layers' order. `pixelRef` above names the cel
+   *  of layer 0. */
+  cels: SpriteCelV2[];
+}
+
+/** The name a sprite's first layer has, and old documents open with. */
+export const DEFAULT_LAYER_NAME = 'Layer 1';
+
 // ── Top-level envelope ──────────────────────────────────────────────────────
 
 /**
@@ -164,6 +198,51 @@ export interface SpriteProjectV1 {
   source?: SpriteProjectSource;
   sheetImport?: SpriteProjectSheetImportV1;
   saveState?: SpriteProjectSaveStateV1;
+}
+
+/** SpriteProjectV1 with layers (schema v2): bottom to top, a cel per layer
+ *  in every frame. */
+export interface SpriteProjectV2 extends Omit<SpriteProjectV1, 'schemaVersion' | 'frames'> {
+  readonly schemaVersion: typeof SPRITE_PROJECT_SCHEMA_VERSION_LAYERS;
+  layers: SpriteLayerV2[];
+  frames: SpriteFrameV2[];
+}
+
+/** Either schema; readers take both. */
+export type SpriteProject = SpriteProjectV1 | SpriteProjectV2;
+
+/** The sprite's layers: v1 documents have one default art layer, whose id is
+ *  the given fallback. */
+export function projectLayers(project: SpriteProject, fallbackId = 'layer-1'): SpriteLayerV2[] {
+  if (project.schemaVersion === SPRITE_PROJECT_SCHEMA_VERSION_LAYERS) return project.layers;
+  return [{ id: fallbackId, name: DEFAULT_LAYER_NAME, visible: true, locked: false, role: 'art' }];
+}
+
+/** True for the one layer a v1 document stands for. */
+export function isDefaultLayer(layer: Pick<SpriteLayerV2, 'name' | 'visible' | 'locked' | 'role'>): boolean {
+  return layer.name === DEFAULT_LAYER_NAME && layer.visible && !layer.locked && layer.role === 'art';
+}
+
+/** The frame and layer that were showing: the cel (v2) or frame (v1) whose
+ *  pixelRef is the active-memory key, else frame 0, layer 0. */
+export function activeSite(project: SpriteProject): { frame: number; layer: number } {
+  if (project.schemaVersion === SPRITE_PROJECT_SCHEMA_VERSION_LAYERS) {
+    for (let i = 0; i < project.frames.length; i++) {
+      const j = project.frames[i].cels.findIndex((c) => c.pixelRef.kind === 'memory' && c.pixelRef.key === ACTIVE_FRAME_MEMORY_KEY);
+      if (j >= 0) return { frame: i, layer: j };
+    }
+    return { frame: 0, layer: 0 };
+  }
+  const i = project.frames.findIndex((f) => f.pixelRef.kind === 'memory' && f.pixelRef.key === ACTIVE_FRAME_MEMORY_KEY);
+  return { frame: Math.max(0, i), layer: 0 };
+}
+
+/** Every cel's record id, frame by frame, layer by layer: a v1 document's
+ *  are its frame ids (drafts keep one record per frame, as before); a v2
+ *  document's are "frameId@layerId". Draft stores check records against it. */
+export function celIds(project: SpriteProject): string[] {
+  if (project.schemaVersion !== SPRITE_PROJECT_SCHEMA_VERSION_LAYERS) return project.frames.map((f) => f.id);
+  return project.frames.flatMap((f) => f.cels.map((c) => `${f.id}@${c.layerId}`));
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -289,8 +368,37 @@ export function createProjectFromImageData(
 // ── Validator ───────────────────────────────────────────────────────────────
 
 export type ValidateProjectResult =
-  | { ok: true; project: SpriteProjectV1 }
+  | { ok: true; project: SpriteProject }
   | { ok: false; error: string };
+
+/** Layers and cels in a v2 document: at least one layer with unique ids, a
+ *  name, booleans and a known role; every frame's cels in the layers' order,
+ *  each with a valid pixelRef. Null when they hold, else the error. */
+function layersError(p: Record<string, unknown>): string | null {
+  if (!Array.isArray(p.layers) || p.layers.length === 0) return 'Project must have at least one layer.';
+  const ids: string[] = [];
+  for (let i = 0; i < p.layers.length; i++) {
+    const l = p.layers[i] as Record<string, unknown> | undefined;
+    if (!l || typeof l !== 'object') return `Layer ${i} is not an object.`;
+    if (typeof l.id !== 'string' || l.id.length === 0 || l.id.includes('@')) return `Layer ${i} has an invalid id.`;
+    if (ids.includes(l.id)) return `Layer ${i} duplicates id "${l.id}".`;
+    ids.push(l.id);
+    if (typeof l.name !== 'string' || l.name.trim().length === 0) return `Layer ${i} needs a name.`;
+    if (typeof l.visible !== 'boolean' || typeof l.locked !== 'boolean') return `Layer ${i} visible and locked must be booleans.`;
+    if (l.role !== 'art') return `Layer ${i} has an unknown role "${String(l.role)}".`;
+  }
+  const frames = p.frames as Record<string, unknown>[];
+  for (let i = 0; i < frames.length; i++) {
+    const cels = frames[i].cels;
+    if (!Array.isArray(cels) || cels.length !== ids.length) return `Frame ${i} must have one cel per layer.`;
+    for (let j = 0; j < cels.length; j++) {
+      const c = cels[j] as Record<string, unknown> | undefined;
+      if (!c || typeof c !== 'object' || c.layerId !== ids[j]) return `Frame ${i} cel ${j} is not layer "${ids[j]}".`;
+      if (!isValidPixelRef(c.pixelRef)) return `Frame ${i} cel ${j} has invalid pixelRef.`;
+    }
+  }
+  return null;
+}
 
 /** Type guard for the PixelRef discriminator without trusting unknown input. */
 function isValidPixelRef(value: unknown): value is PixelRef {
@@ -347,10 +455,10 @@ export function validateProject(input: unknown): ValidateProjectResult {
   if (p.schema !== SPRITE_PROJECT_SCHEMA) {
     return { ok: false, error: `Unknown schema (expected "${SPRITE_PROJECT_SCHEMA}").` };
   }
-  if (p.schemaVersion !== SPRITE_PROJECT_SCHEMA_VERSION) {
+  if (p.schemaVersion !== SPRITE_PROJECT_SCHEMA_VERSION && p.schemaVersion !== SPRITE_PROJECT_SCHEMA_VERSION_LAYERS) {
     return {
       ok: false,
-      error: `Unsupported schema version ${String(p.schemaVersion)} (expected ${SPRITE_PROJECT_SCHEMA_VERSION}).`,
+      error: `Unsupported schema version ${String(p.schemaVersion)} (expected ${SPRITE_PROJECT_SCHEMA_VERSION} or ${SPRITE_PROJECT_SCHEMA_VERSION_LAYERS}).`,
     };
   }
 
@@ -443,6 +551,11 @@ export function validateProject(input: unknown): ValidateProjectResult {
     }
   }
 
+  if (p.schemaVersion === SPRITE_PROJECT_SCHEMA_VERSION_LAYERS) {
+    const e = layersError(p);
+    if (e) return { ok: false, error: e };
+  }
+
   // Optional fields — type-check only when present.
   if (p.projectId !== undefined && typeof p.projectId !== 'string') {
     return { ok: false, error: 'projectId must be a string when present.' };
@@ -451,6 +564,6 @@ export function validateProject(input: unknown): ValidateProjectResult {
     return { ok: false, error: 'revisionId must be a string when present.' };
   }
 
-  // Made it through — the unknown is structurally a SpriteProjectV1.
-  return { ok: true, project: input as SpriteProjectV1 };
+  // Made it through: the unknown is structurally a SpriteProjectV1 or V2.
+  return { ok: true, project: input as SpriteProject };
 }

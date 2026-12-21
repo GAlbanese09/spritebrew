@@ -37,7 +37,7 @@ import {
   type DirtyRect,
   selectHasPixelChanges,
 } from './editorStore';
-import type { SpriteProjectSource, SpriteProjectV1 } from '@/lib/spriteProject';
+import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
 import { residueOverlay } from '@/lib/residueCleanup';
 import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
@@ -301,7 +301,7 @@ interface PixelEditorBodyProps {
    * Page mode only, mount-stable (the body remounts for a restore, so this is
    * read once on mount). Omitted on the normal image-load path.
    */
-  restore?: { envelope: SpriteProjectV1; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
+  restore?: { envelope: SpriteProject; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
   /**
    * Stage 3 escape hatch for the corrupt-restore loop: when loadProject
    * fails on a recovered envelope, the only natural action (Go back) would
@@ -374,7 +374,9 @@ export default function PixelEditorBody({
   // ED-11: opened on an animation's frames (mount-stable, as the image is).
   // ED-11: an animation's frames, or a draft of several restored (spec
   // section 2, "Drafts").
-  const framesMode = (!!frameSources && frameSources.length > 0) || (restore?.frames?.length ?? 0) > 1;
+  // A restored draft of several frames (Layers L1: counted in its frames,
+  // not its cel records, which a layered draft of one frame has several of).
+  const framesMode = (!!frameSources && frameSources.length > 0) || (restore?.envelope.frames.length ?? 0) > 1;
   const [playing, setPlaying] = useState(false);
   const [playMode, setPlayMode] = useState<PlayMode>('loop');
   const [framesUiOpen, setFramesUiOpen] = useState(false);

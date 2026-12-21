@@ -10,7 +10,7 @@ import {
   dimsWithinEditorLimits,
   editorDimsRejectionMessage,
 } from '@/components/sprites/editorStore';
-import type { SpriteProjectSource, SpriteProjectV1 } from '@/lib/spriteProject';
+import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import { takeForEditor } from '@/lib/editorResizeHandoff';
 import { useSpriteStore } from '@/stores/spriteStore';
 import {
@@ -57,7 +57,7 @@ import { discardEditorDraft, editorWritesSettled, isEditorSessionOpen, visibleDr
 // saving into the draft it came from.
 type EditorPending =
   | { kind: 'image'; draftKey: string; dataUrl: string; width: number; height: number; source?: SpriteProjectSource }
-  | { kind: 'restore'; draftKey: string; envelope: SpriteProjectV1; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
+  | { kind: 'restore'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
 
 const NO_DRAFTS: RecoveryManifestV1[] = [];
 

@@ -62,6 +62,7 @@ import {
 } from './types';
 import { gunzipToBytes, gzipBytes, sha256Hex, summarizeProject } from './pack';
 import { draftsToPrune } from './drafts';
+import { celIds } from '@/lib/spriteProject';
 
 const DB_NAME = 'spritebrew-editor-recovery';
 const DB_VERSION = 1;
@@ -131,7 +132,7 @@ export function manifestPayloadKeys(m: RecoveryManifestV1 | undefined): string[]
 function fallbackRecords(m: RecoveryManifestV1 | undefined): FrameRecord[] | undefined {
   if (!m) return undefined;
   if (m.frameRecords) return m.frameRecords;
-  const id = m.project.frames[0]?.id;
+  const id = celIds(m.project)[0];
   return id ? [{ frameId: id, key: m.payloadKey, sha256: m.payloadSha256, compression: m.compression, bytes: m.payloadBytes }] : undefined;
 }
 
@@ -405,7 +406,9 @@ export class IndexedDbDraftStore implements EditorDraftStore {
       const project = manifest.project;
       const size = project.canvas.width * project.canvas.height * 4;
       const records = manifest.frameRecords;
-      if (records.length !== project.frames.length || records.some((r, i) => r.frameId !== project.frames[i].id)) {
+      // Layers L1: one record per cel (celIds: a v1 draft's are its frame ids).
+      const ids = celIds(project);
+      if (records.length !== ids.length || records.some((r, i) => r.frameId !== ids[i])) {
         throw new RecoveryCorruptError(`Draft "${draftId}" lists frames its project does not.`);
       }
       const before = new Map((manifest.previousFrameRecords ?? []).map((r) => [r.frameId, r] as const));

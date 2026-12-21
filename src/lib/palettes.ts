@@ -27,6 +27,9 @@ export const SAVED_NOTE = 'Palettes are saved in this browser.';
 export const NAME_FIELD = 'Palette name';
 export const PASTE_FIELD = 'Paste HEX colors, one per line';
 export const CHOOSE_FILE = 'Choose a .hex or .gpl file';
+/** Under the file chooser (DESIGN 2026-12-21-015): Lospec's own .hex download
+ *  comes in here until its link field arrives, after Jan 14 (HQ 2026-12-21-012). */
+export const LOSPEC_FILE_LINE = 'From Lospec? Download the palette as .hex and choose it here.';
 /** Not in DESIGN's list: an empty paste or file (DESIGN 2026-11-30-139: yes). */
 export const NOTHING_TO_IMPORT = 'There are no colors to import.';
 /** AUDIT ED-09 r1 L1, L2; DESIGN 2026-11-30-148. */

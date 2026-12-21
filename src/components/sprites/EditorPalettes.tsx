@@ -11,6 +11,13 @@
 // same state (useEditorPalettes). The menu opens in the flow of the panel,
 // so nothing is cut by the panel's edge; the dialogs are inline, as the keys
 // list is, so they stay inside the frame editor.
+//
+// The project palette, P1 (HQ 2026-12-21-009, -012; DESIGN's spec
+// specs/project-palette.md, section 1): one saved palette is the project
+// palette, chosen from its menu ("Use as project palette"; on Image colors,
+// saved as a palette first), named in a line above the menu, and kept in
+// this browser (src/lib/projectPalette.ts). The import takes .gpl files too.
+// Snapping new art to it comes with P3.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -24,6 +31,7 @@ import {
   IMAGE_COLORS,
   IMPORT_LABEL,
   FILE_TOO_BIG,
+  LOSPEC_FILE_LINE,
   HEX_FILE_MAX_BYTES,
   NAME_FIELD,
   NOT_KEPT_LINE,
@@ -47,7 +55,8 @@ import {
   hexFileName,
   importedLine,
   newPaletteId,
-  parseHex,
+  parseGpl,
+  parsePaletteText,
   pushRecent,
   readPalettes,
   readRecent,
@@ -60,6 +69,17 @@ import {
   writeRecent,
   type SavedPalette,
 } from '@/lib/palettes';
+import {
+  PROJECT_PALETTE_KEY,
+  STOP_PROJECT_LABEL,
+  USE_AS_PROJECT_LABEL,
+  projectHeading,
+  readProjectPalette,
+  resolveProjectPalette,
+  stopProjectPalette,
+  writeProjectPalette,
+  type ProjectPaletteSetting,
+} from '@/lib/projectPalette';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
 const LONG_PRESS_MS = 500;
@@ -75,14 +95,20 @@ export interface PaletteBook {
   /** The browser kept the last change (AUDIT ED-09 r1 L1). */
   kept: boolean;
   /** Saves a new palette and shows it: its id and whether the browser kept
-   *  it, or null for a blank name. */
-  save: (name: string, colors: string[]) => { id: string; kept: boolean } | null;
+   *  it, or null for a blank name. `names`: each color's name, from a .gpl. */
+  save: (name: string, colors: string[], names?: string[]) => { id: string; kept: boolean } | null;
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
   addColor: (id: string, hex: string) => void;
   removeColorAt: (id: string, index: number) => void;
   /** A paint that changed the picture used this color. */
   noteRecent: (hex: string) => void;
+  /** The project palette, or null when none is set (or it was deleted). */
+  project: SavedPalette | null;
+  /** The project palette setting as this browser keeps it. */
+  projectSetting: ProjectPaletteSetting;
+  useAsProject: (id: string) => void;
+  stopProject: () => void;
 }
 
 function browserStorage(): Storage | null {
@@ -112,6 +138,16 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   // (REV 2026-12-01-018, REV-L1): read again, they would drop it.
   const keptRef = useRef(true);
   const recentKeptRef = useRef(true);
+  // The project palette setting: which saved palette, and the snap setting.
+  const [projectSetting, setProjectState] = useState<ProjectPaletteSetting>(() => readProjectPalette(browserStorage()));
+  const projectRef = useRef<ProjectPaletteSetting>(projectSetting);
+  const setProjectSetting = useCallback((next: ProjectPaletteSetting) => {
+    projectRef.current = next;
+    setProjectState(next);
+    const ok = writeProjectPalette(browserStorage(), next);
+    keptRef.current = keptRef.current && ok;
+    if (!ok) setKept(false);
+  }, []);
   // A new picture opens on its own colors, or on blank art on the recent
   // ones (set while rendering, as React suggests for state that follows a prop).
   if (viewFor !== imageColors) {
@@ -123,8 +159,12 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   // (AUDIT ED-09 r1 M1).
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== null && e.key !== PALETTES_KEY && e.key !== RECENT_KEY) return;
+      if (e.key !== null && e.key !== PALETTES_KEY && e.key !== RECENT_KEY && e.key !== PROJECT_PALETTE_KEY) return;
       const s = browserStorage();
+      if (e.key === null || e.key === PROJECT_PALETTE_KEY) {
+        projectRef.current = readProjectPalette(s);
+        setProjectState(projectRef.current);
+      }
       if (e.key === null || e.key === PALETTES_KEY) {
         palettesRef.current = readPalettes(s, palettesRef.current);
         setPalettes(palettesRef.current);
@@ -158,11 +198,11 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
     return ok;
   }, []);
 
-  const save = useCallback((name: string, colors: string[]) => {
+  const save = useCallback((name: string, colors: string[], names?: string[]) => {
     const id = newPaletteId();
     let added = false;
     const ok = change((list) => {
-      const next = addPalette(list, name, colors, id);
+      const next = addPalette(list, name, colors, id, names);
       added = next !== list;
       return next;
     });
@@ -173,8 +213,12 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   const rename = useCallback((id: string, name: string) => { change((list) => renamePalette(list, id, name)); }, [change]);
   const remove = useCallback((id: string) => {
     change((list) => deletePalette(list, id));
+    if (projectRef.current.id === id) setProjectSetting(stopProjectPalette(projectRef.current));
     setView('image');
-  }, [change]);
+  }, [change, setProjectSetting]);
+  const useAsProject = useCallback((id: string) => { setProjectSetting({ ...projectRef.current, id }); }, [setProjectSetting]);
+  const stopProject = useCallback(() => { setProjectSetting(stopProjectPalette(projectRef.current)); }, [setProjectSetting]);
+  const project = useMemo(() => resolveProjectPalette(projectSetting, palettes), [projectSetting, palettes]);
   const addColor = useCallback((id: string, hex: string) => { change((list) => addColorTo(list, id, hex)); }, [change]);
   const removeColorAt = useCallback((id: string, index: number) => { change((list) => removeColorFrom(list, id, index)); }, [change]);
   const noteRecent = useCallback((hex: string) => {
@@ -187,12 +231,13 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   }, []);
 
   return useMemo(
-    () => ({ palettes, recent, kept, view, setView, save, rename, remove, addColor, removeColorAt, noteRecent }),
-    [palettes, recent, kept, view, save, rename, remove, addColor, removeColorAt, noteRecent],
+    () => ({ palettes, recent, kept, view, setView, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject }),
+    [palettes, recent, kept, view, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject],
   );
 }
 
-type Dialog = { kind: 'save' } | { kind: 'import' } | { kind: 'rename' } | { kind: 'delete' };
+/** `thenProject`: "Use as project palette" on Image colors saves them first. */
+type Dialog = { kind: 'save'; thenProject?: boolean } | { kind: 'import' } | { kind: 'rename' } | { kind: 'delete' };
 
 export default function EditorPalettes({
   book,
@@ -361,7 +406,12 @@ export default function EditorPalettes({
             title={SAVE_AS_LABEL.replace('…', '')}
             initial={defaultPaletteName(palettes)}
             action="Save"
-            onDone={(n) => { const r = book.save(n, colors); setDialog(null); if (r && !r.kept) sayLine(NOT_KEPT_LINE); }}
+            onDone={(n) => {
+              const r = book.save(n, colors);
+              if (r && dialog.thenProject) book.useAsProject(r.id);
+              setDialog(null);
+              if (r && !r.kept) sayLine(NOT_KEPT_LINE);
+            }}
             onClose={() => setDialog(null)}
             returnFocusTo={buttonRef}
           />
@@ -379,8 +429,8 @@ export default function EditorPalettes({
         {dialog?.kind === 'import' && (
           <ImportDialog
             initialName={defaultPaletteName(palettes)}
-            onImported={(n, colorsIn) => {
-              const r = book.save(n, colorsIn);
+            onImported={(n, colorsIn, namesIn) => {
+              const r = book.save(n, colorsIn, namesIn);
               setDialog(null);
               if (r) sayLine(r.kept ? importedLine(colorsIn.length, n.trim()) : NOT_KEPT_LINE);
             }}
@@ -409,6 +459,7 @@ export default function EditorPalettes({
 
   return (
     <div className="flex flex-col gap-2">
+      <p className="text-[11px] font-mono text-text-muted leading-snug break-words">{projectHeading(book.project)}</p>
       <button
         ref={buttonRef}
         type="button"
@@ -433,6 +484,9 @@ export default function EditorPalettes({
             <MenuItem label={SAVE_AS_LABEL} onClick={() => open({ kind: 'save' })} disabled={colors.length === 0} />
             <MenuItem label={IMPORT_LABEL} onClick={() => open({ kind: 'import' })} />
             <MenuItem label={EXPORT_LABEL} onClick={exportHex} disabled={colors.length === 0} />
+            {saved && saved.id !== book.project?.id && <MenuItem label={USE_AS_PROJECT_LABEL} onClick={() => { book.useAsProject(saved.id); closeMenu(true); }} />}
+            {saved && saved.id === book.project?.id && <MenuItem label={STOP_PROJECT_LABEL} onClick={() => { book.stopProject(); closeMenu(true); }} />}
+            {shownView === 'image' && colors.length > 0 && <MenuItem label={USE_AS_PROJECT_LABEL} onClick={() => open({ kind: 'save', thenProject: true })} />}
             {saved && (
               <>
                 <MenuItem label={RENAME_LABEL} onClick={() => open({ kind: 'rename' })} />
@@ -622,8 +676,11 @@ function NameDialog({ title, initial, action, onDone, onClose, returnFocusTo }: 
   );
 }
 
-function ImportDialog({ initialName, onImported, onClose, returnFocusTo }: { initialName: string; onImported: (name: string, colors: string[]) => void; onClose: () => void; returnFocusTo: RefObject<HTMLElement | null> }) {
+function ImportDialog({ initialName, onImported, onClose, returnFocusTo }: { initialName: string; onImported: (name: string, colors: string[], names?: string[]) => void; onClose: () => void; returnFocusTo: RefObject<HTMLElement | null> }) {
   const [text, setText] = useState('');
+  // The text came from a file named .gpl and has not been typed over: read
+  // it as a .gpl, so a missing "GIMP Palette" line is named as such.
+  const [fromGpl, setFromGpl] = useState(false);
   const [nameIn, setNameIn] = useState(initialName);
   const [nameTyped, setNameTyped] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -635,18 +692,23 @@ function ImportDialog({ initialName, onImported, onClose, returnFocusTo }: { ini
       setError(FILE_TOO_BIG);
       return;
     }
-    setText(await file.text());
+    const body = await file.text();
+    const isGpl = /\.gpl$/i.test(file.name);
+    setText(body);
+    setFromGpl(isGpl);
     setError(null);
-    if (!nameTyped) setNameIn(file.name.replace(/\.hex$/i, '').slice(0, 60) || initialName);
+    const g = parseGpl(body);
+    const gplName = g.ok ? g.name : null;
+    if (!nameTyped) setNameIn((gplName ?? file.name.replace(/\.(hex|gpl)$/i, '')).slice(0, 60) || initialName);
   };
   const submit = () => {
-    const r = parseHex(text);
+    const r = fromGpl ? parseGpl(text) : parsePaletteText(text);
     if (!r.ok) {
       setError(r.message);
       return;
     }
     if (!nameIn.trim()) return;
-    onImported(nameIn, r.colors);
+    onImported(nameIn, r.colors, r.names);
   };
   return (
     <PaletteDialog label={title} onClose={onClose} returnFocusTo={returnFocusTo}>
@@ -659,7 +721,7 @@ function ImportDialog({ initialName, onImported, onClose, returnFocusTo }: { ini
             value={text}
             rows={6}
             spellCheck={false}
-            onChange={(e) => { setText(e.target.value); setError(null); }}
+            onChange={(e) => { setText(e.target.value); setFromGpl(false); setError(null); }}
             aria-describedby={error ? `${id}-error` : undefined}
             aria-invalid={error ? true : undefined}
             className={`px-2 py-1 rounded bg-bg-elevated border border-border-default text-sm font-mono text-text-primary ${FOCUS_RING}`}
@@ -670,10 +732,12 @@ function ImportDialog({ initialName, onImported, onClose, returnFocusTo }: { ini
           <input
             id={`${id}-file`}
             type="file"
-            accept=".hex,text/plain"
+            accept=".hex,.gpl,text/plain"
             onChange={(e) => { void onFile(e.target.files?.[0]); }}
+            aria-describedby={`${id}-lospec`}
             className={`text-[11px] font-mono text-text-secondary pointer-coarse:min-h-11 ${FOCUS_RING}`}
           />
+          <p id={`${id}-lospec`} className="text-[11px] font-mono text-text-muted leading-snug">{LOSPEC_FILE_LINE}</p>
         </div>
         <NameField id={`${id}-name`} value={nameIn} onChange={(v) => { setNameIn(v); setNameTyped(true); }} />
         {error && (

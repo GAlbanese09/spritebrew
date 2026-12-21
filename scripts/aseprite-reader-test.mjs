@@ -363,14 +363,28 @@ await attempt('5f: a link whose place or opacity differs is drawn at its own pla
   const r = await read(aseFile({ w: 2, h: 1, frames: [f0, f1] }));
   return { ok: r.ok && same(px(r.sprite.frames[1], 2, 0, 0), [127, 0, 128, 255]) && same(px(r.sprite.frames[1], 2, 1, 0), CLEAR), detail: r.ok ? [px(r.sprite.frames[1], 2, 0, 0), px(r.sprite.frames[1], 2, 1, 0)] : r };
 });
-await attempt('5b: a link to its own or a later frame is refused (bad-cel)', async () => {
+await attempt('5b: a link to its own or a later frame is skipped as no cel, as Aseprite\'s decoder does (R2-L2)', async () => {
   const a = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk(), celChunk({ kind: 1, link: 0 })])] }));
   const b = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk(), celChunk({ kind: 1, link: 1 })]), frameBytes([one(RED, 0)])] }));
-  return { ok: !a.ok && a.error === 'bad-cel' && !b.ok && b.error === 'bad-cel', detail: [a.error, b.error] };
+  return { ok: a.ok && b.ok && same(px(a.sprite.frames[0], 1, 0, 0), CLEAR) && same(px(b.sprite.frames[0], 1, 0, 0), CLEAR) && same(px(b.sprite.frames[1], 1, 0, 0), RED), detail: [a.error, b.error] };
 });
-await attempt('5c: a link to a frame with no cel on that layer is refused (bad-cel)', async () => {
-  const r = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk()]), frameBytes([celChunk({ kind: 1, link: 0 })])] }));
-  return !r.ok && r.error === 'bad-cel';
+await attempt('5c: a link to a frame with no cel on that layer is skipped as no cel, on a drawn, a hidden and a group layer alike (R2-L2)', async () => {
+  const drawn = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk(), one(RED, 0)]), frameBytes([celChunk({ kind: 1, link: 0, layer: 0 })]), frameBytes([celChunk({ kind: 1, link: 1, layer: 0 })])] }));
+  const brokenDrawn = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk()]), frameBytes([celChunk({ kind: 1, link: 0 })])] }));
+  const hidden = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk({ name: 'a' }), layerChunk({ name: 'h', flags: 0 }), one(RED, 0)]), frameBytes([one(RED, 0), celChunk({ layer: 1, kind: 1, link: 0 })])] }));
+  const group = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk({ name: 'a' }), layerChunk({ name: 'g', type: 1 }), one(RED, 0)]), frameBytes([one(RED, 0), celChunk({ layer: 1, kind: 1, link: 0 })])] }));
+  const ok = drawn.ok && same(px(drawn.sprite.frames[2], 1, 0, 0), RED) && brokenDrawn.ok && same(px(brokenDrawn.sprite.frames[1], 1, 0, 0), CLEAR)
+    && hidden.ok && same(px(hidden.sprite.frames[1], 1, 0, 0), RED) && group.ok && same(px(group.sprite.frames[1], 1, 0, 0), RED);
+  return { ok, detail: [drawn.error, brokenDrawn.error, hidden.error, group.error] };
+});
+await attempt('5g: a chain of links over 255 layers and 256 frames is planned in one step per frame, not one per link back (R2-L3)', async () => {
+  const NL = 255;
+  const layers = Array.from({ length: NL }, (_, i) => layerChunk({ name: `L${i}` }));
+  const fr = [frameBytes([...layers, ...Array.from({ length: NL }, (_, i) => celChunk({ layer: i, kind: 0, w: 1, h: 1, px: new Uint8Array(BLUE) }))])];
+  for (let k = 1; k < 256; k++) fr.push(frameBytes(Array.from({ length: NL }, (_, i) => celChunk({ layer: i, kind: 1, link: k - 1 }))));
+  const file = aseFile({ w: 1, h: 1, frames: fr });
+  const t = Date.now(); const r = await read(file); const ms = Date.now() - t;
+  return { ok: r.ok && ms < 350 && same(px(r.sprite.frames[255], 1, 0, 0), BLUE), detail: { ms, error: r.error } };
 });
 await attempt('5d: a cel on a layer that does not exist is refused (bad-cel)', async () => {
   const r = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk(), one(RED, 3)])] }));
@@ -548,10 +562,10 @@ await attempt('7s: the group buffers count in the memory budget, one per depth',
   const b = await read(f, { limits: { maxDecodedBytes: 12544 } });
   return { ok: !a.ok && a.error === 'too-much-data' && b.ok, detail: [a.error, b.ok] };
 });
-await attempt('7y: the work cap counts group areas: the 2-group case costs 64 + 2 x 2 x 64 = 320; refused at 319', async () => {
+await attempt('7y: the work cap counts group areas: the 2-group case costs 64 + 2 x 2 x 64 = 320 to draw, plus 4096 for its one compressed cel; refused at 4415', async () => {
   const f = nested(2, 32, 1);
-  const a = await read(f, { limits: { maxWorkPixels: 319 } });
-  const b = await read(f, { limits: { maxWorkPixels: 320 } });
+  const a = await read(f, { limits: { maxWorkPixels: 4415 } });
+  const b = await read(f, { limits: { maxWorkPixels: 4416 } });
   return { ok: !a.ok && a.error === 'too-complex' && b.ok, detail: [a.error, b.ok] };
 });
 await attempt('7z: a group with nothing to draw costs no buffer and no work', async () => {
@@ -560,6 +574,33 @@ await attempt('7z: a group with nothing to draw costs no buffer and no work', as
   // frame 4 KiB + cel 256 B, and no group buffer.
   const r = await read(f, { limits: { maxDecodedBytes: 4096 + 256 }, stats: st });
   return { ok: r.ok && st.plannedWork === 64, detail: r.ok ? st : r.error };
+});
+await attempt('7aa: a group whose layers cover different areas draws both and counts their union (R2-L1)', async () => {
+  const layers = [layerChunk({ name: 'g', type: 1, opacity: 255 }), layerChunk({ name: 'a', level: 1 }), layerChunk({ name: 'b', level: 1 })];
+  const cels = [celChunk({ layer: 1, x: 0, y: 0, w: 2, h: 2, px: rgba(2, 2, () => RED) }), celChunk({ layer: 2, x: 6, y: 5, w: 2, h: 3, px: rgba(2, 3, () => BLUE) })];
+  const st = {};
+  const r = await read(aseFile({ w: 8, h: 8, flags: 1 | 2, frames: [frameBytes([...layers, ...cels])] }), { stats: st });
+  // cels 4 + 6; the union is 8 by 8, cleared and laid down: 2 x 64.
+  const f = r.ok && r.sprite.frames[0];
+  return { ok: !!f && same(px(f, 8, 1, 1), RED) && same(px(f, 8, 7, 7), BLUE) && same(px(f, 8, 4, 4), CLEAR) && st.plannedWork === 10 + 128 && st.drawnPixels === st.plannedWork, detail: { st, e: r.error } };
+});
+await attempt('7ab: limits of 0 or below are ignored, so a good file still reads (R2-L1)', async () => {
+  const f = aseFile({ w: 4, h: 4, frames: [frameBytes([layerChunk(), celChunk({ w: 2, h: 2, px: red2 })])] });
+  const tries = [{ maxSide: 0 }, { maxFrames: -1 }, { maxDecodedBytes: 0 }, { maxWorkPixels: -100 }, { maxFileBytes: 0 }, { maxLayers: 0 }, { maxChunks: 0 }, { maxCelSide: 0 }];
+  const got = [];
+  for (const limits of tries) got.push((await read(f, { limits })).ok);
+  return { ok: got.every(Boolean), detail: got };
+});
+await attempt('7ac: each compressed cel costs 4096 of work to start, so 65,280 tiny compressed cels are refused before inflating (REV -129)', async () => {
+  const NL = 255;
+  const z = deflateSync(Buffer.from(BLUE));
+  const layers = Array.from({ length: NL }, (_, i) => layerChunk({ name: `L${i}` }));
+  const cels = Array.from({ length: NL }, (_, i) => celChunk({ layer: i, w: 1, h: 1, zlib: z }));
+  const fr = [frameBytes([...layers, ...cels])];
+  for (let k = 1; k < 256; k++) fr.push(frameBytes(cels));
+  let calls = 0; const st = {};
+  const t = Date.now(); const r = await read(aseFile({ w: 1, h: 1, frames: fr }), { stats: st, inflate: async (d, n) => { calls++; return R.inflateZlib(d, n); } });
+  return { ok: R.INFLATE_CEL_WORK === 4096 && !r.ok && r.error === 'too-complex' && calls === 0 && st.inflateWork === 65280 * 4096 && Date.now() - t < 1500, detail: [r.error, calls, st, Date.now() - t] };
 });
 await attempt('7t: 255 full-canvas layers over 256 linked frames (8.6 billion blends) are refused before inflating (H3)', async () => {
   const Wd = 512, Hd = 256, NL = 255;

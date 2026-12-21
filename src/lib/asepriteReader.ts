@@ -82,20 +82,20 @@ export type AseErrorCode =
   | 'not-aseprite' | 'too-big' | 'truncated' | 'bad-depth' | 'too-many-frames' | 'too-large-canvas'
   | 'too-many-chunks' | 'too-many-layers' | 'bad-chunk' | 'bad-cel' | 'too-much-data' | 'too-complex' | 'tilemap' | 'no-inflate';
 
-/** Drafts for DESIGN; the words are George's at S2's go report (C23). */
+/** DESIGN's words (2026-12-20-128); George approves them at S2's go report. */
 export const ASE_ERROR_WORDS: Record<AseErrorCode, string> = {
   'not-aseprite': 'This is not an Aseprite file (.aseprite or .ase).',
-  'too-big': 'This file is over 50 MB. Aseprite files up to 50 MB can be opened.',
+  'too-big': 'This file is over 50 MB, the largest Aseprite file SpriteBrew can open.',
   truncated: 'This file ends too early. It may not have finished saving or downloading.',
-  'bad-depth': 'This file uses a color mode Aseprite does not write, so it cannot be opened.',
+  'bad-depth': 'This file uses a color mode SpriteBrew cannot read, so it cannot be opened.',
   'too-many-frames': 'This file has more than 256 frames. Files up to 256 frames can be opened.',
   'too-large-canvas': 'This sprite is larger than 1024 by 1024 pixels, or has no size. Sprites up to 1024 by 1024 can be opened.',
-  'too-many-chunks': 'This file holds far more parts than a sprite of its size needs, so it was not opened.',
+  'too-many-chunks': 'This file has far more parts than a sprite this size needs. It may be damaged, so it was not opened.',
   'too-many-layers': 'This file has more than 256 layers. Files up to 256 layers can be opened.',
-  'bad-chunk': 'Part of this file is damaged, so it cannot be opened.',
-  'bad-cel': 'One of the images in this file is damaged, so it cannot be opened.',
+  'bad-chunk': 'Part of this file is damaged, so it cannot be opened. Re-saving it in Aseprite may fix it.',
+  'bad-cel': 'One of the images in this file is damaged, so it cannot be opened. Re-saving it in Aseprite may fix it.',
   'too-much-data': 'The images in this file are too large to open together.',
-  'too-complex': 'This file would take too long or too much memory to draw here: too many layers, groups, tags or large images over its frames.',
+  'too-complex': 'This file is too much to draw here: too many layers, tags or large images across its frames.',
   tilemap: 'This file uses tilemap layers, which cannot be opened yet. Convert them to normal layers in Aseprite, then try again.',
   'no-inflate': 'This browser cannot unpack Aseprite images. Try a current version of Chrome, Edge, Firefox or Safari.',
 };
@@ -148,6 +148,8 @@ export type ZlibInflate = (data: Uint8Array, expectedBytes: number) => Promise<U
 export interface AseReadStats {
   /** The drawing work counted before drawing. */
   plannedWork: number;
+  /** The work counted for starting each compressed cel's inflater. */
+  inflateWork: number;
   /** The pixels actually blended or cleared: each cel's drawn part, and each group's area twice. */
   drawnPixels: number;
   /** The pixels of indexed or grayscale cels converted to RGBA. */
@@ -159,6 +161,11 @@ export interface AseReadOptions {
   limits?: Partial<AseLimits>;
   stats?: AseReadStats;
 }
+
+/** The work one compressed cel costs before a pixel is drawn: starting an
+ *  inflater, counted as this many pixel blends (REV 2026-12-20-129: 65,280
+ *  compressed 1 by 1 cels took 2.2 s in desktop Chromium, uncounted). */
+export const INFLATE_CEL_WORK = 4096;
 
 /** Compressed bytes handed to the inflater at a time (AUDIT 2026-12-20-116, M2). */
 export const INFLATE_SLICE = 16 * 1024;
@@ -474,18 +481,29 @@ function regionRgba(src: Cel, depth: 8 | 16, palette: Palette, transparent: numb
   return out;
 }
 
-/** Follows a linked cel back to the cel that holds the image. */
-function resolve(frames: Parsed['frames'], fi: number, cel: Cel): Cel {
-  let at = fi;
-  let c = cel;
-  for (let hops = 0; c.kind === 1; hops++) {
-    if (hops > frames.length || c.link >= at) throw new AseError('bad-cel');
-    at = c.link;
-    const next = frames[at].cels.get(c.layer);
-    if (!next) throw new AseError('bad-cel');
-    c = next;
-  }
-  return c;
+/**
+ * Follows linked cels back to the cel that holds the image, or null for a
+ * broken link: one that points at its own or a later frame, or at a frame
+ * with no cel on that layer. Aseprite's decoder skips such a link, so the
+ * reader treats it as no cel, on every layer (AUDIT 2026-12-20-118, R2-L2;
+ * HQ -126). Each frame's answer is kept, so a chain of links costs one step
+ * per frame, not one per link back (R2-L3).
+ */
+function makeResolver(frames: Parsed['frames']): (fi: number, cel: Cel) => Cel | null {
+  const memo = frames.map(() => new Map<number, Cel | null>());
+  const resolve = (fi: number, cel: Cel): Cel | null => {
+    if (cel.kind !== 1) return cel;
+    const known = memo[fi].get(cel.layer);
+    if (known !== undefined) return known;
+    let found: Cel | null = null;
+    if (cel.link < fi) {
+      const target = frames[cel.link].cels.get(cel.layer);
+      found = target ? resolve(cel.link, target) : null;
+    }
+    memo[fi].set(cel.layer, found);
+    return found;
+  };
+  return resolve;
 }
 
 // A frame's drawing plan: made before anything is inflated or drawn, so its
@@ -554,8 +572,10 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
 
   // A cel's op. A linked cel draws its source's image at its own place and
   // opacity, as Aseprite's decoder does when they differ (L1).
+  const resolve = makeResolver(frames);
   const celOp = (f: Parsed['frames'][number], fi: number, li: number, cel: Cel): CelOp | null => {
-    const src = resolve(frames, fi, cel);
+    const src = resolve(fi, cel);
+    if (!src) return null;
     const dst = clipToCanvas(cel.x, cel.y, src.w, src.h, W, H);
     if (dst.w === 0) return null;
     return { kind: 'cel', src, dst, sx: dst.x - cel.x, sy: dst.y - cel.y, opacity: mulUn8(cel.opacity, layerOpacity(layers[li])), background: (layers[li].flags & 8) !== 0 };
@@ -616,18 +636,19 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
   plans.forEach((ops, fi) => count(ops, frames[fi].palette));
   let memory = frames.length * W * H * 4 + (deepest + 1) * W * H * 4;
   for (const n of converted.values()) memory += n;
-  let compressed = false;
+  let toInflate = 0;
   for (const f of frames) {
     for (const cel of f.cels.values()) {
       if (cel.kind === 1) continue;
       memory += cel.w * cel.h * bpp;
-      if (cel.kind === 2) compressed = true;
+      if (cel.kind === 2) toInflate++;
     }
   }
   const stats = opts.stats;
-  if (stats) { stats.plannedWork = work; stats.drawnPixels = 0; stats.convertedPixels = 0; }
+  if (stats) { stats.plannedWork = work; stats.inflateWork = toInflate * INFLATE_CEL_WORK; stats.drawnPixels = 0; stats.convertedPixels = 0; }
   if (memory > L.maxDecodedBytes) return fail('too-much-data');
-  if (work > L.maxWorkPixels) return fail('too-complex');
+  if (work + toInflate * INFLATE_CEL_WORK > L.maxWorkPixels) return fail('too-complex');
+  const compressed = toInflate > 0;
   const inflate = opts.inflate === undefined ? (typeof DecompressionStream === 'function' ? inflateZlib : null) : opts.inflate;
   if (compressed && !inflate) return fail('no-inflate');
 

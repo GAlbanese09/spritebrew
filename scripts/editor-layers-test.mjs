@@ -93,7 +93,7 @@ const F = await load('editorFrames');
 const S = await load('editorStore');
 const Ly = await load('editorLayers');
 const D = await load('draftStore');
-const { useEditorStore, selectHasPixelChanges, framesForDraft } = S;
+const { useEditorStore, selectHasPixelChanges, selectHasPictureChanges, framesForDraft } = S;
 
 globalThis.ImageData ??= class ImageData {
   constructor(data, width, height) { this.data = data; this.width = width; this.height = height; }
@@ -515,6 +515,197 @@ await attempt('c24: opened layered, a hidden layer alone counts as a change; so 
   return { ok: clean && hidden && selectHasPixelChanges(st()), detail: { clean, hidden, after: selectHasPixelChanges(st()) } };
 });
 
+// ---- f. AUDIT layers-l1 round 1 fixes ----
+await attempt('f1 (HIGH-1): the picture Save writes for one picture is every visible layer, whichever layer is drawn on', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff');
+  const a = st().getShownPixels();
+  st().setActiveLayer(0);
+  const b = st().getShownPixels();
+  const ok = [a, b].every((p) => same(at(p, 1, 1), [0, 0, 255, 255]) && same(at(p, 0, 0), RED));
+  st().setLayerVisible(1, false);
+  const c = st().getShownPixels();
+  return { ok: ok && same(at(c, 1, 1), RED), detail: [at(a, 1, 1), at(b, 1, 1), at(c, 1, 1)] };
+});
+await attempt('f2 (HIGH-1): with one shown layer it is the live buffer itself, as before', () => {
+  fresh(); stroke(0, 0, '#0000ff');
+  return st().getShownPixels() === st().pixels;
+});
+await attempt('f3 (MED-2): Undo and Redo of another layer\'s eye or lock keep the layer drawn on', () => {
+  fresh(); st().addLayer(); st().addLayer(); st().setActiveLayer(0);
+  const keep = st().layers[0].id;
+  st().setLayerVisible(2, false); st().undo();
+  const a = st().layers[st().activeLayer].id === keep;
+  st().redo();
+  const b = st().layers[st().activeLayer].id === keep && st().layers[2].visible === false;
+  st().setLayerLocked(1, true); st().undo();
+  const c = st().layers[st().activeLayer].id === keep;
+  st().redo();
+  const d = st().layers[st().activeLayer].id === keep && st().layers[1].locked;
+  // Switched after the step: Undo keeps the layer switched to.
+  st().setActiveLayer(1); st().undo();
+  const e = st().activeLayer === 1 && !st().layers[1].locked;
+  return { ok: a && b && c && d && e && projected(), detail: [a, b, c, d, e] };
+});
+await attempt('f4 (MED-2): a stroke\'s Undo still shows the layer it changed', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff'); st().setActiveLayer(0); st().undo();
+  return st().activeLayer === 1;
+});
+await attempt('f5 (MED-3): switching layers counts as a revision, so Replace\'s and Remap\'s plans read the new layer', () => {
+  fresh(); st().addLayer(); stroke(0, 0, '#0000ff');
+  const r0 = st().revision;
+  const before = st().replacePlan({ from: [0, 0, 255], tolerance: 0, scope: 'all' }).pixels;
+  st().setActiveLayer(0);
+  const after = st().replacePlan({ from: [0, 0, 255], tolerance: 0, scope: 'all' }).pixels;
+  return { ok: st().revision === r0 + 1 && before === 1 && after === 0, detail: { r: st().revision - r0, before, after } };
+});
+await attempt('f6 (MED-4): one shown picture per frame, however many Move layer presses; forgetShown drops frames that are gone', () => {
+  Ly.forgetShown();
+  fresh(4); st().addLayer(); st().addLayer();
+  for (let k = 0; k < 20; k++) {
+    st().moveLayer(st().activeLayer, st().activeLayer === 0 ? 1 : st().activeLayer - 1);
+    for (const f of st().frames) Ly.frameShown(f, st().layers, W, H);
+  }
+  const held = Ly.shownCount();
+  Ly.forgetShown(st().frames.slice(0, 2).map((f) => f.id));
+  const kept = Ly.shownCount();
+  Ly.forgetShown();
+  return { ok: held === 4 && kept === 2 && Ly.shownCount() === 0, detail: { held, kept } };
+});
+await attempt('f7 (MED-5): blank cels share one zeroed buffer per size, which no change ever writes into', () => {
+  fresh(3); st().addLayer();
+  const blank = st().frames[0].cels[1];
+  const shared = st().frames.every((f) => f.cels[1] === blank) && blank.every((v) => v === 0);
+  stroke(1, 1, '#0000ff'); st().addFrame(); st().duplicateFrame(); st().replaceColor({ from: [0, 0, 255], to: [0, 255, 0], tolerance: 0, scope: 'all' });
+  st().fillAt(0, 0, '#00ff00', { contiguous: true, tolerance: 0 }); st().flipHorizontal(); st().undo(); st().undo();
+  const frameBlank = st().frames.find((f) => f.cels.some((c) => c === blank));
+  return { ok: shared && blank.every((v) => v === 0) && !!frameBlank, detail: { shared, zero: blank.every((v) => v === 0) } };
+});
+await attempt('f8 (MED-5): 25 Add and Delete layer pairs hold no more distinct buffers than the frames had', () => {
+  fresh(4);
+  const held = () => { const set = new Set(); for (const d of st().historyDocs) for (const f of d.frames) for (const c of Ly.celsOf(f)) set.add(c); return set.size; };
+  const base = held();
+  for (let k = 0; k < 25; k++) { st().addLayer(); st().deleteLayer(); }
+  return { ok: held() <= base + 1, detail: { base, after: held() } };
+});
+await attempt('f9 (LOW-2): a press on a blocked layer that turns into a two-finger gesture says nothing; one that ends says it once', () => {
+  fresh(); st().addLayer(); st().setLayerLocked(1, true);
+  const n0 = st().drawRefused;
+  st().beginStroke(); st().paintPixel(1, 1, '#00ff00'); st().cancelStroke();
+  // A release after the gesture ended the stroke says nothing either.
+  st().endStroke();
+  const gesture = st().drawRefused === n0;
+  st().beginStroke(); st().paintPixel(1, 1, '#00ff00'); st().endStroke();
+  return gesture && st().drawRefused === n0 + 1 && st().pixels.every((v) => v === 0);
+});
+await attempt('f10 (LOW-11): Save has nothing to write after an empty layer, a rename, a lock, or a layer drawn on then hidden', () => {
+  fresh(); st().addLayer();
+  const empty = selectHasPictureChanges(st()) === false && selectHasPixelChanges(st()) === true;
+  st().renameLayer(1, 'Sword'); st().setLayerLocked(0, true);
+  const words = selectHasPictureChanges(st()) === false;
+  st().setLayerLocked(0, false); stroke(1, 1, '#0000ff');
+  const drawn = selectHasPictureChanges(st()) === true;
+  st().setLayerVisible(1, false);
+  const hidden = selectHasPictureChanges(st()) === false;
+  st().setLayerVisible(0, false);
+  const allHidden = selectHasPictureChanges(st()) === true;
+  return { ok: empty && words && drawn && hidden && allHidden, detail: { empty, words, drawn, hidden, allHidden } };
+});
+await attempt('f11 (LOW-11): with frames, a new order or duration is still a change to save', () => {
+  fresh(3); st().addLayer();
+  const a = selectHasPictureChanges(st()) === false;
+  st().moveFrame(0, 2);
+  const moved = selectHasPictureChanges(st()) === true;
+  st().undo();
+  const back = selectHasPictureChanges(st()) === false;
+  st().setFrameDurations([st().frames[1].id], 250);
+  return { ok: a && moved && back && selectHasPictureChanges(st()) === true, detail: { a, moved, back } };
+});
+await attempt('f12 (LOW-14): a shape\'s preview marks only the rectangle that changed, the old shape\'s place included', () => {
+  fresh(); st().addLayer();
+  st().beginStroke();
+  st().previewShape('line', 0, 0, 1, 0, '#0000ff', { filled: false });
+  const r1 = st().lastDirtyRect;
+  st().previewShape('line', 0, 2, 1, 2, '#0000ff', { filled: false });
+  const r2 = st().lastDirtyRect;
+  st().cancelStroke();
+  return { ok: !!r1 && r1.x === 0 && r1.y === 0 && r1.w === 2 && r1.h === 1 && !!r2 && r2.y === 0 && r2.h === 3 && r2.w === 2, detail: { r1, r2 } };
+});
+await attempt('f13 (LOW-14): diffRect gives null for the same bytes and the bounds of what differs', () => {
+  const a = px(RED), b = new Uint8ClampedArray(a); b.set([1, 2, 3, 4], ((2 * W) + 3) * 4);
+  const r = Ly.diffRect(a, b, W, H);
+  return Ly.diffRect(a, new Uint8ClampedArray(a), W, H) === null && r.x === 3 && r.y === 2 && r.w === 1 && r.h === 1;
+});
+await attempt('f14 (LOW-16): v2 refuses layer and cel fields it does not know (opacity, blend, bounds)', () => {
+  const d = v2Doc();
+  const r = [
+    P.validateProject({ ...d, layers: [{ ...d.layers[0], opacity: 128 }, d.layers[1]] }).ok,
+    P.validateProject({ ...d, layers: [d.layers[0], { ...d.layers[1], blend: 'multiply' }] }).ok,
+    P.validateProject({ ...d, frames: d.frames.map((f) => ({ ...f, cels: [f.cels[0], { ...f.cels[1], bounds: [0, 0, 1, 1] }] })) }).ok,
+  ];
+  return { ok: r.every((x) => x === false) && P.validateProject(d).ok, detail: r };
+});
+await attempt('f15 (LOW-18): erasing, a shape and a refused whole change leave a blocked layer as it was, the live pixels put back', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff'); st().setLayerLocked(1, true);
+  const before = new Uint8ClampedArray(st().pixels);
+  st().beginStroke(); st().erasePixel(1, 1); st().eraseLine(0, 0, 3, 2); st().previewShape('rect', 0, 0, 3, 2, '#00ff00', { filled: true }); st().endStroke();
+  const a = same(st().pixels, before);
+  st().commitWhole(px(BLUE));
+  return a && same(st().pixels, before) && st().cleanOutline() === 0 && st().cleanResidue().cleared === 0 && st().magicFix(new Uint8Array(W * H).fill(1)).removed === 0;
+});
+await attempt('f16 (LOW-18): the cap counts layers for Duplicate frame and for opening frames', () => {
+  st().reset();
+  const big = 512 * 512 * 4;
+  st().loadFrames(Array.from({ length: 32 }, (_, i) => ({ id: `b${i}`, durationMs: 100, pixels: new Uint8ClampedArray(big) })), 512, 512);
+  st().addLayer();
+  const n = st().frames.length;
+  st().duplicateFrame();
+  const dup = st().frames.length === n;
+  st().reset();
+  const layers = [{ id: 'a', name: 'Layer 1', visible: true, locked: false, role: 'art' }, { id: 'b', name: 'Layer 2', visible: true, locked: false, role: 'art' }];
+  const list = Array.from({ length: 33 }, (_, i) => ({ id: `c${i}`, durationMs: 100, pixels: new Uint8ClampedArray(big), cels: [new Uint8ClampedArray(big), new Uint8ClampedArray(big)] }));
+  const open = st().loadFrames(list, 512, 512, { layers }) === false;
+  const badCels = st().loadFrames([{ id: 'x', durationMs: 100, pixels: px(RED), cels: [px(RED)] }], W, H, { layers }) === false;
+  return { ok: dup && open && badCels, detail: { dup, open, badCels } };
+});
+await attempt('f17 (LOW-18): a lone "Layer 1" that is hidden or locked is written as v2; hide and lock are undo steps', () => {
+  fresh(); st().setLayerVisible(0, false);
+  const v2a = st().toProject().schemaVersion === 2;
+  st().undo();
+  const back = st().layers[0].visible && st().toProject().schemaVersion === 1;
+  st().setLayerLocked(0, true);
+  const v2b = st().toProject().schemaVersion === 2;
+  st().undo();
+  return v2a && back && v2b && !st().layers[0].locked;
+});
+await attempt('f18 (LOW-18): switching layers re-points the current history entry, puts a lifted piece down, and waits for a stroke to end; Add layer mid-stroke is refused', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff');
+  st().setActiveLayer(0);
+  const doc = st().historyDocs[st().historyIndex];
+  const repointed = doc.activeLayer === 0 && st().historyStack[st().historyIndex] === st().frames[0].cels[0];
+  const sel = new Uint8Array(W * H); sel[0] = 1; st().setSelection(sel); st().liftSelection(false);
+  st().setActiveLayer(1);
+  const putDown = st().floating === null && st().activeLayer === 1;
+  st().beginStroke();
+  st().setActiveLayer(0);
+  const waited = st().activeLayer === 1 && st().addLayer() === false;
+  st().endStroke();
+  return { ok: repointed && putDown && waited, detail: { repointed, putDown, waited } };
+});
+await attempt('f19 (LOW-18): the stroke patch leaves hidden layers out', () => {
+  const base = px(RED), top = px(BLUE);
+  const f = { id: 'f', durationMs: 100, pixels: top, cels: [base, top] };
+  const part = Ly.liveRegion(f, [{ id: 'a', visible: false }, { id: 'b', visible: true }], W, { x: 0, y: 0, w: 1, h: 1 }, 1, top);
+  const part2 = Ly.liveRegion(f, [{ id: 'a', visible: true }, { id: 'b', visible: false }], W, { x: 0, y: 0, w: 1, h: 1 }, 1, top);
+  return same(Array.from(part.slice(0, 4)), BLUE) && same(Array.from(part2.slice(0, 4)), RED);
+});
+await attempt('f20 (LOW-18): a restored layered draft opens with every frame on the layer that was drawn on', () => {
+  fresh(2); st().addLayer(); st().setActiveFrame(1); stroke(0, 0, '#0000ff'); st().setActiveLayer(0); st().setActiveLayer(1);
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  return st().activeLayer === 1 && st().frames.every((f) => f.pixels === f.cels[1]) && same(at(st().pixels, 0, 0), [0, 0, 255, 255]);
+});
+
 // ---- d. Drafts through the real draft store ----
 await attempt('d1: a layered draft saves one record per cel and loads back cel for cel', async () => {
   fresh(2); st().addLayer(); stroke(2, 1, '#0000ff'); st().setActiveFrame(1);
@@ -566,7 +757,7 @@ await attempt('e2: the canvas, its stroke patches, the stroke-end repaint and Sa
   /const shown = livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, live\);/.test(body)
   && /const subData = liveRegion\(frames\[activeFrame\], layers, width, rect, activeLayer, pixels\);/.test(body)
   && /new ImageData\(new Uint8ClampedArray\(livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, pixels\)\), width, height\)/.test(body)
-  && /return pixelsToPngDataUrl\(livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, pixels\), width, height\);/.test(body)
+  && /const shown = st\.getShownPixels\(\);\s*if \(!shown\) return null;\s*return pixelsToPngDataUrl\(shown, st\.width, st\.height\);/.test(body)
   && /useEditorStore\.subscribe\(\(s\) => s\.layers, \(\) => renderFullRef\.current\(\)\)/.test(body));
 await attempt('e3: onion skin, thumbnails and the preview show frames with their visible layers; the strip\'s cap counts layers', () =>
   /pixels: frameShown\(f, storeLayers, editorWidth, editorHeight\)/.test(body) && /storeFrames, storeActive, storeLayers\]\);/.test(body)
@@ -582,7 +773,7 @@ await attempt('e5: the Layers group: above Color in the panel and a section of M
     && /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}/.test(panelSrc) && /if \(last\) \{ say\(LAST_LAYER_REASON\); return; \}/.test(panelSrc)
     && /aria-disabled=\{!room\}/.test(panelSrc) && /aria-disabled=\{last\}/.test(panelSrc)
     && /aria-label=\{visibilityLabel\(l\.name, l\.visible\)\}/.test(panelSrc) && /aria-label=\{lockLabel\(l\.name, l\.locked\)\}/.test(panelSrc)
-    && /<p role="status" aria-live="polite"/.test(panelSrc);
+    && /<p ref=\{lineRef\} role="status" aria-live="polite"/.test(panelSrc);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -6,7 +6,7 @@ import { HotkeysProvider } from 'react-hotkeys-hook';
 import PixelEditorBody, { type OnionSources } from './PixelEditorBody';
 
 export type { OnionSources };
-import { useEditorStore, selectIsDirty, selectHasPixelChanges } from './editorStore';
+import { useEditorStore, selectIsDirty, selectHasPictureChanges } from './editorStore';
 import { closeEditorDraft, discardEditorDraft } from './useEditorRecovery';
 import { useEditorHistoryGuard } from './useEditorHistoryGuard';
 import type { SpriteProjectSource } from '@/lib/spriteProject';
@@ -108,19 +108,23 @@ export default function PixelEditor({
   // Save-and-close from the confirm dialog: serialize current store pixels
   // to a PNG dataURL, fire onSave, then onClose. Shares the pixelsToPngDataUrl
   // helper with PixelEditorBody so the recipe lives in one place.
-  // Write only when the pixels differ from the loaded image
-  // (selectHasPixelChanges): a dirty-via-hasAttemptedEdit session (e.g. an
+  // Write only when the picture differs from the loaded image
+  // (selectHasPictureChanges): a dirty-via-hasAttemptedEdit session (e.g. an
   // iOS-cancelled stroke) has byte-identical pixels, and pushing them
   // downstream falsely trips "Edited" state. Still close in that case.
+  // Layers L1: one picture is written as the header's Save writes it, its
+  // visible layers laid down (getShownPixels), never the layer drawn on
+  // alone (AUDIT layers-l1 r1 HIGH-1).
   const saveAndCloseFromConfirm = useCallback(() => {
     void closeEditorDraft(draftKey);
     const state = useEditorStore.getState();
-    if (state.pixels && selectHasPixelChanges(state)) {
+    const shown = state.getShownPixels();
+    if (shown && selectHasPictureChanges(state)) {
       if (frames && frames.length > 0 && onSaveFrames) {
         // ED-11: every frame, in its order, with its duration.
         onSaveFrames(state.getFramesForSave().map((f) => ({ id: f.id, durationMs: f.durationMs, changed: f.changed, dataUrl: pixelsToPngDataUrl(f.pixels, state.width, state.height) })));
       } else {
-        onSave(pixelsToPngDataUrl(state.pixels, state.width, state.height));
+        onSave(pixelsToPngDataUrl(shown, state.width, state.height));
       }
     }
     onClose();

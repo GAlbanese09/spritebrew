@@ -11,7 +11,7 @@
  */
 
 import { blendNormal, drawImage, drawRegion } from './compositor';
-import { SESSION_MAX_PIXELS, type EditorFrame } from './editorFrames';
+import { blankCel, SESSION_MAX_PIXELS, type EditorFrame } from './editorFrames';
 import { DEFAULT_LAYER_NAME, isDefaultLayer, type SpriteLayerRole } from './spriteProject';
 
 // ---- Words (DESIGN 2026-12-21-035) ----
@@ -119,7 +119,7 @@ function framesWithCels(frames: readonly EditorFrame[]): EditorFrame[] {
 export function insertLayerCels(frames: readonly EditorFrame[], at: number, size: number, active: number): EditorFrame[] {
   return framesWithCels(frames).map((f) => {
     const cels = [...(f.cels as Uint8ClampedArray[])];
-    cels.splice(at, 0, new Uint8ClampedArray(size));
+    cels.splice(at, 0, blankCel(size));
     return { ...f, cels, pixels: cels[active] };
   });
 }
@@ -146,7 +146,7 @@ export function moveLayerCels(frames: readonly EditorFrame[], from: number, to: 
 
 /** Blank cels for a new frame, one per layer. */
 export function blankCels(count: number, size: number): Uint8ClampedArray[] {
-  return Array.from({ length: count }, () => new Uint8ClampedArray(size));
+  return Array.from({ length: count }, () => blankCel(size));
 }
 
 // ---- The list ----
@@ -255,19 +255,53 @@ export function liveRegion(
   return out;
 }
 
-const shownCache = new WeakMap<object, { layers: readonly EditorLayer[]; img: Uint8ClampedArray }>();
-/** A committed frame as shown (thumbnails, the preview, onion skin), kept
- *  per cel list and layer list: neither is changed in place (switching the
- *  layer drawn on keeps a frame's cel list), so a frame is laid down once
- *  until its cels or the layers change. */
+/** One picture per frame on screen, by frame id. AUDIT layers-l1 r1 MED-4:
+ *  keyed by the cel list, history entries kept a picture each; now a
+ *  frame's picture is replaced when its cels or the layers change, and the
+ *  strip forgets frames that are gone (forgetShown). */
+const shownByFrame = new Map<string, { cels: object; layers: readonly EditorLayer[]; size: number; img: Uint8ClampedArray }>();
+/** A committed frame as shown (thumbnails, the preview, onion skin): laid
+ *  down once until its cels or the layers change. Switching the layer drawn
+ *  on keeps a frame's cel list, so it keeps the picture too. */
 export function frameShown(f: EditorFrame, layers: readonly EditorLayer[], width: number, height: number): Uint8ClampedArray {
   if (plain(layers)) return f.pixels;
-  const key: object = f.cels ?? f.pixels;
-  const hit = shownCache.get(key);
-  if (hit && hit.layers === layers) return hit.img;
+  const cels: object = f.cels ?? f.pixels;
+  const size = width * height * 4;
+  const hit = shownByFrame.get(f.id);
+  if (hit && hit.cels === cels && hit.layers === layers && hit.size === size) return hit.img;
   const img = frameImage(f, layers, width, height);
-  shownCache.set(key, { layers, img });
+  shownByFrame.set(f.id, { cels, layers, size, img });
   return img;
+}
+/** Drop every frame's picture but those named (none: all). */
+export function forgetShown(keep: Iterable<string> = []): void {
+  const k = new Set(keep);
+  for (const id of [...shownByFrame.keys()]) if (!k.has(id)) shownByFrame.delete(id);
+}
+/** How many frame pictures are held (for tests). */
+export function shownCount(): number {
+  return shownByFrame.size;
+}
+
+/** The rectangle that holds every pixel where `a` and `b` differ, or null
+ *  when they are the same (AUDIT layers-l1 r1 LOW-14: a shape's preview
+ *  repaints only what moved). */
+export function diffRect(a: Uint8ClampedArray, b: Uint8ClampedArray, width: number, height: number): { x: number; y: number; w: number; h: number } | null {
+  if (a.length !== b.length || a.length !== width * height * 4) return { x: 0, y: 0, w: width, h: height };
+  const aligned = a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0;
+  const wa = aligned ? new Uint32Array(a.buffer, a.byteOffset, a.length / 4) : null;
+  const wb = aligned ? new Uint32Array(b.buffer, b.byteOffset, b.length / 4) : null;
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const i = row + x;
+      const differs = wa && wb ? wa[i] !== wb[i]
+        : a[i * 4] !== b[i * 4] || a[i * 4 + 1] !== b[i * 4 + 1] || a[i * 4 + 2] !== b[i * 4 + 2] || a[i * 4 + 3] !== b[i * 4 + 3];
+      if (differs) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+    }
+  }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
 /** The same layers: ids, names, visibility, locks and roles, in order. */

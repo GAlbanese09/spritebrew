@@ -35,7 +35,7 @@ import {
   editorDimsRejectionMessage,
   type Tool,
   type DirtyRect,
-  selectHasPixelChanges,
+  selectHasPictureChanges,
 } from './editorStore';
 import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
@@ -413,6 +413,10 @@ export default function PixelEditorBody({
   const brushSize = useEditorStore((s) => s.brushSize);
   const setBrushSize = useEditorStore((s) => s.setBrushSize);
   const isDirty = useEditorStore((s) => s.historyIndex > 0);
+  // Layers L1: a layer added in this session (or a new frame) has nothing to
+  // revert to, so Revert to original is dimmed there (AUDIT layers-l1 r1
+  // LOW-12; what Revert means across layers is DESIGN's question).
+  const noOriginal = useEditorStore((s) => s.pixels !== null && s.originalPixels === null);
   // Broader dirty signal (historyIndex > 0 || hasAttemptedEdit) — used ONLY
   // by the beforeunload guard so an iOS-cancelled-stroke session still
   // prompts on reload/close. Revert button keeps the narrower isDirty above
@@ -2206,8 +2210,13 @@ export default function PixelEditorBody({
 
   // A press on the picture while picking: its color is From, unless the
   // pixel is see-through (that press is ignored, and picking stays on).
+  // Layers L1: the color as shown, every visible layer, as the eyedropper
+  // picks; Replace then counts it on the layer drawn on (AUDIT layers-l1 r1
+  // LOW-13).
   const pickReplaceFrom = useCallback((x: number, y: number) => {
-    const { pixels, width, height } = useEditorStore.getState();
+    const st = useEditorStore.getState();
+    const { width, height } = st;
+    const pixels = st.getShownPixels();
     if (!pixels || x < 0 || y < 0 || x >= width || y >= height) return;
     const i = (y * width + x) * 4;
     if (pixels[i + 3] === 0) return;
@@ -2992,11 +3001,13 @@ export default function PixelEditorBody({
   const downloadHint = downloadPngHint(source);
 
   // Serialize current store pixels to a PNG dataURL (Layers L1: the
-  // picture as shown, its visible layers laid down as one).
+  // picture as shown, its visible layers laid down as one, through the one
+  // function the Unsaved changes question's Save uses too).
   const renderToDataUrl = useCallback((): string | null => {
-    const { pixels, width, height, frames, activeFrame, layers, activeLayer } = useEditorStore.getState();
-    if (!pixels) return null;
-    return pixelsToPngDataUrl(livePicture(frames[activeFrame], layers, width, height, activeLayer, pixels), width, height);
+    const st = useEditorStore.getState();
+    const shown = st.getShownPixels();
+    if (!shown) return null;
+    return pixelsToPngDataUrl(shown, st.width, st.height);
   }, []);
 
   // Modal-mode Save: callback + dismiss (parent handles flow).
@@ -3017,9 +3028,11 @@ export default function PixelEditorBody({
     // a session that is dirty only via hasAttemptedEdit (a pinch-cancelled
     // stroke) has byte-identical pixels, and pushing them downstream falsely
     // flips "Edited" state. The test is the pixels, not the history index,
-    // which can read 0 with edits on the canvas (selectHasPixelChanges).
+    // which can read 0 with edits on the canvas (selectHasPictureChanges).
     // Still close either way.
-    if (selectHasPixelChanges(useEditorStore.getState())) {
+    // Layers L1: the picture to save, not the layers behind it (AUDIT
+    // layers-l1 r1 LOW-11: an empty layer or a rename alone saves nothing).
+    if (selectHasPictureChanges(useEditorStore.getState())) {
       if (framesMode && onSaveFrames) {
         // ED-11: every frame, in its order, with its duration.
         const st = useEditorStore.getState();
@@ -3239,6 +3252,10 @@ export default function PixelEditorBody({
   // art, or that none was found. The
   // overlay, when on, rescans through the pixel subscription.
   const handleCleanResidue = useCallback(() => {
+    // Layers L1: on a hidden or locked layer the store refuses, and the
+    // layer's line is said; no result line (AUDIT layers-l1 r1 LOW-1).
+    const now = useEditorStore.getState();
+    if (blockedReason(now.layers[now.activeLayer])) { cleanResidue(); return; }
     const { cleared, despilled, colors, left } = cleanResidue();
     const n = cleared + despilled;
     if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
@@ -3335,12 +3352,14 @@ export default function PixelEditorBody({
         e.preventDefault();
         e.stopPropagation();
       };
+      // A key typed in a field is the field's, Escape included: it ends a
+      // layer's rename and leaves the selection (AUDIT layers-l1 r1 LOW-3).
+      if (typing) return;
       if (e.key === 'Escape') {
         stop();
         cancelSelection();
         return;
       }
-      if (typing) return;
       const step = e.shiftKey ? NUDGE_SHIFT : NUDGE;
       const d =
         e.key === 'ArrowLeft' ? [-step, 0]
@@ -3863,7 +3882,7 @@ export default function PixelEditorBody({
       case 'onion': return info('onion', 'Onion skin (O)', 'Onion skin', 'O', false, 'right');
       case 'undo': return info('undo', 'Undo (Ctrl+Z)', 'Undo', 'Ctrl+Z', !canUndo, 'right');
       case 'redo': return info('redo', 'Redo (Ctrl+Shift+Z)', 'Redo', 'Ctrl+Shift+Z', !canRedo, 'right');
-      case 'revert': return info('revert', 'Revert to original (undoable)', 'Revert to original', null, !isDirty, 'left');
+      case 'revert': return info('revert', 'Revert to original (undoable)', 'Revert to original', null, !isDirty || noOriginal, 'left');
       case 'flip': return info('flip', 'Flip image', 'Flip image', null, !hasPixels, 'left');
       case 'replace': return info('replace', REPLACE_COLOR_LABEL, REPLACE_COLOR_LABEL, null, !hasPixels, 'left');
       case 'remap': return info('remap', REMAP_COLORS_LABEL, REMAP_COLORS_LABEL, null, !hasPixels, 'left');
@@ -4956,7 +4975,7 @@ export default function PixelEditorBody({
             {IMAGE_LINES_LABEL}
           </button>
           <span {...cards.anchorProps('revert', true)} className={IMAGE_ANCHOR}>
-            <button type="button" onClick={revertToOriginal} disabled={!isDirty} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
+            <button type="button" onClick={revertToOriginal} disabled={!isDirty || noOriginal} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
               <History size={14} /> Revert to original
             </button>
           </span>
@@ -5283,7 +5302,7 @@ export default function PixelEditorBody({
             <Layers size={18} /><span>Onion skin</span>
           </button>
         )}
-        <button type="button" onClick={fromMore(revertToOriginal)} disabled={!isDirty} aria-label="Revert to original" className={SHEET_BUTTON}>
+        <button type="button" onClick={fromMore(revertToOriginal)} disabled={!isDirty || noOriginal} aria-label="Revert to original" className={SHEET_BUTTON}>
           <History size={18} /><span>Revert</span>
         </button>
       </div>

@@ -67,11 +67,13 @@ import {
   compositePixel,
   defaultLayer,
   deleteLayerCels,
+  diffRect,
   frameImage,
   insertLayerCels,
   layersAreDefault,
   layersFit,
   layersMatch,
+  livePicture,
   moveLayer as moveLayerIn,
   moveLayerCels,
   newLayerId,
@@ -392,6 +394,11 @@ export interface PixelEditorState {
   ) => boolean;
   /** Every frame as it stands, the active one with its live pixels. */
   getFrames: () => EditorFrame[];
+  /** The picture on screen for the frame drawn on: its visible layers laid
+   *  down, the layer drawn on live (the live buffer itself with one shown
+   *  layer). What Save writes for one picture, from the header and from
+   *  the Unsaved changes question alike (AUDIT layers-l1 r1 HIGH-1). */
+  getShownPixels: () => Uint8ClampedArray | null;
   /** Each frame as Save writes it: its visible layers laid down as one
    *  picture (Layers L1), with whether that differs from what it opened
    *  with (true for a frame added here). */
@@ -683,6 +690,9 @@ export interface HistoryDoc {
 /** A stroke is in flight (beginStroke until endStroke or cancelStroke): the
  *  frame cannot change under it. */
 let strokeOpen = false;
+/** Layers L1: the open stroke began on a hidden or locked layer; its end
+ *  counts one refusal (AUDIT layers-l1 r1 LOW-2). */
+let refusedStroke = false;
 
 /** The same frames, in the same order, with the same durations and bytes. */
 function framesMatch(a: readonly EditorFrame[], b: readonly EditorFrame[]): boolean {
@@ -834,10 +844,16 @@ function restoreDoc(get: StoreGet, set: StoreSet, index: number, changed: string
   const doc = st.historyDocs[index];
   let active = changed ? doc.frames.findIndex((f) => f.id === changed) : -1;
   if (active < 0) active = Math.min(doc.active, doc.frames.length - 1);
-  // Layers L1: the layer the step changed when it is there, else the one
-  // drawn on then; every frame's pixels point at it.
+  // Layers L1: the layer the step changed when it is there. A step that
+  // names none (an eye or a lock) keeps the layer drawn on now (AUDIT
+  // layers-l1 r1 MED-2); else the one drawn on then. Every frame's pixels
+  // point at it.
   const layers = doc.layers ?? st.layers;
   let layer = changedLayer ? layers.findIndex((l) => l.id === changedLayer) : -1;
+  if (layer < 0 && !changedLayer) {
+    const now = st.layers[st.activeLayer]?.id;
+    layer = now ? layers.findIndex((l) => l.id === now) : -1;
+  }
   if (layer < 0) layer = Math.max(0, Math.min(doc.activeLayer ?? 0, layers.length - 1));
   const frames = projectFrames(doc.frames, layer);
   const at = frames[active];
@@ -1282,6 +1298,12 @@ export const useEditorStore = create<PixelEditorState>()(
 
     getFrames: () => liveFrames(get()),
 
+    getShownPixels: () => {
+      const st = get();
+      if (!st.pixels) return null;
+      return livePicture(st.frames[st.activeFrame], st.layers, st.width, st.height, st.activeLayer, st.pixels);
+    },
+
     getFramesForSave: () => {
       const st = get();
       const { width: W, height: H } = st;
@@ -1368,7 +1390,9 @@ export const useEditorStore = create<PixelEditorState>()(
       if (index === st.activeLayer) get().settleSelection();
       const now = get();
       const layers = now.layers.map((l, i) => (i === index ? { ...l, visible } : l));
-      pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, lastDirtyRect: null, hasAttemptedEdit: true }, now.layers[index].id);
+      // No layer is named as changed: Undo and Redo of an eye keep the
+      // layer drawn on (AUDIT layers-l1 r1 MED-2).
+      pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, lastDirtyRect: null, hasAttemptedEdit: true }, null);
       return true;
     },
 
@@ -1379,7 +1403,8 @@ export const useEditorStore = create<PixelEditorState>()(
       if (index === st.activeLayer) get().settleSelection();
       const now = get();
       const layers = now.layers.map((l, i) => (i === index ? { ...l, locked } : l));
-      pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, hasAttemptedEdit: true }, now.layers[index].id);
+      // As the eye: Undo and Redo of a lock keep the layer drawn on (MED-2).
+      pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, hasAttemptedEdit: true }, null);
       return true;
     },
 
@@ -1406,6 +1431,10 @@ export const useEditorStore = create<PixelEditorState>()(
         originalPixels: loadedPixelsOf({ ...st, activeLayer: index }, f.id),
         lastDirtyRect: null,
         selection: null,
+        // Counted as a revision, so what reads the layer drawn on (Replace
+        // color's and Remap colors' plans, Magic fix's preview) reads it
+        // afresh (AUDIT layers-l1 r1 MED-3).
+        revision: st.revision + 1,
       });
     },
 
@@ -1544,15 +1573,19 @@ export const useEditorStore = create<PixelEditorState>()(
       // Redo (SB-27, the outside audit of Nov 24, 2026). endStroke drops it
       // when the stroke changed pixels.
       strokeOpen = true;
-      // Layers L1: a hidden or locked layer takes no drawing; the press is
-      // counted once so the editor can say why.
-      if (refusal(get, set)) return;
+      // Layers L1: a hidden or locked layer takes no drawing. The press is
+      // counted when it ends as a stroke, so a press that turns into a
+      // two-finger gesture (cancelStroke) says nothing (AUDIT layers-l1 r1
+      // LOW-2).
+      refusedStroke = drawBlocked(get());
+      if (refusedStroke) return;
       if (!get().hasAttemptedEdit) set({ hasAttemptedEdit: true });
     },
 
     endStroke: () => {
       perfect = null;
       strokeOpen = false;
+      if (refusedStroke) { refusedStroke = false; refusal(get, set); }
       const { pixels, historyStack, historyIndex } = get();
       if (!pixels) return;
       // A stroke that left the pixels as they were adds no step and keeps
@@ -1985,6 +2018,7 @@ export const useEditorStore = create<PixelEditorState>()(
 
     cancelStroke: () => {
       strokeOpen = false;
+      refusedStroke = false;
       const { historyStack, historyIndex, pixels } = get();
       if (!pixels) return;
       if (historyIndex < 0 || historyIndex >= historyStack.length) return;
@@ -2023,9 +2057,12 @@ export const useEditorStore = create<PixelEditorState>()(
       const cells = kind === 'line' ? linePoints(x0, y0, x1, y1) : rectPoints(x0, y0, x1, y1, opts.filled);
       for (const [cx, cy] of cells) applyBrushSquare(next, width, height, cx, cy, brushSize, rgba);
       const m = mirrored(get(), base, next, null);
-      // The last preview and this one both repaint: the whole picture is
-      // simplest and a shape is redrawn from the base each move.
-      set({ pixels: m.next, lastDirtyRect: null });
+      // The last preview and this one both repaint: only the pixels that
+      // differ from what is on screen, so the canvas lays down that
+      // rectangle and not every layer (AUDIT layers-l1 r1 LOW-14).
+      const box = diffRect(pixels, m.next, width, height);
+      if (!box) return;
+      set({ pixels: m.next, lastDirtyRect: box });
     },
 
     setMirror: (on) => set({ mirror: on }),
@@ -2246,6 +2283,26 @@ export const selectHasPixelChanges = (s: PixelEditorState) =>
  *  the screen shows nothing else (so the draft store can keep its record),
  *  else a copy, since the screen's buffer changes as it is drawn on. The
  *  other frames are the store's buffers, which never change in place. */
+/** What Save would write differs from what was opened: each frame's
+ *  visible layers laid down, against the same of the frames as opened, plus
+ *  the frames' order and durations. Layer changes that change no pixel of
+ *  the picture (an empty layer, a rename, a lock) are not a change to save;
+ *  they still keep the draft (selectHasPixelChanges). AUDIT layers-l1 r1
+ *  LOW-11. One layer as opened reads as before. */
+export function selectHasPictureChanges(s: PixelEditorState): boolean {
+  if (!s.pixels) return false;
+  const plainNow = s.layers.length <= 1 && s.loadedLayers.length <= 1 && layersMatch(s.layers, s.loadedLayers);
+  if (plainNow) return selectHasPixelChanges(s);
+  const live = liveFrames(s);
+  if (live.length !== s.loadedFrames.length) return true;
+  for (let i = 0; i < live.length; i++) {
+    const f = live[i], lf = s.loadedFrames[i];
+    if (f.id !== lf.id || f.durationMs !== lf.durationMs) return true;
+    if (!pixelsMatchOriginal(frameImage(f, s.layers, s.width, s.height), frameImage(lf, s.loadedLayers, s.width, s.height))) return true;
+  }
+  return false;
+}
+
 export function framesForDraft(s: PixelEditorState): { id: string; bytes: Uint8ClampedArray }[] | undefined {
   // Layers L1: one record per cel, frame by frame, layer by layer, under
   // the ids celIds(toProject()) gives (a v1 session's are its frame ids).

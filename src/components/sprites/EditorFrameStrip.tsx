@@ -46,7 +46,7 @@ import {
   sharedDuration,
   type PlayMode,
 } from '@/lib/editorFrames';
-import { frameShown, layersFit, livePicture, type EditorLayer } from '@/lib/editorLayers';
+import { forgetShown, frameShown, layersFit, livePicture, type EditorLayer } from '@/lib/editorLayers';
 import type { EditorFrame } from '@/lib/editorFrames';
 import { insertionIndex, type Box } from '@/lib/frameDragMath';
 import { nextTrapIndex, tabbableIn } from '@/lib/focusTrap';
@@ -273,6 +273,11 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
   const height = useEditorStore((s) => s.height);
   const layers = useEditorStore((s) => s.layers);
   const activeLayer = useEditorStore((s) => s.activeLayer);
+  // Layers L1: one shown picture per frame on screen; a frame that is gone
+  // gives its picture up, and all go when the strip does (AUDIT layers-l1
+  // r1 MED-4).
+  useEffect(() => { forgetShown(frames.map((f) => f.id)); }, [frames]);
+  useEffect(() => () => forgetShown(), []);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const tiles = useRef<(HTMLDivElement | null)[]>([]);

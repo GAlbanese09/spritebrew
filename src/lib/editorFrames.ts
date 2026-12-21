@@ -186,7 +186,7 @@ export function insertBlankAfter(frames: readonly EditorFrame[], index: number, 
   const size = width * height * 4;
   // Layers L1: a blank cel on every layer, `pixels` on the same layer as the
   // frame it follows.
-  const cels = src.cels ? src.cels.map(() => new Uint8ClampedArray(size)) : undefined;
+  const cels = src.cels ? src.cels.map(() => blankCel(size)) : undefined;
   const blank: EditorFrame = cels
     ? { id, durationMs: src.durationMs, pixels: cels[activeCelIndex(src)], cels }
     : { id, durationMs: src.durationMs, pixels: new Uint8ClampedArray(size) };
@@ -201,6 +201,15 @@ export function duplicateAt(frames: readonly EditorFrame[], index: number, id: s
     ? { id, durationMs: f.durationMs, pixels: cels[activeCelIndex(f)], cels }
     : { id, durationMs: f.durationMs, pixels: new Uint8ClampedArray(f.pixels) };
   return [...frames.slice(0, index + 1), copy, ...frames.slice(index + 1)];
+}
+/** Layers L1: one zeroed buffer of a size, shared by every blank cel of
+ *  that size. Cels are never changed in place (every change makes a new
+ *  buffer), so an empty layer costs nothing until it is drawn on (AUDIT
+ *  layers-l1 r1 MED-5). Only the latest size is kept. */
+let blank: Uint8ClampedArray | null = null;
+export function blankCel(size: number): Uint8ClampedArray {
+  if (!blank || blank.length !== size) blank = new Uint8ClampedArray(size);
+  return blank;
 }
 /** Layers L1: which of a frame's cels `pixels` is (0 without cels). */
 export function activeCelIndex(f: EditorFrame): number {

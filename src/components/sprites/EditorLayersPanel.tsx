@@ -49,13 +49,24 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
   const renameDone = useRef(false);
   const st = () => useEditorStore.getState();
 
+  const lineRef = useRef<HTMLParagraphElement>(null);
   const say = useCallback((text: string) => {
     if (lineTimer.current) clearTimeout(lineTimer.current);
-    setLine(text);
+    // Cleared first, so a repeated refusal is said again (AUDIT layers-l1 r1
+    // LOW-6), then brought into sight (LOW-7).
+    setLine(null);
+    requestAnimationFrame(() => {
+      setLine(text);
+      requestAnimationFrame(() => lineRef.current?.scrollIntoView({ block: 'nearest' }));
+    });
     lineTimer.current = setTimeout(() => setLine(null), LINE_MS);
   }, []);
   useEffect(() => () => { if (lineTimer.current) clearTimeout(lineTimer.current); }, []);
-  useEffect(() => { if (renaming) renameInput.current?.select(); }, [renaming]);
+  // The name is selected once, as the rename opens; typing then replaces it
+  // and goes on (AUDIT layers-l1 r1 MED-1: selecting on every key kept only
+  // the last letter).
+  const renamingIndex = renaming ? renaming.index : null;
+  useEffect(() => { if (renamingIndex !== null) renameInput.current?.select(); }, [renamingIndex]);
 
   const sheet = where === 'sheet';
   const last = layers.length <= 1;
@@ -74,13 +85,15 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     renameDone.current = false;
     setRenaming({ index: active, text: layers[active].name });
   };
-  const endRename = (keep: boolean) => {
+  const endRename = (keep: boolean, refocus: boolean) => {
     if (renameDone.current) return;
     renameDone.current = true;
     const r = renaming;
     setRenaming(null);
     if (keep && r) st().renameLayer(r.index, r.text);
-    requestAnimationFrame(() => renameButton.current?.focus());
+    // Back to Rename layer after Enter or Escape; a click or Tab elsewhere
+    // keeps the focus where it went (AUDIT layers-l1 r1 LOW-5).
+    if (refocus) requestAnimationFrame(() => renameButton.current?.focus());
   };
 
   if (!hasPixels || layers.length === 0) return null;
@@ -104,7 +117,6 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
                 type="button"
                 onClick={() => st().setLayerVisible(i, !l.visible)}
                 aria-label={visibilityLabel(l.name, l.visible)}
-                aria-pressed={!l.visible}
                 className={iconButton}
               >
                 {l.visible ? <Eye size={16} aria-hidden="true" /> : <EyeOff size={16} aria-hidden="true" className="text-text-muted" />}
@@ -113,7 +125,6 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
                 type="button"
                 onClick={() => st().setLayerLocked(i, !l.locked)}
                 aria-label={lockLabel(l.name, l.locked)}
-                aria-pressed={l.locked}
                 className={iconButton}
               >
                 {l.locked ? <Lock size={16} aria-hidden="true" className="text-accent-amber" /> : <LockOpen size={16} aria-hidden="true" className="text-text-muted" />}
@@ -127,10 +138,10 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
                   aria-label={RENAME_LAYER_LABEL}
                   onChange={(e) => setRenaming({ index: i, text: e.target.value })}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') { e.preventDefault(); endRename(true); }
-                    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endRename(false); }
+                    if (e.key === 'Enter') { e.preventDefault(); endRename(true, true); }
+                    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endRename(false, true); }
                   }}
-                  onBlur={() => endRename(true)}
+                  onBlur={() => endRename(true, false)}
                   className={`flex-1 min-w-0 ${rowHeight} px-2 rounded bg-bg-primary border border-border-default text-xs font-mono text-text-primary ${FOCUS_RING}`}
                 />
               ) : (
@@ -155,17 +166,21 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
         <button type="button" onClick={remove} aria-disabled={last} aria-label={DELETE_LAYER_LABEL} title={last ? LAST_LAYER_REASON : undefined} className={footButton}>
           <Trash2 size={16} aria-hidden="true" /><span>{DELETE_LAYER_LABEL}</span>
         </button>
-        <button type="button" onClick={() => st().moveLayer(active, active + 1)} disabled={active >= layers.length - 1} aria-label={MOVE_LAYER_UP_LABEL} className={footButton}>
+        {/* At the ends they stay focusable (aria-disabled), so a keyboard
+            keeps its place (AUDIT layers-l1 r1 LOW-4). */}
+        <button type="button" onClick={() => { if (active < layers.length - 1) st().moveLayer(active, active + 1); }} aria-disabled={active >= layers.length - 1} aria-label={MOVE_LAYER_UP_LABEL} className={footButton}>
           <ArrowUp size={16} aria-hidden="true" /><span>{MOVE_LAYER_UP_LABEL}</span>
         </button>
-        <button type="button" onClick={() => st().moveLayer(active, active - 1)} disabled={active <= 0} aria-label={MOVE_LAYER_DOWN_LABEL} className={footButton}>
+        <button type="button" onClick={() => { if (active > 0) st().moveLayer(active, active - 1); }} aria-disabled={active <= 0} aria-label={MOVE_LAYER_DOWN_LABEL} className={footButton}>
           <ArrowDown size={16} aria-hidden="true" /><span>{MOVE_LAYER_DOWN_LABEL}</span>
         </button>
         <button ref={renameButton} type="button" onClick={startRename} aria-label={RENAME_LAYER_LABEL} className={footButton}>
           <PenLine size={16} aria-hidden="true" /><span>{RENAME_LAYER_LABEL}</span>
         </button>
       </div>
-      <p role="status" aria-live="polite" className="text-[11px] font-mono leading-snug text-amber-300 min-h-0 empty:hidden">{line ?? ''}</p>
+      {/* In the page while empty, so a screen reader hears it when set
+          (AUDIT layers-l1 r1 LOW-6). */}
+      <p ref={lineRef} role="status" aria-live="polite" className="text-[11px] font-mono leading-snug text-amber-300 min-h-[1px]">{line ?? ''}</p>
     </div>
   );
 }

@@ -371,6 +371,9 @@ export type ValidateProjectResult =
   | { ok: true; project: SpriteProject }
   | { ok: false; error: string };
 
+const LAYER_FIELDS = ['id', 'name', 'visible', 'locked', 'role'];
+const CEL_FIELDS = ['layerId', 'pixelRef'];
+
 /** Layers and cels in a v2 document: at least one layer with unique ids, a
  *  name, booleans and a known role; every frame's cels in the layers' order,
  *  each with a valid pixelRef. Null when they hold, else the error. */
@@ -386,6 +389,11 @@ function layersError(p: Record<string, unknown>): string | null {
     if (typeof l.name !== 'string' || l.name.trim().length === 0) return `Layer ${i} needs a name.`;
     if (typeof l.visible !== 'boolean' || typeof l.locked !== 'boolean') return `Layer ${i} visible and locked must be booleans.`;
     if (l.role !== 'art') return `Layer ${i} has an unknown role "${String(l.role)}".`;
+    // A field L1 does not know (opacity, blend, bounds...) is refused, so a
+    // later slice's document is never opened and written back without it
+    // (AUDIT layers-l1 r1 LOW-16); that slice raises the schema version.
+    const extra = Object.keys(l).find((k) => !LAYER_FIELDS.includes(k));
+    if (extra !== undefined) return `Layer ${i} has a field this version does not know: "${extra}".`;
   }
   const frames = p.frames as Record<string, unknown>[];
   for (let i = 0; i < frames.length; i++) {
@@ -395,6 +403,8 @@ function layersError(p: Record<string, unknown>): string | null {
       const c = cels[j] as Record<string, unknown> | undefined;
       if (!c || typeof c !== 'object' || c.layerId !== ids[j]) return `Frame ${i} cel ${j} is not layer "${ids[j]}".`;
       if (!isValidPixelRef(c.pixelRef)) return `Frame ${i} cel ${j} has invalid pixelRef.`;
+      const extra = Object.keys(c).find((k) => !CEL_FIELDS.includes(k));
+      if (extra !== undefined) return `Frame ${i} cel ${j} has a field this version does not know: "${extra}".`;
     }
   }
   return null;

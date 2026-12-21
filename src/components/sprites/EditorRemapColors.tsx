@@ -90,6 +90,9 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   const selectedKey = useEditorStore((s) => s.selectedFrameIds.join('|'));
   const revision = useEditorStore((s) => s.revision);
   const activeFrame = useEditorStore((s) => s.activeFrame);
+  // Layers L1: the colors and the plan read the layer drawn on (AUDIT
+  // layers-l1 r1 MED-3).
+  const activeLayer = useEditorStore((s) => s.activeLayer);
 
   // "Selected frames" starts chosen while the strip has a selection, else
   // every frame, since the job is a whole animation (DESIGN's section 2).
@@ -114,15 +117,17 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   const colors = useMemo(() => {
     void revision;
     void activeFrame;
+    void activeLayer;
     void selectedKey;
     return useEditorStore.getState().remapColorsIn(effectiveScope);
-  }, [effectiveScope, revision, activeFrame, selectedKey]);
+  }, [effectiveScope, revision, activeFrame, activeLayer, selectedKey]);
   const mapping = useMemo(() => effectiveMapping(colors.map((c) => c.key), targets, locked), [colors, targets, locked]);
   // What would change, read afresh as the frames or the targets change.
   const plan = useMemo(() => {
     void revision;
+    void activeLayer;
     return useEditorStore.getState().remapPlan({ mapping, scope: effectiveScope });
-  }, [mapping, effectiveScope, revision]);
+  }, [mapping, effectiveScope, revision, activeLayer]);
   const original = showOriginal || holding;
   useEffect(() => { onPreview(original ? null : plan.previews); }, [plan, original, onPreview]);
   useEffect(() => () => onPreview(null), [onPreview]);

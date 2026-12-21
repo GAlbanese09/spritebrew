@@ -551,13 +551,16 @@ await attempt('f4 (MED-2): a stroke\'s Undo still shows the layer it changed', (
   fresh(); st().addLayer(); stroke(1, 1, '#0000ff'); st().setActiveLayer(0); st().undo();
   return st().activeLayer === 1;
 });
-await attempt('f5 (MED-3): switching layers counts as a revision, so Replace\'s and Remap\'s plans read the new layer', () => {
+await attempt('f5 (MED-3, R2-L1): a layer switch is no revision (no draft save per switch); the plans read the new layer and the panels follow activeLayer', () => {
   fresh(); st().addLayer(); stroke(0, 0, '#0000ff');
   const r0 = st().revision;
   const before = st().replacePlan({ from: [0, 0, 255], tolerance: 0, scope: 'all' }).pixels;
   st().setActiveLayer(0);
   const after = st().replacePlan({ from: [0, 0, 255], tolerance: 0, scope: 'all' }).pixels;
-  return { ok: st().revision === r0 + 1 && before === 1 && after === 0, detail: { r: st().revision - r0, before, after } };
+  const rep = read('src/components/sprites/EditorReplaceColor.tsx'), rem = read('src/components/sprites/EditorRemapColors.tsx');
+  const wired = /\}, \[from, tolerance, effectiveScope, revision, activeFrame, activeLayer\]\);/.test(rep)
+    && /\}, \[effectiveScope, revision, activeFrame, activeLayer, selectedKey\]\);/.test(rem) && /\}, \[mapping, effectiveScope, revision, activeLayer\]\);/.test(rem);
+  return { ok: st().revision === r0 && before === 1 && after === 0 && wired, detail: { r: st().revision - r0, before, after, wired } };
 });
 await attempt('f6 (MED-4): one shown picture per frame, however many Move layer presses; forgetShown drops frames that are gone', () => {
   Ly.forgetShown();

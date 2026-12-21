@@ -1481,10 +1481,10 @@ export const useEditorStore = create<PixelEditorState>()(
         originalPixels: loadedPixelsOf({ ...st, activeLayer: index }, f.id),
         lastDirtyRect: null,
         selection: null,
-        // Counted as a revision, so what reads the layer drawn on (Replace
-        // color's and Remap colors' plans, Magic fix's preview) reads it
-        // afresh (AUDIT layers-l1 r1 MED-3).
-        revision: st.revision + 1,
+        // Not a revision (AUDIT layers-l1 r2 R2-L1: that scheduled a draft
+        // save per switch). Replace color's and Remap colors' plans follow
+        // activeLayer in their own lists, and Magic fix's preview ends with
+        // the new pixels (AUDIT layers-l1 r1 MED-3).
       });
     },
 

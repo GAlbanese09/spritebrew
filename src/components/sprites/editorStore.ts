@@ -69,6 +69,7 @@ import {
   deleteLayerCels,
   diffRect,
   REVERT_LOCKED_LINE,
+  REVERT_LIMIT_LINE,
   frameImage,
   insertLayerCels,
   layersAreDefault,
@@ -727,7 +728,10 @@ function liveFrames(st: Pick<PixelEditorState, 'frames' | 'activeFrame' | 'activ
  *  layers as opened; the frame drawn on with its cels as opened; the other
  *  frames keep their pixels on the layers kept, and a deleted layer comes
  *  back with its opened cels (blank in a frame added since). One step;
- *  refused while any layer is locked. Returns the refusal's line or null. */
+ *  refused while any layer is locked, and when the layers as opened would
+ *  not fit the frames there are now (AUDIT layers-l1 r3 R3-M1: past the
+ *  cap, the next draft could not be restored). Returns the refusal's line
+ *  or null. */
 function revertLayers(get: StoreGet, set: StoreSet): string | null {
   const st = get();
   if (st.layers.some((l) => l.locked)) return REVERT_LOCKED_LINE;
@@ -735,6 +739,7 @@ function revertLayers(get: StoreGet, set: StoreSet): string | null {
   const a = st.activeFrame;
   const opened = st.loadedFrames.find((x) => x.id === live[a]?.id);
   if (!opened || st.loadedLayers.length === 0) return null;
+  if (!layersFit(st.width, st.height, live.length, st.loadedLayers.length)) return REVERT_LIMIT_LINE;
   const size = st.width * st.height * 4;
   const layers = st.loadedLayers.map((l) => ({ ...l }));
   const ids = layers.map((l) => l.id);
@@ -2377,6 +2382,11 @@ export function framesForDraft(s: PixelEditorState): { id: string; bytes: Uint8C
     });
   });
 }
+/** Revert to original has nothing to go back to: the frame drawn on was
+ *  added here (Layers L1; AUDIT layers-l1 r3 R3-L4 pins it). A layer added
+ *  here does not dim it: Revert removes that layer. */
+export const selectNoOriginal = (s: PixelEditorState) =>
+  s.pixels !== null && !s.loadedFrames.some((f) => f.id === s.frameId);
 export const selectCanUndo = (s: PixelEditorState) => s.historyIndex > 0 || s.floating !== null;
 export const selectCanRedo = (s: PixelEditorState) =>
   s.floating === null && s.historyIndex >= 0 && s.historyIndex < s.historyStack.length - 1;

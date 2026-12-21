@@ -32,6 +32,9 @@ export const SAVE_HIDDEN_LINE = 'Hidden layers are left out of the saved picture
 export const SAVE_ALL_HIDDEN_LINE = 'Show a layer to save.';
 /** BUILD-2's words, for DESIGN's look: Revert with a locked layer. */
 export const REVERT_LOCKED_LINE = 'Unlock the locked layers to revert.';
+/** BUILD-2's words, for DESIGN's look: Revert would bring back deleted
+ *  layers past the size cap (AUDIT layers-l1 r3 R3-M1). */
+export const REVERT_LIMIT_LINE = 'No room to bring back the deleted layers at this size and frame count. Delete frames to revert.';
 export function visibilityLabel(name: string, visible: boolean): string {
   return `${visible ? 'Hide' : 'Show'} layer ${name}`;
 }

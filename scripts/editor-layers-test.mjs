@@ -763,6 +763,51 @@ await attempt('g5: one layer as opened: Revert puts the frame back as before L1'
   const r = st().revertToOriginal();
   return r === null && same(at(st().pixels, 0, 0), RED) && st().layers.length === 1 && !selectHasPixelChanges(st());
 });
+await attempt('g8 (R3-M1): Revert refuses, with its line and no step, when the layers as opened would not fit the frames there are now; the cap is never passed, and a fit still reverts', () => {
+  // 1024 by 1024 frames: the 16 MP cap holds 16 cels (AUDIT's case).
+  const big = 1024, n = big * big * 4;
+  st().reset();
+  st().loadFrames([{ id: 'b0', durationMs: 100, pixels: new Uint8ClampedArray(n) }, { id: 'b1', durationMs: 100, pixels: new Uint8ClampedArray(n) }], big, big);
+  st().addLayer();
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  const opened2 = st().layers.length === 2 && st().frames.length === 2;
+  st().setActiveLayer(1); st().deleteLayer();
+  for (let k = 0; k < 20; k++) st().addFrame();
+  const before = { frames: st().frames.length, layers: st().layers.length, i: st().historyIndex };
+  st().setActiveFrame(0);
+  const why = st().revertToOriginal();
+  const refused = why === Ly.REVERT_LIMIT_LINE && st().historyIndex === before.i && st().layers.length === 1
+    && Ly.layersFit(big, big, st().frames.length, st().layers.length);
+  // Back to two frames, the opened layers fit again: Revert puts them back.
+  // The added frames sit at 1 to 14; down to 8 frames the opened layers fit (8 by 2 = 16 cels).
+  st().setActiveFrame(1); for (let k = 0; k < 8; k++) st().deleteFrame();
+  st().setActiveFrame(0);
+  const fits = st().frames.length === 8 && st().revertToOriginal() === null && st().layers.length === 2
+    && Ly.layersFit(big, big, st().frames.length, st().layers.length);
+  return { ok: opened2 && before.frames === 16 && before.layers === 1 && refused && fits, detail: { opened2, before, why, refused, fits, frames: st().frames.length, layers: st().layers.length } };
+});
+await attempt('g9 (R3-L4): Revert is dimmed only for a frame added here, not for a layer added here', () => {
+  fresh(2);
+  const start = S.selectNoOriginal(st()) === false;
+  st().addLayer(); stroke(0, 0, '#0000ff');
+  const addedLayer = S.selectNoOriginal(st()) === false && st().originalPixels === null;
+  st().addFrame();
+  const addedFrame = S.selectNoOriginal(st()) === true;
+  return { ok: start && addedLayer && addedFrame, detail: { start, addedLayer, addedFrame } };
+});
+await attempt('g10 (R3-L4): Revert with layers at the picture as opened adds no step', () => {
+  fresh(2); st().addLayer(); stroke(0, 0, '#0000ff');
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  const i0 = st().historyIndex;
+  const r1 = st().revertToOriginal();
+  st().setActiveFrame(1); st().setActiveLayer(0);
+  const r2 = st().revertToOriginal();
+  return { ok: st().layers.length === 2 && r1 === null && r2 === null && st().historyIndex === i0, detail: { r1, r2, i0, i: st().historyIndex } };
+});
 const copy = await import(pathToFileURL(path.join(OUT, 'editorCopy.mjs')).href).catch(() => ({}));
 await attempt('g6: the leave question\'s words with layers say they are merged (DESIGN -084); one layer reads as before', () =>
   copy.leaveEditorText('unsaved', true) === 'Your edits could not be saved on this device. Use Download PNG to keep a copy of what shows, with the layers merged into one, or keep editing.'
@@ -847,6 +892,15 @@ await attempt('g7: wiring: Save refuses with every layer hidden and says the hid
   && /if \(lockedHere\) \{ say\(LOCKED_DELETE_LINE\); return; \}/.test(panelSrc) && /someHidden\(layers\) && <p[^>]*>\{SAVE_HIDDEN_LINE\}/.test(panelSrc)
   && /title=\{canGrow \? ADD_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip) && /title=\{canGrow \? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip)
   && /leaveDialogView\(saveState, waitedOut, savingShown, layered\)/.test(leaveSrc));
+await attempt('g11 (R3-L1, L2, L3): the leave question\'s Download waits with every layer hidden and says why; a move keeps the active row in sight; the line clears the bottom fade; Revert reads its dimming from the store', () => {
+  const leave = /const noneShown = useEditorStore\(\(s\) => allHidden\(s\.layers\)\);/.test(leaveSrc)
+    && /onClick=\{\(\) => \{ if \(!noneShown\) onDownload\(\); \}\} aria-disabled=\{noneShown \|\| undefined\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\}/.test(leaveSrc)
+    && /view\.download && noneShown && <p id="leave-download-held"[^>]*>\{SAVE_ALL_HIDDEN_LINE\}<\/p>/.test(leaveSrc);
+  const move = /\}, \[activeId, active, layers\.length\]\);/.test(panelSrc);
+  const fade = /<p ref=\{lineRef\} role="status"[^>]*className="[^"]*scroll-mb-10[^"]*"/.test(panelSrc);
+  const dim = /const noOriginal = useEditorStore\(selectNoOriginal\);/.test(body);
+  return { ok: leave && move && fade && dim, detail: { leave, move, fade, dim } };
+});
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

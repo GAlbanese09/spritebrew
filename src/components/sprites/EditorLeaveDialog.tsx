@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Dialog } from '@headlessui/react';
 import { Download } from 'lucide-react';
 import { DOWNLOAD_PNG_LABEL, leaveDialogView, leaveEditorText, type LeaveSaveState } from '@/lib/editorCopy';
+import { allHidden, SAVE_ALL_HIDDEN_LINE } from '@/lib/editorLayers';
 import { useFreshPress } from './useFreshPress';
 import { useEditorStore } from './editorStore';
 
@@ -67,6 +68,10 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
   const press = useFreshPress(open);
   // Layers L1: with more than one layer the download merges them (LOW-17).
   const layered = useEditorStore((s) => s.layers.length > 1);
+  // With every layer hidden the download would be a clear picture: it waits,
+  // and the question says why, as the editor's own Save does (AUDIT
+  // layers-l1 r3 R3-L1).
+  const noneShown = useEditorStore((s) => allHidden(s.layers));
   const view = leaveDialogView(saveState, waitedOut, savingShown, layered);
   const button = 'w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 rounded text-xs font-mono whitespace-nowrap cursor-pointer';
   const primary = `${button} border border-transparent bg-accent-amber text-bg-primary hover:bg-accent-amber-strong disabled:opacity-50 disabled:cursor-wait`;
@@ -88,6 +93,7 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
               {view.state === 'saving' && <span className="invisible col-start-1 row-start-1" aria-hidden="true">{leaveEditorText('saved')}</span>}
               {!view.quiet && <span className="col-start-1 row-start-1">{view.text}</span>}
             </p>
+            {view.download && noneShown && <p id="leave-download-held" className="text-xs font-mono text-amber-300 mt-1.5">{SAVE_ALL_HIDDEN_LINE}</p>}
           </div>
           {/* DESIGN 2026-11-25-032: from 640 px one row, the red action at
               the left and the primary last; under 640 full width, stacked
@@ -103,7 +109,7 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
               <button onClick={onStay} className={neutral}>
                 Keep editing
               </button>
-              <button autoFocus onClick={onDownload} className={primary}>
+              <button autoFocus onClick={() => { if (!noneShown) onDownload(); }} aria-disabled={noneShown || undefined} aria-describedby={noneShown ? 'leave-download-held' : undefined} className={`${primary}${noneShown ? ' opacity-50 cursor-not-allowed' : ''}`}>
                 <Download size={14} aria-hidden="true" />
                 {DOWNLOAD_PNG_LABEL}
               </button>

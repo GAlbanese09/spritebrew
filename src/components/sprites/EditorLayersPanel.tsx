@@ -53,7 +53,8 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
   const st = () => useEditorStore.getState();
   const listRef = useRef<HTMLUListElement>(null);
   // The layer drawn on stays in sight in the capped list; only the list
-  // scrolls, so Color keeps its place in the panel.
+  // scrolls, so Color keeps its place in the panel. A move changes the
+  // active index, not the id or the count (AUDIT layers-l1 r3 R3-L2).
   const activeId = layers[active]?.id;
   useEffect(() => {
     const ul = listRef.current;
@@ -63,7 +64,7 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     const top = row.offsetTop; // the list is the rows' offset parent (relative)
     if (top < ul.scrollTop) ul.scrollTop = top;
     else if (top + row.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = top + row.offsetHeight - ul.clientHeight;
-  }, [activeId, layers.length]);
+  }, [activeId, active, layers.length]);
 
   const lineRef = useRef<HTMLParagraphElement>(null);
   const say = useCallback((text: string) => {
@@ -202,8 +203,9 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
       {/* With a layer hidden, Save leaves it out (DESIGN 2026-12-21-084). */}
       {someHidden(layers) && <p className="text-[11px] font-mono leading-snug text-text-muted">{SAVE_HIDDEN_LINE}</p>}
       {/* In the page while empty, so a screen reader hears it when set
-          (AUDIT layers-l1 r1 LOW-6). */}
-      <p ref={lineRef} role="status" aria-live="polite" className="text-[11px] font-mono leading-snug text-amber-300 min-h-[1px]">{line ?? ''}</p>
+          (AUDIT layers-l1 r1 LOW-6). Its scroll margin brings it into
+          sight above the panel's bottom fade (r3 R3-L3). */}
+      <p ref={lineRef} role="status" aria-live="polite" className="text-[11px] font-mono leading-snug text-amber-300 min-h-[1px] scroll-mb-10">{line ?? ''}</p>
     </div>
   );
 }

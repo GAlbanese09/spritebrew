@@ -36,6 +36,7 @@ import {
   type Tool,
   type DirtyRect,
   selectHasPictureChanges,
+  selectNoOriginal,
 } from './editorStore';
 import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
@@ -416,7 +417,7 @@ export default function PixelEditorBody({
   // Layers L1: a frame added in this session has nothing to revert to, so
   // Revert to original is dimmed there. With layers it puts back the
   // picture as opened (DESIGN 2026-12-21-084; AUDIT layers-l1 r1 LOW-12).
-  const noOriginal = useEditorStore((s) => s.pixels !== null && !s.loadedFrames.some((f) => f.id === s.frameId));
+  const noOriginal = useEditorStore(selectNoOriginal);
   // Broader dirty signal (historyIndex > 0 || hasAttemptedEdit) — used ONLY
   // by the beforeunload guard so an iOS-cancelled-stroke session still
   // prompts on reload/close. Revert button keeps the narrower isDirty above

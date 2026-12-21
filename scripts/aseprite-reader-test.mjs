@@ -746,6 +746,42 @@ await attempt('10b: a large ordinary file stays inside the work cap: 64 frames o
 });
 
 // ---------------------------------------------------------------------------
+// 12. Files saved in Aseprite by other people (CC0; scripts/fixtures/
+//     aseprite-cc0/LICENCES.md). Each reads with its size, frames and tags,
+//     and its frames hash as they did when 796 of 796 matched the PNG frames
+//     Aseprite exported in the same packs (BUILD-2, Dec 20).
+const CC0 = [
+  ['pirate-bomb-1-player-bomb-guy.aseprite', 58, 58, 100, 11, '018560c2b0f3f745'],
+  ['pirate-bomb-2-enemy-bold-pirate.aseprite', 63, 67, 88, 10, '165fd01e8d20d3ad'],
+  ['pirate-bomb-3-enemy-cucumber.aseprite', 64, 68, 98, 11, '8194a87ca349ea98'],
+  ['pirate-bomb-4-enemy-big-guy.aseprite', 77, 74, 129, 14, '0d18f679a8d7679f'],
+  ['pirate-bomb-5-enemy-captain.aseprite', 80, 72, 93, 11, '57f4501f48bbba4d'],
+  ['pirate-bomb-6-enemy-whale.aseprite', 68, 46, 106, 11, '6b2634127ebad24c'],
+  ['pirate-bomb-7-objects.aseprite', 176, 160, 158, 40, 'a2cd0cc92b26bd9a'],
+  ['pirate-bomb-8-tile-sets.aseprite', 640, 640, 1, 0, '66e7cc72fb36fc4d'],
+  ['pixel-art-key-blue.aseprite', 32, 32, 12, 0, '3975f3832f0763e7'],
+  ['pixel-art-key-white.aseprite', 32, 32, 12, 0, '5d231ec636ea81a0'],
+];
+const { createHash } = await import('node:crypto');
+for (const [file, w, h, frames, tags, hash] of CC0) {
+  await attempt(`12: ${file} reads as ${w} by ${h}, ${frames} frames, ${tags} tags, frames as matched`, async () => {
+    const rel = `scripts/fixtures/aseprite-cc0/${file}`;
+    if (!has(rel)) return { ok: false, detail: 'missing' };
+    const r = await read(new Uint8Array(fs.readFileSync(path.join(ROOT, rel))));
+    if (!r.ok) return { ok: false, detail: r.error };
+    const hh = createHash('sha256'); for (const fr of r.sprite.frames) { hh.update(fr.pixels); hh.update(String(fr.durationMs)); }
+    const got = [r.sprite.width, r.sprite.height, r.sprite.frames.length, r.sprite.tags.length, hh.digest('hex').slice(0, 16)];
+    return { ok: same(got, [w, h, frames, tags, hash]) && r.sprite.notes.length === 0, detail: got };
+  });
+}
+await attempt('12z: the fixture folder holds the ten files and LICENCES.md naming CC0 and both pages', () => {
+  const d = path.join(ROOT, 'scripts/fixtures/aseprite-cc0');
+  const files = fs.existsSync(d) ? fs.readdirSync(d).sort() : [];
+  const lic = files.includes('LICENCES.md') ? fs.readFileSync(path.join(d, 'LICENCES.md'), 'utf8') : '';
+  return { ok: same(files, [...CC0.map((c) => c[0]), 'LICENCES.md'].sort()) && /CC0 1\.0/.test(lic) && lic.includes('https://pixelfrog-assets.itch.io/pirate-bomb') && lic.includes('https://drxwat.itch.io/pixel-art-key') && !lic.includes(String.fromCharCode(0x2014)), detail: files };
+});
+
+// ---------------------------------------------------------------------------
 // 11. Hygiene.
 await attempt('11a: no em dash in the new files', () => {
   const dash = String.fromCharCode(0x2014);

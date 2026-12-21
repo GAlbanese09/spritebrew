@@ -1,10 +1,12 @@
 /**
- * Lays an Aseprite import's frames out as Upload & Slice's sheet (S2; HQ
- * 2026-12-20-126): the sheet image, a data URL per frame, "All Frames" and
- * a group per tag, as one SheetSessionState the store takes whole
+ * Turns an Aseprite import into Upload & Slice's sheet (S2; HQ
+ * 2026-12-20-126): the sheet image, a data URL per frame, "All Frames" and a
+ * group per tag, as one SheetSessionState the store takes whole
  * (restoreSheetSession), as the sample sheet does. Unlike the sample, the
  * sheet is the person's own, so it is saved on this device like a sliced
- * sheet. Browser only (canvas); the plan itself is src/lib/asepriteImport.ts.
+ * sheet. The Worker has already drawn and encoded every image (AUDIT
+ * 2026-12-21-010, M1), so nothing here draws; the plan itself is
+ * src/lib/asepriteImport.ts.
  */
 
 import type { ImportPlan } from './asepriteImport';
@@ -18,38 +20,21 @@ export function importSheetName(fileName: string): string {
 }
 
 export async function buildImportSession(sprite: AseImportSprite, plan: ImportPlan, name: string, stamp: number = Date.now()): Promise<SheetSessionState> {
-  const { generateFrameId, frameToDataURL } = await import('./spriteUtils');
+  const { generateFrameId } = await import('./spriteUtils');
+  if (sprite.frameUrls.length !== plan.frames.length) throw new Error('frames and plan differ');
   const W = plan.frameWidth;
   const H = plan.frameHeight;
-  const sheetCanvas = document.createElement('canvas');
-  sheetCanvas.width = plan.columns * W;
-  sheetCanvas.height = plan.rows * H;
-  const sheetCtx = sheetCanvas.getContext('2d');
-  const frameCanvas = document.createElement('canvas');
-  frameCanvas.width = W;
-  frameCanvas.height = H;
-  const frameCtx = frameCanvas.getContext('2d');
-  if (!sheetCtx || !frameCtx) throw new Error('no 2d context');
-
   const frames: SpriteFrame[] = [];
   const urls = new Map<string, string>();
-  sprite.frames.forEach((f, i) => {
-    const image = new ImageData(new Uint8ClampedArray(f.pixels), W, H);
-    const at = plan.frames[i];
-    sheetCtx.putImageData(image, at.x, at.y);
-    frameCtx.clearRect(0, 0, W, H);
-    frameCtx.putImageData(image, 0, 0);
+  plan.frames.forEach((at, i) => {
     const id = generateFrameId();
-    urls.set(id, frameToDataURL(frameCanvas));
+    urls.set(id, sprite.frameUrls[i]);
     frames.push({ id, imageData: null, x: at.x, y: at.y, width: W, height: H, duration: at.durationMs });
   });
-
-  const blob = await new Promise<Blob | null>((resolve) => sheetCanvas.toBlob(resolve, 'image/png'));
-  if (!blob) throw new Error('the sheet could not be drawn');
   const spriteSheet: SpriteSheet = {
     id: `sheet-${stamp}`,
     name,
-    sourceImage: URL.createObjectURL(blob),
+    sourceImage: URL.createObjectURL(sprite.sheet),
     frameWidth: W,
     frameHeight: H,
     columns: plan.columns,

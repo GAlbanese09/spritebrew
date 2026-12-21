@@ -46,6 +46,7 @@
  * may replace; tested in node by scripts/aseprite-reader-test.mjs.
  */
 
+import { ASE_ERROR_WORDS, type AseErrorCode } from './asepriteWords';
 import { clipToCanvas, drawRegion, mulUn8, type Rect } from './compositor';
 import type { AseTagDirection } from './asepriteWriter';
 
@@ -71,6 +72,10 @@ export const ASE_LIMITS = {
   maxGroupDepth: 16,
   /** Tags: 256. */
   maxTags: 256,
+  /** Frames times the canvas, in pixels, checked from the header before
+   *  anything else is read. The default never binds (256 frames of 1024 by
+   *  1024); the import passes its sheet budget (AUDIT 2026-12-21-010, M1). */
+  maxFramePixels: 256 * 1024 * 1024,
   /** Drawing work in all, counted before drawing: the pixels each frame's
    *  cels cover on the canvas, plus twice each group's area (clear and lay
    *  down): 128 Mi pixel blends (AUDIT 2026-12-20-116, H1 to H3). */
@@ -78,27 +83,8 @@ export const ASE_LIMITS = {
 } as const;
 export type AseLimits = { -readonly [K in keyof typeof ASE_LIMITS]: number };
 
-export type AseErrorCode =
-  | 'not-aseprite' | 'too-big' | 'truncated' | 'bad-depth' | 'too-many-frames' | 'too-large-canvas'
-  | 'too-many-chunks' | 'too-many-layers' | 'bad-chunk' | 'bad-cel' | 'too-much-data' | 'too-complex' | 'tilemap' | 'no-inflate';
-
-/** DESIGN's words (2026-12-20-128); George approves them at S2's go report. */
-export const ASE_ERROR_WORDS: Record<AseErrorCode, string> = {
-  'not-aseprite': 'This is not an Aseprite file (.aseprite or .ase).',
-  'too-big': 'This file is over 50 MB, the largest Aseprite file SpriteBrew can open.',
-  truncated: 'This file ends too early. It may not have finished saving or downloading.',
-  'bad-depth': 'This file uses a color mode SpriteBrew cannot read, so it cannot be opened.',
-  'too-many-frames': 'This file has more than 256 frames. Files up to 256 frames can be opened.',
-  'too-large-canvas': 'This sprite is larger than 1024 by 1024 pixels, or has no size. Sprites up to 1024 by 1024 can be opened.',
-  'too-many-chunks': 'This file has far more parts than a sprite this size needs. It may be damaged, so it was not opened.',
-  'too-many-layers': 'This file has more than 256 layers. Files up to 256 layers can be opened.',
-  'bad-chunk': 'Part of this file is damaged, so it cannot be opened. Re-saving it in Aseprite may fix it.',
-  'bad-cel': 'One of the images in this file is damaged, so it cannot be opened. Re-saving it in Aseprite may fix it.',
-  'too-much-data': 'The images in this file are too large to open together.',
-  'too-complex': 'This file is too much to draw here: too many layers, tags or large images across its frames.',
-  tilemap: 'This file uses tilemap layers, which cannot be opened yet. Convert them to normal layers in Aseprite, then try again.',
-  'no-inflate': 'This browser cannot unpack Aseprite images. Try a current version of Chrome, Edge, Firefox or Safari.',
-};
+export type { AseErrorCode } from './asepriteWords';
+export { ASE_ERROR_WORDS } from './asepriteWords';
 
 export interface AseReadFrame {
   durationMs: number;
@@ -337,6 +323,7 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   if (depth !== 8 && depth !== 16 && depth !== 32) throw new AseError('bad-depth');
   if (width < 1 || height < 1 || width > L.maxSide || height > L.maxSide) throw new AseError('too-large-canvas');
   if (frameCount > L.maxFrames) throw new AseError('too-many-frames');
+  if (frameCount * width * height > L.maxFramePixels) throw new AseError('too-much-data');
   if (frameCount < 1 || fileSize < HEADER) throw new AseError('bad-chunk');
   if (fileSize > bytes.length) throw new AseError('truncated');
   const end = fileSize;

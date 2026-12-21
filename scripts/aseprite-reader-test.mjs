@@ -348,6 +348,14 @@ await attempt('4k: the sprite lists its layers with what they became', async () 
   const l = r.ok ? r.sprite.layers.map((x) => [x.name, x.kind, x.visible, x.blend]) : null;
   return { ok: same(l, [['bottom', 'normal', true, 0], ['ghost', 'normal', false, 0], ['g', 'group', true, 0], ['kid', 'normal', true, 3]]), detail: l };
 });
+await attempt('4m: maxFramePixels refuses from the header (frames times the canvas) before any frame is read; the default never binds (AUDIT 2026-12-21-010, M1)', async () => {
+  let calls = 0;
+  const f = aseFile({ w: 64, h: 64, frames: Array.from({ length: 3 }, () => frameBytes([layerChunk(), celChunk({ layer: 0, w: 64, h: 64, px: rgba(64, 64, () => RED) })])) });
+  const over = await read(f, { limits: { maxFramePixels: 3 * 64 * 64 - 1 }, inflate: async () => { calls++; return null; } });
+  const at = await read(f, { limits: { maxFramePixels: 3 * 64 * 64 } });
+  const dflt = await read(f);
+  return { ok: !over.ok && over.error === 'too-much-data' && calls === 0 && at.ok && dflt.ok && R.ASE_LIMITS.maxFramePixels === 256 * 1024 * 1024, detail: [over, calls, at.ok, dflt.ok] };
+});
 await attempt('4l: each layer says whether it is drawn: not when hidden, a reference, or inside a reference or hidden group (HQ 2026-12-21-004)', async () => {
   const r = await read(two([
     layerChunk({ name: 'plain' }), layerChunk({ name: 'ghost', flags: 0 }), layerChunk({ name: 'ref', flags: 1 | 64 }),

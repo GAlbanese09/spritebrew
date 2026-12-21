@@ -55,7 +55,7 @@ if (D && typeof D.pickDropped === 'function') {
   check('7: the upload zone opens the picked file and keeps the note', /const picked = pickDropped\(Array\.from\(e\.dataTransfer\.files\), takes\);/.test(zone)
     && /const takes = useCallback\(\(f: File\) => ACCEPTED_TYPES\.includes\(f\.type\) \|\| \(!!onAsepriteFile && isAsepriteName\(f\.name\)\), \[onAsepriteFile\]\);/.test(zone)
     && /const note = droppedNote\(picked\.count, picked\.file\.name\);\s+setDropNote\(note\);\s+processFile\(picked\.file, note\);/.test(zone)
-    && /onAsepriteFile\(file, note\)/.test(zone) && !/e\.dataTransfer\.files\[0\]/.test(zone));
+    && /handOffAseprite\(onAsepriteFile, file, note\)/.test(zone) && !/e\.dataTransfer\.files\[0\]/.test(zone));
   check('8: the note shows with the loaded sheet, and a new choice or Remove clears it', /\{dropNote && \(/.test(zone) && (zone.match(/setDropNote\(null\)/g) ?? []).length >= 2);
 }
 

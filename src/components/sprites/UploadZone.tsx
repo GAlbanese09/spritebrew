@@ -1,11 +1,10 @@
 'use client';
 
-import { useCallback, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { UploadCloud, X, AlertCircle } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { droppedNote, pickDropped } from '@/lib/dropFiles';
-import { ASE_IMPORT_MAX_FILE_BYTES, ASE_IMPORT_WORDS, isAsepriteName } from '@/lib/asepriteImport';
-import { ASE_ERROR_WORDS } from '@/lib/asepriteReader';
+import { ASE_IMPORT_WORDS, asepriteFileRefusal, handOffAseprite, isAsepriteName } from '@/lib/asepriteImport';
 
 const ACCEPTED_TYPES = ['image/png', 'image/webp', 'image/gif'];
 const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -34,26 +33,39 @@ export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, o
   // Several files dropped: which one opened (external audit SB-13).
   const [dropNote, setDropNote] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // After a failed Aseprite read the reading line gives way to the zone
+  // again; focus returns to Browse files rather than the page (AUDIT
+  // 2026-12-21-010, L6).
+  const zoneRef = useRef<HTMLDivElement>(null);
+  const refocusRef = useRef(false);
+  useEffect(() => {
+    if (reading || !refocusRef.current) return;
+    refocusRef.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) zoneRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [reading]);
 
   const processFile = useCallback(
     (file: File, note: string | null = null) => {
       setError(null);
 
       if (onAsepriteFile && isAsepriteName(file.name)) {
-        if (file.size > ASE_IMPORT_MAX_FILE_BYTES) {
-          setError(ASE_ERROR_WORDS['too-big']);
+        const refusal = asepriteFileRefusal(file);
+        if (refusal) {
+          setError(refusal);
           return;
         }
         setReading(true);
-        onAsepriteFile(file, note)
-          .then((message) => setError(message))
-          .catch(() => setError(ASE_ERROR_WORDS['bad-chunk']))
-          .finally(() => setReading(false));
+        void handOffAseprite(onAsepriteFile, file, note).then((message) => {
+          if (message) refocusRef.current = true;
+          setError(message);
+          setReading(false);
+        });
         return;
       }
 
       if (!ACCEPTED_TYPES.includes(file.type)) {
-        setError('Invalid file type. Please use PNG, WEBP, or GIF.');
+        setError(onAsepriteFile ? ASE_IMPORT_WORDS.badType : 'Invalid file type. Please use PNG, WEBP, or GIF.');
         return;
       }
 
@@ -170,7 +182,7 @@ export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, o
   }
 
   return (
-    <div>
+    <div ref={zoneRef}>
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}

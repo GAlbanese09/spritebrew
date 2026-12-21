@@ -16,9 +16,13 @@
  *   and a tag with a repeat count a group that does not loop. A group's fps
  *   comes from its frames' median duration, within the panel's 1 to 30.
  * - Frames outside every tag stay in "All Frames", which holds every frame.
+ * - At most 64 groups and 1,024 frames across them: tags past that are left
+ *   out and named in the notice (AUDIT 2026-12-21-010, H1), so a small file
+ *   with many long tags cannot freeze the page after the Worker answers.
  */
 
 import type { AseNote, AseReadTag } from './asepriteReader';
+import { ASE_ERROR_WORDS } from './asepriteWords';
 import { ANIMATION_TYPES } from './constants';
 
 /** DESIGN's words (2026-12-20-128); George approves them at S2's go report. */
@@ -28,28 +32,59 @@ export const ASE_IMPORT_WORDS = {
   reading: 'Reading the Aseprite file...',
   timeout: 'This file took too long to open, so we stopped. Try one with fewer frames or layers.',
   noWorker: 'This browser cannot open Aseprite files here. Try a current version of Chrome, Edge, Firefox or Safari.',
-  // HQ 2026-12-21-004: visible layers are flattened, with a clear notice.
-  // Proposed wording, waiting on DESIGN's words.
-  flattened: (names: string) => `Layers were flattened into one image: ${names}.`,
+  // HQ 2026-12-21-004: visible layers are flattened, with a clear notice (DESIGN 2026-12-21-019).
+  flattened: (names: string) => `Layers were flattened into one image: ${names}. Your file is unchanged.`,
   hidden: (names: string) => `Hidden layers were left out: ${names}. Show them in Aseprite to bring them in.`,
   reference: (names: string) => `Reference layers were left out: ${names}.`,
   blend: (names: string) => `These layers use a blend mode SpriteBrew draws as Normal: ${names}.`,
   tags: (names: string) => `These tags point past the last frame and were left out: ${names}.`,
+  // AUDIT 2026-12-21-010 (H1, L2); DESIGN 2026-12-21-019.
+  tagsCapped: (names: string) => `Some tags were left out: one file brings in at most 64 animations and 1,024 frames across them. Left out: ${names}.`,
+  noStart: 'The Aseprite reader did not start. Reload the page and try again.',
+  readFailed: 'This file could not be read. Try again, or re-save it in Aseprite.',
+  badType: 'This file type is not supported. Use PNG, WEBP, GIF or Aseprite.',
 } as const;
 
 /** The largest file Upload & Slice takes as an Aseprite file: the reader's cap. */
 export const ASE_IMPORT_MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** The page's limit on the reader's Worker. */
 export const ASE_IMPORT_TIMEOUT_MS = 20000;
-/** The laid-out sheet's sides and area: what every browser's canvas draws (Safari's area cap is 4096 by 4096). */
+/** The laid-out sheet's sides, within every browser's canvas, and its
+ *  area: 8 Mpx, half of Safari's canvas cap, so the work after the reader
+ *  stays bounded on phones (AUDIT 2026-12-21-010, M1). The reader checks the
+ *  area from the header before reading anything else. With frames at most
+ *  1024 a side, 8 Mpx of frames always fit a grid within 4096 a side. */
 export const ASE_IMPORT_SHEET_SIDE = 4096;
-export const ASE_IMPORT_SHEET_PIXELS = 4096 * 4096;
+export const ASE_IMPORT_SHEET_PIXELS = 8 * 1024 * 1024;
+/** Groups made from tags, and frames across them (AUDIT -010, H1). */
+export const ASE_IMPORT_MAX_GROUPS = 64;
+export const ASE_IMPORT_MAX_GROUP_FRAMES = 1024;
 /** The panel's fps range. */
 export const ASE_IMPORT_FPS = { min: 1, max: 30 } as const;
 
 /** Whether a file is meant for the Aseprite import, by its name. */
 export function isAsepriteName(name: string): boolean {
   return /\.(aseprite|ase)$/i.test(name);
+}
+
+/** The words that refuse an Aseprite file before it is read, or null. */
+export function asepriteFileRefusal(file: { size: number }): string | null {
+  return file.size > ASE_IMPORT_MAX_FILE_BYTES ? ASE_ERROR_WORDS['too-big'] : null;
+}
+
+/** Hands a file to the page's import and gives the words to show, or null;
+ *  a hand-off that throws shows the read-failed words, never a damaged-file
+ *  message (AUDIT -010, L2). */
+export async function handOffAseprite(
+  onFile: (file: File, dropNote: string | null) => Promise<string | null>,
+  file: File,
+  note: string | null,
+): Promise<string | null> {
+  try {
+    return await onFile(file, note);
+  } catch {
+    return ASE_IMPORT_WORDS.readFailed;
+  }
 }
 
 /** A tag's frames, in the order they play once. */
@@ -112,7 +147,7 @@ export function listNames(names: string[]): string {
 }
 
 /** The notice's lines, one per kind of note, in DESIGN's order. */
-export function noticeLines(notes: AseNote[], flattened: string[] = []): string[] {
+export function noticeLines(notes: AseNote[], flattened: string[] = [], capped: string[] = []): string[] {
   const of = (code: AseNote['code']) => notes.find((n) => n.code === code)?.names ?? [];
   const lines: string[] = [];
   // Two or more drawn layers became one image (HQ -004); one layer loses nothing.
@@ -121,6 +156,7 @@ export function noticeLines(notes: AseNote[], flattened: string[] = []): string[
   if (of('reference-left-out').length) lines.push(ASE_IMPORT_WORDS.reference(listNames(of('reference-left-out'))));
   if (of('blend-as-normal').length) lines.push(ASE_IMPORT_WORDS.blend(listNames(of('blend-as-normal'))));
   if (of('tags-left-out').length) lines.push(ASE_IMPORT_WORDS.tags(listNames(of('tags-left-out'))));
+  if (capped.length) lines.push(ASE_IMPORT_WORDS.tagsCapped(listNames(capped)));
   return lines;
 }
 
@@ -154,21 +190,44 @@ export interface ImportPlan {
   notice: string[];
 }
 
-/** The import's plan, or null when the frames are too large to lay out as one sheet. */
 /** The drawn normal layers' names, top first, as Aseprite's layer panel lists them. */
 export function flattenedNames(layers: { name: string; kind: string; drawn: boolean }[]): string[] {
   return layers.filter((l) => l.kind === 'normal' && l.drawn).map((l) => l.name).reverse();
 }
 
-export function planImport(sprite: { width: number; height: number; frames: { durationMs: number }[]; tags: AseReadTag[]; notes: AseNote[]; flattened?: string[] }): ImportPlan | null {
+/** What the plan reads: the sprite's size, each frame's duration, the
+ *  tags, the reader's notes and the flattened layers' names. */
+export interface ImportInput {
+  width: number;
+  height: number;
+  frames: { durationMs: number }[];
+  tags: AseReadTag[];
+  notes: AseNote[];
+  flattened?: string[];
+}
+
+/** The import's plan, or null when the frames are too large to lay out as one sheet. */
+export function planImport(sprite: ImportInput): ImportPlan | null {
   const { width: w, height: h } = sprite;
   const grid = sheetGrid(sprite.frames.length, w, h);
   if (!grid) return null;
   const frames = sprite.frames.map((f, i) => ({ x: (i % grid.columns) * w, y: Math.floor(i / grid.columns) * h, durationMs: f.durationMs }));
   const names = groupNames(sprite.tags);
-  const groups = sprite.tags.map((t, i) => {
+  const groups: ImportPlan['groups'] = [];
+  const capped: string[] = [];
+  let groupFrames = 0;
+  sprite.tags.forEach((t, i) => {
+    // A tag's length is known before its frames are listed, so a long tag
+    // costs nothing when it is left out.
+    const span = t.to - t.from + 1;
+    const length = t.direction === 'pingpong' || t.direction === 'pingpong_reverse' ? Math.max(span, 2 * span - 2) : span;
+    if (groups.length >= ASE_IMPORT_MAX_GROUPS || groupFrames + length > ASE_IMPORT_MAX_GROUP_FRAMES) {
+      capped.push(names[i]);
+      return;
+    }
     const order = tagFrames(t);
-    return { name: names[i], type: groupType(names[i]), frames: order, fps: groupFps(order.map((k) => frames[k].durationMs)), loop: t.repeat === 0 };
+    groupFrames += order.length;
+    groups.push({ name: names[i], type: groupType(names[i]), frames: order, fps: groupFps(order.map((k) => frames[k].durationMs)), loop: t.repeat === 0 });
   });
   return {
     frameWidth: w,
@@ -178,6 +237,6 @@ export function planImport(sprite: { width: number; height: number; frames: { du
     frames,
     groups,
     allFps: groupFps(frames.map((f) => f.durationMs)),
-    notice: noticeLines(sprite.notes, sprite.flattened),
+    notice: noticeLines(sprite.notes, sprite.flattened, capped),
   };
 }

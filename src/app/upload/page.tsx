@@ -17,10 +17,9 @@ import SheetRestoreBanner from '@/components/sprites/SheetRestoreBanner';
 import TrySample from '@/components/sprites/TrySample';
 import { useTrySample } from '@/hooks/useTrySample';
 import { isSampleSheet, SAMPLE_WORDS } from '@/lib/sampleSheet';
-import { planImport } from '@/lib/asepriteImport';
 import { readAsepriteInWorker } from '@/lib/asepriteImportClient';
+import { runAsepriteImport } from '@/lib/asepriteImportFlow';
 import { buildImportSession, importSheetName } from '@/lib/asepriteImportSession';
-import { ASE_ERROR_WORDS } from '@/lib/asepriteReader';
 import Button from '@/components/ui/Button';
 import { useSpriteStore } from '@/stores/spriteStore';
 import { useSheetLeaveGuard } from '@/hooks/useSheetLeaveGuard';
@@ -61,6 +60,13 @@ interface UploadedImage {
  *  picture sent again at another speed is a new hand-over (AUDIT
  *  engine-downloads-1 r1 L5). */
 let consumedHandOver: HandOver | null = null;
+
+/** The Aseprite import's notice, for the sheet it came with, and that
+ *  sheet's image URL, which the page gives back once another sheet replaces
+ *  it. Module scope for the same reason as consumedHandOver: back from
+ *  /preview the notice still shows (AUDIT 2026-12-21-010, L5 and L7). */
+let importNotice: { sheetId: string; lines: string[] } | null = null;
+let importedSheet: { sheetId: string; url: string } | null = null;
 
 /** Re-cut every existing frame rect from a new source image. Frame ids and
  *  rects are unchanged, so groups that reference them stay valid. A frame
@@ -129,7 +135,11 @@ export default function UploadPage() {
   // The Aseprite import's notice (DESIGN 2026-12-20-128), for the sheet it
   // came with: it shows while that sheet is the one loaded. The several-files
   // note (SB-13) goes first when the file came in a drop of several.
-  const [aseNotice, setAseNotice] = useState<{ sheetId: string; lines: string[] } | null>(null);
+  const [aseNotice, setAseNoticeState] = useState<{ sheetId: string; lines: string[] } | null>(() => importNotice);
+  const setAseNotice = useCallback((n: { sheetId: string; lines: string[] } | null) => {
+    importNotice = n;
+    setAseNoticeState(n);
+  }, []);
   const bgBannerRef = useRef<HTMLDivElement>(null);
   // True while a bulk-PNG ZIP is being assembled — disables the button + shows
   // a spinner. ZIP can take a few seconds on larger sheets.
@@ -165,12 +175,16 @@ export default function UploadPage() {
    *  confirm dialog. `cancel` undoes any side work the caller already did
    *  (e.g. revoking a new file's blob URL); everything else stays as is.
    *  Going ahead also deletes the copy of the sheet saved on this device. */
-  const askBeforeDiscard = useCallback((run: () => void, cancel?: () => void) => {
+  const offerRestoreRef = useRef(false);
+  offerRestoreRef.current = sheetSession.offerRestore;
+  const askBeforeDiscard = useCallback((run: () => void, cancel?: () => void, opts?: { alsoSaved?: boolean }) => {
     const forgetAndRun = () => {
       forgetSheetSession();
       run();
     };
-    if (useSpriteStore.getState().animations.length > 0) {
+    // alsoSaved: the sheet saved on this device counts too, while its
+    // Restore is still offered (the Aseprite import; AUDIT -010, L3).
+    if (useSpriteStore.getState().animations.length > 0 || (opts?.alsoSaved && offerRestoreRef.current)) {
       setPendingDiscard({ run: forgetAndRun, cancel });
     } else {
       forgetAndRun();
@@ -305,42 +319,32 @@ export default function UploadPage() {
     });
   }, [uploaded, fromGenerated, clearSpriteSheet, askBeforeDiscard, ownership]);
 
-  /** An Aseprite file (S2; HQ 2026-12-20-126): read in a Worker with a
-   *  limit, laid out as the sheet with a group per tag, and loaded whole as
-   *  a restore is, asking first when groups exist. Resolves with a message
-   *  for the zone to show, or null. A later file or action wins, as for an
-   *  image. */
+  /** An Aseprite file (S2; HQ 2026-12-20-126): read, laid out and encoded
+   *  in a Worker with a limit, then loaded whole as a restore is, asking
+   *  first where groups or a saved sheet would be lost. The steps are
+   *  runAsepriteImport's; a later file or action wins, and stops the read.
+   *  Resolves with a message for the zone to show, or null. */
   const handleAsepriteFile = useCallback(
-    async (file: File, dropNote: string | null): Promise<string | null> => {
-      ownership.bump();
-      const token = ownership.capture();
-      const read = await readAsepriteInWorker(await file.arrayBuffer());
-      if (!ownership.isCurrent(token)) {
-        noteStale('aseprite read');
-        return null;
-      }
-      if (!read.ok) return read.message;
-      const plan = planImport(read.sprite);
-      if (!plan) return ASE_ERROR_WORDS['too-much-data'];
-      let session: Awaited<ReturnType<typeof buildImportSession>>;
-      try {
-        session = await buildImportSession(read.sprite, plan, importSheetName(file.name));
-      } catch {
-        return ASE_ERROR_WORDS['too-much-data'];
-      }
-      const sheetUrl = session.spriteSheet.sourceImage;
-      if (!ownership.isCurrent(token)) {
-        URL.revokeObjectURL(sheetUrl);
-        noteStale('aseprite read');
-        return null;
-      }
-      // The zone is done reading either way; a confirm, where groups exist,
-      // decides whether the sheet replaces what is loaded.
-      askBeforeDiscard(
-        () => {
+    (file: File, dropNote: string | null): Promise<string | null> =>
+      runAsepriteImport(file, dropNote, {
+        begin: () => {
+          ownership.bump();
+          return ownership.capture();
+        },
+        isCurrent: (token) => ownership.isCurrent(token),
+        onStale: () => noteStale('aseprite read'),
+        bytesOf: (f) => f.arrayBuffer(),
+        read: (bytes, signal) => readAsepriteInWorker(bytes, { signal }),
+        build: (sprite, plan, fileName) => buildImportSession(sprite, plan, importSheetName(fileName)),
+        confirm: (run, cancel) => askBeforeDiscard(run, cancel, { alsoSaved: true }),
+        revoke: (url) => URL.revokeObjectURL(url),
+        apply: (session, notice) => {
           const st = useSpriteStore.getState();
           consumedHandOver = handOverOf(st.slicerLoop, st.generatedImageDataUrl);
           if (uploaded && !fromGenerated) URL.revokeObjectURL(uploaded.blobUrl);
+          // An earlier import's image is no longer needed once this one replaces it.
+          if (importedSheet) URL.revokeObjectURL(importedSheet.url);
+          importedSheet = { sheetId: session.spriteSheet.id, url: session.spriteSheet.sourceImage };
           restoreSheetSession(session);
           setUploaded(null);
           setFromGenerated(false);
@@ -350,15 +354,20 @@ export default function UploadPage() {
           setPreferredFrameH(undefined);
           setSliceMode('grid');
           setBgBannerDismissed(false);
-          const lines = dropNote ? [dropNote, ...plan.notice] : plan.notice;
-          setAseNotice(lines.length ? { sheetId: session.spriteSheet.id, lines } : null);
+          setAseNotice(notice.length ? { sheetId: session.spriteSheet.id, lines: notice } : null);
         },
-        () => URL.revokeObjectURL(sheetUrl),
-      );
-      return null;
-    },
-    [uploaded, fromGenerated, restoreSheetSession, askBeforeDiscard, ownership]
+      }),
+    [uploaded, fromGenerated, restoreSheetSession, askBeforeDiscard, ownership, setAseNotice]
   );
+
+  // Once another sheet replaces an imported one, its image URL is given back.
+  const loadedSheetId = spriteSheet?.id ?? null;
+  useEffect(() => {
+    if (importedSheet && importedSheet.sheetId !== loadedSheetId) {
+      URL.revokeObjectURL(importedSheet.url);
+      importedSheet = null;
+    }
+  }, [loadedSheetId]);
 
   /** B4 view's "Replace sheet": clears the kept sheet so the dropzone shows. */
   const handleReplaceSheet = useCallback(() => {
@@ -805,15 +814,20 @@ export default function UploadPage() {
               {isSampleSheet(spriteSheet) && (
                 <p className="mt-1 text-xs font-mono text-text-muted">{SAMPLE_WORDS.marker}</p>
               )}
-              {aseNotice?.sheetId === spriteSheet.id &&
-                aseNotice.lines.map((line) => (
-                  <p key={line} className="mt-1 text-xs font-mono text-accent-amber">{line}</p>
-                ))}
             </div>
             <Button variant="secondary" size="md" onClick={handleReplaceSheet}>
               Replace sheet
             </Button>
           </div>
+          {/* The import's notice takes the panel's full width, so it reads on
+              phones and long names wrap (AUDIT 2026-12-21-010, L7). */}
+          {aseNotice?.sheetId === spriteSheet.id && (
+            <div className="mt-3 [overflow-wrap:anywhere]">
+              {aseNotice.lines.map((line) => (
+                <p key={line} className="mt-1 text-xs font-mono text-accent-amber">{line}</p>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <UploadZone

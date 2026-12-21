@@ -30,11 +30,12 @@ export const LOCKED_DELETE_LINE = 'This layer is locked. Unlock it to delete it.
 export const FRAME_LIMIT_LINE = 'No room for another frame at this size and layer count. Delete a frame or a layer.';
 export const SAVE_HIDDEN_LINE = 'Hidden layers are left out of the saved picture.';
 export const SAVE_ALL_HIDDEN_LINE = 'Show a layer to save.';
-/** BUILD-2's words, for DESIGN's look: Revert with a locked layer. */
-export const REVERT_LOCKED_LINE = 'Unlock the locked layers to revert.';
-/** BUILD-2's words, for DESIGN's look: Revert would bring back deleted
- *  layers past the size cap (AUDIT layers-l1 r3 R3-M1). */
-export const REVERT_LIMIT_LINE = 'No room to bring back the deleted layers at this size and frame count. Delete frames to revert.';
+// DESIGN 2026-12-21-092: Revert with a locked layer; Revert that would bring
+// back deleted layers past the size cap (AUDIT layers-l1 r3 R3-M1); the leave
+// question with every layer hidden (R3-L1).
+export const REVERT_LOCKED_LINE = 'Some layers are locked. Unlock them to revert.';
+export const REVERT_LIMIT_LINE = 'No room to bring back the deleted layers at this size and frame count. Delete some frames, then revert.';
+export const LEAVE_ALL_HIDDEN_LINE = 'Every layer is hidden. Keep editing and show a layer to save a copy.';
 export function visibilityLabel(name: string, visible: boolean): string {
   return `${visible ? 'Hide' : 'Show'} layer ${name}`;
 }

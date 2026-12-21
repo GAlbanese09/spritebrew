@@ -763,6 +763,10 @@ await attempt('g5: one layer as opened: Revert puts the frame back as before L1'
   const r = st().revertToOriginal();
   return r === null && same(at(st().pixels, 0, 0), RED) && st().layers.length === 1 && !selectHasPixelChanges(st());
 });
+await attempt('g12: DESIGN -092 words, as given', () =>
+  Ly.REVERT_LOCKED_LINE === 'Some layers are locked. Unlock them to revert.'
+  && Ly.REVERT_LIMIT_LINE === 'No room to bring back the deleted layers at this size and frame count. Delete some frames, then revert.'
+  && Ly.LEAVE_ALL_HIDDEN_LINE === 'Every layer is hidden. Keep editing and show a layer to save a copy.');
 await attempt('g8 (R3-M1): Revert refuses, with its line and no step, when the layers as opened would not fit the frames there are now; the cap is never passed, and a fit still reverts', () => {
   // 1024 by 1024 frames: the 16 MP cap holds 16 cels (AUDIT's case).
   const big = 1024, n = big * big * 4;
@@ -892,10 +896,12 @@ await attempt('g7: wiring: Save refuses with every layer hidden and says the hid
   && /if \(lockedHere\) \{ say\(LOCKED_DELETE_LINE\); return; \}/.test(panelSrc) && /someHidden\(layers\) && <p[^>]*>\{SAVE_HIDDEN_LINE\}/.test(panelSrc)
   && /title=\{canGrow \? ADD_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip) && /title=\{canGrow \? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip)
   && /leaveDialogView\(saveState, waitedOut, savingShown, layered\)/.test(leaveSrc));
-await attempt('g11 (R3-L1, L2, L3): the leave question\'s Download waits with every layer hidden and says why; a move keeps the active row in sight; the line clears the bottom fade; Revert reads its dimming from the store', () => {
+await attempt('g11 (R3-L1, L2, L3): the leave question\'s Download is off and dimmed with every layer hidden, Keep editing has the focus and the line; a move keeps the active row in sight; the line clears the bottom fade; Revert reads its dimming from the store', () => {
   const leave = /const noneShown = useEditorStore\(\(s\) => allHidden\(s\.layers\)\);/.test(leaveSrc)
-    && /onClick=\{\(\) => \{ if \(!noneShown\) onDownload\(\); \}\} aria-disabled=\{noneShown \|\| undefined\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\}/.test(leaveSrc)
-    && /view\.download && noneShown && <p id="leave-download-held"[^>]*>\{SAVE_ALL_HIDDEN_LINE\}<\/p>/.test(leaveSrc);
+    && /<button autoFocus=\{noneShown\} onClick=\{onStay\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\}/.test(leaveSrc)
+    && /<button autoFocus=\{!noneShown\} onClick=\{onDownload\} disabled=\{noneShown\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\} className=\{noneShown \? held : primary\}>/.test(leaveSrc)
+    && /const held = `\$\{button\.replace\('cursor-pointer', 'cursor-not-allowed'\)\}[^`]* opacity-50`;/.test(leaveSrc)
+    && /view\.download && noneShown && <p id="leave-download-held"[^>]*>\{LEAVE_ALL_HIDDEN_LINE\}<\/p>/.test(leaveSrc);
   const move = /\}, \[activeId, active, layers\.length\]\);/.test(panelSrc);
   const fade = /<p ref=\{lineRef\} role="status"[^>]*className="[^"]*scroll-mb-10[^"]*"/.test(panelSrc);
   const dim = /const noOriginal = useEditorStore\(selectNoOriginal\);/.test(body);

@@ -28,6 +28,9 @@ export const ASE_IMPORT_WORDS = {
   reading: 'Reading the Aseprite file...',
   timeout: 'This file took too long to open, so we stopped. Try one with fewer frames or layers.',
   noWorker: 'This browser cannot open Aseprite files here. Try a current version of Chrome, Edge, Firefox or Safari.',
+  // HQ 2026-12-21-004: visible layers are flattened, with a clear notice.
+  // Proposed wording, waiting on DESIGN's words.
+  flattened: (names: string) => `Layers were flattened into one image: ${names}.`,
   hidden: (names: string) => `Hidden layers were left out: ${names}. Show them in Aseprite to bring them in.`,
   reference: (names: string) => `Reference layers were left out: ${names}.`,
   blend: (names: string) => `These layers use a blend mode SpriteBrew draws as Normal: ${names}.`,
@@ -109,9 +112,11 @@ export function listNames(names: string[]): string {
 }
 
 /** The notice's lines, one per kind of note, in DESIGN's order. */
-export function noticeLines(notes: AseNote[]): string[] {
+export function noticeLines(notes: AseNote[], flattened: string[] = []): string[] {
   const of = (code: AseNote['code']) => notes.find((n) => n.code === code)?.names ?? [];
   const lines: string[] = [];
+  // Two or more drawn layers became one image (HQ -004); one layer loses nothing.
+  if (flattened.length > 1) lines.push(ASE_IMPORT_WORDS.flattened(listNames(flattened)));
   if (of('hidden-left-out').length) lines.push(ASE_IMPORT_WORDS.hidden(listNames(of('hidden-left-out'))));
   if (of('reference-left-out').length) lines.push(ASE_IMPORT_WORDS.reference(listNames(of('reference-left-out'))));
   if (of('blend-as-normal').length) lines.push(ASE_IMPORT_WORDS.blend(listNames(of('blend-as-normal'))));
@@ -150,7 +155,12 @@ export interface ImportPlan {
 }
 
 /** The import's plan, or null when the frames are too large to lay out as one sheet. */
-export function planImport(sprite: { width: number; height: number; frames: { durationMs: number }[]; tags: AseReadTag[]; notes: AseNote[] }): ImportPlan | null {
+/** The drawn normal layers' names, top first, as Aseprite's layer panel lists them. */
+export function flattenedNames(layers: { name: string; kind: string; drawn: boolean }[]): string[] {
+  return layers.filter((l) => l.kind === 'normal' && l.drawn).map((l) => l.name).reverse();
+}
+
+export function planImport(sprite: { width: number; height: number; frames: { durationMs: number }[]; tags: AseReadTag[]; notes: AseNote[]; flattened?: string[] }): ImportPlan | null {
   const { width: w, height: h } = sprite;
   const grid = sheetGrid(sprite.frames.length, w, h);
   if (!grid) return null;
@@ -168,6 +178,6 @@ export function planImport(sprite: { width: number; height: number; frames: { du
     frames,
     groups,
     allFps: groupFps(frames.map((f) => f.durationMs)),
-    notice: noticeLines(sprite.notes),
+    notice: noticeLines(sprite.notes, sprite.flattened),
   };
 }

@@ -16,6 +16,8 @@ export interface AseImportSprite {
   frames: { durationMs: number; pixels: Uint8ClampedArray }[];
   tags: AseReadTag[];
   notes: AseNote[];
+  /** The drawn layers' names, top first, when the file is flattened. */
+  flattened: string[];
 }
 export type AseImportRead = { ok: true; sprite: AseImportSprite } | { ok: false; error: AseImportError; message: string };
 
@@ -43,7 +45,8 @@ export function checkReply(data: unknown): AseImportRead {
   const n = frames.length;
   const tags = (Array.isArray(m.tags) ? m.tags : []).filter((t: AseReadTag) => t && typeof t.name === 'string' && Number.isInteger(t.from) && Number.isInteger(t.to) && t.from >= 0 && t.from <= t.to && t.to < n) as AseReadTag[];
   const notes = (Array.isArray(m.notes) ? m.notes : []).filter((x: AseNote) => x && typeof x.code === 'string' && Array.isArray(x.names)) as AseNote[];
-  return { ok: true, sprite: { width: w as number, height: h as number, frames: frames as AseImportSprite['frames'], tags, notes } };
+  const flattened = (Array.isArray(m.flattened) ? m.flattened : []).filter((x: unknown) => typeof x === 'string') as string[];
+  return { ok: true, sprite: { width: w as number, height: h as number, frames: frames as AseImportSprite['frames'], tags, notes, flattened } };
 }
 
 /** The app's Worker for the reader, or null where the browser has none. */

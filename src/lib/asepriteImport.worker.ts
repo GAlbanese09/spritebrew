@@ -6,6 +6,7 @@
  * One message in, one out; the file's bytes and the frames move, they are
  * not copied.
  */
+import { flattenedNames } from './asepriteImport';
 import { readAseprite } from './asepriteReader';
 
 interface ReadAsk {
@@ -25,7 +26,7 @@ scope.onmessage = async (event: MessageEvent<ReadAsk>) => {
     }
     const s = r.sprite;
     scope.postMessage(
-      { id, ok: true, width: s.width, height: s.height, frames: s.frames, tags: s.tags, notes: s.notes },
+      { id, ok: true, width: s.width, height: s.height, frames: s.frames, tags: s.tags, notes: s.notes, flattened: flattenedNames(s.layers) },
       s.frames.map((f) => f.pixels.buffer as ArrayBuffer),
     );
   } catch {

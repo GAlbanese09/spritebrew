@@ -348,6 +348,16 @@ await attempt('4k: the sprite lists its layers with what they became', async () 
   const l = r.ok ? r.sprite.layers.map((x) => [x.name, x.kind, x.visible, x.blend]) : null;
   return { ok: same(l, [['bottom', 'normal', true, 0], ['ghost', 'normal', false, 0], ['g', 'group', true, 0], ['kid', 'normal', true, 3]]), detail: l };
 });
+await attempt('4l: each layer says whether it is drawn: not when hidden, a reference, or inside a reference or hidden group (HQ 2026-12-21-004)', async () => {
+  const r = await read(two([
+    layerChunk({ name: 'plain' }), layerChunk({ name: 'ghost', flags: 0 }), layerChunk({ name: 'ref', flags: 1 | 64 }),
+    layerChunk({ name: 'refg', type: 1, flags: 1 | 64 }), layerChunk({ name: 'inref', level: 1 }),
+    layerChunk({ name: 'offg', type: 1, flags: 0 }), layerChunk({ name: 'inoff', level: 1 }),
+    layerChunk({ name: 'g', type: 1 }), layerChunk({ name: 'ing', level: 1 }),
+  ], [one(RED, 0)]));
+  const l = r.ok ? r.sprite.layers.map((x) => [x.name, x.drawn]) : null;
+  return { ok: same(l, [['plain', true], ['ghost', false], ['ref', false], ['refg', false], ['inref', false], ['offg', false], ['inoff', false], ['g', true], ['ing', true]]), detail: l };
+});
 
 // ---------------------------------------------------------------------------
 // 5. Frames and linked cels.

@@ -118,6 +118,9 @@ export interface AseReadLayer {
   kind: 'normal' | 'group' | 'tilemap';
   /** Shown: its own eye and every group above it. */
   visible: boolean;
+  /** Drawn into the frames: shown, and neither a reference layer nor inside
+   *  a reference group. The import names drawn layers when it flattens. */
+  drawn: boolean;
   reference: boolean;
   background: boolean;
   /** Aseprite's blend mode number; 0 is Normal. */
@@ -727,7 +730,7 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       frames: out,
       tags,
       layers: layers.map((l, i) => ({
-        name: l.name, kind: l.kind, visible: eye[i],
+        name: l.name, kind: l.kind, visible: eye[i], drawn: visible[i],
         reference: (l.flags & 64) !== 0, background: (l.flags & 8) !== 0, blend: l.blend, opacity: layerOpacity(l), level: l.level,
       })),
       notes,

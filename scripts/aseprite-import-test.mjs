@@ -79,6 +79,24 @@ await attempt('1g: the notice\'s lines are DESIGN\'s, one per kind, in its order
     detail: lines,
   };
 });
+await attempt('1g2: two or more drawn layers flattened lead the notice in its own line; one layer loses nothing and says nothing (HQ -004)', () => {
+  const two = P.noticeLines([{ code: 'hidden-left-out', names: ['Sketch'] }], ['Weapon', 'Outfit', 'Body']);
+  const one = P.noticeLines([], ['Body']);
+  const many = P.noticeLines([], ['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+  return {
+    ok: same(two, ['Layers were flattened into one image: Weapon, Outfit, Body.', 'Hidden layers were left out: Sketch. Show them in Aseprite to bring them in.'])
+      && one.length === 0 && many[0] === 'Layers were flattened into one image: a, b, c, d, e and 2 more.',
+    detail: [two, one, many],
+  };
+});
+await attempt('1g3: the flattened layers are the drawn normal ones, top first as Aseprite lists them; groups and undrawn layers are not named', () => {
+  const got = P.flattenedNames([
+    { name: 'Body', kind: 'normal', drawn: true }, { name: 'Sketch', kind: 'normal', drawn: false }, { name: 'Kit', kind: 'group', drawn: true },
+    { name: 'Outfit', kind: 'normal', drawn: true }, { name: 'Weapon', kind: 'normal', drawn: true },
+  ]);
+  const plan = P.planImport({ width: 1, height: 1, frames: [{ durationMs: 100 }], tags: [], notes: [], flattened: got });
+  return { ok: same(got, ['Weapon', 'Outfit', 'Body']) && same(plan.notice, ['Layers were flattened into one image: Weapon, Outfit, Body.']), detail: [got, plan && plan.notice] };
+});
 await attempt('1h: the sheet\'s grid is near square, no side past 4096, and refuses frames past 4096 by 4096 in all', () => {
   const g = (n, w, h) => P.sheetGrid(n, w, h);
   const got = [g(100, 58, 58), g(1, 640, 640), g(256, 256, 256), g(12, 32, 32), g(65, 512, 512), g(3, 4096, 1), g(2, 4096, 2048), g(0, 8, 8)];
@@ -138,11 +156,14 @@ class StandIn {
   }
   terminate() { this.terminated = true; }
 }
-await attempt('2a: a good answer comes back checked; tags past the frames are dropped; the bytes are transferred and the Worker stopped', async () => {
+await attempt('2a: a good answer comes back checked; tags past the frames are dropped; only names count as flattened layers; the bytes are transferred and the Worker stopped', async () => {
   const bytes = new ArrayBuffer(8);
   const r = await CL.readAsepriteInWorker(bytes, { makeWorker: () => new StandIn('ok') });
   const w = StandIn.last;
-  return { ok: r.ok && r.sprite.frames.length === 1 && r.sprite.tags.length === 1 && w.terminated && w.posted.bytes === bytes && same(w.transfer, [bytes]), detail: r };
+  const f = CL.checkReply({ ...good(), flattened: ['Top', 3, null, 'Base'] });
+  const none = CL.checkReply({ ...good(), flattened: 'Top' });
+  return { ok: r.ok && r.sprite.frames.length === 1 && r.sprite.tags.length === 1 && w.terminated && w.posted.bytes === bytes && same(w.transfer, [bytes])
+    && f.ok && same(f.sprite.flattened, ['Top', 'Base']) && none.ok && same(none.sprite.flattened, []), detail: [r, f.ok && f.sprite.flattened] };
 });
 await attempt('2b: no answer within the limit: timeout, with DESIGN\'s words, and the Worker is stopped', async () => {
   const t = Date.now();
@@ -218,7 +239,7 @@ await attempt('3a: the Worker reads a real file and answers with its frames, tra
   await globalThis.self.onmessage({ data: { id: 7, bytes: ab } });
   const m = posted[0];
   const checked = m && CL.checkReply(m.msg);
-  return { ok: posted.length === 1 && m.msg.id === 7 && m.msg.ok && m.msg.frames.length === 12 && m.transfer.length === 12 && m.transfer[0] === m.msg.frames[0].pixels.buffer && checked.ok, detail: m && { id: m.msg.id, ok: m.msg.ok, n: m.msg.frames?.length } };
+  return { ok: posted.length === 1 && m.msg.id === 7 && m.msg.ok && m.msg.frames.length === 12 && m.transfer.length === 12 && m.transfer[0] === m.msg.frames[0].pixels.buffer && checked.ok && same(m.msg.flattened, ['Layer 1']) && same(checked.sprite.flattened, ['Layer 1']), detail: m && { id: m.msg.id, ok: m.msg.ok, n: m.msg.frames?.length } };
 });
 await attempt('3b: the Worker answers a damaged file with its error code', async () => {
   const posted = [];

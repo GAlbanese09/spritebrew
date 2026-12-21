@@ -189,20 +189,21 @@ attempt('ED-09 c7: a saved palette is the one source of its order: what is writt
 });
 
 // =====================================================================
-// The words (DESIGN 2026-11-30-132)
+// The words (DESIGN 2026-11-30-132; the import label, the file chooser and
+// the too-big line take .gpl too with the project palette, P1)
 // =====================================================================
 attempt('ED-09 d1: the menu\'s words', () =>
   P.PALETTE_LABEL === 'Palette' && P.IMAGE_COLORS === 'Image colors' && P.RECENT_COLORS === 'Recent colors'
-  && P.SAVE_AS_LABEL === 'Save as palette…' && P.IMPORT_LABEL === 'Import HEX…' && P.EXPORT_LABEL === 'Export HEX'
+  && P.SAVE_AS_LABEL === 'Save as palette…' && P.IMPORT_LABEL === 'Import palette file (.hex, .gpl)…' && P.EXPORT_LABEL === 'Export HEX'
   && P.RENAME_LABEL === 'Rename…' && P.DELETE_LABEL === 'Delete palette…' && P.SAVED_NOTE === 'Palettes are saved in this browser.'
   && P.ADD_CURRENT_LABEL === 'Add current color' && P.REMOVE_LABEL === 'Remove from palette');
 attempt('ED-09 d2: the dialogs\' words', () =>
-  P.NAME_FIELD === 'Palette name' && P.PASTE_FIELD === 'Paste HEX colors, one per line' && P.CHOOSE_FILE === 'Choose a .hex file'
+  P.NAME_FIELD === 'Palette name' && P.PASTE_FIELD === 'Paste HEX colors, one per line' && P.CHOOSE_FILE === 'Choose a .hex or .gpl file'
   && P.deleteQuestion('Dawn') === 'Delete "Dawn"? Your art keeps its colors.' && P.importedLine(1, 'One') === 'Imported 1 color as "One".');
 attempt('ED-09 d4: the words for a browser that does not keep palettes and for a file too big (DESIGN 2026-11-30-148)', () =>
   P.NOT_KEPT_LINE === 'This browser did not keep the palette. Use Export HEX to keep a copy.'
   && P.NOT_SAVING_NOTE === 'This browser is not saving palettes. Use Export HEX to keep them.'
-  && P.FILE_TOO_BIG === 'That file is too big to be a .hex palette. Nothing was imported.');
+  && P.FILE_TOO_BIG === 'That file is too big to be a palette file. Nothing was imported.');
 attempt('ED-09 d3: each swatch is named by its color, and says when it is the current one', () =>
   P.swatchName('#d4871c', false) === '#d4871c' && P.swatchName('#d4871c', true) === '#d4871c, current color');
 

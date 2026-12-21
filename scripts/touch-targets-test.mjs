@@ -69,7 +69,7 @@ const PINS = [
  [
   "src/components/sprites/ExportConfig.tsx",
   "<label className=\"flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11\">",
-  4
+  5
  ],
  [
   "src/components/sprites/ExportConfig.tsx",

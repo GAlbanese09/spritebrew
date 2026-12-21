@@ -27,7 +27,7 @@ async function load(entry, name) {
   return import(pathToFileURL(outfile).href);
 }
 
-const { ENGINE_PRESETS, enginePreset, wholeNumberIn, tagRanges, wholePx, godotFloat, godotString, nextPresetId } = await load('src/lib/exportPresets.ts', 'exportPresets');
+const { ENGINE_PRESETS, enginePreset, wholeNumberIn, tagRanges, wholePx, godotFloat, godotString, nextPresetId, presetNote, GODOT_SNAKE_LABEL } = await load('src/lib/exportPresets.ts', 'exportPresets');
 const { ENGINE_TARGETS } = await load('src/lib/constants.ts', 'constants');
 
 let failed = 0;
@@ -54,6 +54,12 @@ check('the Unity note names the package to add',
   /2D Aseprite Importer/.test(enginePreset('unity').note) && /com\.unity\.2d\.aseprite/.test(enginePreset('unity').note));
 check('the Unity note names the PNG grid fallback', /slice the PNG by cell size/.test(enginePreset('unity').note));
 check('the GameMaker note explains the _stripN name', /_strip8/.test(enginePreset('gamemaker').note));
+check('the Godot note names the starter scene, its origin and the Default Texture Filter setting, in DESIGN\'s words (export check G2, G3; DESIGN 2026-12-21-035)',
+  enginePreset('godot').note.includes('The zip also holds NAME.tscn, a starter scene: an AnimatedSprite2D with crisp pixels and its origin at the bottom center, so it stands on the floor where you place it. For crisp pixels across your project, set Project Settings > Rendering > Textures > Default Texture Filter to Nearest.')
+    && !/keeps its name/.test(enginePreset('godot').note));
+check('presetNote names the scene after the download (NAME becomes the file base) and leaves other notes as they are',
+  presetNote(enginePreset('godot').note, 'my_hero').includes('The zip also holds my_hero.tscn, a starter scene') && !presetNote(enginePreset('godot').note, 'x').includes('NAME') && presetNote(enginePreset('unity').note, 'x') === enginePreset('unity').note);
+check('the snake_case checkbox\'s words (DESIGN 2026-12-21-035)', GODOT_SNAKE_LABEL === 'Name animations in snake_case (walk, attack_ne)');
 check('no em or en dash in any note or label',
   ENGINE_PRESETS.every((p) => !/[\u2013\u2014]/.test(p.note + p.label)));
 check('an unknown preset id finds nothing', enginePreset('rpgmaker') === undefined && enginePreset('') === undefined);
@@ -106,6 +112,8 @@ check('a format card click and the three settings clear the preset',
   (exportConfig.match(/presetEvent\(\{ type: 'pickFormat' \}\)/g) ?? []).length === 1 &&
   (exportConfig.match(/presetEvent\(\{ type: 'changeSetting' \}\)/g) ?? []).length === 3);
 check('the format cards say which one is chosen (aria-pressed, type button)', /type="button"\s+aria-pressed=\{active\}/.test(exportConfig));
+check('the shown note is presetNote with the download\'s file base, so the starter scene is named as the zip names it',
+  /\? presetNote\(activePreset\.note, sanitizeFilename\(spriteSheet\?\.name \?\? 'spritesheet'\)\)/.test(exportConfig));
 check('the note is one live region that is always rendered', (exportConfig.match(/aria-live="polite"/g) ?? []).length === 1 && !/activePreset \? \(/.test(exportConfig));
 check('every exporter draws whole-pixel frame sizes', (exportEngine.match(/= wholePx\(opts\.resize(Width|Height) \?\? opts\.frame(Width|Height)\)/g) ?? []).length === 10);
 check('the presets row is on the Export page', /ENGINE_PRESETS\.map/.test(exportConfig) && /Quick setup: pick your engine/.test(exportConfig));

@@ -9,7 +9,8 @@ import {
   sanitizeFilename,
 } from '@/lib/downloadUtils';
 import { loadImage } from '@/lib/spriteUtils';
-import { exportNames } from '@/lib/exportNames';
+import { exportNames, snakeLabels } from '@/lib/exportNames';
+import { godotStarterScene } from '@/lib/godotScene';
 import { godotFloat, godotString, tagRanges, wholePx } from '@/lib/exportPresets';
 import { asepriteDocumentFrom, encodeAseprite, type AseAnimationInput } from '@/lib/asepriteWriter';
 import { RPG_COLS, RPG_ROWS, rpgCutNote, rpgRows } from '@/lib/rpgDirections';
@@ -26,6 +27,8 @@ export interface ExportOptions {
   resizeHeight?: number;
   includeMetadata: boolean;
   sheetName: string;
+  /** Godot only: name animations in snake_case (export check G1). Off unless asked. */
+  snakeCaseNames?: boolean;
 }
 
 // ─── Helpers ───
@@ -392,20 +395,21 @@ function godotDuration(ms: number | undefined, fps: number): string {
 }
 
 export async function exportGodot(opts: ExportOptions): Promise<void> {
-  const { animations, frameDataUrls, padding, powerOfTwo, includeMetadata, sheetName } = opts;
+  const { animations, frameDataUrls, padding, powerOfTwo, includeMetadata, sheetName, snakeCaseNames } = opts;
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
   const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
 
   // Build combined sheet
   const allCanvases: HTMLCanvasElement[] = [];
   const animMeta: { name: string; startIdx: number; count: number; fps: number; loop: boolean; durations: number[] | null }[] = [];
-  // SpriteFrames animation names must be unique.
-  const names = exportNames(animations.map((a) => a.name), (i) => animations[i].frames.length === 0);
+  // SpriteFrames animation names must be unique; snake_case where asked (G1).
+  const isEmpty = (i: number) => animations[i].frames.length === 0;
+  const names = snakeCaseNames ? snakeLabels(animations.map((a) => a.name), isEmpty) : exportNames(animations.map((a) => a.name), isEmpty).map((n) => n.label);
 
   for (const [animIdx, anim] of animations.entries()) {
     if (anim.frames.length === 0) continue;
     const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh);
-    animMeta.push({ name: names[animIdx].label, startIdx: allCanvases.length, count: canvases.length, fps: anim.fps, loop: anim.loop !== false, durations: exportDurations(anim, frameDataUrls) });
+    animMeta.push({ name: names[animIdx], startIdx: allCanvases.length, count: canvases.length, fps: anim.fps, loop: anim.loop !== false, durations: exportDurations(anim, frameDataUrls) });
     allCanvases.push(...canvases);
   }
 
@@ -416,6 +420,7 @@ export async function exportGodot(opts: ExportOptions): Promise<void> {
 
   const pngFilename = `${sanitizeFilename(sheetName)}.png`;
   const tresFilename = `${sanitizeFilename(sheetName)}.tres`;
+  const sceneFilename = `${sanitizeFilename(sheetName)}.tscn`;
 
   // Build .tres
   const animEntries = animMeta.map((am) => {
@@ -475,6 +480,8 @@ animations = [${animEntries.join(', ')}]
       [
         { name: pngFilename, data: pngBlob },
         { name: tresFilename, data: tres },
+        // The starter scene: nearest filtering and a bottom pivot (G2, G3).
+        { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: sanitizeFilename(sheetName), animation: animMeta[0]?.name ?? null, frameWidth: fw, frameHeight: fh }) },
       ],
       'spritebrew_export_godot.zip'
     );

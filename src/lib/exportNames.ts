@@ -81,3 +81,38 @@ export function exportNames(
   );
   return names.map((_, i) => ({ file: files[i], label: labels[i] }));
 }
+
+/**
+ * An animation's name in snake_case, the form game engines' code expects
+ * (export check G1; HQ 2026-12-21-031): letters and digits only, lower
+ * case, words joined by "_". "Jump Anticipation" is jump_anticipation,
+ * "walkNE" is walk_ne, "Door-in" is door_in. Letters of every script are
+ * kept, as Godot takes them (AUDIT godot-starter r1 L1; HQ 2026-12-21-043):
+ * 歩く stays 歩く, Ходьба is ходьба, Straße is straße, and the marks
+ * Devanagari or Thai need stay. Accents on Latin letters are dropped (Élan
+ * is elan). A name with no letters or digits left gives "".
+ */
+export function snakeName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/([A-Za-z])\p{M}+/gu, '$1')
+    .normalize('NFC')
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1_$2')
+    .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1_$2')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+/** snake_case names for an engine export, unique in order with "_2" as
+ *  exportNames does: an empty result becomes "animation", which a group
+ *  really named that keeps. Empty groups are left out of the numbering. */
+export function snakeLabels(names: string[], isEmpty: (index: number) => boolean = () => false): string[] {
+  return uniqueInOrder(
+    names.map((name, i) => {
+      const snake = snakeName(name);
+      return { base: snake || EMPTY_FILE_BASE, owns: snake !== '', skip: isEmpty(i) };
+    }),
+    '_'
+  );
+}

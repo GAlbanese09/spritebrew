@@ -247,11 +247,37 @@ attempt('o2 a snapped image has no off-palette pixels except locked ones', () =>
 });
 
 // ---------------------------------------------------------------------
+// The Palette panel (EditorPalettes.tsx), pinned on its source; driven in
+// the browser by the look (build/harness/project-palette-1/)
+// ---------------------------------------------------------------------
+const comp = has('src/components/sprites/EditorPalettes.tsx') ? fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8') : '';
+attempt('e0 the Lospec line under the file chooser, word for word (DESIGN 2026-12-21-015)', () =>
+  ({ ok: P.LOSPEC_FILE_LINE === 'From Lospec? Download the palette as .hex and choose it here.' && /\{CHOOSE_FILE\}[\s\S]{0,900}\{LOSPEC_FILE_LINE\}/.test(comp), detail: P.LOSPEC_FILE_LINE }));
+attempt('e1 a saved palette\'s menu offers "Use as project palette", and the project palette\'s offers "Stop using as project palette"', () =>
+  /saved && saved\.id !== book\.project\?\.id && <MenuItem label=\{USE_AS_PROJECT_LABEL\}/.test(comp)
+  && /saved && saved\.id === book\.project\?\.id && <MenuItem label=\{STOP_PROJECT_LABEL\}/.test(comp));
+attempt('e2 on Image colors, "Use as project palette" saves them as a palette first (the Save as palette dialog), then uses it', () =>
+  /shownView === 'image' && colors\.length > 0 && <MenuItem label=\{USE_AS_PROJECT_LABEL\} onClick=\{\(\) => open\(\{ kind: 'save', thenProject: true \}\)\}/.test(comp)
+  && /if \(r && dialog\.thenProject\) book\.useAsProject\(r\.id\);/.test(comp));
+attempt('e3 the heading: "Project palette: {name} · {n} colors" or "No project palette", above the menu', () =>
+  /\{projectHeading\(book\.project\)\}/.test(comp));
+attempt('e4 the import takes .gpl: the file chooser accepts it, a .gpl file is read as one, names go with the colors, its own Name is the default name', () =>
+  /accept="\.hex,\.gpl,text\/plain"/.test(comp)
+  && /const r = fromGpl \? parseGpl\(text\) : parsePaletteText\(text\);/.test(comp)
+  && /onImported\(nameIn, r\.colors, r\.names\)/.test(comp)
+  && /book\.save\(n, colorsIn, namesIn\)/.test(comp)
+  && /if \(!nameTyped\) setNameIn\(\(gplName \?\? file\.name\.replace\(\/\\\.\(hex\|gpl\)\$\/i, ''\)\)\.slice\(0, 60\) \|\| initialName\);/.test(comp));
+attempt('e5 deleting the project palette stops using it; another tab\'s change to the project palette shows here', () =>
+  /if \(projectRef\.current\.id === id\) setProjectSetting\(stopProjectPalette\(projectRef\.current\)\);/.test(comp)
+  && /e\.key === PROJECT_PALETTE_KEY/.test(comp));
+attempt('e6 the snap setting waits for P3, where new art is snapped: not in the panel yet', () => !comp.includes('SNAP_SETTING_LABEL'));
+
+// ---------------------------------------------------------------------
 // No em dash in what P1 adds
 // ---------------------------------------------------------------------
-attempt('d1 no em dash in projectPalette.ts or palettes.ts', () => {
-  const files = ['src/lib/projectPalette.ts', 'src/lib/palettes.ts'].filter(has).map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
-  return { ok: files.length === 2 && files.every((t) => !t.includes('\u2014')) };
+attempt('d1 no em dash in projectPalette.ts, palettes.ts or EditorPalettes.tsx', () => {
+  const files = ['src/lib/projectPalette.ts', 'src/lib/palettes.ts', 'src/components/sprites/EditorPalettes.tsx'].filter(has).map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
+  return { ok: files.length === 3 && files.every((t) => !t.includes('\u2014')) };
 });
 
 console.log(failed ? `${failed} FAILED` : 'all passed');

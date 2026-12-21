@@ -249,7 +249,7 @@ attempt('ED-09 e10: a save the browser refuses says so, and the menu no longer s
   /if \(r\) sayLine\(r\.kept \? importedLine\(colorsIn\.length, n\.trim\(\)\) : NOT_KEPT_LINE\);/.test(comp)
   && /if \(r && !r\.kept\) sayLine\(NOT_KEPT_LINE\);/.test(comp) && /setKept\(ok\);/.test(comp));
 attempt('ED-09 e11: a file over the limit is refused before it is read (L2)', () =>
-  /if \(file\.size > HEX_FILE_MAX_BYTES\) \{\s*setError\(FILE_TOO_BIG\);\s*return;\s*\}\s*setText\(await file\.text\(\)\);/.test(comp));
+  /if \(file\.size > HEX_FILE_MAX_BYTES\) \{\s*setError\(FILE_TOO_BIG\);\s*return;\s*\}\s*const body = await file\.text\(\);/.test(comp));
 attempt('ED-09 e12: the round\'s passing mutants pinned: Shift+F10 opens Remove, a typed name is kept over a file\'s, the Eraser notes no color', () =>
   /e\.key === 'ContextMenu' \|\| \(e\.key === 'F10' && e\.shiftKey\)/.test(comp)
   && /if \(!nameTyped\) setNameIn\(/.test(comp)

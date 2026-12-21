@@ -629,7 +629,9 @@ export default function ExportConfig() {
               />
               Include metadata ({selectedEngine === 'godot-tres' ? '.tres' : '.json'})
             </label>
-            {selectedEngine === 'godot-tres' && (
+            {/* Only with metadata: without it the download is the PNG alone,
+                with no names in it (AUDIT godot-starter r1 L2). */}
+            {selectedEngine === 'godot-tres' && includeMetadata && (
               <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
                 <input
                   type="checkbox"

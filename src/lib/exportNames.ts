@@ -86,17 +86,21 @@ export function exportNames(
  * An animation's name in snake_case, the form game engines' code expects
  * (export check G1; HQ 2026-12-21-031): letters and digits only, lower
  * case, words joined by "_". "Jump Anticipation" is jump_anticipation,
- * "walkNE" is walk_ne, "Door-in" is door_in. Accents are dropped; a name
- * with no letters or digits left gives "".
+ * "walkNE" is walk_ne, "Door-in" is door_in. Letters of every script are
+ * kept, as Godot takes them (AUDIT godot-starter r1 L1; HQ 2026-12-21-043):
+ * 歩く stays 歩く, Ходьба is ходьба, Straße is straße, and the marks
+ * Devanagari or Thai need stay. Accents on Latin letters are dropped (Élan
+ * is elan). A name with no letters or digits left gives "".
  */
 export function snakeName(name: string): string {
   return name
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .replace(/([A-Za-z])\p{M}+/gu, '$1')
+    .normalize('NFC')
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1_$2')
+    .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1_$2')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '_')
     .replace(/^_+|_+$/g, '');
 }
 

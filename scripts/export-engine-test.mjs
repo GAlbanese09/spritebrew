@@ -229,6 +229,10 @@ function lastZipText(suffix) {
   const snake = ['Jump Anticipation', 'walkNE', 'Door-in', 'Run (Bomb)', 'HTTPServer', 'Tag 2', 'Élan', '  idle_S ', '!!!', 'walk_ne'].map(N.snakeName);
   check('G1: snake_case names: words lower case and joined by _, accents dropped, nothing left gives ""',
     JSON.stringify(snake) === JSON.stringify(['jump_anticipation', 'walk_ne', 'door_in', 'run_bomb', 'http_server', 'tag_2', 'elan', 'idle_s', '', 'walk_ne']), snake);
+  // AUDIT godot-starter r1 L1 (HQ 2026-12-21-043): letters of every script stay.
+  const world = ['歩く', 'Ходьба Влево', 'Straße', 'नमस्ते', 'ジャンプ', 'Ｗａｌｋ', 'idleΣ', 'Αλμα', 'walk 歩く', '攻撃_NE'].map(N.snakeName);
+  check('G1: letters of every script stay, lower-cased where they have case; Devanagari keeps its marks; full-width Latin becomes Latin',
+    JSON.stringify(world) === JSON.stringify(['歩く', 'ходьба_влево', 'straße', 'नमस्ते', 'ジャンプ', 'walk', 'idle_σ', 'αλμα', 'walk_歩く', '攻撃_ne']), world);
   const labels = N.snakeLabels(['Walk', 'walk', 'WALK', '!!!', 'Animation', 'Empty'], (i) => i === 5);
   check('G1: snake_case names stay unique (walk, walk_2, walk_3); a nameless group is "animation" and gives way to one really named that; empty groups are not numbered',
     JSON.stringify(labels) === JSON.stringify(['walk', 'walk_2', 'walk_3', 'animation_2', 'animation', 'empty']), labels);
@@ -265,7 +269,7 @@ function lastZipText(suffix) {
   const card = fs.readFileSync(path.join(ROOT, 'src/components/sprites/GenerationResult.tsx'), 'utf8');
   check('G1 wiring: the Export page passes snake_case for Godot from a checkbox on by default; the result card\'s Godot download asks for it too',
     /const \[snakeNames, setSnakeNames\] = useState\(true\);/.test(cfg)
-      && /snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,/.test(cfg) && /\{selectedEngine === 'godot-tres' && \([\s\S]{0,300}checked=\{snakeNames\}[\s\S]{0,300}\{GODOT_SNAKE_LABEL\}/.test(cfg)
+      && /snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,/.test(cfg) && /\{selectedEngine === 'godot-tres' && includeMetadata && \([\s\S]{0,300}checked=\{snakeNames\}[\s\S]{0,300}\{GODOT_SNAKE_LABEL\}/.test(cfg)
       && /exportGodot\(\{ \.\.\.opts, snakeCaseNames: true \}\)/.test(card));
 }
 

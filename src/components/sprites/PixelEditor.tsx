@@ -15,6 +15,7 @@ import type { EditorFrameSource, SavedEditorFrame } from '@/lib/editorFrames';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import { newDraftKey } from '@/lib/editorRecovery';
 import { unsavedEditsText } from '@/lib/editorCopy';
+import { allHidden, SAVE_ALL_HIDDEN_LINE, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 
 /**
  * Modal-mode wrapper around <PixelEditorBody>. Preserves the existing
@@ -64,6 +65,9 @@ export default function PixelEditor({
   onSaveCopy,
 }: PixelEditorProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Layers L1: the question's refusal line, and whether a layer is hidden.
+  const [confirmLine, setConfirmLine] = useState<string | null>(null);
+  const hiddenNote = useEditorStore((s) => someHidden(s.layers));
   // This session's own draft: its edits are saved under it as the user
   // works, so a reload or a crash loses nothing (BUILD 2026-10-29).
   const [draftKey] = useState(() => newDraftKey('modal'));
@@ -81,6 +85,7 @@ export default function PixelEditor({
   // attemptDismiss so isDirty can short-circuit to the confirm dialog.
   const attemptDismiss = useCallback(() => {
     if (selectIsDirty(useEditorStore.getState())) {
+      setConfirmLine(null);
       setConfirmOpen(true);
     } else {
       closeChosen();
@@ -92,6 +97,7 @@ export default function PixelEditor({
   const { rearm } = useEditorHistoryGuard(true, () => {
     if (selectIsDirty(useEditorStore.getState())) {
       setConfirmFromBack(true);
+      setConfirmLine(null);
       setConfirmOpen(true);
     } else {
       closeChosen();
@@ -116,6 +122,10 @@ export default function PixelEditor({
   // visible layers laid down (getShownPixels), never the layer drawn on
   // alone (AUDIT layers-l1 r1 HIGH-1).
   const saveAndCloseFromConfirm = useCallback(() => {
+    // Layers L1: with every layer hidden there is nothing to save; the
+    // question stays open and says so (DESIGN 2026-12-21-084).
+    if (allHidden(useEditorStore.getState().layers)) { setConfirmLine(SAVE_ALL_HIDDEN_LINE); return; }
+    setConfirmOpen(false);
     void closeEditorDraft(draftKey);
     const state = useEditorStore.getState();
     const shown = state.getShownPixels();
@@ -193,6 +203,10 @@ export default function PixelEditor({
               <p className="text-[13px] font-mono text-text-muted mt-1.5">
                 {unsavedEditsText(source)}
               </p>
+              {/* Layers L1 (DESIGN 2026-12-21-084): what Save leaves out, or
+                  why it refused. In the page while empty, for screen readers. */}
+              {hiddenNote && !confirmLine && <p className="text-[12px] font-mono text-text-muted mt-1.5">{SAVE_HIDDEN_LINE}</p>}
+              <p role="status" aria-live="polite" className="text-[12px] font-mono text-amber-300 mt-1.5 empty:mt-0">{confirmLine ?? ''}</p>
             </div>
             {/* Tab order: Discard changes, Keep editing, Save and close. From
                 640 px they sit in one row, right-aligned, the primary last;
@@ -224,10 +238,7 @@ export default function PixelEditor({
               </button>
               <button
                 autoFocus
-                onClick={() => {
-                  setConfirmOpen(false);
-                  saveAndCloseFromConfirm();
-                }}
+                onClick={saveAndCloseFromConfirm}
                 className="px-3 py-1.5 min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 rounded text-xs font-mono whitespace-nowrap cursor-pointer
                   border border-transparent bg-accent-amber text-bg-primary hover:bg-accent-amber-strong"
               >

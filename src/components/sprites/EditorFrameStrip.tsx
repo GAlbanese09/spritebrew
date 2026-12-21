@@ -46,7 +46,7 @@ import {
   sharedDuration,
   type PlayMode,
 } from '@/lib/editorFrames';
-import { forgetShown, frameShown, layersFit, livePicture, type EditorLayer } from '@/lib/editorLayers';
+import { FRAME_LIMIT_LINE, forgetShown, frameShown, layersFit, livePicture, type EditorLayer } from '@/lib/editorLayers';
 import type { EditorFrame } from '@/lib/editorFrames';
 import { insertionIndex, type Box } from '@/lib/frameDragMath';
 import { nextTrapIndex, tabbableIn } from '@/lib/focusTrap';
@@ -419,11 +419,13 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
         {mode === 'loop' ? <Repeat size={14} /> : <Repeat1 size={14} />}
         <span className={inSheet ? '' : 'sr-only'}>{PING_PONG_LABEL}</span>
       </button>
-      <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().addFrame(); } }} aria-label={ADD_FRAME_LABEL} title={ADD_FRAME_LABEL}>
+      {/* At the limit the dimmed buttons' tip says why (DESIGN 2026-12-21-084,
+          AUDIT layers-l1 r1 LOW-9). */}
+      <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().addFrame(); } }} aria-label={ADD_FRAME_LABEL} aria-describedby={canGrow ? undefined : `${listId}-room`} title={canGrow ? ADD_FRAME_LABEL : FRAME_LIMIT_LINE}>
         <Plus size={14} />
         <span className={inSheet ? '' : 'sr-only'}>{ADD_FRAME_LABEL}</span>
       </button>
-      <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().duplicateFrame(); } }} aria-label={DUPLICATE_FRAME_LABEL} title={DUPLICATE_FRAME_LABEL}>
+      <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().duplicateFrame(); } }} aria-label={DUPLICATE_FRAME_LABEL} aria-describedby={canGrow ? undefined : `${listId}-room`} title={canGrow ? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE}>
         <Copy size={14} />
         <span className={inSheet ? '' : 'sr-only'}>{DUPLICATE_FRAME_LABEL}</span>
       </button>
@@ -522,6 +524,7 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
         </div>
         <FramePreview playing={playing} mode={mode} previews={previews} />
         {last && <span id={`${listId}-last`} hidden>{LAST_FRAME_REASON}</span>}
+        {!canGrow && <span id={`${listId}-room`} hidden>{FRAME_LIMIT_LINE}</span>}
       </div>
 
       {/* The Frames sheet (phones): the strip's buttons and the timing. */}

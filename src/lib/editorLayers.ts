@@ -25,6 +25,13 @@ export const LAST_LAYER_REASON = 'A sprite needs at least one layer.';
 export const LOCKED_LAYER_LINE = 'This layer is locked. Unlock it to draw.';
 export const HIDDEN_LAYER_LINE = 'This layer is hidden. Show it to draw on it.';
 export const LAYER_LIMIT_LINE = 'No room for another layer at this size and frame count. Delete a layer, or work with fewer frames.';
+// DESIGN 2026-12-21-084 (AUDIT layers-l1 r1 LOW-9, LOW-10, the lock note).
+export const LOCKED_DELETE_LINE = 'This layer is locked. Unlock it to delete it.';
+export const FRAME_LIMIT_LINE = 'No room for another frame at this size and layer count. Delete a frame or a layer.';
+export const SAVE_HIDDEN_LINE = 'Hidden layers are left out of the saved picture.';
+export const SAVE_ALL_HIDDEN_LINE = 'Show a layer to save.';
+/** BUILD-2's words, for DESIGN's look: Revert with a locked layer. */
+export const REVERT_LOCKED_LINE = 'Unlock the locked layers to revert.';
 export function visibilityLabel(name: string, visible: boolean): string {
   return `${visible ? 'Hide' : 'Show'} layer ${name}`;
 }
@@ -47,6 +54,15 @@ export function newLayerId(): string {
 /** The one default layer a sprite opens with. */
 export function defaultLayer(id: string = newLayerId()): EditorLayer {
   return { id, name: DEFAULT_LAYER_NAME, visible: true, locked: false, role: 'art' };
+}
+
+/** Some layer is hidden, and some is not (Save leaves the hidden out). */
+export function someHidden(layers: readonly EditorLayer[]): boolean {
+  return layers.some((l) => !l.visible) && layers.some((l) => l.visible);
+}
+/** Every layer is hidden: Save refuses, there being nothing to show. */
+export function allHidden(layers: readonly EditorLayer[]): boolean {
+  return layers.length > 0 && layers.every((l) => !l.visible);
 }
 
 /** One layer as a v1 document stands for it: the session is written as v1. */

@@ -5,6 +5,7 @@ import { Dialog } from '@headlessui/react';
 import { Download } from 'lucide-react';
 import { DOWNLOAD_PNG_LABEL, leaveDialogView, leaveEditorText, type LeaveSaveState } from '@/lib/editorCopy';
 import { useFreshPress } from './useFreshPress';
+import { useEditorStore } from './editorStore';
 
 /** How long the question waits for the save of what is on screen before it
  *  stops waiting and says the edits are not saved. */
@@ -64,7 +65,9 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
   // Leave and Leave anyway act only on a press that began a moment after the
   // question opened (AUDIT data-loss r1, M1).
   const press = useFreshPress(open);
-  const view = leaveDialogView(saveState, waitedOut, savingShown);
+  // Layers L1: with more than one layer the download merges them (LOW-17).
+  const layered = useEditorStore((s) => s.layers.length > 1);
+  const view = leaveDialogView(saveState, waitedOut, savingShown, layered);
   const button = 'w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 rounded text-xs font-mono whitespace-nowrap cursor-pointer';
   const primary = `${button} border border-transparent bg-accent-amber text-bg-primary hover:bg-accent-amber-strong disabled:opacity-50 disabled:cursor-wait`;
   const neutral = `${button} bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle`;

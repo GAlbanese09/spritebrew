@@ -80,6 +80,7 @@ const entries = {
 };
 if (has('src/lib/editorLayers.ts')) entries.editorLayers = path.join(ROOT, 'src/lib/editorLayers.ts');
 entries.draftStore = path.join(ROOT, 'src/lib/editorRecovery/indexedDbDraftStore.ts');
+entries.editorCopy = path.join(ROOT, 'src/lib/editorCopy.ts');
 await build({
   entryPoints: entries,
   bundle: true, platform: 'node', format: 'esm', outdir: OUT, logLevel: 'error',
@@ -706,6 +707,64 @@ await attempt('f20 (LOW-18): a restored layered draft opens with every frame on 
   return st().activeLayer === 1 && st().frames.every((f) => f.pixels === f.cels[1]) && same(at(st().pixels, 0, 0), [0, 0, 255, 255]);
 });
 
+// ---- g. DESIGN 2026-12-21-084 ----
+await attempt('g1: DESIGN -084 words, as given', () =>
+  Ly.LOCKED_DELETE_LINE === 'This layer is locked. Unlock it to delete it.'
+  && Ly.FRAME_LIMIT_LINE === 'No room for another frame at this size and layer count. Delete a frame or a layer.'
+  && Ly.SAVE_HIDDEN_LINE === 'Hidden layers are left out of the saved picture.' && Ly.SAVE_ALL_HIDDEN_LINE === 'Show a layer to save.'
+  && Ly.someHidden([{ visible: true }, { visible: false }]) && !Ly.someHidden([{ visible: false }]) && Ly.allHidden([{ visible: false }]) && !Ly.allHidden([]));
+await attempt('g2: a locked layer refuses Delete, by the active layer or by index, and can still move', () => {
+  fresh(); st().addLayer(); st().addLayer(); st().setLayerLocked(2, true);
+  const i0 = st().historyIndex;
+  const refused = st().deleteLayer() === false && st().deleteLayer(2) === false && st().layers.length === 3 && st().historyIndex === i0;
+  const moved = st().moveLayer(2, 1) && st().layers[1].locked;
+  return refused && moved;
+});
+await attempt('g3: Revert with layers puts back the picture as opened: added layers removed, a deleted layer back, order, names and eyes as opened, as one step', () => {
+  fresh(2); st().addLayer(); stroke(0, 0, '#0000ff'); st().setActiveLayer(0); stroke(1, 1, '#0000ff');
+  // Save this as the opened state: a v2 document with two layers.
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  const opened = { layers: JSON.stringify(st().layers), f0: st().frames[0].cels.map((c) => Array.from(c)), f1: st().frames[1].cels.map((c) => Array.from(c)) };
+  // Change it: on frame 1, draw on layer 1 (kept); on frame 0, rename and hide layer 1, add a layer and
+  // draw on it, then delete layer 0.
+  st().setActiveFrame(1); st().setActiveLayer(1); stroke(3, 2, '#00ff00');
+  st().setActiveFrame(0);
+  st().renameLayer(1, 'Sword'); st().setLayerVisible(1, false); st().addLayer(); stroke(2, 2, '#00ff00');
+  st().setActiveLayer(0); st().deleteLayer();
+  const steps = st().historyIndex;
+  const why = st().revertToOriginal();
+  const back = why === null && JSON.stringify(st().layers) === opened.layers && st().historyIndex === steps + 1
+    && st().frames[0].cels.every((c, j) => same(Array.from(c), opened.f0[j])) && projected();
+  // Frame 1 keeps its own pixels on the layers kept (its stroke on layer 1); the deleted layer 0 is back as opened there.
+  const f1 = st().frames[1].cels;
+  const other = same(Array.from(f1[0]), opened.f1[0]) && same(at(f1[1], 3, 2), [0, 255, 0, 255]);
+  st().undo();
+  const undone = st().layers.some((l) => l.name === 'Layer 3') && st().layers.length === 2;
+  return { ok: back && other && undone, detail: { why, back, other, undone, layers: st().layers.map((l) => l.name) } };
+});
+await attempt('g4: Revert with layers is refused while a layer is locked, with its line; a frame added here has nothing to revert to', () => {
+  fresh(); st().addLayer(); stroke(1, 1, '#0000ff'); st().setLayerLocked(0, true);
+  const i0 = st().historyIndex;
+  const refused = st().revertToOriginal() === Ly.REVERT_LOCKED_LINE && st().historyIndex === i0 && st().layers.length === 2;
+  st().setLayerLocked(0, false);
+  const reverted = st().revertToOriginal() === null && st().layers.length === 1 && st().toProject().schemaVersion === 1 && !selectHasPixelChanges(st());
+  fresh(2); st().addLayer(); st().addFrame();
+  const i1 = st().historyIndex;
+  const none = st().revertToOriginal() === null && st().historyIndex === i1;
+  return { ok: refused && reverted && none, detail: { refused, reverted, none } };
+});
+await attempt('g5: one layer as opened: Revert puts the frame back as before L1', () => {
+  fresh(); stroke(0, 0, '#0000ff');
+  const r = st().revertToOriginal();
+  return r === null && same(at(st().pixels, 0, 0), RED) && st().layers.length === 1 && !selectHasPixelChanges(st());
+});
+const copy = await import(pathToFileURL(path.join(OUT, 'editorCopy.mjs')).href).catch(() => ({}));
+await attempt('g6: the leave question\'s words with layers say they are merged (DESIGN -084); one layer reads as before', () =>
+  copy.leaveEditorText('unsaved', true) === 'Your edits could not be saved on this device. Use Download PNG to keep a copy of what shows, with the layers merged into one, or keep editing.'
+  && copy.leaveEditorText('unsaved') === 'Your edits could not be saved on this device. Use Download PNG to keep a copy, or keep editing.'
+  && copy.leaveDialogView('unsaved', false, true, true).text === copy.leaveEditorText('unsaved', true));
 // ---- d. Drafts through the real draft store ----
 await attempt('d1: a layered draft saves one record per cel and loads back cel for cel', async () => {
   fresh(2); st().addLayer(); stroke(2, 1, '#0000ff'); st().setActiveFrame(1);
@@ -766,15 +825,25 @@ await attempt('e3: onion skin, thumbnails and the preview show frames with their
   && /const canGrow = layersFit\(width, height, frames\.length \+ 1, Math\.max\(1, layers\.length\)\);/.test(strip));
 await attempt('e4: a refused press says why in the status toast', () =>
   /useEditorStore\.subscribe\(\(st\) => st\.drawRefused, \(\) => \{\s*const st = useEditorStore\.getState\(\);\s*const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) say\(why, 3000\);/.test(body));
-await attempt('e5: the Layers group: above Color in the panel and a section of More tools; Delete and Add stay pressable when refused and say why in the group', () => {
+await attempt('e5: the Layers group: below Color in the panel (DESIGN -084) and a section of More tools; Delete and Add stay pressable when refused and say why in the group', () => {
   const panelAt = body.indexOf('<EditorLayersPanel where="panel" />'), colorAt = body.indexOf('<div role="group" aria-label="Color"');
-  const sheetAt = body.indexOf('<EditorLayersPanel where="sheet" />'), moreAt = body.indexOf('<EditorSheet open={moreOpen}');
-  return panelAt > 0 && panelAt < colorAt && sheetAt > moreAt && moreAt > 0
+  const imageAt = body.indexOf('<div role="group" aria-label="Image" {...cards.groupProps()}');
+  const sheetAt = body.indexOf('<EditorSheet open={moreOpen}') > 0 ? body.indexOf('<EditorLayersPanel where="sheet" />') : -1, moreAt = body.indexOf('<EditorSheet open={moreOpen}');
+  return panelAt > colorAt && colorAt > 0 && panelAt < imageAt && sheetAt > moreAt && moreAt > 0
     && /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}/.test(panelSrc) && /if \(last\) \{ say\(LAST_LAYER_REASON\); return; \}/.test(panelSrc)
-    && /aria-disabled=\{!room\}/.test(panelSrc) && /aria-disabled=\{last\}/.test(panelSrc)
+    && /aria-disabled=\{!room\}/.test(panelSrc) && /aria-disabled=\{last \|\| lockedHere\}/.test(panelSrc)
     && /aria-label=\{visibilityLabel\(l\.name, l\.visible\)\}/.test(panelSrc) && /aria-label=\{lockLabel\(l\.name, l\.locked\)\}/.test(panelSrc)
     && /<p ref=\{lineRef\} role="status" aria-live="polite"/.test(panelSrc);
 });
+
+const modalSrc = read('src/components/sprites/PixelEditor.tsx');
+const leaveSrc = read('src/components/sprites/EditorLeaveDialog.tsx');
+await attempt('g7: wiring: Save refuses with every layer hidden and says the hidden line after; the question refuses too; Delete refuses a locked layer; the strip\'s tip; the leave dialog knows layers', () =>
+  /if \(allHidden\(layersNow\)\) \{ say\(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS\); return; \}\s*fn\(\);\s*if \(someHidden\(layersNow\)\) say\(SAVE_HIDDEN_LINE, PALETTE_LINE_MS\);/.test(body)
+  && /if \(allHidden\(useEditorStore\.getState\(\)\.layers\)\) \{ setConfirmLine\(SAVE_ALL_HIDDEN_LINE\); return; \}/.test(modalSrc)
+  && /if \(lockedHere\) \{ say\(LOCKED_DELETE_LINE\); return; \}/.test(panelSrc) && /someHidden\(layers\) && <p[^>]*>\{SAVE_HIDDEN_LINE\}/.test(panelSrc)
+  && /title=\{canGrow \? ADD_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip) && /title=\{canGrow \? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip)
+  && /leaveDialogView\(saveState, waitedOut, savingShown, layered\)/.test(leaveSrc));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

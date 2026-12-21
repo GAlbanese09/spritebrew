@@ -20,10 +20,13 @@ import {
   LAST_LAYER_REASON,
   LAYER_LIMIT_LINE,
   LAYERS_LABEL,
+  LOCKED_DELETE_LINE,
   MOVE_LAYER_DOWN_LABEL,
   MOVE_LAYER_UP_LABEL,
   RENAME_LAYER_LABEL,
+  SAVE_HIDDEN_LINE,
   layersFit,
+  someHidden,
   lockLabel,
   visibilityLabel,
 } from '@/lib/editorLayers';
@@ -48,6 +51,19 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
   // (the field going away) does not end it again.
   const renameDone = useRef(false);
   const st = () => useEditorStore.getState();
+  const listRef = useRef<HTMLUListElement>(null);
+  // The layer drawn on stays in sight in the capped list; only the list
+  // scrolls, so Color keeps its place in the panel.
+  const activeId = layers[active]?.id;
+  useEffect(() => {
+    const ul = listRef.current;
+    if (!activeId || !ul) return;
+    const row = ul.querySelector<HTMLElement>(`[data-layer-row="${CSS.escape(activeId)}"]`);
+    if (!row) return;
+    const top = row.offsetTop; // the list is the rows' offset parent (relative)
+    if (top < ul.scrollTop) ul.scrollTop = top;
+    else if (top + row.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = top + row.offsetHeight - ul.clientHeight;
+  }, [activeId, layers.length]);
 
   const lineRef = useRef<HTMLParagraphElement>(null);
   const say = useCallback((text: string) => {
@@ -76,8 +92,11 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     if (!room) { say(LAYER_LIMIT_LINE); return; }
     if (st().addLayer()) setLine(null);
   };
+  // A locked layer refuses Delete (DESIGN 2026-12-21-084).
+  const lockedHere = layers[active]?.locked ?? false;
   const remove = () => {
     if (last) { say(LAST_LAYER_REASON); return; }
+    if (lockedHere) { say(LOCKED_DELETE_LINE); return; }
     if (st().deleteLayer()) setLine(null);
   };
   const startRename = () => {
@@ -107,7 +126,9 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
   return (
     <div role="group" aria-label={LAYERS_LABEL} data-layers-panel={where} className={`flex flex-col gap-1 ${sheet ? 'pt-2 border-t border-border-subtle' : ''}`}>
       <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">{LAYERS_LABEL}</div>
-      <ul className="flex flex-col gap-0.5">
+      {/* At most about 4 rows show; more scroll inside the list (DESIGN
+          2026-12-21-084, AUDIT layers-l1 r1 LOW-8). */}
+      <ul ref={listRef} className={`relative flex flex-col gap-0.5 overflow-y-auto overscroll-contain ${sheet ? 'max-h-[11.75rem]' : 'max-h-[8.75rem] pointer-coarse:max-h-[11.75rem]'}`}>
         {order.map((i) => {
           const l = layers[i];
           const on = i === active;
@@ -163,7 +184,7 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
         <button type="button" onClick={add} aria-disabled={!room} aria-label={ADD_LAYER_LABEL} className={footButton}>
           <Plus size={16} aria-hidden="true" /><span>{ADD_LAYER_LABEL}</span>
         </button>
-        <button type="button" onClick={remove} aria-disabled={last} aria-label={DELETE_LAYER_LABEL} title={last ? LAST_LAYER_REASON : undefined} className={footButton}>
+        <button type="button" onClick={remove} aria-disabled={last || lockedHere} aria-label={DELETE_LAYER_LABEL} title={last ? LAST_LAYER_REASON : lockedHere ? LOCKED_DELETE_LINE : undefined} className={footButton}>
           <Trash2 size={16} aria-hidden="true" /><span>{DELETE_LAYER_LABEL}</span>
         </button>
         {/* At the ends they stay focusable (aria-disabled), so a keyboard
@@ -178,6 +199,8 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
           <PenLine size={16} aria-hidden="true" /><span>{RENAME_LAYER_LABEL}</span>
         </button>
       </div>
+      {/* With a layer hidden, Save leaves it out (DESIGN 2026-12-21-084). */}
+      {someHidden(layers) && <p className="text-[11px] font-mono leading-snug text-text-muted">{SAVE_HIDDEN_LINE}</p>}
       {/* In the page while empty, so a screen reader hears it when set
           (AUDIT layers-l1 r1 LOW-6). */}
       <p ref={lineRef} role="status" aria-live="polite" className="text-[11px] font-mono leading-snug text-amber-300 min-h-[1px]">{line ?? ''}</p>

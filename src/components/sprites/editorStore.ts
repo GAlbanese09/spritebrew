@@ -68,6 +68,7 @@ import {
   defaultLayer,
   deleteLayerCels,
   diffRect,
+  REVERT_LOCKED_LINE,
   frameImage,
   insertLayerCels,
   layersAreDefault,
@@ -90,6 +91,7 @@ import {
   moveFrame as moveFrameIn,
   newFrameId,
   rangeIds,
+  blankCel,
   setDurations,
   setDurationsRaw,
   type EditorFrame,
@@ -403,6 +405,13 @@ export interface PixelEditorState {
    *  picture (Layers L1), with whether that differs from what it opened
    *  with (true for a frame added here). */
   getFramesForSave: () => (EditorFrame & { changed: boolean })[];
+  /** Revert to original: the frame drawn on as opened, as one step. With
+   *  layers (DESIGN 2026-12-21-084), the picture as opened: the layers as
+   *  opened (added ones removed, deleted ones back, the opened order,
+   *  names, eyes and locks), the frame drawn on with its opened cels, and
+   *  the other frames keeping their own pixels on the layers kept. Refused
+   *  with a locked layer (the line returned); null otherwise. */
+  revertToOriginal: () => string | null;
   /** Layers L1. Each operation is one undo step (no confirm); false when
    *  refused or nothing changed. Add puts "Layer N" above the active layer
    *  and makes it active; it is refused past the session's pixel cap
@@ -457,8 +466,8 @@ export interface PixelEditorState {
    * Restore the loaded-frame baseline as a new undoable history entry. No-ops
    * if there's no baseline or the current pixels already byte-match it. The
    * revert itself is undoable (pushes onto historyStack like a normal stroke).
+   * Layers L1: see the second declaration below; returns a refusal's line.
    */
-  revertToOriginal: () => void;
   /**
    * Mirror the whole canvas left to right as one undoable history entry.
    * No-ops with no pixels or when the flip changes nothing (symmetric image).
@@ -714,6 +723,44 @@ function liveFrames(st: Pick<PixelEditorState, 'frames' | 'activeFrame' | 'activ
   const px = st.pixels;
   return st.frames.map((f, i) => (i === st.activeFrame ? withActiveCel(f, st.activeLayer, px) : f));
 }
+/** Layers L1: Revert to original with layers (DESIGN 2026-12-21-084). The
+ *  layers as opened; the frame drawn on with its cels as opened; the other
+ *  frames keep their pixels on the layers kept, and a deleted layer comes
+ *  back with its opened cels (blank in a frame added since). One step;
+ *  refused while any layer is locked. Returns the refusal's line or null. */
+function revertLayers(get: StoreGet, set: StoreSet): string | null {
+  const st = get();
+  if (st.layers.some((l) => l.locked)) return REVERT_LOCKED_LINE;
+  const live = liveFrames(st);
+  const a = st.activeFrame;
+  const opened = st.loadedFrames.find((x) => x.id === live[a]?.id);
+  if (!opened || st.loadedLayers.length === 0) return null;
+  const size = st.width * st.height * 4;
+  const layers = st.loadedLayers.map((l) => ({ ...l }));
+  const ids = layers.map((l) => l.id);
+  const nowIndex = new Map(st.layers.map((l, i) => [l.id, i]));
+  const activeId = st.layers[st.activeLayer]?.id;
+  const activeLayer = Math.max(0, activeId !== undefined && ids.includes(activeId) ? ids.indexOf(activeId) : Math.min(st.activeLayer, ids.length - 1));
+  const frames: EditorFrame[] = live.map((f, i) => {
+    const was = i === a ? opened : st.loadedFrames.find((x) => x.id === f.id);
+    const now = celsOf(f);
+    const cels = ids.map((id, j) => {
+      const k = nowIndex.get(id);
+      if (i !== a && k !== undefined) return now[k];
+      return was ? (celsOf(was)[j] ?? blankCel(size)) : blankCel(size);
+    });
+    return ids.length > 1 ? { ...f, pixels: cels[activeLayer], cels } : { id: f.id, durationMs: f.durationMs, pixels: cels[0] };
+  });
+  if (layersMatch(layers, st.layers) && framesMatch(frames, live)) return null;
+  const clean = layersMatch(layers, st.loadedLayers) && framesMatch(frames, st.loadedFrames);
+  pushStep(get, set, frames, a, frames[a].id, {
+    layers, activeLayer, pixels: new Uint8ClampedArray(frames[a].pixels),
+    originalPixels: celsOf(opened)[activeLayer] ?? null,
+    lastDirtyRect: null, selection: null, hasAttemptedEdit: !clean,
+  }, null);
+  return null;
+}
+
 /** The layer being drawn on is hidden or locked. */
 function drawBlocked(st: Pick<PixelEditorState, 'layers' | 'activeLayer'>): boolean {
   return blockedReason(st.layers[st.activeLayer]) !== null;
@@ -1342,6 +1389,9 @@ export const useEditorStore = create<PixelEditorState>()(
       const st = get();
       const i = index ?? st.activeLayer;
       if (!st.pixels || st.layers.length <= 1 || i < 0 || i >= st.layers.length) return false;
+      // A locked layer refuses Delete; it can still move (DESIGN
+      // 2026-12-21-084).
+      if (st.layers[i].locked) return false;
       const gone = st.layers[i];
       const layers = [...st.layers.slice(0, i), ...st.layers.slice(i + 1)];
       // The layer below becomes active when the active one goes; another
@@ -1759,17 +1809,24 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     revertToOriginal: () => {
+      if (strokeOpen) return null;
       get().settleSelection();
+      const st0 = get();
+      // Layers L1 (DESIGN 2026-12-21-084, AUDIT layers-l1 r1 LOW-12): with
+      // layers, the picture as opened, as one step.
+      if (st0.pixels && (st0.layers.length > 1 || st0.loadedLayers.length > 1 || !layersMatch(st0.layers, st0.loadedLayers))) {
+        return revertLayers(get, set);
+      }
       const { originalPixels, pixels } = get();
-      if (!originalPixels || !pixels) return;
-      if (originalPixels.length !== pixels.length) return; // defensive
+      if (!originalPixels || !pixels) return null;
+      if (originalPixels.length !== pixels.length) return null; // defensive
       // Byte-equal check, early-exit on first diff. Cheap at editor sizes
       // (≤ EDITOR_MAX_PIXELS × 4 bytes = ~4 MB worst case at the total cap).
       let equal = true;
       for (let i = 0; i < originalPixels.length; i++) {
         if (originalPixels[i] !== pixels[i]) { equal = false; break; }
       }
-      if (equal) return; // already at baseline — no-op
+      if (equal) return null; // already at baseline — no-op
       // Truncate any redo branch (same shape as beginStroke), then push the
       // baseline as a new history entry so the revert itself is undoable.
       pushPixels(get, set, new Uint8ClampedArray(originalPixels), {
@@ -1778,6 +1835,7 @@ export const useEditorStore = create<PixelEditorState>()(
         // Pixels are back at the loaded baseline; drop the attempted-edit flag.
         hasAttemptedEdit: false,
       });
+      return null;
     },
 
     flipHorizontal: () => {

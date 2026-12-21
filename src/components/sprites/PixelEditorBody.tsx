@@ -237,7 +237,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { blockedReason, frameShown, livePicture, liveRegion } from '@/lib/editorLayers';
+import { allHidden, blockedReason, frameShown, livePicture, liveRegion, SAVE_ALL_HIDDEN_LINE, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
@@ -413,10 +413,10 @@ export default function PixelEditorBody({
   const brushSize = useEditorStore((s) => s.brushSize);
   const setBrushSize = useEditorStore((s) => s.setBrushSize);
   const isDirty = useEditorStore((s) => s.historyIndex > 0);
-  // Layers L1: a layer added in this session (or a new frame) has nothing to
-  // revert to, so Revert to original is dimmed there (AUDIT layers-l1 r1
-  // LOW-12; what Revert means across layers is DESIGN's question).
-  const noOriginal = useEditorStore((s) => s.pixels !== null && s.originalPixels === null);
+  // Layers L1: a frame added in this session has nothing to revert to, so
+  // Revert to original is dimmed there. With layers it puts back the
+  // picture as opened (DESIGN 2026-12-21-084; AUDIT layers-l1 r1 LOW-12).
+  const noOriginal = useEditorStore((s) => s.pixels !== null && !s.loadedFrames.some((f) => f.id === s.frameId));
   // Broader dirty signal (historyIndex > 0 || hasAttemptedEdit) — used ONLY
   // by the beforeunload guard so an iOS-cancelled-stroke session still
   // prompts on reload/close. Revert button keeps the narrower isDirty above
@@ -1964,6 +1964,13 @@ export default function PixelEditorBody({
     setBrushToast(text);
     brushToastTimerRef.current = setTimeout(() => setBrushToast(null), ms);
   }, []);
+  // Revert to original: one step; with layers it is refused while a layer
+  // is locked, and says why (Layers L1).
+  const handleRevert = useCallback(() => {
+    const why = revertToOriginal();
+    if (why) say(why, 3000);
+  }, [revertToOriginal, say]);
+
   // Layers L1: a press refused on a hidden or locked layer says why
   // (DESIGN -035).
   useEffect(() => useEditorStore.subscribe((st) => st.drawRefused, () => {
@@ -2289,7 +2296,13 @@ export default function PixelEditorBody({
   // (AUDIT -179, M1). A press says so.
   const heldWhileRemap = useCallback((fn: () => unknown) => () => {
     if (remapOpenRef.current) { say(REMAP_HOLD_LINE, PALETTE_LINE_MS); return; }
+    // Layers L1 (DESIGN 2026-12-21-084, AUDIT layers-l1 r1 LOW-10): with
+    // every layer hidden there is nothing to save; with some hidden, the
+    // picture leaves them out, and an editor that stays open says so.
+    const layersNow = useEditorStore.getState().layers;
+    if (allHidden(layersNow)) { say(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS); return; }
     fn();
+    if (someHidden(layersNow)) say(SAVE_HIDDEN_LINE, PALETTE_LINE_MS);
   }, [say]);
 
   // The remapped frames on the canvas and the strip; null shows the frames
@@ -4903,9 +4916,6 @@ export default function PixelEditorBody({
         </div>
         )}
 
-        {/* Layers L1: the sprite's layers, above Color. */}
-        <EditorLayersPanel where="panel" />
-
         {/* Color: the current colour and its hex, then the palette under it
             (one group). */}
         <div role="group" aria-label="Color" className="flex flex-col gap-2">
@@ -4957,6 +4967,12 @@ export default function PixelEditorBody({
             after Color (DESIGN 2026-12-01-044): timing is the timeline's job. */}
         {framesMode && storeFrames.length > 1 && frameGroup}
 
+        {/* Layers L1: the sprite's layers, below Color and the palette, so
+            Color keeps its place (DESIGN 2026-12-21-084, AUDIT layers-l1 r1
+            LOW-8), and after the frames' timing, which DESIGN placed
+            straight after Color. */}
+        <EditorLayersPanel where="panel" />
+
         {/* Image: what changes the whole picture (A5: moved here from the
             tool column). Onion skin's settings sit here under its name when
             it is on. */}
@@ -4975,7 +4991,7 @@ export default function PixelEditorBody({
             {IMAGE_LINES_LABEL}
           </button>
           <span {...cards.anchorProps('revert', true)} className={IMAGE_ANCHOR}>
-            <button type="button" onClick={revertToOriginal} disabled={!isDirty || noOriginal} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
+            <button type="button" onClick={handleRevert} disabled={!isDirty || noOriginal} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
               <History size={14} /> Revert to original
             </button>
           </span>
@@ -5302,7 +5318,7 @@ export default function PixelEditorBody({
             <Layers size={18} /><span>Onion skin</span>
           </button>
         )}
-        <button type="button" onClick={fromMore(revertToOriginal)} disabled={!isDirty || noOriginal} aria-label="Revert to original" className={SHEET_BUTTON}>
+        <button type="button" onClick={fromMore(handleRevert)} disabled={!isDirty || noOriginal} aria-label="Revert to original" className={SHEET_BUTTON}>
           <History size={18} /><span>Revert</span>
         </button>
       </div>

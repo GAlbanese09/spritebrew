@@ -8,7 +8,7 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import { ENGINE_TARGETS } from '@/lib/constants';
-import { ENGINE_PRESETS, nextPresetId, wholeNumberIn, wholePx, type EnginePresetId, type PresetEvent } from '@/lib/exportPresets';
+import { ENGINE_PRESETS, GODOT_SNAKE_LABEL, nextPresetId, presetNote, wholeNumberIn, wholePx, type EnginePresetId, type PresetEvent } from '@/lib/exportPresets';
 import { useSpriteStore } from '@/stores/spriteStore';
 import {
   exportTexturePacker,
@@ -121,6 +121,8 @@ export default function ExportConfig() {
   const [padding, setPadding] = useState(1);
   const [powerOfTwo, setPowerOfTwo] = useState(false);
   const [includeMetadata, setIncludeMetadata] = useState(true);
+  // Godot's animation names in snake_case (export check G1), on by default.
+  const [snakeNames, setSnakeNames] = useState(true);
   const [resizeEnabled, setResizeEnabled] = useState(false);
   const [resizeW, setResizeW] = useState(0);
   const [resizeH, setResizeH] = useState(0);
@@ -335,6 +337,7 @@ export default function ExportConfig() {
         resizeHeight: resizeEnabled ? resizeH : undefined,
         includeMetadata,
         sheetName: spriteSheet?.name ?? 'spritesheet',
+        snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,
       };
 
       switch (selectedEngine) {
@@ -393,7 +396,7 @@ export default function ExportConfig() {
     }
   }, [
     activeAnimations, frameDataUrls, fw, fh, padding, powerOfTwo,
-    resizeEnabled, resizeW, resizeH, includeMetadata, selectedEngine,
+    resizeEnabled, resizeW, resizeH, includeMetadata, snakeNames, selectedEngine,
     spriteSheet, rpgFrameW, rpgFrameH, rpgMap, includeManifest, gifScale, rpgBlank,
   ]);
 
@@ -452,7 +455,7 @@ export default function ExportConfig() {
           aria-live="polite"
         >
           {activePreset
-            ? activePreset.note
+            ? presetNote(activePreset.note, sanitizeFilename(spriteSheet?.name ?? 'spritesheet'))
             : 'Pick your engine to choose the format and settings for it, or pick a format below.'}
         </p>
       </div>
@@ -626,6 +629,17 @@ export default function ExportConfig() {
               />
               Include metadata ({selectedEngine === 'godot-tres' ? '.tres' : '.json'})
             </label>
+            {selectedEngine === 'godot-tres' && (
+              <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
+                <input
+                  type="checkbox"
+                  checked={snakeNames}
+                  onChange={(e) => setSnakeNames(e.target.checked)}
+                  className="accent-[var(--accent-amber)] cursor-pointer"
+                />
+                {GODOT_SNAKE_LABEL}
+              </label>
+            )}
           </div>
         )}
 

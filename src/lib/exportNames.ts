@@ -81,3 +81,34 @@ export function exportNames(
   );
   return names.map((_, i) => ({ file: files[i], label: labels[i] }));
 }
+
+/**
+ * An animation's name in snake_case, the form game engines' code expects
+ * (export check G1; HQ 2026-12-21-031): letters and digits only, lower
+ * case, words joined by "_". "Jump Anticipation" is jump_anticipation,
+ * "walkNE" is walk_ne, "Door-in" is door_in. Accents are dropped; a name
+ * with no letters or digits left gives "".
+ */
+export function snakeName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+/** snake_case names for an engine export, unique in order with "_2" as
+ *  exportNames does: an empty result becomes "animation", which a group
+ *  really named that keeps. Empty groups are left out of the numbering. */
+export function snakeLabels(names: string[], isEmpty: (index: number) => boolean = () => false): string[] {
+  return uniqueInOrder(
+    names.map((name, i) => {
+      const snake = snakeName(name);
+      return { base: snake || EMPTY_FILE_BASE, owns: snake !== '', skip: isEmpty(i) };
+    }),
+    '_'
+  );
+}

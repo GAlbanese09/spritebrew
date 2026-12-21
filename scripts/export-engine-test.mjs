@@ -212,6 +212,63 @@ function lastZipText(suffix) {
   check('PNG frames: a group playing its fps writes the manifest it always has', JSON.stringify(Object.keys(plain.animations[0])) === JSON.stringify(['name', 'type', 'fps', 'loop', 'frameCount', 'files']), Object.keys(plain.animations[0]));
 }
 
+// ---------------------------------------------------------------------------
+// 9. The starter scene and snake_case names (export check G1 to G3; HQ
+//    2026-12-21-031). Godot 4's scene format: an AnimatedSprite2D using the
+//    .tres, nearest filtering (CanvasItem.TEXTURE_FILTER_NEAREST = 1), and
+//    centered off with an offset that puts the frame's bottom edge on the
+//    node's origin in whole pixels.
+{
+  const sceneOut = path.join(OUT_DIR, 'godotScene.mjs');
+  await build({ entryPoints: [path.join(ROOT, 'src/lib/godotScene.ts')], bundle: true, format: 'esm', platform: 'node', outfile: sceneOut, logLevel: 'silent', alias: { '@': path.join(ROOT, 'src') } });
+  const G = await import(pathToFileURL(sceneOut).href);
+  const namesOut = path.join(OUT_DIR, 'exportNames.mjs');
+  await build({ entryPoints: [path.join(ROOT, 'src/lib/exportNames.ts')], bundle: true, format: 'esm', platform: 'node', outfile: namesOut, logLevel: 'silent', alias: { '@': path.join(ROOT, 'src') } });
+  const N = await import(pathToFileURL(namesOut).href);
+
+  const snake = ['Jump Anticipation', 'walkNE', 'Door-in', 'Run (Bomb)', 'HTTPServer', 'Tag 2', 'Élan', '  idle_S ', '!!!', 'walk_ne'].map(N.snakeName);
+  check('G1: snake_case names: words lower case and joined by _, accents dropped, nothing left gives ""',
+    JSON.stringify(snake) === JSON.stringify(['jump_anticipation', 'walk_ne', 'door_in', 'run_bomb', 'http_server', 'tag_2', 'elan', 'idle_s', '', 'walk_ne']), snake);
+  const labels = N.snakeLabels(['Walk', 'walk', 'WALK', '!!!', 'Animation', 'Empty'], (i) => i === 5);
+  check('G1: snake_case names stay unique (walk, walk_2, walk_3); a nameless group is "animation" and gives way to one really named that; empty groups are not numbered',
+    JSON.stringify(labels) === JSON.stringify(['walk', 'walk_2', 'walk_3', 'animation_2', 'animation', 'empty']), labels);
+
+  const scene = G.godotStarterScene({ tresFile: 'hero.tres', nodeName: 'hero', animation: 'walk', frameWidth: 33, frameHeight: 48 });
+  check('G2, G3: the scene text, line by line', scene === [
+    '[gd_scene load_steps=2 format=3]', '',
+    '[ext_resource type="SpriteFrames" path="res://hero.tres" id="1"]', '',
+    '[node name="hero" type="AnimatedSprite2D"]',
+    'texture_filter = 1', 'sprite_frames = ExtResource("1")', 'animation = &"walk"', 'autoplay = "walk"', 'centered = false', 'offset = Vector2(-16, -48)', '',
+  ].join('\n'), scene);
+  const odd = G.godotStarterScene({ tresFile: 'a "b".tres', nodeName: 'a.b:c@d/e"f%g', animation: null, frameWidth: 31.7, frameHeight: 0 });
+  const neg = G.godotStarterScene({ tresFile: 'a.tres', nodeName: 'a', animation: null, frameWidth: -4, frameHeight: -9 });
+  check('G2, G3: odd input: names escaped, a node name without . : @ / " %, no animation lines without an animation, sizes whole and at least 1',
+    odd.includes('path="res://a \\"b\\".tres"') && odd.includes('[node name="a_b_c_d_e_f_g"') && !odd.includes('animation') && odd.includes('offset = Vector2(-15, -1)') && neg.includes('offset = Vector2(0, -1)'), [odd, neg]);
+
+  await engine.exportGodot(opts([anim('w', 'Walk Cycle', 3, { size: '24x40' }), anim('i', 'Idle', 2, { size: '24x40' })], { frameWidth: 24, frameHeight: 40, sheetName: 'My Hero', snakeCaseNames: true }));
+  const z = captured[captured.length - 1];
+  const tscn = z.files.find((f) => f.name.endsWith('.tscn'));
+  const tresS = z.files.find((f) => f.name.endsWith('.tres')).data;
+  check('G1 to G3 through exportGodot: the zip holds the PNG, the .tres and the .tscn; names in snake_case; the scene points at the .tres and plays the first animation',
+    // The stand-in sanitizeFilename keeps case ("My_Hero"); the real one lower-cases.
+    JSON.stringify(z.files.map((f) => f.name)) === JSON.stringify(['My_Hero.png', 'My_Hero.tres', 'My_Hero.tscn'])
+      && /"name": "walk_cycle"/.test(tresS) && /"name": "idle"/.test(tresS)
+      && tscn.data.includes('path="res://My_Hero.tres"') && tscn.data.includes('animation = &"walk_cycle"') && tscn.data.includes('offset = Vector2(-12, -40)') && tscn.data.includes('texture_filter = 1'),
+    { files: z.files.map((f) => f.name), tscn: tscn && tscn.data });
+  await engine.exportGodot(opts([anim('w', 'Walk Cycle', 2)]));
+  check('G1: without the option, names stay as typed (the default for callers that do not ask)', /"name": "Walk Cycle"/.test(lastZipText('.tres')));
+  await engine.exportGodot(opts([anim('w', 'Walk', 2)], { includeMetadata: false }));
+  const plainPng = captured[captured.length - 1];
+  check('G2: with metadata off, the PNG alone, as before (no scene without its .tres)', plainPng.name === 'sheet.png' && !plainPng.zip, plainPng);
+
+  const cfg = fs.readFileSync(path.join(ROOT, 'src/components/sprites/ExportConfig.tsx'), 'utf8');
+  const card = fs.readFileSync(path.join(ROOT, 'src/components/sprites/GenerationResult.tsx'), 'utf8');
+  check('G1 wiring: the Export page passes snake_case for Godot from a checkbox on by default; the result card\'s Godot download asks for it too',
+    /const \[snakeNames, setSnakeNames\] = useState\(true\);/.test(cfg)
+      && /snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,/.test(cfg) && /\{selectedEngine === 'godot-tres' && \([\s\S]{0,300}checked=\{snakeNames\}[\s\S]{0,300}\{GODOT_SNAKE_LABEL\}/.test(cfg)
+      && /exportGodot\(\{ \.\.\.opts, snakeCaseNames: true \}\)/.test(card));
+}
+
 if (failed > 0) {
   console.log(`\n${failed} failed`);
   process.exit(1);

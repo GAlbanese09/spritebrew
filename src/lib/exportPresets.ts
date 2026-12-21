@@ -48,8 +48,11 @@ export const ENGINE_PRESETS: readonly EnginePreset[] = [
     padding: 0,
     powerOfTwo: false,
     includeMetadata: true,
+    // The starter scene's line (export check G2, G3; DESIGN 2026-12-21-035).
+    // NAME is the download's file name (presetNote). "keeps its name" became
+    // "keeps its speed and loop setting": names are snake_case by default (G1).
     note:
-      'You get a PNG and a SpriteFrames .tres in one zip. Put both in the top folder of your project (res://), then choose the .tres as the Sprite Frames of an AnimatedSprite2D. Each animation keeps its name, speed and loop setting.',
+      'You get a PNG and a SpriteFrames .tres in one zip. Put both in the top folder of your project (res://), then choose the .tres as the Sprite Frames of an AnimatedSprite2D. Each animation keeps its speed and loop setting. The zip also holds NAME.tscn, a starter scene: an AnimatedSprite2D with crisp pixels and its origin at the bottom center, so it stands on the floor where you place it. For crisp pixels across your project, set Project Settings > Rendering > Textures > Default Texture Filter to Nearest.',
     summary: "A PNG and a SpriteFrames .tres. Choose the .tres as an AnimatedSprite2D's Sprite Frames.",
   },
   {
@@ -157,4 +160,12 @@ export function tagRanges(writtenCounts: readonly number[]): TagRange[] {
     offset += count;
   });
   return out;
+}
+
+/** The Godot export's names option (export check G1; DESIGN 2026-12-21-035). */
+export const GODOT_SNAKE_LABEL = 'Name animations in snake_case (walk, attack_ne)';
+
+/** A preset's note as shown, with NAME the download's file base (the starter scene's name). */
+export function presetNote(note: string, fileBase: string): string {
+  return note.replace(/\bNAME\.tscn\b/g, `${fileBase}.tscn`);
 }

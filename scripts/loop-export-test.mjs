@@ -189,7 +189,7 @@ const o = L.loopExportOptions(URLS, 128, 128, 12, JUMP);
   await engine.exportGodot(o);
   const g = captured[captured.length - 1];
   const tres = g && g.files ? g.files.find((f) => f.name.endsWith('.tres')).data : '';
-  check('6d: Godot: one zip with the PNG and the .tres', !!g && g.zip === 'spritebrew_export_godot.zip' && same(g.files.map((f) => f.name).sort(), ['jump.png', 'jump.tres']));
+  check('6d: Godot: one zip with the PNG, the .tres and the starter scene (export check G2, G3)', !!g && g.zip === 'spritebrew_export_godot.zip' && same(g.files.map((f) => f.name).sort(), ['jump.png', 'jump.tres', 'jump.tscn']));
   check('6e: the SpriteFrames animation: named "Jump", speed 12, looping, 5 frames',
     /"name": "Jump"/.test(tres) && /"speed": 12\.0/.test(tres) && /"loop": true/.test(tres) && (tres.match(/"texture": SubResource/g) || []).length === 5, tres.slice(-300));
   captured.length = 0;

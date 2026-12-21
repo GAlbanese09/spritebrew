@@ -374,11 +374,14 @@ attempt('d4: Remap colors and Replace color never open together; opening either 
     && /const openReplace = useCallback\([\s\S]{0,400}if \(remapOpenRef\.current\) \{[\s\S]{0,120}setRemapOpen\(false\);/.test(body),
 }));
 attempt('d5: the preview: the frame showing is drawn remapped, and the strip\'s thumbnails in scope and its animation preview show remapped', () => ({
-  ok: /const shown = remapPreviewRef\.current\?\.get\(frames\[activeFrame\]\?\.id \?\? ''\) \?\? pixels;/.test(body)
+  // Layers L1: the remapped buffer is the layer drawn on, laid down with the
+  // other visible layers (livePicture; framePicture in the strip).
+  ok: /const live = remapPreviewRef\.current\?\.get\(frames\[activeFrame\]\?\.id \?\? ''\) \?\? pixels;\s*const shown = livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, live\);/.test(body)
     && /new ImageData\(new Uint8ClampedArray\(shown\), width, height\)/.test(body)
     && /previews=\{remapPreview\}/.test(body)
-    && /<FrameThumb pixels=\{previews\?\.get\(f\.id\) \?\? f\.pixels\}/.test(strip)
-    && /<FramePreview playing=\{playing\} mode=\{mode\} previews=\{previews\} \/>/.test(strip) && /previews\?\.get\(f\.id\) \?\? f\.pixels : undefined/.test(strip)
+    && /<FrameThumb pixels=\{framePicture\(f, layers, activeLayer, width, height, previews\?\.get\(f\.id\)\)\}/.test(strip)
+    && /<FramePreview playing=\{playing\} mode=\{mode\} previews=\{previews\} \/>/.test(strip) && /return framePicture\(f, s\.layers, s\.activeLayer, width, height, previews\?\.get\(f\.id\)\);/.test(strip)
+    && /if \(!preview\) return frameShown\(f, layers, width, height\);/.test(strip)
     && /onPreview\(original \? null : plan\.previews\)/.test(panel),
 }));
 attempt('d6: "Apply to a copy" is offered only when the editor was opened from an animation, and writes a new animation there', () => ({

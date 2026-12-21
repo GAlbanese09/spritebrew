@@ -10,7 +10,7 @@
  * and never changes a cel in place.
  */
 
-import { blendNormal, drawImage } from './compositor';
+import { blendNormal, drawImage, drawRegion } from './compositor';
 import { SESSION_MAX_PIXELS, type EditorFrame } from './editorFrames';
 import { DEFAULT_LAYER_NAME, isDefaultLayer, type SpriteLayerRole } from './spriteProject';
 
@@ -208,6 +208,66 @@ export function compositePixel(
 /** The composite of a frame (its cels, or its pixels for one layer). */
 export function frameImage(f: EditorFrame, layers: readonly EditorLayer[], width: number, height: number, live?: { layer: number; pixels: Uint8ClampedArray }): Uint8ClampedArray {
   return compositeCels(celsOf(f), layers, width, height, live);
+}
+
+/** One layer, shown: the canvas can draw the live buffer as it is. */
+function plain(layers: readonly EditorLayer[]): boolean {
+  return layers.length === 0 || (layers.length === 1 && layers[0].visible);
+}
+
+/** What the canvas shows for the frame being drawn on, with `live` as the
+ *  active layer's cel: the live buffer itself for one shown layer. */
+export function livePicture(
+  f: EditorFrame | undefined,
+  layers: readonly EditorLayer[],
+  width: number,
+  height: number,
+  layer: number,
+  live: Uint8ClampedArray,
+): Uint8ClampedArray {
+  if (!f || plain(layers)) return live;
+  return frameImage(f, layers, width, height, { layer, pixels: live });
+}
+
+/** The same, for one rectangle only (rect.w * rect.h * 4 bytes): what a
+ *  stroke repaints, without laying down the whole frame. */
+export function liveRegion(
+  f: EditorFrame | undefined,
+  layers: readonly EditorLayer[],
+  width: number,
+  rect: { x: number; y: number; w: number; h: number },
+  layer: number,
+  live: Uint8ClampedArray,
+): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(rect.w * rect.h * 4);
+  if (!f || plain(layers)) {
+    for (let row = 0; row < rect.h; row++) {
+      const from = ((rect.y + row) * width + rect.x) * 4;
+      out.set(live.subarray(from, from + rect.w * 4), row * rect.w * 4);
+    }
+    return out;
+  }
+  const cels = celsOf(f);
+  for (let j = 0; j < cels.length; j++) {
+    if (layers[j] && !layers[j].visible) continue;
+    drawRegion(out, rect.w, j === layer ? live : cels[j], width, rect.x, rect.y, rect.w, rect.h, 0, 0, 255);
+  }
+  return out;
+}
+
+const shownCache = new WeakMap<object, { layers: readonly EditorLayer[]; img: Uint8ClampedArray }>();
+/** A committed frame as shown (thumbnails, the preview, onion skin), kept
+ *  per cel list and layer list: neither is changed in place (switching the
+ *  layer drawn on keeps a frame's cel list), so a frame is laid down once
+ *  until its cels or the layers change. */
+export function frameShown(f: EditorFrame, layers: readonly EditorLayer[], width: number, height: number): Uint8ClampedArray {
+  if (plain(layers)) return f.pixels;
+  const key: object = f.cels ?? f.pixels;
+  const hit = shownCache.get(key);
+  if (hit && hit.layers === layers) return hit.img;
+  const img = frameImage(f, layers, width, height);
+  shownCache.set(key, { layers, img });
+  return img;
 }
 
 /** The same layers: ids, names, visibility, locks and roles, in order. */

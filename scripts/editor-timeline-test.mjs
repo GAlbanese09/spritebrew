@@ -330,7 +330,7 @@ attempt('c4: the keys list shows a Frames group only with frames open; without, 
 });
 attempt('c5: Delete is dimmed on the last frame and says why; Add and Duplicate are dimmed at the session cap', () =>
   /aria-disabled=\{last \|\| undefined\}/.test(strip) && /title=\{last \? LAST_FRAME_REASON : DELETE_FRAME_LABEL\}/.test(strip)
-  && /const last = frames\.length <= 1;/.test(strip) && /const canGrow = sessionFits\(width, height, frames\.length \+ 1\);/.test(strip)
+  && /const last = frames\.length <= 1;/.test(strip) && /const canGrow = layersFit\(width, height, frames\.length \+ 1, Math\.max\(1, layers\.length\)\);/.test(strip)
   && (strip.match(/aria-disabled=\{!canGrow \|\| undefined\}/g) ?? []).length === 2);
 attempt('c6: Duration reads the selection ("Mixed" when it differs), refuses off the range with DESIGN\'s line, and sets every selected frame', () =>
   /const shared = sharedDuration\(frames, selected\);/.test(strip) && /placeholder=\{shared === 'mixed' \? MIXED_LABEL : undefined\}/.test(strip)

@@ -142,7 +142,7 @@ await attempt('a4: v2 is refused with no layers, a duplicate id, an id with @, n
   const d = v2Doc();
   const bad = [
     { ...d, layers: [] },
-    { ...d, layers: [d.layers[0], { ...d.layers[1], id: 'la' }] },
+    { ...d, layers: [d.layers[0], { ...d.layers[1], id: 'la' }], frames: d.frames.map((f) => ({ ...f, cels: f.cels.map((c) => ({ ...c, layerId: 'la' })) })) },
     { ...d, layers: [d.layers[0], { ...d.layers[1], id: 'l@b' }] },
     { ...d, layers: [d.layers[0], { ...d.layers[1], name: '   ' }] },
     { ...d, layers: [d.layers[0], { ...d.layers[1], visible: 'yes' }] },
@@ -254,6 +254,33 @@ await attempt('b9: frames of one layer are made as before', () => {
   return F.insertBlankAfter(frames, 0, W, H, 'g')[1].cels === undefined && F.duplicateAt(frames, 0, 'h')[1].cels === undefined;
 });
 
+await attempt('b10: the canvas\'s picture: one shown layer is the live buffer itself; with more, the visible layers with the live one; a rectangle matches the whole', () => {
+  const base = px(RED), live = new Uint8ClampedArray(SIZE); live.set(BLUE, 4 * 5);
+  const one = [{ id: 'a', visible: true }];
+  const two = [{ id: 'a', visible: true }, { id: 'b', visible: true }];
+  const f1 = { id: 'f', durationMs: 100, pixels: base };
+  const f2 = { id: 'f', durationMs: 100, pixels: new Uint8ClampedArray(SIZE), cels: [base, new Uint8ClampedArray(SIZE)] };
+  const whole = Ly.livePicture(f2, two, W, H, 1, live);
+  const rect = { x: 1, y: 1, w: 2, h: 2 };
+  const part = Ly.liveRegion(f2, two, W, rect, 1, live);
+  let match = true;
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) if (!same(at(whole, x + 1, y + 1), Array.from(part.slice((y * 2 + x) * 4, (y * 2 + x) * 4 + 4)))) match = false;
+  const plainPart = Ly.liveRegion(f1, one, W, rect, 0, base);
+  return Ly.livePicture(f1, one, W, H, 0, live) === live && same(at(whole, 1, 1), BLUE) && same(at(whole, 0, 0), RED) && match && same(Array.from(plainPart.slice(0, 4)), RED)
+    && Ly.livePicture(f1, [{ id: 'a', visible: false }], W, H, 0, live).every((v) => v === 0);
+});
+await attempt('b11: a frame as shown is laid down once per cel list and layer list; switching the layer drawn on keeps it', () => {
+  const two = [{ id: 'a', visible: true }, { id: 'b', visible: true }];
+  const f = { id: 'f', durationMs: 100, pixels: px(RED), cels: [px(RED), px(BLUE)] };
+  f.pixels = f.cels[1];
+  const a = Ly.frameShown(f, two, W, H), b = Ly.frameShown(f, two, W, H);
+  const moved = Ly.projectFrames([f], 0)[0];
+  const c = Ly.frameShown(moved, two, W, H);
+  const hidden = [two[0], { id: 'b', visible: false }];
+  const d = Ly.frameShown(f, hidden, W, H);
+  return a === b && c === a && d !== a && same(at(a, 0, 0), BLUE) && same(at(d, 0, 0), RED) && Ly.frameShown(f, [{ id: 'a', visible: true }], W, H) === f.pixels;
+});
+
 // ---- c. The store ----
 await attempt('c1: a picture opens with one default layer and is written as v1', () => {
   fresh();
@@ -294,7 +321,11 @@ await attempt('c5: the last layer cannot be deleted; deleting the active layer m
   st().addLayer(); st().addLayer();
   const names = st().layers.map((l) => l.name).join(',');
   const ok = st().deleteLayer();
-  return refused && names === 'Layer 1,Layer 2,Layer 3' && ok && st().layers.map((l) => l.name).join(',') === 'Layer 1,Layer 2' && st().activeLayer === 1 && projected();
+  const top = refused && names === 'Layer 1,Layer 2,Layer 3' && ok && st().layers.map((l) => l.name).join(',') === 'Layer 1,Layer 2' && st().activeLayer === 1 && projected();
+  // A middle layer going: the one below it, not the one above, is active.
+  st().addLayer(); st().setActiveLayer(1);
+  st().deleteLayer();
+  return { ok: top && st().activeLayer === 0 && st().layers.map((l) => l.name).join(',') === 'Layer 1,Layer 3', detail: { top, active: st().activeLayer, names: st().layers.map((l) => l.name) } };
 });
 await attempt('c6: deleting another layer keeps the active one; Undo brings the deleted layer and its art back, shown', () => {
   fresh(); st().addLayer(); stroke(2, 2, '#0000ff');
@@ -467,7 +498,21 @@ await attempt('c23: Revert to original goes back to what the layer drawn on open
   st().addLayer();
   const none = st().originalPixels === null;
   st().setActiveLayer(0);
-  return orig !== null && none && st().originalPixels !== null && same(at(st().originalPixels, 0, 0), RED);
+  const back = st().originalPixels !== null && same(at(st().originalPixels, 0, 0), RED);
+  st().setActiveLayer(1);
+  return orig !== null && none && back && st().originalPixels === null;
+});
+await attempt('c24: opened layered, a hidden layer alone counts as a change; so does a change to a layer not drawn on now', () => {
+  fresh(); st().addLayer(); st().setActiveLayer(0);
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); st().loadProject(p, cels[0], cels);
+  const clean = !selectHasPixelChanges(st()) && st().activeLayer === 0;
+  st().setLayerVisible(1, false);
+  const hidden = selectHasPixelChanges(st());
+  st().undo();
+  st().setActiveLayer(1); stroke(2, 2, '#0000ff'); st().setActiveLayer(0);
+  return { ok: clean && hidden && selectHasPixelChanges(st()), detail: { clean, hidden, after: selectHasPixelChanges(st()) } };
 });
 
 // ---- d. Drafts through the real draft store ----
@@ -513,6 +558,32 @@ const draftStoreSrc = read('src/lib/editorRecovery/indexedDbDraftStore.ts');
 await attempt('e1: the saver checks a layered draft against celIds, and the draft store reads records by cel', () =>
   /if \(frames && frames\.length === celIds\(project\)\.length\)/.test(recovery)
   && /const ids = celIds\(project\);\s*if \(records\.length !== ids\.length \|\| records\.some\(\(r, i\) => r\.frameId !== ids\[i\]\)\)/.test(draftStoreSrc));
+
+const body = read('src/components/sprites/PixelEditorBody.tsx');
+const strip = read('src/components/sprites/EditorFrameStrip.tsx');
+const panelSrc = read('src/components/sprites/EditorLayersPanel.tsx');
+await attempt('e2: the canvas, its stroke patches, the stroke-end repaint and Save draw the visible layers; a change of layers repaints', () =>
+  /const shown = livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, live\);/.test(body)
+  && /const subData = liveRegion\(frames\[activeFrame\], layers, width, rect, activeLayer, pixels\);/.test(body)
+  && /new ImageData\(new Uint8ClampedArray\(livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, pixels\)\), width, height\)/.test(body)
+  && /return pixelsToPngDataUrl\(livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, pixels\), width, height\);/.test(body)
+  && /useEditorStore\.subscribe\(\(s\) => s\.layers, \(\) => renderFullRef\.current\(\)\)/.test(body));
+await attempt('e3: onion skin, thumbnails and the preview show frames with their visible layers; the strip\'s cap counts layers', () =>
+  /pixels: frameShown\(f, storeLayers, editorWidth, editorHeight\)/.test(body) && /storeFrames, storeActive, storeLayers\]\);/.test(body)
+  && /<FrameThumb pixels=\{framePicture\(f, layers, activeLayer, width, height, previews\?\.get\(f\.id\)\)\}/.test(strip)
+  && /useEditorStore\.subscribe\(\(s\) => s\.layers, paint\)/.test(strip)
+  && /const canGrow = layersFit\(width, height, frames\.length \+ 1, Math\.max\(1, layers\.length\)\);/.test(strip));
+await attempt('e4: a refused press says why in the status toast', () =>
+  /useEditorStore\.subscribe\(\(st\) => st\.drawRefused, \(\) => \{\s*const st = useEditorStore\.getState\(\);\s*const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) say\(why, 3000\);/.test(body));
+await attempt('e5: the Layers group: above Color in the panel and a section of More tools; Delete and Add stay pressable when refused and say why in the group', () => {
+  const panelAt = body.indexOf('<EditorLayersPanel where="panel" />'), colorAt = body.indexOf('<div role="group" aria-label="Color"');
+  const sheetAt = body.indexOf('<EditorLayersPanel where="sheet" />'), moreAt = body.indexOf('<EditorSheet open={moreOpen}');
+  return panelAt > 0 && panelAt < colorAt && sheetAt > moreAt && moreAt > 0
+    && /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}/.test(panelSrc) && /if \(last\) \{ say\(LAST_LAYER_REASON\); return; \}/.test(panelSrc)
+    && /aria-disabled=\{!room\}/.test(panelSrc) && /aria-disabled=\{last\}/.test(panelSrc)
+    && /aria-label=\{visibilityLabel\(l\.name, l\.visible\)\}/.test(panelSrc) && /aria-label=\{lockLabel\(l\.name, l\.locked\)\}/.test(panelSrc)
+    && /<p role="status" aria-live="polite"/.test(panelSrc);
+});
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

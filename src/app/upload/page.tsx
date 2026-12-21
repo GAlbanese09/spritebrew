@@ -17,6 +17,10 @@ import SheetRestoreBanner from '@/components/sprites/SheetRestoreBanner';
 import TrySample from '@/components/sprites/TrySample';
 import { useTrySample } from '@/hooks/useTrySample';
 import { isSampleSheet, SAMPLE_WORDS } from '@/lib/sampleSheet';
+import { planImport } from '@/lib/asepriteImport';
+import { readAsepriteInWorker } from '@/lib/asepriteImportClient';
+import { buildImportSession, importSheetName } from '@/lib/asepriteImportSession';
+import { ASE_ERROR_WORDS } from '@/lib/asepriteReader';
 import Button from '@/components/ui/Button';
 import { useSpriteStore } from '@/stores/spriteStore';
 import { useSheetLeaveGuard } from '@/hooks/useSheetLeaveGuard';
@@ -96,6 +100,7 @@ export default function UploadPage() {
   const frameDataUrls = useSpriteStore((s) => s.frameDataUrls);
   const setSpriteSheet = useSpriteStore((s) => s.setSpriteSheet);
   const clearSpriteSheet = useSpriteStore((s) => s.clearSpriteSheet);
+  const restoreSheetSession = useSpriteStore((s) => s.restoreSheetSession);
   const setFrameDataUrls = useSpriteStore((s) => s.setFrameDataUrls);
   const replaceSheetSource = useSpriteStore((s) => s.replaceSheetSource);
   // The picture the result card handed over: the card's loop as it plays
@@ -121,6 +126,10 @@ export default function UploadPage() {
   const [sliceMode, setSliceMode] = useState<SliceMode>('grid');
   // Background removal banner: true = dismissed (user clicked Keep or Apply)
   const [bgBannerDismissed, setBgBannerDismissed] = useState(false);
+  // The Aseprite import's notice (DESIGN 2026-12-20-128), for the sheet it
+  // came with: it shows while that sheet is the one loaded. The several-files
+  // note (SB-13) goes first when the file came in a drop of several.
+  const [aseNotice, setAseNotice] = useState<{ sheetId: string; lines: string[] } | null>(null);
   const bgBannerRef = useRef<HTMLDivElement>(null);
   // True while a bulk-PNG ZIP is being assembled — disables the button + shows
   // a spinner. ZIP can take a few seconds on larger sheets.
@@ -295,6 +304,61 @@ export default function UploadPage() {
       clearSpriteSheet();
     });
   }, [uploaded, fromGenerated, clearSpriteSheet, askBeforeDiscard, ownership]);
+
+  /** An Aseprite file (S2; HQ 2026-12-20-126): read in a Worker with a
+   *  limit, laid out as the sheet with a group per tag, and loaded whole as
+   *  a restore is, asking first when groups exist. Resolves with a message
+   *  for the zone to show, or null. A later file or action wins, as for an
+   *  image. */
+  const handleAsepriteFile = useCallback(
+    async (file: File, dropNote: string | null): Promise<string | null> => {
+      ownership.bump();
+      const token = ownership.capture();
+      const read = await readAsepriteInWorker(await file.arrayBuffer());
+      if (!ownership.isCurrent(token)) {
+        noteStale('aseprite read');
+        return null;
+      }
+      if (!read.ok) return read.message;
+      const plan = planImport(read.sprite);
+      if (!plan) return ASE_ERROR_WORDS['too-much-data'];
+      let session: Awaited<ReturnType<typeof buildImportSession>>;
+      try {
+        session = await buildImportSession(read.sprite, plan, importSheetName(file.name));
+      } catch {
+        return ASE_ERROR_WORDS['too-much-data'];
+      }
+      const sheetUrl = session.spriteSheet.sourceImage;
+      if (!ownership.isCurrent(token)) {
+        URL.revokeObjectURL(sheetUrl);
+        noteStale('aseprite read');
+        return null;
+      }
+      // The zone is done reading either way; a confirm, where groups exist,
+      // decides whether the sheet replaces what is loaded.
+      askBeforeDiscard(
+        () => {
+          const st = useSpriteStore.getState();
+          consumedHandOver = handOverOf(st.slicerLoop, st.generatedImageDataUrl);
+          if (uploaded && !fromGenerated) URL.revokeObjectURL(uploaded.blobUrl);
+          restoreSheetSession(session);
+          setUploaded(null);
+          setFromGenerated(false);
+          setFromSlicerHandoff(false);
+          setSizeAcknowledged(false);
+          setPreferredFrameW(undefined);
+          setPreferredFrameH(undefined);
+          setSliceMode('grid');
+          setBgBannerDismissed(false);
+          const lines = dropNote ? [dropNote, ...plan.notice] : plan.notice;
+          setAseNotice(lines.length ? { sheetId: session.spriteSheet.id, lines } : null);
+        },
+        () => URL.revokeObjectURL(sheetUrl),
+      );
+      return null;
+    },
+    [uploaded, fromGenerated, restoreSheetSession, askBeforeDiscard, ownership]
+  );
 
   /** B4 view's "Replace sheet": clears the kept sheet so the dropzone shows. */
   const handleReplaceSheet = useCallback(() => {
@@ -741,6 +805,10 @@ export default function UploadPage() {
               {isSampleSheet(spriteSheet) && (
                 <p className="mt-1 text-xs font-mono text-text-muted">{SAMPLE_WORDS.marker}</p>
               )}
+              {aseNotice?.sheetId === spriteSheet.id &&
+                aseNotice.lines.map((line) => (
+                  <p key={line} className="mt-1 text-xs font-mono text-accent-amber">{line}</p>
+                ))}
             </div>
             <Button variant="secondary" size="md" onClick={handleReplaceSheet}>
               Replace sheet
@@ -753,6 +821,7 @@ export default function UploadPage() {
           onLoadStart={handleLoadStart}
           currentImage={uploaded?.blobUrl ?? null}
           onRemove={handleRemove}
+          onAsepriteFile={handleAsepriteFile}
         />
       )}
 

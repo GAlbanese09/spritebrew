@@ -4,6 +4,8 @@ import { useCallback, useRef, useState, type DragEvent } from 'react';
 import { UploadCloud, X, AlertCircle } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { droppedNote, pickDropped } from '@/lib/dropFiles';
+import { ASE_IMPORT_MAX_FILE_BYTES, ASE_IMPORT_WORDS, isAsepriteName } from '@/lib/asepriteImport';
+import { ASE_ERROR_WORDS } from '@/lib/asepriteReader';
 
 const ACCEPTED_TYPES = ['image/png', 'image/webp', 'image/gif'];
 const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -15,18 +17,40 @@ interface UploadZoneProps {
   onLoadStart?: (file: File) => void;
   currentImage: string | null;
   onRemove: () => void;
+  /** Where given, the zone also takes Aseprite files (.aseprite, .ase; the
+   *  Aseprite import, S2) and hands them over whole, with the several-files
+   *  note when the file came in a drop of several (the page shows the loaded
+   *  sheet, not this zone). It resolves with an error message to show, or
+   *  null. Zones without it take images only. */
+  onAsepriteFile?: (file: File, dropNote: string | null) => Promise<string | null>;
 }
 
-export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, onRemove }: UploadZoneProps) {
+export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, onRemove, onAsepriteFile }: UploadZoneProps) {
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // An Aseprite file is being read (DESIGN 2026-12-20-128: the reading line).
+  const [reading, setReading] = useState(false);
+  const takes = useCallback((f: File) => ACCEPTED_TYPES.includes(f.type) || (!!onAsepriteFile && isAsepriteName(f.name)), [onAsepriteFile]);
   // Several files dropped: which one opened (external audit SB-13).
   const [dropNote, setDropNote] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const processFile = useCallback(
-    (file: File) => {
+    (file: File, note: string | null = null) => {
       setError(null);
+
+      if (onAsepriteFile && isAsepriteName(file.name)) {
+        if (file.size > ASE_IMPORT_MAX_FILE_BYTES) {
+          setError(ASE_ERROR_WORDS['too-big']);
+          return;
+        }
+        setReading(true);
+        onAsepriteFile(file, note)
+          .then((message) => setError(message))
+          .catch(() => setError(ASE_ERROR_WORDS['bad-chunk']))
+          .finally(() => setReading(false));
+        return;
+      }
 
       if (!ACCEPTED_TYPES.includes(file.type)) {
         setError('Invalid file type. Please use PNG, WEBP, or GIF.');
@@ -50,19 +74,21 @@ export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, o
       };
       img.src = blobUrl;
     },
-    [onImageLoaded, onLoadStart]
+    [onImageLoaded, onLoadStart, onAsepriteFile]
   );
 
   const handleDrop = useCallback(
     (e: DragEvent) => {
       e.preventDefault();
       setDragOver(false);
-      const picked = pickDropped(Array.from(e.dataTransfer.files), (f) => ACCEPTED_TYPES.includes(f.type));
+      if (reading) return;
+      const picked = pickDropped(Array.from(e.dataTransfer.files), takes);
       if (!picked) return;
-      setDropNote(droppedNote(picked.count, picked.file.name));
-      processFile(picked.file);
+      const note = droppedNote(picked.count, picked.file.name);
+      setDropNote(note);
+      processFile(picked.file, note);
     },
-    [processFile]
+    [processFile, takes, reading]
   );
 
   const handleDragOver = useCallback((e: DragEvent) => {
@@ -135,6 +161,14 @@ export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, o
     );
   }
 
+  if (reading) {
+    return (
+      <div className="rounded-lg border border-border-default bg-bg-surface p-4">
+        <p role="status" className="text-xs font-mono text-text-secondary">{ASE_IMPORT_WORDS.reading}</p>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div
@@ -166,7 +200,7 @@ export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, o
           Drop your sprite sheet here
         </p>
         <p className="text-[10px] font-mono text-text-muted mb-4">
-          PNG, WEBP, or GIF &middot; Max 10 MB
+          {onAsepriteFile ? ASE_IMPORT_WORDS.dropLine : <>PNG, WEBP, or GIF &middot; Max 10 MB</>}
         </p>
         <Button
           variant="secondary"
@@ -181,7 +215,7 @@ export default function UploadZone({ onImageLoaded, onLoadStart, currentImage, o
         <input
           ref={inputRef}
           type="file"
-          accept=".png,.webp,.gif"
+          accept={onAsepriteFile ? '.png,.webp,.gif,.aseprite,.ase' : '.png,.webp,.gif'}
           onChange={handleFileSelect}
           className="hidden"
         />

@@ -605,7 +605,7 @@ animations = [${animEntries.join(', ')}]
     files.push(
       { name: tresFilename, data: tres },
       // The starter scene: nearest filtering and a bottom pivot (G2, G3).
-      { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: fileStem, animation: animMeta[0]?.name ?? null, frameWidth: fw, frameHeight: fh }) },
+      { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: fileStem, animation: animMeta[0]?.name ?? null, animations: animMeta.map((am) => am.name), frameWidth: fw, frameHeight: fh }) },
     );
   }
   await deliver(files, 'spritebrew_export_godot.zip', opts);

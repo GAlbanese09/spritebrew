@@ -246,6 +246,10 @@ function lastZipText(suffix) {
   ].join('\n'), scene);
   const odd = G.godotStarterScene({ tresFile: 'a "b".tres', nodeName: 'a.b:c@d/e"f%g', animation: null, frameWidth: 31.7, frameHeight: 0 });
   const neg = G.godotStarterScene({ tresFile: 'a.tres', nodeName: 'a', animation: null, frameWidth: -4, frameHeight: -9 });
+  const kept = G.godotStarterScene({ tresFile: 'a.tres', nodeName: 'a', animation: 'walk', animations: ['walk', 'idle'], frameWidth: 8, frameHeight: 8 });
+  const lacked = G.godotStarterScene({ tresFile: 'a.tres', nodeName: 'a', animation: 'run', animations: ['walk'], frameWidth: 8, frameHeight: 8 });
+  check('G4 (HQ 2026-12-22-077): an animation the SpriteFrames holds keeps both lines; one it lacks leaves both out',
+    kept.includes('animation = &"walk"') && kept.includes('autoplay = "walk"') && !lacked.includes('animation') && !lacked.includes('autoplay'), [kept, lacked]);
   check('G2, G3: odd input: names escaped, a node name without . : @ / " %, no animation lines without an animation, sizes whole and at least 1',
     odd.includes('path="res://a \\"b\\".tres"') && odd.includes('[node name="a_b_c_d_e_f_g"') && !odd.includes('animation') && odd.includes('offset = Vector2(-15, -1)') && neg.includes('offset = Vector2(0, -1)'), [odd, neg]);
 
@@ -257,7 +261,7 @@ function lastZipText(suffix) {
     // The stand-in sanitizeFilename keeps case ("My_Hero"); the real one lower-cases.
     JSON.stringify(z.files.map((f) => f.name)) === JSON.stringify(['My_Hero.png', 'My_Hero.tres', 'My_Hero.tscn'])
       && /"name": "walk_cycle"/.test(tresS) && /"name": "idle"/.test(tresS)
-      && tscn.data.includes('path="res://My_Hero.tres"') && tscn.data.includes('animation = &"walk_cycle"') && tscn.data.includes('offset = Vector2(-12, -40)') && tscn.data.includes('texture_filter = 1'),
+      && tscn.data.includes('path="res://My_Hero.tres"') && tscn.data.includes('animation = &"walk_cycle"') && tscn.data.includes('autoplay = "walk_cycle"') && tscn.data.includes('offset = Vector2(-12, -40)') && tscn.data.includes('texture_filter = 1'),
     { files: z.files.map((f) => f.name), tscn: tscn && tscn.data });
   await engine.exportGodot(opts([anim('w', 'Walk Cycle', 2)]));
   check('G1: without the option, names stay as typed (the default for callers that do not ask)', /"name": "Walk Cycle"/.test(lastZipText('.tres')));

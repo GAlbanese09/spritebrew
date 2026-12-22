@@ -31,6 +31,9 @@ export interface AseImportSprite {
   sheet: Blob;
   /** Each frame as a PNG data URL. */
   frameUrls: string[];
+  /** The file's own palette, '#rrggbb' in its order; empty when it has none
+   *  (project palette, slice P3). */
+  palette: string[];
 }
 export type AseImportRead = { ok: true; sprite: AseImportSprite } | { ok: false; error: AseImportError; message: string };
 
@@ -42,6 +45,7 @@ const MAX_NAMES = 256;
 const NOTE_CODES = new Set(['hidden-left-out', 'reference-left-out', 'blend-as-normal', 'tags-left-out']);
 const TAG_DIRECTIONS = new Set(['forward', 'reverse', 'pingpong', 'pingpong_reverse']);
 const PNG_URL = 'data:image/png;base64,';
+const HEX_COLOR = /^#[0-9a-f]{6}$/;
 
 /** The message for an error code: the reader's words, or the page's own. */
 export function importErrorMessage(error: AseImportError): string {
@@ -99,7 +103,15 @@ export function checkReply(data: unknown): AseImportRead {
     if (!x || typeof x.code !== 'string' || !NOTE_CODES.has(x.code) || !isNameList(x.names)) return fail('bad-chunk');
     notes.push({ code: x.code, names: [...x.names] });
   }
-  return { ok: true, sprite: { width: w as number, height: h as number, frames, tags, notes, flattened: [...rawFlat], sheet: m.sheet, frameUrls } };
+  const rawPalette = m.palette ?? [];
+  if (!Array.isArray(rawPalette) || rawPalette.length > 256) return fail('bad-chunk');
+  const palette: string[] = [];
+  for (let i = 0; i < rawPalette.length; i++) {
+    const c = rawPalette[i];
+    if (typeof c !== 'string' || !HEX_COLOR.test(c)) return fail('bad-chunk');
+    palette.push(c);
+  }
+  return { ok: true, sprite: { width: w as number, height: h as number, frames, tags, notes, flattened: [...rawFlat], sheet: m.sheet, frameUrls, palette } };
 }
 
 /** The app's Worker for the reader, or null where the browser has none. */

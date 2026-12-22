@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Download, Scissors, RefreshCw, Archive, Trash2, ArrowRight, Eraser, Pencil, Film, Loader2, Play, FlipHorizontal2 } from 'lucide-react';
+import { Download, Scissors, RefreshCw, Archive, Trash2, ArrowRight, Eraser, Pencil, Film, Loader2, Play, FlipHorizontal2, Palette } from 'lucide-react';
 import { useAuth } from '@clerk/react';
 import { facingAsShown, useSpriteStore } from '@/stores/spriteStore';
 import Button from '@/components/ui/Button';
@@ -23,6 +23,8 @@ import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import { borderMostlyTransparent } from '@/lib/sheetAlpha';
 import { OUTLINE_RESTORED, outlineCleanedLine, outlineFoundLine } from '@/lib/outlineClean';
 import { outlineOfPicture } from '@/lib/outlinePicture';
+import { ORIGINAL_LINE, SNAP_BUTTON, TOGGLE_LABEL, paletteKey, snapOffer, snappedLine } from '@/lib/snapNewArt';
+import { snapPicture, useNewArtSetting } from '@/lib/snapPicture';
 import { deliveredOf, resultKeyOf, shownOf, type CardImage, type CardVersion } from '@/lib/cardImage';
 import { tipsFor, type GenerateTab } from '@/lib/generateTabs';
 import { mirrorX } from '@/lib/mirrorImage';
@@ -138,6 +140,17 @@ interface GenerationResultProps {
    *  2.6, 3 and 4.6; G1), and Animate from Text's chosen card. */
   tab?: GenerateTab;
   textStyleId?: string | null;
+}
+
+/** The project palette's switch, its press and a handoff's record, kept with
+ *  the result outside the card, so they come back after Send to Slicer and
+ *  Back (AUDIT 2026-12-22-257, M1). Module scope, as the upload page keeps
+ *  its import notice; only the latest result is kept. */
+interface SnapMemory { key: string; on: boolean | null; pressed: boolean; handed: { url: string; origin: string } | null }
+let snapMemory: SnapMemory | null = null;
+function rememberSnap(key: string, patch: Partial<Omit<SnapMemory, 'key'>>): void {
+  const base: SnapMemory = snapMemory !== null && snapMemory.key === key ? snapMemory : { key, on: null, pressed: false, handed: null };
+  snapMemory = { ...base, ...patch };
 }
 
 export default function GenerationResult({ onReset, tab = 'create', textStyleId = null }: GenerationResultProps) {
@@ -306,6 +319,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const bgNoteId = useId();
   const bgTitleId = useId();
   const bgToggleId = useId();
+  const snapTitleId = useId();
   const uneditedHintId = useId();
   const nextHeadingId = useId();
   // The processed image, held with the source it was made from, so a new
@@ -494,9 +508,74 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     setOutlineSaid(OUTLINE_RESTORED);
   }, []);
 
+  // The project palette, slice P3 (DESIGN's spec specs/project-palette.md
+  // section 2; build/project-palette-3-plan.md). With a project palette set
+  // and "Snap new art" on, the card shows the result snapped to it, with a
+  // switch to see the original, and every button takes the snapped picture
+  // while it is on. With the setting off, only "Snap to project palette"
+  // shows until it is pressed. Nothing shows without a project palette
+  // (DESIGN 2026-12-21-015). The switch and the press are kept with the
+  // result (resultKey), which outlives an editor save and a handoff, so the
+  // person's Off stays Off (AUDIT 2026-12-22-257, M1); each snap is held with
+  // the picture and palette it was made from.
+  const newArt = useNewArtSetting(editorSnapshot === null);
+  const snapRawUrl = outlineCleanedUrl ?? bgShownUrl;
+  // A picture this card handed on (Send to Slicer, Send to Animator) while
+  // its switch was on comes back as the working picture. Its snap starts again
+  // from the picture it was made from, so Off shows the original colors (M1).
+  const [snapHanded, setSnapHanded] = useState<{ key: string; url: string; origin: string } | null>(
+    () => (snapMemory?.handed ? { key: snapMemory.key, ...snapMemory.handed } : null),
+  );
+  const snapBaseUrl = snapHanded !== null && snapHanded.key === resultKey && snapHanded.url === generatedImageDataUrl ? snapHanded.origin : snapRawUrl;
+  const [snapPressedFor, setSnapPressedFor] = useState<string | null>(() => (snapMemory?.pressed ? snapMemory.key : null));
+  const snapOffered = snapOffer(newArt, snapPressedFor !== null && snapPressedFor === resultKey);
+  const snapKey = paletteKey(newArt.palette);
+  const [snapMade, setSnapMade] = useState<{ src: string; key: string; url: string; colorsChanged: number; failed: boolean } | null>(null);
+  const snapFor = snapOffered === 'snap' && snapMade !== null && snapMade.src === snapBaseUrl && snapMade.key === snapKey ? snapMade : null;
+  // A picture that cannot be read is left as it is, and nothing is offered.
+  const snapFailed = snapFor !== null && snapFor.failed;
+  const snapReady = snapFor !== null && !snapFor.failed ? snapFor : null;
+  const [snapPick, setSnapPick] = useState<{ key: string; on: boolean } | null>(
+    () => (snapMemory !== null && snapMemory.on !== null ? { key: snapMemory.key, on: snapMemory.on } : null),
+  );
+  const snapWanted = snapOffered === 'snap' && !snapFailed && !(snapPick !== null && snapPick.key === resultKey && !snapPick.on);
+  const snapShowing = snapWanted && snapReady !== null;
+  const snapPending = snapWanted && snapFor === null && !!snapBaseUrl;
+  useEffect(() => {
+    if (snapOffered !== 'snap' || !snapBaseUrl || !newArt.palette) return;
+    const src = snapBaseUrl;
+    const key = snapKey;
+    const colors = newArt.palette.colors;
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await snapPicture(src, colors);
+        if (!cancelled) setSnapMade({ src, key, url: r.url, colorsChanged: r.colorsChanged, failed: false });
+      } catch {
+        if (!cancelled) setSnapMade({ src, key, url: src, colorsChanged: 0, failed: true });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [snapOffered, snapBaseUrl, snapKey, newArt.palette]);
+  const handleSnapSwitch = useCallback(() => {
+    if (!resultKey) return;
+    setSnapPick({ key: resultKey, on: !snapWanted });
+    rememberSnap(resultKey, { on: !snapWanted });
+  }, [resultKey, snapWanted]);
+  const handlePressSnap = useCallback(() => {
+    if (!resultKey) return;
+    setSnapPressedFor(resultKey);
+    setSnapPick(null);
+    rememberSnap(resultKey, { pressed: true, on: null });
+  }, [resultKey]);
+  const snapLine = snapReady && newArt.palette
+    ? (snapWanted ? snappedLine(newArt.palette.name, snapReady.colorsChanged) : ORIGINAL_LINE)
+    : '';
+
   /** The image currently displayed and used for download / Send to Slicer:
-   *  the outline-cleaned picture once the outline is cleaned. */
-  const displayImageDataUrl = outlineCleanedUrl ?? bgShownUrl;
+   *  the outline-cleaned picture once the outline is cleaned, then snapped
+   *  to the project palette while its switch is on. */
+  const displayImageDataUrl = snapShowing && snapReady ? snapReady.url : snapBaseUrl;
   /** What the card draws: the marked picture while Show where is on. */
   const drawnImageUrl = outlineShowing && outlineFound ? outlineFound.markedUrl : displayImageDataUrl;
 
@@ -594,10 +673,21 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // the result agree.
   const mirroredOriginal = useMirrored(originalCharacterDataUrl, framesMirror && mirrorWanted);
   const mirrored = mirrorWanted && mirroredShown !== null;
+  // The unsnapped picture, mirrored as the snapped one is, for a handoff's
+  // record (M1).
+  const mirroredBase = useMirrored(snapShowing ? snapBaseUrl : null, mirrorWanted, mirrorBoxes);
+  /** After a handoff of the snapped picture: remember what it was made from. */
+  const noteHanded = useCallback((handed: string) => {
+    if (!snapShowing || !resultKey) return;
+    const origin = mirrored ? mirroredBase : snapBaseUrl;
+    if (!origin || origin === handed) return;
+    setSnapHanded({ key: resultKey, url: handed, origin });
+    rememberSnap(resultKey, { handed: { url: handed, origin } });
+  }, [snapShowing, resultKey, mirrored, mirroredBase, snapBaseUrl]);
   /** The picture every button uses: the mirrored one while the mirror is on
    *  (null for the moment it is being made, so no button acts on the
    *  picture as made by mistake). */
-  const actionUrl = mirrored ? (mirroredShown ?? null) : displayImageDataUrl;
+  const actionUrl = snapPending ? null : mirrored ? (mirroredShown ?? null) : displayImageDataUrl;
   // What Send to Slicer checks after its wait: the card still on screen, with
   // the picture and the loop it was pressed for (AUDIT engine-downloads-1 r1
   // L4). Brought up to date after every render.
@@ -734,6 +824,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
         if (!now.mounted || now.handed !== handed || now.playback !== loopPlayback || now.fps !== loopSeq.fps) return;
       }
       setWorkingImage(handed);
+      noteHanded(handed);
       setSlicerLoop({
         from: handed,
         image,
@@ -742,10 +833,11 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       });
     } else {
       setWorkingImage(handed);
+      noteHanded(handed);
       setSlicerLoop(null);
     }
     router.push('/upload');
-  }, [router, actionUrl, slicerPreparing, loopGeometry, currentSheetMetadata, loopPlayback, loopFrames, loopSeq.fps, generatedImageDataUrl, setWorkingImage, setSlicerLoop]);
+  }, [router, actionUrl, slicerPreparing, loopGeometry, currentSheetMetadata, loopPlayback, loopFrames, loopSeq.fps, generatedImageDataUrl, setWorkingImage, setSlicerLoop, noteHanded]);
 
   // "Download for" (HQ 2026-12-10-031; DESIGN 2026-12-10-035): the loop as
   // it plays, from the displayed image so background removal applies, as one
@@ -870,6 +962,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     const handed = actionUrl;
     if (!handed) return;
     setWorkingImage(handed);
+    noteHanded(handed);
     // Communicate the user's bg-removal CHOICE to AutoPrep. If the result-side
     // toggle was OFF, the user wants to keep the bg — tell AutoPrep to skip
     // removal too. (When toggle is ON, the transparent variant lands in the
@@ -879,7 +972,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     setPendingAnimatorSkipBgRemoval(!bgRemovalActive);
     setPendingAnimatorHandoff(true);
     router.push('/generate');
-  }, [router, bgRemovalActive, actionUrl, setWorkingImage, setPendingAnimatorHandoff, setPendingAnimatorSkipBgRemoval]);
+  }, [router, bgRemovalActive, actionUrl, setWorkingImage, setPendingAnimatorHandoff, setPendingAnimatorSkipBgRemoval, noteHanded]);
 
   // "Animate this" (g3-ticket.md 1.2): the facing as the card shows it (a
   // mirrored right is left; three-quarter counts as right; front, top-down
@@ -1554,6 +1647,49 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
           {outlineSaid}
         </span>
       </div>
+
+      {/* The project palette (slice P3): a switch, or only the button while
+          "Snap new art" is off. Nothing without a project palette. */}
+      {snapOffered !== 'none' && !snapFailed && (
+        <div className="rounded border border-border-default bg-bg-elevated/50 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span id={snapTitleId} className="flex items-center gap-2 text-xs font-mono text-text-primary">
+              <Palette size={12} className="text-text-muted" aria-hidden="true" />
+              {TOGGLE_LABEL}
+            </span>
+            {snapOffered === 'snap' ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={snapWanted}
+                aria-labelledby={snapTitleId}
+                onClick={handleSnapSwitch}
+                className={`inline-flex items-center justify-center px-2.5 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11
+                  rounded text-xs font-mono transition-colors cursor-pointer
+                  focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber
+                  ${snapWanted
+                    ? 'bg-accent-amber text-bg-primary'
+                    : 'bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle'
+                  }`}
+              >
+                {snapWanted ? 'On' : 'Off'}
+              </button>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handlePressSnap}
+                className="md:h-8 pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber"
+              >
+                {SNAP_BUTTON}
+              </Button>
+            )}
+          </div>
+          <p className="text-xs font-mono text-text-muted break-words" role="status" aria-live="polite" aria-atomic="true">
+            {snapLine}
+          </p>
+        </div>
+      )}
 
       {/* GIF scale, for Download GIF */}
       {playedSheetReady && (

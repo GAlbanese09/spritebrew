@@ -21,6 +21,9 @@ import { readAsepriteInWorker } from '@/lib/asepriteImportClient';
 import { runAsepriteImport } from '@/lib/asepriteImportFlow';
 import { buildImportSession, importSheetName } from '@/lib/asepriteImportSession';
 import Button from '@/components/ui/Button';
+import ProjectPaletteSnap from '@/components/sprites/ProjectPaletteSnap';
+import { adoptAsProjectPalette, projectHeading } from '@/lib/projectPalette';
+import { FILE_PALETTE_NOT_KEPT, USE_FILE_PALETTE_LABEL } from '@/lib/snapNewArt';
 import { useSpriteStore } from '@/stores/spriteStore';
 import { useSheetLeaveGuard } from '@/hooks/useSheetLeaveGuard';
 import { forgetSheetSession, useSheetSession } from '@/hooks/useSheetSession';
@@ -66,6 +69,13 @@ let consumedHandOver: HandOver | null = null;
  *  it. Module scope for the same reason as consumedHandOver: back from
  *  /preview the notice still shows (AUDIT 2026-12-21-010, L5 and L7). */
 let importNotice: { sheetId: string; lines: string[] } | null = null;
+/** The imported file's own palette, with the sheet's name, for "Use this
+ *  file's palette as the project palette" (project palette, slice P3); kept
+ *  as the notice is. */
+let importPalette: { sheetId: string; name: string; colors: string[] } | null = null;
+/** Once it is used: its line, kept beside it, so it is not offered again after
+ *  leaving the page and coming back (AUDIT 2026-12-22-257, L2). */
+let importPaletteUsed: { sheetId: string; line: string } | null = null;
 let importedSheet: { sheetId: string; url: string } | null = null;
 
 /** Re-cut every existing frame rect from a new source image. Frame ids and
@@ -140,6 +150,30 @@ export default function UploadPage() {
     importNotice = n;
     setAseNoticeState(n);
   }, []);
+  const [filePalette, setFilePaletteState] = useState<{ sheetId: string; name: string; colors: string[] } | null>(() => importPalette);
+  const setFilePalette = useCallback((f: { sheetId: string; name: string; colors: string[] } | null) => {
+    importPalette = f;
+    setFilePaletteState(f);
+  }, []);
+  // The file's palette, once used as the project palette: its heading (or
+  // that this browser did not keep it), for the sheet it came with.
+  const [filePaletteUsed, setFilePaletteUsedState] = useState<{ sheetId: string; line: string } | null>(() => importPaletteUsed);
+  const setFilePaletteUsed = useCallback((used: { sheetId: string; line: string } | null) => {
+    importPaletteUsed = used;
+    setFilePaletteUsedState(used);
+  }, []);
+  const importPaletteRef = useRef<string[]>([]);
+  const handleUseFilePalette = useCallback(() => {
+    if (!filePalette) return;
+    let storage: Storage | null = null;
+    try {
+      storage = window.localStorage;
+    } catch {
+      storage = null;
+    }
+    const p = adoptAsProjectPalette(storage, filePalette.name, filePalette.colors);
+    setFilePaletteUsed({ sheetId: filePalette.sheetId, line: p ? projectHeading(p) : FILE_PALETTE_NOT_KEPT });
+  }, [filePalette, setFilePaletteUsed]);
   const bgBannerRef = useRef<HTMLDivElement>(null);
   // True while a bulk-PNG ZIP is being assembled — disables the button + shows
   // a spinner. ZIP can take a few seconds on larger sheets.
@@ -335,7 +369,10 @@ export default function UploadPage() {
         onStale: () => noteStale('aseprite read'),
         bytesOf: (f) => f.arrayBuffer(),
         read: (bytes, signal) => readAsepriteInWorker(bytes, { signal }),
-        build: (sprite, plan, fileName) => buildImportSession(sprite, plan, importSheetName(fileName)),
+        build: (sprite, plan, fileName) => {
+          importPaletteRef.current = sprite.palette;
+          return buildImportSession(sprite, plan, importSheetName(fileName));
+        },
         confirm: (run, cancel) => askBeforeDiscard(run, cancel, { alsoSaved: true }),
         revoke: (url) => URL.revokeObjectURL(url),
         apply: (session, notice) => {
@@ -355,9 +392,11 @@ export default function UploadPage() {
           setSliceMode('grid');
           setBgBannerDismissed(false);
           setAseNotice(notice.length ? { sheetId: session.spriteSheet.id, lines: notice } : null);
+          const colors = importPaletteRef.current;
+          setFilePalette(colors.length ? { sheetId: session.spriteSheet.id, name: session.spriteSheet.name, colors } : null);
         },
       }),
-    [uploaded, fromGenerated, restoreSheetSession, askBeforeDiscard, ownership, setAseNotice]
+    [uploaded, fromGenerated, restoreSheetSession, askBeforeDiscard, ownership, setAseNotice, setFilePalette]
   );
 
   // Once another sheet replaces an imported one, its image URL is given back.
@@ -828,6 +867,23 @@ export default function UploadPage() {
               ))}
             </div>
           )}
+          {/* The file's own palette (project palette, slice P3). */}
+          {filePalette?.sheetId === spriteSheet.id && (
+            <div className="mt-3 [overflow-wrap:anywhere]">
+              {filePaletteUsed?.sheetId === spriteSheet.id ? (
+                <p className="text-xs font-mono text-text-secondary" role="status">{filePaletteUsed.line}</p>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleUseFilePalette}
+                  className="md:h-8 pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber"
+                >
+                  {USE_FILE_PALETTE_LABEL}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         <UploadZone
@@ -837,6 +893,12 @@ export default function UploadPage() {
           onRemove={handleRemove}
           onAsepriteFile={handleAsepriteFile}
         />
+      )}
+
+      {/* The project palette (slice P3): under the sheet once it is sliced
+          or read. Nothing without a project palette. */}
+      {spriteSheet && (
+        <ProjectPaletteSnap sheet={spriteSheet} frameDataUrls={frameDataUrls} onCommit={handleAlignCommit} readAgain={filePaletteUsed} />
       )}
 
       {/* "Try with a sample" (SB-12), under the drop zone, until a sample is

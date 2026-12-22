@@ -71,6 +71,7 @@ import {
 } from '@/lib/palettes';
 import {
   PROJECT_PALETTE_KEY,
+  SNAP_SETTING_LABEL,
   STOP_PROJECT_LABEL,
   USE_AS_PROJECT_LABEL,
   projectHeading,
@@ -109,6 +110,8 @@ export interface PaletteBook {
   projectSetting: ProjectPaletteSetting;
   useAsProject: (id: string) => void;
   stopProject: () => void;
+  /** "Snap new art to the project palette" on or off (slice P3). */
+  setSnapNew: (on: boolean) => void;
 }
 
 function browserStorage(): Storage | null {
@@ -218,6 +221,7 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   }, [change, setProjectSetting]);
   const useAsProject = useCallback((id: string) => { setProjectSetting({ ...projectRef.current, id }); }, [setProjectSetting]);
   const stopProject = useCallback(() => { setProjectSetting(stopProjectPalette(projectRef.current)); }, [setProjectSetting]);
+  const setSnapNew = useCallback((on: boolean) => { setProjectSetting({ ...projectRef.current, snapNew: on }); }, [setProjectSetting]);
   const project = useMemo(() => resolveProjectPalette(projectSetting, palettes), [projectSetting, palettes]);
   const addColor = useCallback((id: string, hex: string) => { change((list) => addColorTo(list, id, hex)); }, [change]);
   const removeColorAt = useCallback((id: string, index: number) => { change((list) => removeColorFrom(list, id, index)); }, [change]);
@@ -231,8 +235,8 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   }, []);
 
   return useMemo(
-    () => ({ palettes, recent, kept, view, setView, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject }),
-    [palettes, recent, kept, view, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject],
+    () => ({ palettes, recent, kept, view, setView, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject, setSnapNew }),
+    [palettes, recent, kept, view, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject, setSnapNew],
   );
 }
 
@@ -460,6 +464,17 @@ export default function EditorPalettes({
   return (
     <div className="flex flex-col gap-2">
       <p className="text-[11px] font-mono text-text-muted leading-snug break-words">{projectHeading(book.project)}</p>
+      {book.project && (
+        <label className="flex items-start gap-2 text-[11px] font-mono text-text-secondary leading-snug cursor-pointer pointer-coarse:min-h-11 pointer-coarse:items-center">
+          <input
+            type="checkbox"
+            checked={book.projectSetting.snapNew}
+            onChange={(e) => book.setSnapNew(e.target.checked)}
+            className={`mt-0.5 pointer-coarse:mt-0 shrink-0 accent-[var(--accent-amber)] cursor-pointer ${FOCUS_RING}`}
+          />
+          <span className="break-words">{SNAP_SETTING_LABEL}</span>
+        </label>
+      )}
       <button
         ref={buttonRef}
         type="button"

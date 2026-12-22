@@ -128,6 +128,11 @@ export interface AseSprite {
   tags: AseReadTag[];
   layers: AseReadLayer[];
   notes: AseNote[];
+  /** The file's own palette, as '#rrggbb' in its order: the first frame's,
+   *  with see-through entries and an indexed file's transparent index left
+   *  out, and each color once. Absent when the file has none. For "Use this
+   *  file's palette as the project palette" (project palette, slice P3). */
+  palette?: string[];
 }
 export type AseReadResult = { ok: true; sprite: AseSprite } | { ok: false; error: AseErrorCode; message: string };
 
@@ -287,6 +292,22 @@ function readPaletteNew(c: Cursor, pal: Palette): void {
     if (flags & 1) c.str();
     if (i < 256) pal.set([r, g, b, a], i * 4);
   }
+}
+
+/** The palette's colors as '#rrggbb', in order: see-through entries and an
+ *  indexed sprite's transparent index left out, each color once. */
+function paletteColors(pal: Palette | undefined, depth: 8 | 16 | 32, transparent: number): string[] {
+  const out: string[] = [];
+  if (!pal) return out;
+  const seen = new Set<string>();
+  for (let i = 0; i < 256; i++) {
+    if (pal[i * 4 + 3] === 0 || (depth === 8 && i === transparent)) continue;
+    const hex = '#' + [pal[i * 4], pal[i * 4 + 1], pal[i * 4 + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+    if (seen.has(hex)) continue;
+    seen.add(hex);
+    out.push(hex);
+  }
+  return out;
 }
 
 function readPaletteOld(c: Cursor, pal: Palette, sixBits: boolean): void {
@@ -707,6 +728,7 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
   named('reference-left-out', layers.filter((l) => (l.flags & 64) !== 0).map((l) => l.name));
   named('blend-as-normal', layers.filter((l, i) => visible[i] && l.blend !== 0 && (l.kind === 'normal' || groupsOnTheirOwn)).map((l) => l.name));
   named('tags-left-out', badTags);
+  const palette = paletteColors(s.frames[0]?.palette, depth, s.transparent);
 
   return {
     ok: true,
@@ -721,6 +743,7 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
         reference: (l.flags & 64) !== 0, background: (l.flags & 8) !== 0, blend: l.blend, opacity: layerOpacity(l), level: l.level,
       })),
       notes,
+      ...(palette.length > 0 ? { palette } : {}),
     },
   };
 }

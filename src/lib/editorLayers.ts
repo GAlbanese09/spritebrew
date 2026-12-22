@@ -39,6 +39,10 @@ export const REVERT_LIMIT_LINE = 'No room to bring back the deleted layers at th
 // two layers.
 export const GENERATED_LAYER_NAME = 'Generated';
 export const ART_LAYER_NAME = 'Art';
+/** Magic fix's card and bar name the layer it works on, with layers. */
+export function magicFixLayerLine(name: string): string {
+  return `Fixes ${name}.`;
+}
 export const LEAVE_ALL_HIDDEN_LINE = 'Every layer is hidden. Keep editing and show a layer to save a copy.';
 export function visibilityLabel(name: string, visible: boolean): string {
   return `${visible ? 'Hide' : 'Show'} layer ${name}`;

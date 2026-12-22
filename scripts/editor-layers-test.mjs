@@ -1005,5 +1005,15 @@ await attempt('i4: an edited generation\'s draft keeps both layers, their roles 
   return { ok: ok && p.schemaVersion === 2 && L.map((l) => l.role).join() === 'generated,art' && st().activeLayer === 1 && same(at(st().pixels, 2, 2), [0, 255, 0, 255]) && same(at(st().frames[0].cels[0], 2, 2), RED), detail: { ok, roles: L.map((l) => l.role), active: st().activeLayer } };
 });
 
+// ---- j. Layers L2, part 4: Magic fix names the layer it works on ----
+await attempt('j1: with layers, Magic fix\'s card (panel and phone sheet) and its bar name the layer drawn on; one layer shows no name', () => {
+  const words = Ly.magicFixLayerLine('Art') === 'Fixes Art.';
+  const read = /const fixLayerName = useEditorStore\(\(s\) => \(s\.layers\.length > 1 \? s\.layers\[s\.activeLayer\]\?\.name \?\? null : null\)\);/.test(body);
+  const panel = /\{activeDef\.id === 'magicfix' && fixLayerName && <p data-magic-layer=""[^>]*>\{magicFixLayerLine\(fixLayerName\)\}<\/p>\}/.test(body);
+  const sheet = /\{id === 'magicfix' && fixLayerName && <p data-magic-layer=""[^>]*>\{magicFixLayerLine\(fixLayerName\)\}<\/p>\}/.test(body);
+  const bar = /\{fixLayerName && <span data-magic-layer=""[^>]*> \{magicFixLayerLine\(fixLayerName\)\}<\/span>\}/.test(body);
+  return { ok: words && read && panel && sheet && bar, detail: { words, read, panel, sheet, bar } };
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

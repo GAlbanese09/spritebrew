@@ -169,6 +169,12 @@ await attempt('e8 tags of 300 characters: every GameMaker and raw-frames entry i
   return { ok: gm.length === 2 && new Set(gm).size === 2 && [...gm, ...raw].every((n) => bytes(n) <= 255) && new Set(raw).size === raw.length, detail: { gm, raw: raw.map((n) => bytes(n)) } };
 });
 
+await attempt('e9 a project palette named in Japanese exports project_palette.hex, .gpl and .png, never hidden dot-files (AUDIT 2026-12-22-135, L1)', async () => {
+  await E.exportTexturePacker(opts([anim('w', 'Walk')], { palette: { name: JA, colors: ['#1a1c2c', '#5d275d'], indexed: false, snap: false, files: true } }));
+  const names = namesOf(last());
+  return { ok: ['project_palette.hex', 'project_palette.gpl', 'project_palette.png'].every((n) => names.includes(n)) && !names.some((n) => n.startsWith('_') || n.startsWith('.')), detail: names };
+});
+
 // ---- The export page ----
 await attempt('p1 the export page: the GIF zip and the preset note use the same helper as the exporters', () => {
   const cfg = fs.readFileSync(path.join(ROOT, 'src/components/sprites/ExportConfig.tsx'), 'utf8');

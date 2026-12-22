@@ -149,7 +149,8 @@ check('5a: the card picks its kind with resultKind from the kept style and mode 
 check('5b: Animate this waits for the picture shown (AUDIT g3-result-r1 L1), then writes the facing as shown and the subject (kept with the result in the store, REV-L1 of #123), then runs today\'s handoff',
   /const handleAnimateThis = useCallback\(\(\) => \{\s*if \(!actionUrl\) return;\s*setHandoff\(facingAsShown\(resultFacing, mirrored\), resultSubject\);\s*handleSendToAnimator\(\);\s*\}/.test(card));
 check('5j: every button acts on the picture shown: Download PNG, Edit, Send to Slicer and Animate this take actionUrl, the mirrored picture while the mirror is on, and do nothing while it is being made (AUDIT g3-result-r1 L1)',
-  /const actionUrl = mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(card)
+  // Project palette P3: nothing either while the snapped picture is being made.
+  /const actionUrl = snapPending \? null : mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(card)
   && /if \(!actionUrl \|\| sheetPreparing\) return;\s*saveDataUrl\(actionUrl, `spritebrew_generated_/.test(card)
   && /const url = actionUrl;\s*if \(!url \|\| openingEditor\) return;/.test(card)
   && (card.match(/const handed = actionUrl;\s*if \(!handed\) return;\s*setWorkingImage\(handed\);/g) ?? []).length === 1

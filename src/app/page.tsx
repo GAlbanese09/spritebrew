@@ -211,6 +211,13 @@ export default function LandingPage() {
           actions or your own words, and export to Unity, Godot or GameMaker in
           one click.
         </p>
+        {/* No setup, true pixels, no account for the free tools (DESIGN
+            2026-12-22-185; HQ 2026-12-22-186: "Generated sheets"). */}
+        <p className="mt-3 text-xs sm:text-sm text-[#9a918a] max-w-2xl mx-auto leading-relaxed">
+          Nothing to install: it runs in your browser. Generated sheets come at
+          their true pixel size, and the editor and slicer work without an
+          account.
+        </p>
 
         {/* Hero sprite animation: real SpriteBrew wizard output */}
         <div className="mt-12 flex flex-col items-center gap-3">

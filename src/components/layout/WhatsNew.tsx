@@ -122,11 +122,12 @@ export default function WhatsNew() {
           {releases.map((release, index) => (
             <section key={release.version} className="space-y-3">
               <div className={`flex items-center gap-2 pb-1 ${index === 0 ? 'pt-0' : 'pt-3'}`}>
-                <div className="h-px flex-1" style={{ backgroundColor: '#3a3430' }} />
-                <span className="text-xs font-mono text-text-muted uppercase tracking-wider whitespace-nowrap">
+                {/* A long label wraps, centered (0.7.0's ran past the dialog at 390 px). */}
+                <div className="h-px min-w-4 flex-1" style={{ backgroundColor: '#3a3430' }} />
+                <span className="text-xs font-mono text-text-muted uppercase tracking-wider text-center text-balance">
                   {releaseLabel(release)}
                 </span>
-                <div className="h-px flex-1" style={{ backgroundColor: '#3a3430' }} />
+                <div className="h-px min-w-4 flex-1" style={{ backgroundColor: '#3a3430' }} />
               </div>
               {release.entries.map((entry, i) => (
                 <div key={`${release.version}-${i}`} className="flex items-start gap-3">

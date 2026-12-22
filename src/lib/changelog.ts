@@ -70,6 +70,56 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    // Layers, the project palette, Aseprite files and the Godot starter scene
+    // (words DESIGN 2026-12-22-185; HQ 2026-12-22-186: "bottom center" in
+    // entry 5; HQ -199: entry 6's color-pick sentence). Entry 6's last two
+    // sentences are #145 and #147's, then #146's.
+    version: '0.7.0',
+    date: 'DEC 23, 2026',
+    title: 'LAYERS, PALETTES AND ASEPRITE',
+    entries: [
+      {
+        emoji: '📑',
+        title: 'Layers in the editor',
+        description:
+          'The editor has layers: add, hide, lock, reorder and rename them, and draw on one at a time. A generated sprite opens on its own Generated layer with an empty Art layer above it, so your edits can stay apart. Reference layers show a picture at half strength to draw over, and are never saved or exported.',
+        links: [{ label: 'editor', href: '/editor' }],
+      },
+      {
+        emoji: '🗡️',
+        title: 'Equipment layers',
+        description:
+          'Draw a hat or a sword once on an equipment layer and it shows on every frame. Nudge it a pixel on any frame to follow the motion. Duplicate layer and Merge down are in the Layers group too.',
+      },
+      {
+        emoji: '📥',
+        title: 'Open Aseprite files',
+        description:
+          'Upload & Slice opens .aseprite and .ase files up to 50 MB. Each tag becomes an animation, and every frame keeps its own timing. Layers are flattened into one image, a notice says what changed, and your file is unchanged.',
+        links: [{ label: 'Upload & Slice', href: '/upload' }],
+      },
+      {
+        emoji: '🎨',
+        title: 'A palette for your project',
+        description:
+          "Choose a project palette in the editor's Palette panel, or import one from a .gpl file (GIMP, Aseprite, Krita) or a .hex file. Exports can then be indexed in your palette's order, safe for palette-swap shaders, and can include the palette as .hex, .gpl and a PNG strip.",
+        links: [{ label: 'Palette panel', href: '/editor' }],
+      },
+      {
+        emoji: '🎮',
+        title: 'A Godot starter scene',
+        description:
+          'The Godot download now holds a starter scene: an AnimatedSprite2D with crisp pixels and its origin at the bottom center, playing your first animation. Animation names come in snake_case (walk, attack_ne) unless you keep them as typed.',
+      },
+      {
+        emoji: '🔧',
+        title: 'Also fixed',
+        description:
+          "Each editor tool now shows how it works where you use it. Picking a color keeps the tool you had, and the eyedropper hands it back. Magic fix's bar floats over the canvas. Replace and Remap colors say when the colors you see are on another layer. The Godot download's note now gives the full path to the setting for crisp pixels.",
+      },
+    ],
+  },
+  {
     // The Terms change: no AI training on generated art, as the generating
     // service's terms require (specs/terms-no-training.md; words DESIGN
     // 2026-12-12-011, without the service's name since DESIGN 2026-12-13-021).

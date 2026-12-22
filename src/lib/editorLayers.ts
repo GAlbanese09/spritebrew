@@ -54,6 +54,17 @@ export const REFERENCE_DRAW_LINE = 'This is a reference layer. Turn off Referenc
 // DESIGN 2026-12-22-012 (AUDIT layers-l2 r2 R2-L1): Replace's picker reads
 // the color as shown; a color picked from another layer says so.
 export const OTHER_LAYER_LINE = 'That color is on another layer. Choose that layer in Layers to replace it.';
+// Layers L3 (BUILD-2's words, for DESIGN's look): duplicate and merge down.
+export const DUPLICATE_LAYER_LABEL = 'Duplicate layer';
+export const MERGE_DOWN_LABEL = 'Merge down';
+export const MERGE_BOTTOM_LINE = 'There is no layer below to merge into.';
+export const MERGE_LOCKED_LINE = 'Unlock both layers to merge.';
+export const MERGE_HIDDEN_LINE = 'Show both layers to merge.';
+export const MERGE_REFERENCE_LINE = 'Reference layers do not merge.';
+/** A copy's name: "NAME copy", within the name limit. */
+export function copyLayerName(name: string): string {
+  return `${name.slice(0, 59)} copy`;
+}
 export const REFERENCE_TOO_LARGE_LINE = `That image is too large to add. Try one under ${REFERENCE_IMAGE_MAX_MB} MB.`;
 /** Magic fix's card and bar name the layer it works on, with layers. */
 export function magicFixLayerLine(name: string): string {
@@ -217,6 +228,40 @@ export function deleteLayerCels(frames: readonly EditorFrame[], at: number, acti
     const next = [...cels.slice(0, at), ...cels.slice(at + 1)];
     return { ...f, cels: next, pixels: next[Math.min(active, next.length - 1)] };
   });
+}
+
+/** Layers L3: layer `at`'s cels copied to a new layer above it in every
+ *  frame (the same buffers: cels are never changed in place); `active` is
+ *  the layer drawn on after. */
+export function duplicateLayerCels(frames: readonly EditorFrame[], at: number, active: number): EditorFrame[] {
+  return framesWithCels(frames).map((f) => {
+    const cels = [...(f.cels as Uint8ClampedArray[])];
+    cels.splice(at + 1, 0, cels[at]);
+    return { ...f, cels, pixels: cels[active] };
+  });
+}
+
+/** Layers L3: layer `at` laid onto the layer below with the Normal blend in
+ *  every frame; the two become one at `at - 1`, which is drawn on after. */
+export function mergeDownCels(frames: readonly EditorFrame[], at: number, width: number, height: number): EditorFrame[] {
+  return framesWithCels(frames).map((f) => {
+    const cels = f.cels as Uint8ClampedArray[];
+    const out = new Uint8ClampedArray(cels[at - 1]);
+    drawImage(out, width, height, cels[at], width, height, 0, 0, 255);
+    const next = [...cels.slice(0, at - 1), out, ...cels.slice(at + 1)];
+    return { ...f, cels: next, pixels: out };
+  });
+}
+
+/** Why Merge down refuses for the layer at `at`, or null (Layers L3; the
+ *  words are BUILD-2's, for DESIGN's look). */
+export function mergeDownRefusal(layers: readonly EditorLayer[], at: number): string | null {
+  if (at <= 0 || at >= layers.length) return MERGE_BOTTOM_LINE;
+  const up = layers[at], down = layers[at - 1];
+  if (up.role === 'reference' || down.role === 'reference') return MERGE_REFERENCE_LINE;
+  if (up.locked || down.locked) return MERGE_LOCKED_LINE;
+  if (!up.visible || !down.visible) return MERGE_HIDDEN_LINE;
+  return null;
 }
 
 /** Layer `from`'s cel moved to `to` in every frame. */

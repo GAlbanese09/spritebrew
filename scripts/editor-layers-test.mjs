@@ -1162,5 +1162,63 @@ await attempt('n1 (R2-L1): Replace\'s picker takes the color as shown, reference
   return { ok: words && pick && line, detail: { words, pick, line } };
 });
 
+// ---- o. Layers L3, part 1: duplicate layer, merge down ----
+const panelL3 = read('src/components/sprites/EditorLayersPanel.tsx');
+await attempt('o1: Duplicate layer: one step, a copy above the active layer named "NAME copy", made active, the same cels in every frame; a copy of Generated is art; with no room it is refused', () => {
+  fresh(2); st().addLayer(); stroke(0, 0, '#0000ff');
+  const i0 = st().historyIndex;
+  const ok = st().duplicateLayer();
+  const L = st().layers;
+  const shape = ok && L.length === 3 && L[2].name === 'Layer 2 copy' && L[2].role === 'art' && st().activeLayer === 2 && st().historyIndex === i0 + 1;
+  const same2 = st().frames.every((f) => f.cels[2] === f.cels[1]);
+  const shown = same(at(st().getShownPixels(), 0, 0), [0, 0, 255, 255]);
+  st().undo();
+  const undone = st().layers.length === 2 && st().activeLayer === 1;
+  openGen(); st().duplicateLayer();
+  const genCopy = st().layers[1].name === 'Generated copy' && st().layers[1].role === 'art' && st().layers[0].role === 'generated';
+  const big = 1024, n = big * big * 4;
+  st().reset();
+  st().loadFrames(Array.from({ length: 16 }, (_, i) => ({ id: `o${i}`, durationMs: 100, pixels: new Uint8ClampedArray(n) })), big, big);
+  const capped = st().duplicateLayer() === false && st().layers.length === 1;
+  const words = Ly.DUPLICATE_LAYER_LABEL === 'Duplicate layer' && Ly.copyLayerName('x'.repeat(64)).length <= 64;
+  return { ok: shape && same2 && shown && undone && genCopy && capped && words, detail: { shape, same2, shown, undone, genCopy, capped, words, layers: L.map((l) => l.name) } };
+});
+await attempt('o2: Merge down lays the active layer onto the one below in every frame with the Normal blend, as one step; the lower keeps its name; Save\'s picture is unchanged; Undo splits them again', () => {
+  fresh(2); st().addLayer(); stroke(0, 0, '#0000ff');
+  st().setActiveFrame(1); stroke(1, 0, '#00ff00');
+  const before = st().frames.map((f) => Array.from(Ly.frameImage(f, st().layers, W, H)));
+  const i0 = st().historyIndex;
+  const why = st().mergeDown();
+  const L = st().layers;
+  const merged = why === null && L.length === 1 && L[0].name === 'Layer 1' && st().activeLayer === 0 && st().historyIndex === i0 + 1;
+  const after = st().frames.map((f) => Array.from(Ly.frameImage(f, st().layers, W, H)));
+  const kept = before.every((b, k) => b.every((v, j) => v === after[k][j]));
+  st().undo();
+  const undone = st().layers.length === 2 && st().activeLayer === 1;
+  st().redo();
+  const redone = st().layers.length === 1 && st().activeLayer === 0;
+  return { ok: merged && kept && undone && redone, detail: { why, merged, kept, undone, redone } };
+});
+await attempt('o3: Merge down refuses, with its line and no step: the bottom layer, a locked or hidden layer either side, a reference either side; merging into Generated makes it art', () => {
+  fresh();
+  const bottom = st().mergeDown() === Ly.MERGE_BOTTOM_LINE;
+  st().addLayer(); st().setLayerLocked(0, true);
+  const locked = st().mergeDown() === Ly.MERGE_LOCKED_LINE; st().setLayerLocked(0, false);
+  st().setLayerVisible(0, false);
+  const hidden = st().mergeDown() === Ly.MERGE_HIDDEN_LINE; st().setLayerVisible(0, true);
+  st().setLayerReference(1, true);
+  const ref = st().mergeDown() === Ly.MERGE_REFERENCE_LINE;
+  const words = Ly.MERGE_DOWN_LABEL === 'Merge down' && Ly.MERGE_BOTTOM_LINE === 'There is no layer below to merge into.' && Ly.MERGE_LOCKED_LINE === 'Unlock both layers to merge.' && Ly.MERGE_HIDDEN_LINE === 'Show both layers to merge.' && Ly.MERGE_REFERENCE_LINE === 'Reference layers do not merge.';
+  openGen(); st().setActiveLayer(1); stroke(0, 0, '#0000ff');
+  const g = st().mergeDown() === null && st().layers.length === 1 && st().layers[0].role === 'art' && st().layers[0].name === 'Generated';
+  return { ok: bottom && locked && hidden && ref && words && g, detail: { bottom, locked, hidden, ref, words, g } };
+});
+await attempt('o4: wiring: the panel\'s Duplicate layer checks room; Merge down says its refusal in the group\'s line and is dimmed while refused', () => {
+  const dup = /const duplicate = \(\) => \{\s*if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*if \(st\(\)\.duplicateLayer\(\)\) setLine\(null\);/.test(panelL3);
+  const merge = /const mergeHeld = mergeDownRefusal\(layers, active\);/.test(panelL3) && /const why = st\(\)\.mergeDown\(\);\s*if \(why\) say\(why\); else setLine\(null\);/.test(panelL3)
+    && /onClick=\{mergeDown\} aria-disabled=\{mergeHeld !== null\} aria-label=\{MERGE_DOWN_LABEL\}/.test(panelL3);
+  return { ok: dup && merge, detail: { dup, merge } };
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

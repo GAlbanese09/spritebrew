@@ -17,10 +17,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Lock, LockOpen, PenLine, Plus, ScanEye, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, ImagePlus, Lock, LockOpen, Merge, PenLine, Plus, ScanEye, Trash2 } from 'lucide-react';
 import { useEditorStore } from './editorStore';
 import {
   ADD_LAYER_LABEL,
+  DUPLICATE_LAYER_LABEL,
+  MERGE_DOWN_LABEL,
+  mergeDownRefusal,
   ADD_REFERENCE_IMAGE_LABEL,
   GENERATED_MARK,
   REFERENCE_IMAGE_MAX_MB,
@@ -113,6 +116,17 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     if (last) { say(LAST_LAYER_REASON); return; }
     if (lockedHere) { say(LOCKED_DELETE_LINE); return; }
     if (st().deleteLayer()) setLine(null);
+  };
+  // Layers L3: Duplicate layer and Merge down; a refusal says why in the
+  // group's own line.
+  const duplicate = () => {
+    if (!room) { say(LAYER_LIMIT_LINE); return; }
+    if (st().duplicateLayer()) setLine(null);
+  };
+  const mergeHeld = mergeDownRefusal(layers, active);
+  const mergeDown = () => {
+    const why = st().mergeDown();
+    if (why) say(why); else setLine(null);
   };
   // Layers L2: the active layer as a reference layer, and back to art.
   const isRef = layers[active]?.role === 'reference';
@@ -256,6 +270,15 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
         </button>
         <button ref={renameButton} type="button" onClick={startRename} aria-label={RENAME_LAYER_LABEL} className={footButton}>
           <PenLine size={16} aria-hidden="true" /><span>{RENAME_LAYER_LABEL}</span>
+        </button>
+      </div>
+      {/* Layers L3. */}
+      <div className="grid grid-cols-2 gap-1">
+        <button type="button" onClick={duplicate} aria-disabled={!room} aria-label={DUPLICATE_LAYER_LABEL} className={footButton}>
+          <Copy size={16} aria-hidden="true" /><span>{DUPLICATE_LAYER_LABEL}</span>
+        </button>
+        <button type="button" onClick={mergeDown} aria-disabled={mergeHeld !== null} aria-label={MERGE_DOWN_LABEL} className={footButton}>
+          <Merge size={16} aria-hidden="true" /><span>{MERGE_DOWN_LABEL}</span>
         </button>
       </div>
       {/* Layers L2 (DESIGN 2026-12-21-118). */}

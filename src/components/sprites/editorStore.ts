@@ -78,6 +78,11 @@ import {
   livePicture,
   moveLayer as moveLayerIn,
   isReference,
+  copyLayerName,
+  duplicateLayerCels,
+  mergeDownCels,
+  mergeDownRefusal,
+  MERGE_BOTTOM_LINE,
   saveRefusal,
   SAVE_REFERENCE_ONLY_LINE,
   moveLayerCels,
@@ -425,6 +430,13 @@ export interface PixelEditorState {
    *  (LAST_LAYER_REASON) and makes the layer below active. */
   addLayer: () => boolean;
   deleteLayer: (index?: number) => boolean;
+  /** Layers L3: a copy of the active layer above it, made active; a copy of
+   *  Generated is art. One step; false with no room. */
+  duplicateLayer: () => boolean;
+  /** Layers L3: the active layer laid onto the one below in every frame, as
+   *  one step; the lower keeps its name (Generated becomes art). Returns the
+   *  refusal's line, or null when merged. */
+  mergeDown: () => string | null;
   renameLayer: (index: number, name: string) => boolean;
   moveLayer: (from: number, to: number) => boolean;
   setLayerVisible: (index: number, visible: boolean) => boolean;
@@ -1458,6 +1470,47 @@ export const useEditorStore = create<PixelEditorState>()(
         originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
       }, layer.id);
       return true;
+    },
+
+    duplicateLayer: () => {
+      if (strokeOpen) return false;
+      get().settleSelection();
+      const st = get();
+      const i = st.activeLayer;
+      if (!st.pixels || st.frames.length === 0 || i < 0 || i >= st.layers.length) return false;
+      if (!layersFit(st.width, st.height, st.frames.length, st.layers.length + 1)) return false;
+      const src = st.layers[i];
+      const copy: EditorLayer = { id: newLayerId(), name: copyLayerName(src.name), visible: true, locked: false, role: src.role === 'generated' ? 'art' : src.role };
+      const layers = [...st.layers.slice(0, i + 1), copy, ...st.layers.slice(i + 1)];
+      const frames = duplicateLayerCels(st.frames, i, i + 1);
+      const a = st.activeFrame;
+      pushStep(get, set, frames, a, frames[a].id, {
+        layers, activeLayer: i + 1, pixels: new Uint8ClampedArray(frames[a].pixels),
+        originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
+      }, copy.id);
+      return true;
+    },
+
+    mergeDown: () => {
+      if (strokeOpen) return MERGE_BOTTOM_LINE;
+      get().settleSelection();
+      const st = get();
+      const i = st.activeLayer;
+      if (!st.pixels || st.frames.length === 0) return MERGE_BOTTOM_LINE;
+      const why = mergeDownRefusal(st.layers, i);
+      if (why) return why;
+      const down = st.layers[i - 1];
+      const merged: EditorLayer = { ...down, role: down.role === 'generated' ? 'art' : down.role };
+      const layers = [...st.layers.slice(0, i - 1), merged, ...st.layers.slice(i + 1)];
+      const frames = mergeDownCels(st.frames, i, st.width, st.height);
+      const a = st.activeFrame;
+      pushStep(get, set, frames, a, frames[a].id, {
+        layers, activeLayer: i - 1, pixels: new Uint8ClampedArray(frames[a].pixels),
+        originalPixels: loadedPixelsOf({ ...st, layers, activeLayer: i - 1 }, frames[a].id),
+        lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
+      // As Delete: Undo shows the layer that went, the one merged down.
+      }, st.layers[i].id);
+      return null;
     },
 
     deleteLayer: (index) => {

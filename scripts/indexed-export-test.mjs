@@ -93,6 +93,39 @@ await attempt('w2 the prompt: off-palette only, half see-through only, or both, 
   };
 });
 
+await attempt('w3 large counts read with a comma, as the app\'s other counts do (AUDIT P2 r1 L1)', () => {
+  const a = X.exportPromptLine(17426, 0), b = X.exportPromptLine(17426, 1200), c = X.exportPromptLine(0, 1000000);
+  return {
+    ok: a === '17,426 pixels are not in your project palette. Snap them, or export in full color.'
+      && b === '17,426 pixels are not in your project palette, and 1,200 are half see-through. Indexed PNG needs every pixel fully solid or fully see-through.'
+      && c === '1,000,000 pixels are half see-through. Indexed PNG needs every pixel fully solid or fully see-through.',
+    detail: [a, b, c],
+  };
+});
+
+// ---- One press, its plan: nothing is snapped silently (AUDIT P2 r1 L2) ----
+await attempt('m1 Download ("check") counts first and never snaps; "Snap and export" alone snaps; "Export in full color" is never indexed; the palette files go with any of them', () => {
+  const P5 = { id: 'a', name: 'Made Up 4', colors: PAL, names: ['Night', '', 'Plum', 'Ember'] };
+  const plan = (mode, project, indexed, files) => X.paletteExportPlan(mode, project, indexed, files);
+  const check = plan('check', P5, true, false), snap = plan('snap', P5, true, true), full = plan('full', P5, true, true);
+  const filesOnly = plan('check', P5, false, true), none = plan('check', P5, false, false), noProject = plan('snap', null, true, true);
+  const snapNoIndexed = plan('snap', P5, false, true);
+  return {
+    ok: check.countFirst === true && check.palette.indexed === true && check.palette.snap === false && check.palette.files === false
+      && key(check.palette.colors) === key(PAL) && check.palette.name === 'Made Up 4' && key(check.palette.names) === key(P5.names)
+      && snap.countFirst === false && snap.palette.indexed === true && snap.palette.snap === true && snap.palette.files === true
+      && full.countFirst === false && full.palette.indexed === false && full.palette.snap === false && full.palette.files === true
+      && filesOnly.countFirst === false && filesOnly.palette.indexed === false && filesOnly.palette.snap === false
+      && none.countFirst === false && none.palette === undefined && noProject.countFirst === false && noProject.palette === undefined
+      && snapNoIndexed.palette.snap === false && snapNoIndexed.palette.indexed === false,
+    detail: { check, snap, full, filesOnly, none, noProject, snapNoIndexed },
+  };
+});
+await attempt('m2 the export page takes its plan from paletteExportPlan, and snaps nowhere else', () => {
+  const cfg = fs.readFileSync(path.join(ROOT, 'src/components/sprites/ExportConfig.tsx'), 'utf8');
+  return /paletteExportPlan\(mode, projectPalette, indexedChosen, filesChosen\)/.test(cfg) && !/snap: /.test(cfg) && !/snap:indexed/.test(cfg);
+});
+
 // ---- The palette order ----
 await attempt('o1 index 0 is see-through; the palette follows in its own order; 255 colors at most', () => {
   const a = X.indexedOrder(PAL);
@@ -432,6 +465,28 @@ await attempt('e10 the scan counts the pixels the export would write: each frame
     ok: s.offPalette === 3 && s.halfSeeThrough === 2 && big.offPalette === 12 && big.halfSeeThrough === 8 && rpg.offPalette === 12 && rpg.halfSeeThrough === 8,
     detail: { t, s, big, rpgT, rpg },
   };
+});
+
+await attempt('e11 RPG Maker, "Snap and export": its frames are snapped too, so the indexed sheet writes (REV P2 L2)', async () => {
+  cap.length = 0;
+  const cells = { w: [[[30, 30, 50, 255], [240, 120, 90, 127]], [[240, 120, 90, 128], [5, 5, 5, 0]], [[30, 30, 50, 255], CLEAR]] };
+  const walk3 = mkAnim('w', 'Walk', [0, 1, 2]);
+  await E.exportRPGMaker({ ...mkOpts([walk3], cells, { palette: PALOPT({ snap: true }) }), rpgFrameWidth: 2, rpgFrameHeight: 1, directionMap: ['w', null, null, null] });
+  const png = readPng(await bytesOf(last().data));
+  return { ok: last().name === '$hero_sheet.png' && png.colorType === 3 && key(png.rows[0].idx) === key([1, 0, 4, 0, 1, 0]), detail: png.rows[0] };
+});
+await attempt('e12 the palette files never take a name already in the download: a sheet named like them keeps its own, the strip becomes _2 (REV P2 L2)', async () => {
+  cap.length = 0;
+  await E.exportTexturePacker(mkOpts([WALK], WALK_CELLS, { sheetName: 'Made Up 4 palette', palette: PALOPT({ indexed: false, files: true }) }));
+  const names = last().files.map((f) => f.name);
+  return { ok: key(names) === key(['made_up_4_palette.png', 'made_up_4_palette.json', 'made_up_4_palette.hex', 'made_up_4_palette.gpl', 'made_up_4_palette_2.png']), detail: names };
+});
+await attempt('u1 the export page takes the prompt away when anything it counted changes (REV P2 L2): the clearing effect and its list', () => {
+  const cfg = fs.readFileSync(path.join(ROOT, 'src/components/sprites/ExportConfig.tsx'), 'utf8');
+  const m = /useEffect\(\(\) => \{\s*setIndexedPrompt\(null\);\s*setIndexedError\(null\);\s*\}, \[([^\]]*)\]\);/.exec(cfg);
+  const deps = m ? m[1].split(',').map((x) => x.trim()) : [];
+  const need = ['selectedEngine', 'activeAnimations', 'frameDataUrls', 'resizeEnabled', 'resizeW', 'resizeH', 'rpgMap', 'rpgFrameW', 'rpgFrameH', 'indexedChosen', 'projectPalette'];
+  return { ok: !!m && need.every((d) => deps.includes(d)), detail: deps };
 });
 
 await attempt('d1 no em dash in the files P2 changes', () => ['src/lib/indexedPng.ts', 'src/lib/exportEngine.ts', 'src/lib/asepriteWriter.ts', 'src/components/sprites/ExportConfig.tsx', 'src/lib/projectPalette.ts'].every((f) => has(f) && !fs.readFileSync(path.join(ROOT, f), 'utf8').includes('\u2014')));

@@ -148,7 +148,7 @@ await attempt('a4: v2 is refused with no layers, a duplicate id, an id with @, n
     { ...d, layers: [d.layers[0], { ...d.layers[1], name: '   ' }] },
     { ...d, layers: [d.layers[0], { ...d.layers[1], visible: 'yes' }] },
     { ...d, layers: [d.layers[0], { ...d.layers[1], locked: 1 }] },
-    { ...d, layers: [d.layers[0], { ...d.layers[1], role: 'reference' }] },
+    { ...d, layers: [d.layers[0], { ...d.layers[1], role: 'equipment' }] },
   ];
   const r = bad.map((b) => P.validateProject(b).ok);
   return { ok: r.every((x) => x === false), detail: r };
@@ -865,9 +865,9 @@ const body = read('src/components/sprites/PixelEditorBody.tsx');
 const strip = read('src/components/sprites/EditorFrameStrip.tsx');
 const panelSrc = read('src/components/sprites/EditorLayersPanel.tsx');
 await attempt('e2: the canvas, its stroke patches, the stroke-end repaint and Save draw the visible layers; a change of layers repaints', () =>
-  /const shown = livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, live\);/.test(body)
-  && /const subData = liveRegion\(frames\[activeFrame\], layers, width, rect, activeLayer, pixels\);/.test(body)
-  && /new ImageData\(new Uint8ClampedArray\(livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, pixels\)\), width, height\)/.test(body)
+  /const shown = livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, live, REFERENCE_ALPHA\);/.test(body)
+  && /const subData = liveRegion\(frames\[activeFrame\], layers, width, rect, activeLayer, pixels, REFERENCE_ALPHA\);/.test(body)
+  && /new ImageData\(new Uint8ClampedArray\(livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, pixels, REFERENCE_ALPHA\)\), width, height\)/.test(body)
   && /const shown = st\.getShownPixels\(\);\s*if \(!shown\) return null;\s*return pixelsToPngDataUrl\(shown, st\.width, st\.height\);/.test(body)
   && /useEditorStore\.subscribe\(\(s\) => s\.layers, \(\) => renderFullRef\.current\(\)\)/.test(body));
 await attempt('e3: onion skin, thumbnails and the preview show frames with their visible layers; the strip\'s cap counts layers', () =>
@@ -891,13 +891,13 @@ await attempt('e5: the Layers group: below Color in the panel (DESIGN -084) and 
 const modalSrc = read('src/components/sprites/PixelEditor.tsx');
 const leaveSrc = read('src/components/sprites/EditorLeaveDialog.tsx');
 await attempt('g7: wiring: Save refuses with every layer hidden and says the hidden line after; the question refuses too; Delete refuses a locked layer; the strip\'s tip; the leave dialog knows layers', () =>
-  /if \(allHidden\(layersNow\)\) \{ say\(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS\); return; \}\s*fn\(\);\s*if \(someHidden\(layersNow\)\) say\(SAVE_HIDDEN_LINE, PALETTE_LINE_MS\);/.test(body)
-  && /if \(allHidden\(useEditorStore\.getState\(\)\.layers\)\) \{ setConfirmLine\(SAVE_ALL_HIDDEN_LINE\); return; \}/.test(modalSrc)
+  /if \(noneSaved\(layersNow\)\) \{ say\(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS\); return; \}\s*fn\(\);\s*if \(someHidden\(layersNow\)\) say\(SAVE_HIDDEN_LINE, PALETTE_LINE_MS\);/.test(body)
+  && /if \(noneSaved\(useEditorStore\.getState\(\)\.layers\)\) \{ setConfirmLine\(SAVE_ALL_HIDDEN_LINE\); return; \}/.test(modalSrc)
   && /if \(lockedHere\) \{ say\(LOCKED_DELETE_LINE\); return; \}/.test(panelSrc) && /someHidden\(layers\) && <p[^>]*>\{SAVE_HIDDEN_LINE\}/.test(panelSrc)
   && /title=\{canGrow \? ADD_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip) && /title=\{canGrow \? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip)
   && /leaveDialogView\(saveState, waitedOut, savingShown, layered\)/.test(leaveSrc));
 await attempt('g11 (R3-L1, L2, L3): the leave question\'s Download is off and dimmed with every layer hidden, Keep editing has the focus and the line; a move keeps the active row in sight; the line clears the bottom fade; Revert reads its dimming from the store', () => {
-  const leave = /const noneShown = useEditorStore\(\(s\) => allHidden\(s\.layers\)\);/.test(leaveSrc)
+  const leave = /const noneShown = useEditorStore\(\(s\) => noneSaved\(s\.layers\)\);/.test(leaveSrc)
     && /<button autoFocus=\{noneShown\} onClick=\{onStay\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\}/.test(leaveSrc)
     && /<button autoFocus=\{!noneShown\} onClick=\{onDownload\} disabled=\{noneShown\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\} className=\{noneShown \? held : primary\}>/.test(leaveSrc)
     && /const held = `\$\{button\.replace\('cursor-pointer', 'cursor-not-allowed'\)\}[^`]* opacity-50`;/.test(leaveSrc)
@@ -906,6 +906,64 @@ await attempt('g11 (R3-L1, L2, L3): the leave question\'s Download is off and di
   const fade = /<p ref=\{lineRef\} role="status"[^>]*className="[^"]*scroll-mb-10[^"]*"/.test(panelSrc);
   const dim = /const noOriginal = useEditorStore\(selectNoOriginal\);/.test(body);
   return { ok: leave && move && fade && dim, detail: { leave, move, fade, dim } };
+});
+
+// ---- h. Layers L2, part 1: layer roles; reference layers out of every saved picture ----
+await attempt('h1: v2 takes the roles art, generated and reference; equipment (L3) is still refused', () => {
+  const d = v2Doc();
+  const ok = ['art', 'generated', 'reference'].map((role) => P.validateProject({ ...d, layers: [d.layers[0], { ...d.layers[1], role }] }).ok);
+  const no = P.validateProject({ ...d, layers: [d.layers[0], { ...d.layers[1], role: 'equipment' }] }).ok;
+  return { ok: ok.every(Boolean) && no === false, detail: { ok, no } };
+});
+await attempt('h2: the composite leaves a reference layer out (refAlpha 0) or lays it down at refAlpha; the eyedropper\'s pixel leaves it out', () => {
+  const base = px(RED), ref = px(BLUE);
+  const layers = [{ id: 'a', name: 'A', visible: true, locked: false, role: 'art' }, { id: 'r', name: 'R', visible: true, locked: false, role: 'reference' }];
+  const out = Ly.compositeCels([base, ref], layers, W, H);
+  const canvas = Ly.compositeCels([base, ref], layers, W, H, undefined, Ly.REFERENCE_ALPHA);
+  const pick = Ly.compositePixel([base, ref], layers, 0);
+  const half = at(canvas, 0, 0);
+  const asArt = Ly.compositeCels([base, ref], [layers[0], { ...layers[1], role: 'art' }], W, H);
+  return { ok: same(at(out, 0, 0), RED) && same(pick, RED) && Ly.REFERENCE_ALPHA === 128 && half[2] > 90 && half[2] < 120 && half[0] > 90 && half[0] < 120 && same(at(asArt, 0, 0), BLUE), detail: { out: at(out, 0, 0), half, pick } };
+});
+await attempt('h3: a lone reference layer saves clear; the canvas shows it at half opacity; noneSaved counts only layers that are saved', () => {
+  const ref = [{ id: 'r', name: 'R', visible: true, locked: false, role: 'reference' }];
+  const live = px(BLUE);
+  const f = { id: 'f', durationMs: 100, pixels: live };
+  const saved = Ly.livePicture(f, ref, W, H, 0, live);
+  const shown = Ly.livePicture(f, ref, W, H, 0, live, Ly.REFERENCE_ALPHA);
+  const none = Ly.noneSaved(ref) && !Ly.noneSaved([{ ...ref[0], role: 'art' }]) && Ly.noneSaved([{ ...ref[0], role: 'art', visible: false }, ref[0]]) && !Ly.noneSaved([]);
+  return { ok: saved !== live && at(saved, 0, 0)[3] === 0 && at(shown, 0, 0)[3] === 128 && none, detail: { saved: at(saved, 0, 0), shown: at(shown, 0, 0), none } };
+});
+await attempt('h4: setLayerReference is one step that keeps the layer drawn on; Save\'s picture leaves the reference out, so the Save gate reads it; the role survives a draft', () => {
+  fresh(); st().addLayer(); stroke(0, 0, '#0000ff');
+  const before = at(st().getShownPixels(), 0, 0);
+  const changedBefore = selectHasPictureChanges(st());
+  st().setActiveLayer(0);
+  const i0 = st().historyIndex;
+  const made = st().setLayerReference(1, true) && st().layers[1].role === 'reference' && st().historyIndex === i0 + 1 && st().activeLayer === 0;
+  const again = st().setLayerReference(1, true) === false;
+  const after = at(st().getShownPixels(), 0, 0);
+  // The only stroke is on the layer made reference: what Save writes is the picture as opened again.
+  const changed = changedBefore && selectHasPictureChanges(st()) === false;
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset(); const loaded = st().loadProject(p, cels[0], cels) !== false && st().layers[1].role === 'reference';
+  return { ok: same(before, [0, 0, 255, 255]) && made && again && same(after, RED) && changed && p.layers[1].role === 'reference' && loaded, detail: { before, made, again, after, changed, loaded } };
+});
+await attempt('h5: Undo of a reference step puts the layer back as art and keeps the layer drawn on; art again is a step', () => {
+  fresh(); st().addLayer(); stroke(0, 0, '#0000ff'); st().setActiveLayer(0);
+  st().setLayerReference(1, true); st().undo();
+  const undone = st().layers[1].role === 'art' && st().activeLayer === 0;
+  st().redo(); st().setActiveLayer(1);
+  const back = st().setLayerReference(1, false) && st().layers[1].role === 'art' && st().activeLayer === 1;
+  return { ok: undone && back, detail: { undone, back } };
+});
+await attempt('h6: wiring: the canvas lays reference layers down at REFERENCE_ALPHA in its three paints; Save, the question and the leave question count only saved layers; the strip shows what is saved', () => {
+  const paints = (body.match(/livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, (live|pixels), REFERENCE_ALPHA\)/g) || []).length
+    + (body.match(/liveRegion\(frames\[activeFrame\], layers, width, rect, activeLayer, pixels, REFERENCE_ALPHA\)/g) || []).length;
+  const gates = /if \(noneSaved\(layersNow\)\)/.test(body) && /if \(noneSaved\(useEditorStore\.getState\(\)\.layers\)\)/.test(modalSrc) && /noneSaved\(s\.layers\)/.test(leaveSrc);
+  const stripSaved = !/REFERENCE_ALPHA/.test(strip);
+  return { ok: paints === 3 && gates && stripSaved, detail: { paints, gates, stripSaved } };
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

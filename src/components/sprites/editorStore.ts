@@ -424,6 +424,11 @@ export interface PixelEditorState {
   moveLayer: (from: number, to: number) => boolean;
   setLayerVisible: (index: number, visible: boolean) => boolean;
   setLayerLocked: (index: number, locked: boolean) => boolean;
+  /** Layers L2: make a layer a reference layer (shown at half opacity on the
+   *  canvas, never saved or exported) or art again. One step, keeping the
+   *  layer drawn on, as the eye. A generated layer may become a reference
+   *  layer; art again makes it art. */
+  setLayerReference: (index: number, reference: boolean) => boolean;
   /** Draw on another layer. No step, as switching frames; a lifted piece is
    *  put down first; ignored while a stroke is in flight. */
   setActiveLayer: (index: number) => void;
@@ -1460,6 +1465,18 @@ export const useEditorStore = create<PixelEditorState>()(
       const layers = now.layers.map((l, i) => (i === index ? { ...l, locked } : l));
       // As the eye: Undo and Redo of a lock keep the layer drawn on (MED-2).
       pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, hasAttemptedEdit: true }, null);
+      return true;
+    },
+
+    setLayerReference: (index, reference) => {
+      if (strokeOpen) return false;
+      const st = get();
+      if (!st.pixels || index < 0 || index >= st.layers.length || (st.layers[index].role === 'reference') === reference) return false;
+      if (index === st.activeLayer) get().settleSelection();
+      const now = get();
+      const role: EditorLayer['role'] = reference ? 'reference' : 'art';
+      const layers = now.layers.map((l, i) => (i === index ? { ...l, role } : l));
+      pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, lastDirtyRect: null, hasAttemptedEdit: true }, null);
       return true;
     },
 

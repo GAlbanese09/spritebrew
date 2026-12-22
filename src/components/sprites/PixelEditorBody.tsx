@@ -238,7 +238,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { allHidden, blockedReason, frameShown, livePicture, liveRegion, SAVE_ALL_HIDDEN_LINE, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { blockedReason, noneSaved, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_ALL_HIDDEN_LINE, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
@@ -1021,9 +1021,10 @@ export default function PixelEditorBody({
       ec.style.height = `${height * zoom}px`;
       const ctx = ec.getContext('2d')!;
       // ED-16: while Remap colors previews this frame, it is drawn remapped.
-      // Layers L1: the visible layers laid down, the layer drawn on live.
+      // Layers L1: the visible layers laid down, the layer drawn on live;
+      // L2: reference layers at half opacity, on the canvas only.
       const live = remapPreviewRef.current?.get(frames[activeFrame]?.id ?? '') ?? pixels;
-      const shown = livePicture(frames[activeFrame], layers, width, height, activeLayer, live);
+      const shown = livePicture(frames[activeFrame], layers, width, height, activeLayer, live, REFERENCE_ALPHA);
       ctx.putImageData(new ImageData(new Uint8ClampedArray(shown), width, height), 0, 0);
     }
 
@@ -1088,7 +1089,7 @@ export default function PixelEditorBody({
     // Build a small ImageData containing only the dirty sub-region (row-by-row
     // copy because the source rows aren't contiguous in the full-frame buffer;
     // Layers L1: the visible layers laid down there, the layer drawn on live).
-    const subData = liveRegion(frames[activeFrame], layers, width, rect, activeLayer, pixels);
+    const subData = liveRegion(frames[activeFrame], layers, width, rect, activeLayer, pixels, REFERENCE_ALPHA);
     const subImageData = new ImageData(subData, rect.w, rect.h);
 
     // Single native-res write.
@@ -2301,7 +2302,8 @@ export default function PixelEditorBody({
     // every layer hidden there is nothing to save; with some hidden, the
     // picture leaves them out, and an editor that stays open says so.
     const layersNow = useEditorStore.getState().layers;
-    if (allHidden(layersNow)) { say(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS); return; }
+    // L2: reference layers are never saved, so they do not count as shown.
+    if (noneSaved(layersNow)) { say(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS); return; }
     fn();
     if (someHidden(layersNow)) say(SAVE_HIDDEN_LINE, PALETTE_LINE_MS);
   }, [say]);
@@ -2830,7 +2832,7 @@ export default function PixelEditorBody({
           ) {
             const ctx = ec.getContext('2d')!;
             ctx.putImageData(
-              new ImageData(new Uint8ClampedArray(livePicture(frames[activeFrame], layers, width, height, activeLayer, pixels)), width, height),
+              new ImageData(new Uint8ClampedArray(livePicture(frames[activeFrame], layers, width, height, activeLayer, pixels, REFERENCE_ALPHA)), width, height),
               0, 0,
             );
           }

@@ -65,6 +65,18 @@ export function someHidden(layers: readonly EditorLayer[]): boolean {
   return layers.some((l) => !l.visible) && layers.some((l) => l.visible);
 }
 /** Every layer is hidden: Save refuses, there being nothing to show. */
+/** Layers L2: what Save writes leaves reference layers out, so with no
+ *  shown layer but reference ones there is nothing to save. */
+export function noneSaved(layers: readonly EditorLayer[]): boolean {
+  return layers.length > 0 && !layers.some((l) => l.visible && l.role !== 'reference');
+}
+/** A reference layer: on the canvas at REFERENCE_ALPHA, out of every saved
+ *  or exported picture (Layers L2). */
+export function isReference(layer: EditorLayer | undefined): boolean {
+  return layer?.role === 'reference';
+}
+/** How a reference layer shows on the canvas: half opacity. */
+export const REFERENCE_ALPHA = 128;
 export function allHidden(layers: readonly EditorLayer[]): boolean {
   return layers.length > 0 && layers.every((l) => !l.visible);
 }
@@ -189,27 +201,33 @@ export function layersFit(width: number, height: number, frames: number, layers:
 /** What a frame shows: its visible layers, bottom to top, laid down with
  *  Aseprite's Normal blend in whole numbers (compositor.ts), at full
  *  opacity. `live` stands in for one layer's cel (the buffer being drawn
- *  on). One visible layer is shown as is; none shows clear. */
+ *  on). Reference layers are left out (refAlpha 0, every saved or exported
+ *  picture), or laid down at refAlpha (the canvas: REFERENCE_ALPHA). One
+ *  layer at full opacity is shown as is; none shows clear. */
 export function compositeCels(
   cels: readonly Uint8ClampedArray[],
   layers: readonly EditorLayer[],
   width: number,
   height: number,
   live?: { layer: number; pixels: Uint8ClampedArray },
+  refAlpha = 0,
 ): Uint8ClampedArray {
-  const shown: Uint8ClampedArray[] = [];
+  const shown: { src: Uint8ClampedArray; alpha: number }[] = [];
   for (let i = 0; i < cels.length; i++) {
     if (layers[i] && !layers[i].visible) continue;
-    shown.push(live && live.layer === i ? live.pixels : cels[i]);
+    const alpha = isReference(layers[i]) ? refAlpha : 255;
+    if (alpha === 0) continue;
+    shown.push({ src: live && live.layer === i ? live.pixels : cels[i], alpha });
   }
-  if (shown.length === 1) return shown[0];
+  if (shown.length === 1 && shown[0].alpha === 255) return shown[0].src;
   const out = new Uint8ClampedArray(width * height * 4);
-  for (const src of shown) drawImage(out, width, height, src, width, height, 0, 0, 255);
+  for (const { src, alpha } of shown) drawImage(out, width, height, src, width, height, 0, 0, alpha);
   return out;
 }
 
 /** One pixel of that composite (`i` is its byte offset), as [r, g, b, a]:
- *  for the eyedropper, without laying down the whole frame. */
+ *  for the eyedropper, without laying down the whole frame. Reference
+ *  layers are left out: it picks what Save writes (Layers L2). */
 export function compositePixel(
   cels: readonly Uint8ClampedArray[],
   layers: readonly EditorLayer[],
@@ -218,25 +236,28 @@ export function compositePixel(
 ): [number, number, number, number] {
   const out = new Uint8ClampedArray(4);
   for (let j = 0; j < cels.length; j++) {
-    if (layers[j] && !layers[j].visible) continue;
+    if (layers[j] && (!layers[j].visible || isReference(layers[j]))) continue;
     const src = live && live.layer === j ? live.pixels : cels[j];
     blendNormal(out, 0, src[i], src[i + 1], src[i + 2], src[i + 3], 255);
   }
   return [out[0], out[1], out[2], out[3]];
 }
 
-/** The composite of a frame (its cels, or its pixels for one layer). */
-export function frameImage(f: EditorFrame, layers: readonly EditorLayer[], width: number, height: number, live?: { layer: number; pixels: Uint8ClampedArray }): Uint8ClampedArray {
-  return compositeCels(celsOf(f), layers, width, height, live);
+/** The composite of a frame (its cels, or its pixels for one layer);
+ *  refAlpha as compositeCels (0: as saved). */
+export function frameImage(f: EditorFrame, layers: readonly EditorLayer[], width: number, height: number, live?: { layer: number; pixels: Uint8ClampedArray }, refAlpha = 0): Uint8ClampedArray {
+  return compositeCels(celsOf(f), layers, width, height, live, refAlpha);
 }
 
-/** One layer, shown: the canvas can draw the live buffer as it is. */
+/** One layer, shown at full opacity: the canvas can draw the live buffer as
+ *  it is. */
 function plain(layers: readonly EditorLayer[]): boolean {
-  return layers.length === 0 || (layers.length === 1 && layers[0].visible);
+  return layers.length === 0 || (layers.length === 1 && layers[0].visible && !isReference(layers[0]));
 }
 
-/** What the canvas shows for the frame being drawn on, with `live` as the
- *  active layer's cel: the live buffer itself for one shown layer. */
+/** The frame being drawn on, with `live` as the active layer's cel: the
+ *  live buffer itself for one shown layer. refAlpha REFERENCE_ALPHA for the
+ *  canvas; 0 (the default) for what Save writes. */
 export function livePicture(
   f: EditorFrame | undefined,
   layers: readonly EditorLayer[],
@@ -244,9 +265,10 @@ export function livePicture(
   height: number,
   layer: number,
   live: Uint8ClampedArray,
+  refAlpha = 0,
 ): Uint8ClampedArray {
   if (!f || plain(layers)) return live;
-  return frameImage(f, layers, width, height, { layer, pixels: live });
+  return frameImage(f, layers, width, height, { layer, pixels: live }, refAlpha);
 }
 
 /** The same, for one rectangle only (rect.w * rect.h * 4 bytes): what a
@@ -258,6 +280,7 @@ export function liveRegion(
   rect: { x: number; y: number; w: number; h: number },
   layer: number,
   live: Uint8ClampedArray,
+  refAlpha = 0,
 ): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(rect.w * rect.h * 4);
   if (!f || plain(layers)) {
@@ -270,7 +293,9 @@ export function liveRegion(
   const cels = celsOf(f);
   for (let j = 0; j < cels.length; j++) {
     if (layers[j] && !layers[j].visible) continue;
-    drawRegion(out, rect.w, j === layer ? live : cels[j], width, rect.x, rect.y, rect.w, rect.h, 0, 0, 255);
+    const alpha = isReference(layers[j]) ? refAlpha : 255;
+    if (alpha === 0) continue;
+    drawRegion(out, rect.w, j === layer ? live : cels[j], width, rect.x, rect.y, rect.w, rect.h, 0, 0, alpha);
   }
   return out;
 }

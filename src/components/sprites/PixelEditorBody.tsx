@@ -238,7 +238,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
@@ -786,6 +786,14 @@ export default function PixelEditorBody({
   // ED-11: with frames open, onion skin reads the editor's own neighbours.
   const storeFrames = useEditorStore((s) => s.frames);
   const storeLayers = useEditorStore((s) => s.layers);
+  // Layers L3: this frame's offset on the active equipment layer, as "x,y"
+  // ('' when the active layer is not equipment or sits at 0, 0).
+  const equipmentOffsetKey = useEditorStore((s) => {
+    const l = s.layers[s.activeLayer], f = s.frames[s.activeFrame];
+    if (l?.role !== 'equipment' || !l.equipment || !f) return '';
+    const o = offsetOf(l.equipment, f.id);
+    return o.x === 0 && o.y === 0 ? '' : `${o.x},${o.y}`;
+  });
   const storeActive = useEditorStore((s) => s.activeFrame);
   // ED-12: the frames' timing in the side panel (placed by frame count below).
   const frameGroup = (
@@ -1981,6 +1989,12 @@ export default function PixelEditorBody({
   useEffect(() => useEditorStore.subscribe((st) => st.equipmentNotices, (n) => {
     if (n > 0) say(EQUIPMENT_EVERY_FRAME_LINE, 5000);
   }), [say]);
+  // Layers L3 (AUDIT layers-l3 r1 M1): pixels put where the equipment
+  // drawing does not reach on this frame are not kept, and the editor says
+  // why.
+  useEffect(() => useEditorStore.subscribe((st) => st.equipmentLost, (n) => {
+    if (n > 0) say(EQUIPMENT_OFF_DRAWING_LINE, 5000);
+  }), [say]);
 
   // Layers L1: a press refused on a hidden or locked layer says why
   // (DESIGN -035).
@@ -2172,7 +2186,11 @@ export default function PixelEditorBody({
   // many pixels moved. A selection that was never lifted just ends.
   const doneSelection = useCallback(() => {
     const r = putDownSelection();
-    if (r.changed && r.moved > 0) say(movedLine(r.moved));
+    // Layers L3 (DESIGN 2026-12-22-075): on an equipment layer, what fell
+    // outside the drawing is said.
+    if (r.offDrawing && !r.changed) say(EQUIPMENT_NOTHING_MOVED_LINE);
+    else if (r.offDrawing && r.moved > 0) say(equipmentMovedLine(r.moved, r.offDrawing));
+    else if (r.changed && r.moved > 0) say(movedLine(r.moved));
   }, [putDownSelection, say]);
 
   const deleteSelected = useCallback(() => {
@@ -2244,7 +2262,12 @@ export default function PixelEditorBody({
     if (shown[3] === 0) return;
     replacePickingRef.current = false;
     const hex = hexFromRgb([shown[0], shown[1], shown[2]]);
-    const fromOther = pixels[i + 3] === 0 || pixels[i] !== shown[0] || pixels[i + 1] !== shown[1] || pixels[i + 2] !== shown[2];
+    // Only when another shown layer holds that color there, and the layer
+    // drawn on does not (AUDIT layers-l3 r1 L5: a see-through pixel blends
+    // a color neither holds).
+    const cels = celsOf(f);
+    const holds = (px: Uint8ClampedArray | undefined) => !!px && px[i + 3] > 0 && px[i] === shown[0] && px[i + 1] === shown[1] && px[i + 2] === shown[2];
+    const fromOther = !holds(pixels) && st.layers.some((l, k) => k !== st.activeLayer && l.visible && holds(cels[k]));
     setReplaceUi((u) => (u ? { ...u, from: hex, fromOther, picking: false } : u));
   }, []);
 
@@ -3676,7 +3699,23 @@ export default function PixelEditorBody({
     return '';
   }, [floating?.mask, floating?.w, floating?.h, selection, editorWidth, editorHeight, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
   const selShift = floating ? { x: floating.x * zoom, y: floating.y * zoom } : { x: 0, y: 0 };
-  const cutOff = floating ? cellsOutside(editorWidth, editorHeight, floating, floating.x, floating.y) : 0;
+  // Layers L3 (AUDIT layers-l3 r1 M1): on an equipment layer, the cells
+  // that land where the drawing does not reach on this frame are cut off
+  // too, so the warning shows before Done.
+  const stripCells = (() => {
+    if (!floating || !equipmentOffsetKey) return 0;
+    const [ox, oy] = equipmentOffsetKey.split(',').map(Number);
+    let n = 0;
+    for (let py = 0; py < floating.h; py++) {
+      for (let qx = 0; qx < floating.w; qx++) {
+        if (!floating.mask[py * floating.w + qx]) continue;
+        const tx = floating.x + qx, ty = floating.y + py;
+        if (tx >= 0 && ty >= 0 && tx < editorWidth && ty < editorHeight && offDrawing(editorWidth, editorHeight, { x: ox, y: oy }, tx, ty)) n++;
+      }
+    }
+    return n;
+  })();
+  const cutOff = floating ? cellsOutside(editorWidth, editorHeight, floating, floating.x, floating.y) + stripCells : 0;
   const hasSelection = selection !== null || floating !== null;
   // Below 4x a thin piece's outline is hard to see: the selected cells are
   // tinted cyan as well.

@@ -27,6 +27,7 @@ import {
   EQUIPMENT_OFF_CANVAS_TITLE,
   NUDGES,
   RESET_OFFSET_LABEL,
+  RESET_OFFSET_WORD,
   nudgeStopped,
   offsetOf,
   offsetReadout,
@@ -141,6 +142,8 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
   const mergeDown = () => {
     const name = layers[active]?.name ?? '', below = layers[active - 1]?.name ?? '';
     const why = st().mergeDown();
+    // '' is nothing done and nothing to say (a stroke is open).
+    if (why === '') return;
     say(why ?? mergedLine(name, below));
   };
   // Layers L3: equipment layers. With one active, the block under the foot
@@ -297,16 +300,27 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
           <PenLine size={16} aria-hidden="true" /><span>{RENAME_LAYER_LABEL}</span>
         </button>
       </div>
-      {/* Layers L3. */}
+      {/* Layers L2 (DESIGN 2026-12-21-118). */}
       <div className="grid grid-cols-2 gap-1">
+        <button type="button" onClick={toggleReference} aria-pressed={isRef} aria-label={REFERENCE_LAYER_LABEL} aria-disabled={isEquipment || undefined} title={isEquipment ? EQUIPMENT_NOT_REFERENCE_TITLE : undefined} className={isRef ? footButton.replace('text-text-secondary', 'text-accent-amber bg-accent-amber/15') : footButton}>
+          <ScanEye size={16} aria-hidden="true" /><span>{REFERENCE_LAYER_LABEL}</span>
+        </button>
+        <button type="button" onClick={addReference} aria-disabled={!room} aria-label={ADD_REFERENCE_IMAGE_LABEL} className={footButton}>
+          <ImagePlus size={16} aria-hidden="true" /><span>{ADD_REFERENCE_IMAGE_LABEL}</span>
+        </button>
+        <input ref={fileInput} type="file" accept="image/png,image/webp,image/gif,image/jpeg" className="hidden" tabIndex={-1} aria-hidden="true"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void takeReference(f); }} />
+      </div>
+      {/* Layers L3: one row of three under the L2 row, and the equipment
+          block under the foot (DESIGN 2026-12-22-047 1.1; AUDIT layers-l3 r1
+          L8). */}
+      <div className="grid grid-cols-3 gap-1">
         <button type="button" onClick={duplicate} aria-disabled={!room} aria-label={DUPLICATE_LAYER_LABEL} title={room ? undefined : LAYER_LIMIT_LINE} className={footButton}>
           <Copy size={16} aria-hidden="true" /><span>{DUPLICATE_LAYER_LABEL}</span>
         </button>
         <button type="button" onClick={mergeDown} aria-disabled={mergeHeld !== null} aria-label={MERGE_DOWN_LABEL} title={mergeHeld ?? undefined} className={footButton}>
           <ArrowDownToLine size={16} aria-hidden="true" /><span>{MERGE_DOWN_LABEL}</span>
         </button>
-      </div>
-      <div className="grid grid-cols-1 gap-1">
         <button type="button" onClick={addEquipment} aria-disabled={!room} aria-label={ADD_EQUIPMENT_LABEL} title={room ? undefined : LAYER_LIMIT_LINE} className={footButton}>
           <Shirt size={16} aria-hidden="true" /><span>{ADD_EQUIPMENT_LABEL}</span>
         </button>
@@ -319,29 +333,21 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
             {NUDGES.map((n) => {
               const stopped = nudgeStopped(eq, frameId, width, height, n.dx, n.dy);
               const Icon = n.dy < 0 ? ArrowUp : n.dy > 0 ? ArrowDown : n.dx < 0 ? ArrowLeft : ArrowRight;
+              // A dimmed nudge says its title when pressed (DESIGN 1.1; AUDIT
+              // layers-l3 r1 L6).
+              const press = () => { if (stopped) { say(EQUIPMENT_OFF_CANVAS_TITLE); return; } if (st().nudgeEquipment(n.dx, n.dy)) setLine(null); };
               return (
-                <button key={n.label} type="button" onClick={() => { if (st().nudgeEquipment(n.dx, n.dy)) setLine(null); }} aria-disabled={stopped || undefined} aria-label={n.heard} title={stopped ? EQUIPMENT_OFF_CANVAS_TITLE : n.label} className={footButton}>
-                  <Icon size={16} aria-hidden="true" />
+                <button key={n.label} type="button" onClick={press} aria-disabled={stopped || undefined} aria-label={n.heard} title={stopped ? EQUIPMENT_OFF_CANVAS_TITLE : n.label} className={footButton}>
+                  <Icon size={16} aria-hidden="true" /><span aria-hidden="true">{n.word}</span>
                 </button>
               );
             })}
             <button type="button" onClick={() => { if (st().resetEquipmentOffset()) setLine(null); }} aria-disabled={(off.x === 0 && off.y === 0) || undefined} aria-label={RESET_OFFSET_LABEL} title={RESET_OFFSET_LABEL} className={footButton}>
-              <RotateCcw size={16} aria-hidden="true" />
+              <RotateCcw size={16} aria-hidden="true" /><span aria-hidden="true">{RESET_OFFSET_WORD}</span>
             </button>
           </div>
         </div>
       )}
-      {/* Layers L2 (DESIGN 2026-12-21-118). */}
-      <div className="grid grid-cols-2 gap-1">
-        <button type="button" onClick={toggleReference} aria-pressed={isRef} aria-label={REFERENCE_LAYER_LABEL} aria-disabled={isEquipment || undefined} title={isEquipment ? EQUIPMENT_NOT_REFERENCE_TITLE : undefined} className={isRef ? footButton.replace('text-text-secondary', 'text-accent-amber bg-accent-amber/15') : footButton}>
-          <ScanEye size={16} aria-hidden="true" /><span>{REFERENCE_LAYER_LABEL}</span>
-        </button>
-        <button type="button" onClick={addReference} aria-disabled={!room} aria-label={ADD_REFERENCE_IMAGE_LABEL} className={footButton}>
-          <ImagePlus size={16} aria-hidden="true" /><span>{ADD_REFERENCE_IMAGE_LABEL}</span>
-        </button>
-        <input ref={fileInput} type="file" accept="image/png,image/webp,image/gif,image/jpeg" className="hidden" tabIndex={-1} aria-hidden="true"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void takeReference(f); }} />
-      </div>
       {/* With a layer hidden, Save leaves it out (DESIGN 2026-12-21-084). */}
       {someHidden(layers) && <p className="text-[11px] font-mono leading-snug text-text-muted">{SAVE_HIDDEN_LINE}</p>}
       {/* In the page while empty, so a screen reader hears it when set

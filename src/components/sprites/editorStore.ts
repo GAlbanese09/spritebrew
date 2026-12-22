@@ -80,6 +80,14 @@ import {
   moveLayer as moveLayerIn,
   isReference,
   syncEquipment,
+  offDrawing,
+  lostOffDrawing,
+  maskIntoDrawing,
+  framesShowing,
+  rematerializeEquipment,
+  withoutEquipmentCels,
+  unshiftInto,
+  type EquipmentData,
   offsetOf,
   shiftDrawing,
   nudgeStopped,
@@ -156,6 +164,10 @@ export interface PutDown {
   moved: number;
   cutOff: number;
   changed: boolean;
+  /** Layers L3 (AUDIT layers-l3 r1 M1): on an equipment layer, the pixels
+   *  that landed where the drawing does not reach on this frame; cut, and
+   *  not counted in `moved`. When every pixel did, nothing moves. */
+  offDrawing?: number;
 }
 export type BrushSize = 1 | 2 | 4 | 8 | 16;
 export const VALID_BRUSH_SIZES: readonly BrushSize[] = [1, 2, 4, 8, 16];
@@ -302,11 +314,18 @@ export interface PixelEditorState {
   /** Bumps each time drawing is refused on a hidden or locked layer, so the
    *  editor can say why (blockedReason). */
   drawRefused: number;
-  /** Layers L3: bumps when an equipment drawing first changes in a session
-   *  with more than one frame, so the editor can say it changed every frame;
-   *  equipmentNoticed is set then, until the next open. */
+  /** Layers L3: bumps when an equipment drawing first changes on this page
+   *  load with more than one frame, so the editor can say it changed every
+   *  frame; equipmentNoticed is set then, for the page load (DESIGN
+   *  2026-12-22-075: what "session" means in 1.4). */
   equipmentNotices: number;
   equipmentNoticed: boolean;
+  /** Layers L3 (AUDIT layers-l3 r1 M1): bumps when pixels put on the strip
+   *  of canvas an equipment drawing does not reach at this frame's offset
+   *  are not kept, so the editor can say why; equipmentLostLast is how many
+   *  (0 for a press there that drew nothing). */
+  equipmentLost: number;
+  equipmentLostLast: number;
   /**
    * Bumps on every history write that changes what the editor holds (load,
    * a stroke end that changed pixels, undo, redo, revert, flip, reset). The
@@ -733,6 +752,9 @@ export function flipPixelsHorizontal(
  */
 export interface HistoryDoc {
   frames: EditorFrame[];
+  /** Layers L3 (AUDIT layers-l3 r1 M3): kept without its equipment cels;
+   *  restoreDoc puts them back from the drawings. */
+  lean?: boolean;
   /** The frame showing when the entry was made (re-pointed when the person
    *  switches frames on it). */
   active: number;
@@ -790,7 +812,18 @@ function revertLayers(get: StoreGet, set: StoreSet): string | null {
   if (!opened || st.loadedLayers.length === 0) return null;
   if (!layersFit(st.width, st.height, live.length, st.loadedLayers.length)) return REVERT_LIMIT_LINE;
   const size = st.width * st.height * 4;
-  const layers = st.loadedLayers.map((l) => ({ ...l }));
+  // Layers L3: an equipment layer kept goes back to its drawing as opened
+  // (one drawing, so on every frame), and only this frame's offset goes
+  // back; the others keep theirs (AUDIT layers-l3 r1 L3).
+  const fid = live[a]?.id;
+  const layers = st.loadedLayers.map((l) => {
+    const now = st.layers.find((x) => x.id === l.id);
+    if (!l.equipment || !now?.equipment || fid === undefined) return { ...l };
+    const offsets = { ...now.equipment.offsets };
+    const back = l.equipment.offsets[fid];
+    if (back) offsets[fid] = back; else delete offsets[fid];
+    return { ...l, equipment: { drawing: l.equipment.drawing, offsets } };
+  });
   const ids = layers.map((l) => l.id);
   const nowIndex = new Map(st.layers.map((l, i) => [l.id, i]));
   const activeId = st.layers[st.activeLayer]?.id;
@@ -805,6 +838,10 @@ function revertLayers(get: StoreGet, set: StoreSet): string | null {
     });
     return ids.length > 1 ? { ...f, pixels: cels[activeLayer], cels } : { id: f.id, durationMs: f.durationMs, pixels: cels[0] };
   });
+  // Every equipment cel follows its drawing (M2: a lone equipment layer took
+  // the one-buffer path and shifted it).
+  const framesEq = layers.some((l) => l.equipment) ? rematerializeEquipment(frames, layers, st.width, st.height, activeLayer) : frames;
+  frames.splice(0, frames.length, ...framesEq);
   if (layersMatch(layers, st.layers) && framesMatch(frames, live)) return null;
   const clean = layersMatch(layers, st.loadedLayers) && framesMatch(frames, st.loadedFrames);
   pushStep(get, set, frames, a, frames[a].id, {
@@ -872,11 +909,17 @@ function pushStep(get: StoreGet, set: StoreSet, framesIn: EditorFrame[], active:
   // The first change to an equipment drawing with more than one frame says
   // that it changed every frame (DESIGN 2026-12-22-047).
   if (synced.drawingChanged && frames.length > 1 && !st.equipmentNoticed) extra = { ...extra, equipmentNoticed: true, equipmentNotices: st.equipmentNotices + 1 };
+  // What the drawing could not hold is said (AUDIT layers-l3 r1 M1), unless
+  // the put-down says it in its own words.
+  if (synced.lost > 0 && !quietLost) extra = { ...extra, equipmentLost: st.equipmentLost + 1, equipmentLostLast: synced.lost };
   const at = frames[active];
   const keep = st.historyIndex + 1;
   const layers = extra.layers ?? st.layers;
   const stack = [...st.historyStack.slice(0, keep), at.pixels];
-  const docs = [...alignedDocs(st).slice(0, keep), {
+  // Older entries keep no equipment cels: the drawings say what they are,
+  // and every frame's cel at every step would cost a frame-sized buffer per
+  // offset per step (AUDIT layers-l3 r1 M3).
+  const docs = [...alignedDocs(st).slice(0, keep).map(leanDoc), {
     frames, active, changed, layers, activeLayer,
     changedLayer: changedLayer === undefined ? (layers[activeLayer]?.id ?? null) : changedLayer,
   }];
@@ -906,6 +949,68 @@ function setEquipmentOffset(get: StoreGet, set: StoreSet, o: { x: number; y: num
   return true;
 }
 
+/** A history entry without its equipment cels (once only). */
+function leanDoc(doc: HistoryDoc): HistoryDoc {
+  if (doc.lean) return doc;
+  const frames = withoutEquipmentCels(doc.frames, doc.layers ?? [], doc.activeLayer ?? 0);
+  return frames ? { ...doc, frames, lean: true } : doc;
+}
+
+/** Layers L3: the active layer when it is an equipment layer, with this
+ *  frame's offset; null otherwise. */
+function eqActive(st: Pick<PixelEditorState, 'layers' | 'activeLayer' | 'frames' | 'activeFrame'>): { k: number; eq: EquipmentData; off: { x: number; y: number } } | null {
+  const l = st.layers[st.activeLayer];
+  const f = st.frames[st.activeFrame];
+  if (!l || l.role !== 'equipment' || !l.equipment || !f) return null;
+  return { k: st.activeLayer, eq: l.equipment, off: offsetOf(l.equipment, f.id) };
+}
+/** Layers L3 (AUDIT layers-l3 r1 H1): a frame-wide command's result on the
+ *  active equipment layer's whole drawing, as one step; every frame's cel
+ *  follows (syncEquipment). False when nothing changed. */
+function commitDrawing(get: StoreGet, set: StoreSet, next: Uint8ClampedArray): boolean {
+  const st = get();
+  const e = eqActive(st);
+  if (!e || sameBytes(next, e.eq.drawing)) return false;
+  const layers = st.layers.map((l, i) => (i === e.k ? { ...l, equipment: { drawing: next, offsets: e.eq.offsets } } : l));
+  pushStep(get, set, st.frames, st.activeFrame, st.frames[st.activeFrame].id, { layers, lastDirtyRect: null, selection: null, hasAttemptedEdit: true });
+  return true;
+}
+/** One byte per pixel: 1 where `a` and `b` differ. */
+function changedMask(a: Uint8ClampedArray, b: Uint8ClampedArray): Uint8Array {
+  const m = new Uint8Array(a.length >> 2);
+  for (let p = 0, i = 0; p < m.length; p++, i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) m[p] = 1;
+  return m;
+}
+/** Layers L3 (AUDIT layers-l3 r1 M1): live drawing on an equipment layer
+ *  stops at the drawing's edge, as at the canvas's: whatever `next` holds
+ *  on the strip the drawing does not reach at this frame's offset is
+ *  cleared (it is clear in the cel), and the stroke remembers it tried. */
+let stripHit = false;
+let quietLost = false;
+function clipToDrawing(st: Pick<PixelEditorState, 'layers' | 'activeLayer' | 'frames' | 'activeFrame' | 'width' | 'height'>, next: Uint8ClampedArray): Uint8ClampedArray {
+  const e = eqActive(st);
+  if (!e || (e.off.x === 0 && e.off.y === 0)) return next;
+  const { width, height } = st;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!offDrawing(width, height, e.off, x, y)) continue;
+      const i = (y * width + x) * 4;
+      if (next[i + 3] > 0) stripHit = true;
+      next[i] = 0; next[i + 1] = 0; next[i + 2] = 0; next[i + 3] = 0;
+    }
+  }
+  return next;
+}
+/** A press on that strip by a tool that works on the drawing (Fill, Erase
+ *  area): counted so the editor says why nothing changed. */
+function refuseOffDrawing(get: StoreGet, set: StoreSet, x: number, y: number): boolean {
+  const st = get();
+  const e = eqActive(st);
+  if (!e || !offDrawing(st.width, st.height, e.off, x, y)) return false;
+  set({ equipmentLost: st.equipmentLost + 1, equipmentLostLast: 0 });
+  return true;
+}
+
 /** A pixel step on the active frame: `committed` becomes its pixels. */
 function pushPixels(get: StoreGet, set: StoreSet, committed: Uint8ClampedArray, extra: Partial<PixelEditorState> = {}) {
   // Layers L1: nothing is written to a hidden or locked layer.
@@ -927,6 +1032,18 @@ function pushPixels(get: StoreGet, set: StoreSet, committed: Uint8ClampedArray, 
     return;
   }
   const a = st.activeFrame;
+  // Layers L3 (AUDIT layers-l3 r1 M1): on an equipment layer, a change the
+  // drawing cannot keep at all adds no step; the pixels go back and the
+  // editor says why.
+  const e = eqActive(st);
+  if (e && (e.off.x !== 0 || e.off.y !== 0)) {
+    const lost = lostOffDrawing(committed, st.width, st.height, e.off);
+    if (lost > 0 && unshiftInto(e.eq.drawing, committed, st.width, st.height, e.off) === e.eq.drawing) {
+      const back = st.historyStack[st.historyIndex];
+      set({ ...(quietLost ? {} : { equipmentLost: st.equipmentLost + 1, equipmentLostLast: lost }), ...(back ? { pixels: new Uint8ClampedArray(back), lastDirtyRect: null } : {}) });
+      return;
+    }
+  }
   const frames = st.frames.map((f, i) => (i === a ? withActiveCel(f, st.activeLayer, committed) : f));
   pushStep(get, set, frames, a, frames[a].id, extra);
 }
@@ -983,12 +1100,14 @@ function restoreDoc(get: StoreGet, set: StoreSet, index: number, changed: string
     layer = now ? layers.findIndex((l) => l.id === now) : -1;
   }
   if (layer < 0) layer = Math.max(0, Math.min(doc.activeLayer ?? 0, layers.length - 1));
-  const frames = projectFrames(doc.frames, layer);
+  // Layers L3: an entry kept without its equipment cels gets them back.
+  const full = doc.lean ? rematerializeEquipment(doc.frames, layers, st.width, st.height, layer) : doc.frames;
+  const frames = projectFrames(full, layer);
   const at = frames[active];
   const stack = [...st.historyStack];
   stack[index] = at.pixels;
   const docs = [...st.historyDocs];
-  docs[index] = { ...doc, frames, active, layers, activeLayer: layer };
+  docs[index] = { ...doc, frames, active, layers, activeLayer: layer, lean: false };
   set({
     historyIndex: index,
     historyStack: stack,
@@ -1143,6 +1262,8 @@ export const useEditorStore = create<PixelEditorState>()(
     drawRefused: 0,
     equipmentNotices: 0,
     equipmentNoticed: false,
+    equipmentLost: 0,
+    equipmentLostLast: 0,
     revision: 0,
     originalPixels: null,
     hasAttemptedEdit: false,
@@ -1553,7 +1674,7 @@ export const useEditorStore = create<PixelEditorState>()(
       const src = st.layers[i];
       // An equipment copy keeps the drawing and every frame's offset (DESIGN
       // 2026-12-22-047).
-      const copy: EditorLayer = { id: newLayerId(), name: copyLayerName(src.name, st.layers), visible: true, locked: false, role: src.role === 'generated' ? 'art' : src.role, ...(src.equipment ? { equipment: src.equipment } : {}) };
+      const copy: EditorLayer = { id: newLayerId(), name: copyLayerName(src.name, st.layers), visible: true, locked: false, role: src.role === 'generated' ? 'art' : src.role, ...(src.equipment ? { equipment: { drawing: new Uint8ClampedArray(src.equipment.drawing), offsets: { ...src.equipment.offsets } } } : {}) };
       const layers = [...st.layers.slice(0, i + 1), copy, ...st.layers.slice(i + 1)];
       const frames = duplicateLayerCels(st.frames, i, i + 1);
       const a = st.activeFrame;
@@ -1611,7 +1732,9 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     mergeDown: () => {
-      if (strokeOpen) return MERGE_BOTTOM_LINE;
+      // Nothing happens during a stroke, and nothing is said (AUDIT
+      // layers-l3 r1 L14): the empty line.
+      if (strokeOpen) return '';
       get().settleSelection();
       const st = get();
       const i = st.activeLayer;
@@ -1717,9 +1840,16 @@ export const useEditorStore = create<PixelEditorState>()(
       const now = get();
       // Art again, or Generated again for a layer that opened as one (DESIGN
       // 2026-12-22-002, AUDIT layers-l2 r1 L5).
-      const was = now.loadedLayers.find((l) => l.id === now.layers[index].id)?.role;
-      const role: EditorLayer['role'] = reference ? 'reference' : was === 'generated' ? 'generated' : 'art';
-      const layers = now.layers.map((l, i) => (i === index ? { ...l, role } : l));
+      // The role before Reference layer was turned on, kept on the layer:
+      // a layer merged into Generated is art and stays so (AUDIT layers-l3
+      // r1 L10). A layer that opened as a reference turns art.
+      const cur = now.layers[index];
+      const layers = now.layers.map((l, i) => {
+        if (i !== index) return l;
+        if (reference) return { ...l, role: 'reference' as const, ...(cur.role === 'generated' ? { refFrom: 'generated' as const } : {}) };
+        const { refFrom, ...rest } = l;
+        return { ...rest, role: refFrom === 'generated' ? ('generated' as const) : ('art' as const) };
+      });
       pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, lastDirtyRect: null, hasAttemptedEdit: true }, null);
       return true;
     },
@@ -1897,6 +2027,7 @@ export const useEditorStore = create<PixelEditorState>()(
       // Redo (SB-27, the outside audit of Nov 24, 2026). endStroke drops it
       // when the stroke changed pixels.
       strokeOpen = true;
+      stripHit = false;
       // Layers L1: a hidden or locked layer takes no drawing. The press is
       // counted when it ends as a stroke, so a press that turns into a
       // two-finger gesture (cancelStroke) says nothing (AUDIT layers-l1 r1
@@ -1910,6 +2041,7 @@ export const useEditorStore = create<PixelEditorState>()(
       perfect = null;
       strokeOpen = false;
       if (refusedStroke) { refusedStroke = false; refusal(get, set); }
+      if (stripHit) { stripHit = false; set({ equipmentLost: get().equipmentLost + 1, equipmentLostLast: 0 }); }
       const { pixels, historyStack, historyIndex } = get();
       if (!pixels) return;
       // A stroke that left the pixels as they were adds no step and keeps
@@ -1932,7 +2064,7 @@ export const useEditorStore = create<PixelEditorState>()(
       const next = new Uint8ClampedArray(pixels);
       applyBrushSquare(next, width, height, x, y, brushSize, rgba);
       const m = mirrored(get(), pixels, next, bbox);
-      set({ pixels: m.next, lastDirtyRect: m.box });
+      set({ pixels: clipToDrawing(get(), m.next), lastDirtyRect: m.box });
     },
 
     erasePixel: (x, y) => {
@@ -1944,7 +2076,7 @@ export const useEditorStore = create<PixelEditorState>()(
       const next = new Uint8ClampedArray(pixels);
       applyBrushSquare(next, width, height, x, y, brushSize, [0, 0, 0, 0]);
       const m = mirrored(get(), pixels, next, bbox);
-      set({ pixels: m.next, lastDirtyRect: m.box });
+      set({ pixels: clipToDrawing(get(), m.next), lastDirtyRect: m.box });
     },
 
     paintLine: (x0, y0, x1, y1, color, opts) => {
@@ -1956,7 +2088,8 @@ export const useEditorStore = create<PixelEditorState>()(
       const rgba = hexToRgb(color);
       if (!rgba) return; // malformed color — no-op
       if (opts?.pixelPerfect && brushSize === 1) {
-        set(perfectLine(get(), pixels, x0, y0, x1, y1, rgba, bbox));
+        const pl = perfectLine(get(), pixels, x0, y0, x1, y1, rgba, bbox);
+        set(pl.pixels ? { ...pl, pixels: clipToDrawing(get(), pl.pixels) } : pl);
         return;
       }
       const next = new Uint8ClampedArray(pixels);
@@ -1976,7 +2109,7 @@ export const useEditorStore = create<PixelEditorState>()(
         if (e2 < dx) { err += dx; cy += sy; }
       }
       const m = mirrored(get(), pixels, next, bbox);
-      set({ pixels: m.next, lastDirtyRect: m.box });
+      set({ pixels: clipToDrawing(get(), m.next), lastDirtyRect: m.box });
     },
 
     eraseLine: (x0, y0, x1, y1) => {
@@ -2001,7 +2134,7 @@ export const useEditorStore = create<PixelEditorState>()(
         if (e2 < dx) { err += dx; cy += sy; }
       }
       const m = mirrored(get(), pixels, next, bbox);
-      set({ pixels: m.next, lastDirtyRect: m.box });
+      set({ pixels: clipToDrawing(get(), m.next), lastDirtyRect: m.box });
     },
 
     eyedrop: (x, y) => {
@@ -2088,6 +2221,8 @@ export const useEditorStore = create<PixelEditorState>()(
       const st0 = get();
       // Layers L1 (DESIGN 2026-12-21-084, AUDIT layers-l1 r1 LOW-12): with
       // layers, the picture as opened, as one step.
+      // Layers L3 (AUDIT layers-l3 r1 M2): layersMatch compares equipment
+      // drawings and offsets, so a lone equipment layer changed comes here.
       if (st0.pixels && (st0.layers.length > 1 || st0.loadedLayers.length > 1 || !layersMatch(st0.layers, st0.loadedLayers))) {
         return revertLayers(get, set);
       }
@@ -2116,6 +2251,14 @@ export const useEditorStore = create<PixelEditorState>()(
       get().settleSelection();
       const { pixels, width, height, originalPixels } = get();
       if (!pixels || width <= 0 || height <= 0) return;
+      // Layers L3 (AUDIT layers-l3 r1 H1): on an equipment layer the whole
+      // drawing flips, so every frame shows it flipped.
+      const e = eqActive(get());
+      if (e) {
+        if (refusal(get, set)) return;
+        commitDrawing(get, set, flipPixelsHorizontal(e.eq.drawing, width, height));
+        return;
+      }
       const flipped = flipPixelsHorizontal(pixels, width, height);
       // Symmetric image: nothing changed, so no history entry.
       if (pixelsMatchOriginal(flipped, pixels)) return;
@@ -2135,6 +2278,15 @@ export const useEditorStore = create<PixelEditorState>()(
       const within = scope === 'selection' ? st.selection : null;
       // As Replace: Selection with no selection has nothing to change.
       if (scope === 'selection' && !within) return { mask: null, pixels: 0, frames: 0 };
+      // Layers L3 (H1): on an equipment layer, the one drawing counts once;
+      // the frames are those where a matched pixel shows. The mask shows
+      // this frame's matches.
+      const e = eqActive(st);
+      if (e) {
+        const d = replaceMask(e.eq.drawing, st.width, st.height, from, tolerance, within ? maskIntoDrawing(within, st.width, st.height, e.off) : null);
+        const shown = replaceMask(st.pixels, st.width, st.height, from, tolerance, within);
+        return { mask: shown.mask, pixels: d.count, frames: d.count > 0 ? framesShowing(d.mask, e.eq, frames.map((f) => f.id), st.width, st.height) : 0 };
+      }
       let pixels = 0, touched = 0, mask: Uint8Array | null = null;
       frames.forEach((f, i) => {
         if (scope !== 'all' && i !== st.activeFrame) return;
@@ -2162,6 +2314,15 @@ export const useEditorStore = create<PixelEditorState>()(
       const within = scope === 'selection' ? st.selection : null;
       if (scope === 'selection' && !within) return { pixels: 0, frames: 0 };
       if (refusal(get, set)) return { pixels: 0, frames: 0 };
+      // Layers L3 (AUDIT layers-l3 r1 H1): on an equipment layer, the whole
+      // drawing, counted once, whatever the scope.
+      const e = eqActive(st);
+      if (e) {
+        const m = replaceMask(e.eq.drawing, st.width, st.height, from, tolerance, within ? maskIntoDrawing(within, st.width, st.height, e.off) : null);
+        if (m.count === 0) return { pixels: 0, frames: 0 };
+        commitDrawing(get, set, applyReplace(e.eq.drawing, m.mask, to));
+        return { pixels: m.count, frames: framesShowing(m.mask, e.eq, st.frames.map((f) => f.id), st.width, st.height) };
+      }
       if (st.frames.length === 0) {
         const m = replaceMask(st.pixels, st.width, st.height, from, tolerance, within);
         if (m.count === 0) return { pixels: 0, frames: 0 };
@@ -2196,6 +2357,9 @@ export const useEditorStore = create<PixelEditorState>()(
       if (!st.pixels || st.width <= 0 || st.height <= 0) return [];
       const live = st.getFrames();
       if (live.length === 0) return colorsIn([st.pixels]);
+      // Layers L3 (H1): an equipment layer's colors are its drawing's.
+      const e = eqActive(st);
+      if (e) return colorsIn([e.eq.drawing]);
       return colorsIn(remapIndices(st, scope).map((i) => live[i].pixels));
     },
 
@@ -2204,6 +2368,19 @@ export const useEditorStore = create<PixelEditorState>()(
       const previews = new Map<string, Uint8ClampedArray>();
       if (!st.pixels || st.width <= 0 || st.height <= 0) return { pixels: 0, frames: 0, previews };
       const live = st.getFrames();
+      // Layers L3 (H1): on an equipment layer, the drawing once; each frame
+      // in scope previews it at its offset.
+      const e = eqActive(st);
+      if (e && live.length > 0) {
+        const r = applyMapping(e.eq.drawing, mapping);
+        if (r.changed === 0) return { pixels: 0, frames: 0, previews };
+        const ids = live.map((f) => f.id);
+        for (const i of remapIndices(st, scope)) {
+          const f = live[i];
+          previews.set(f.id, i === st.activeFrame && e.off.x === 0 && e.off.y === 0 ? r.out : shiftDrawing(r.out, st.width, st.height, offsetOf(e.eq, f.id)));
+        }
+        return { pixels: r.changed, frames: framesShowing(changedMask(e.eq.drawing, r.out), e.eq, ids, st.width, st.height), previews };
+      }
       const list = live.length > 0 ? remapIndices(st, scope).map((i) => live[i]) : [{ id: '', pixels: st.pixels }];
       let pixels = 0;
       for (const f of list) {
@@ -2222,6 +2399,16 @@ export const useEditorStore = create<PixelEditorState>()(
       const st = get();
       if (!st.pixels || st.width <= 0 || st.height <= 0) return { pixels: 0, frames: 0 };
       if (refusal(get, set)) return { pixels: 0, frames: 0 };
+      // Layers L3 (AUDIT layers-l3 r1 H1): on an equipment layer, the whole
+      // drawing, counted once, whatever the scope.
+      const e = eqActive(st);
+      if (e) {
+        const r = applyMapping(e.eq.drawing, mapping);
+        if (r.changed === 0) return { pixels: 0, frames: 0 };
+        const frames = framesShowing(changedMask(e.eq.drawing, r.out), e.eq, st.frames.map((f) => f.id), st.width, st.height);
+        commitDrawing(get, set, r.out);
+        return { pixels: r.changed, frames };
+      }
       if (st.frames.length === 0) {
         const r = applyMapping(st.pixels, mapping);
         if (r.changed === 0) return { pixels: 0, frames: 0 };
@@ -2275,6 +2462,16 @@ export const useEditorStore = create<PixelEditorState>()(
     cleanResidue: () => {
       get().settleSelection();
       if (refusal(get, set)) return { cleared: 0, despilled: 0, colors: 0, left: [] };
+      // Layers L3 (H1): on an equipment layer, the whole drawing.
+      const e = eqActive(get());
+      if (e) {
+        const scanD = leftoverScan({ ...get(), pixels: e.eq.drawing });
+        if (!scanD || scanD.clear + scanD.despill === 0) return { cleared: 0, despilled: 0, colors: 0, left: scanD?.left ?? [] };
+        const cleanedD = new Uint8ClampedArray(e.eq.drawing);
+        applyLeftover(cleanedD, scanD);
+        commitDrawing(get, set, cleanedD);
+        return { cleared: scanD.clear, despilled: scanD.despill, colors: scanD.colors.length, left: scanD.left };
+      }
       const { pixels, originalPixels } = get();
       const scan = leftoverScan(get());
       if (!pixels || !scan || scan.clear + scan.despill === 0) return { cleared: 0, despilled: 0, colors: 0, left: scan?.left ?? [] };
@@ -2317,6 +2514,14 @@ export const useEditorStore = create<PixelEditorState>()(
       if (refusal(get, set)) return 0;
       const { pixels, width, height } = get();
       if (!pixels || width <= 0 || height <= 0) return 0;
+      // Layers L3 (H1): on an equipment layer, the whole drawing.
+      const e = eqActive(get());
+      if (e) {
+        const cleanedD = new Uint8ClampedArray(e.eq.drawing);
+        const nd = cleanOutlinePixels(cleanedD, width, height);
+        if (nd > 0) commitDrawing(get, set, cleanedD);
+        return nd;
+      }
       const cleaned = new Uint8ClampedArray(pixels);
       const n = cleanOutlinePixels(cleaned, width, height);
       if (n === 0) return 0;
@@ -2329,6 +2534,19 @@ export const useEditorStore = create<PixelEditorState>()(
       if (refusal(get, set)) return 0;
       const { pixels, width, height } = get();
       if (!pixels || width <= 0 || height <= 0) return 0;
+      // Layers L3 (H1, M1): on an equipment layer the region is the
+      // drawing's, found from the drawing's own pixel under the press; a
+      // press where the drawing does not reach changes nothing and says so.
+      const e = eqActive(get());
+      if (e) {
+        if (refuseOffDrawing(get, set, x, y)) return 0;
+        const rd = floodRegion(e.eq.drawing, width, height, x - e.off.x, y - e.off.y, tolerance);
+        if (rd.count === 0) return 0;
+        const erasedD = new Uint8ClampedArray(e.eq.drawing);
+        eraseRegion(erasedD, rd.mask);
+        commitDrawing(get, set, erasedD);
+        return rd.count;
+      }
       const { mask, count } = floodRegion(pixels, width, height, x, y, tolerance);
       if (count === 0) return 0;
       const erased = new Uint8ClampedArray(pixels);
@@ -2369,6 +2587,27 @@ export const useEditorStore = create<PixelEditorState>()(
       if (!pixels || width <= 0 || height <= 0) return 0;
       const rgba = hexToRgb(color);
       if (!rgba) return 0;
+      // Layers L3 (AUDIT layers-l3 r1 H1, M1): on an equipment layer Fill
+      // floods the drawing from its own pixel under the press, past this
+      // frame's edge too; Mirror adds what it mirrors on the canvas.
+      const e = eqActive(get());
+      if (e) {
+        if (refuseOffDrawing(get, set, x, y)) return 0;
+        const rd = fillPixels(e.eq.drawing, width, height, x - e.off.x, y - e.off.y, rgba, opts);
+        if (!rd) return 0;
+        let nextD = rd.next;
+        let lostM = 0;
+        if (get().mirror) {
+          const cel = shiftDrawing(e.eq.drawing, width, height, e.off);
+          const mm = mirrored(get(), cel, shiftDrawing(rd.next, width, height, e.off), null);
+          lostM = lostOffDrawing(mm.next, width, height, e.off);
+          nextD = unshiftInto(rd.next, mm.next, width, height, e.off);
+        }
+        const nChanged = changedMask(e.eq.drawing, nextD).reduce((n, v) => n + v, 0);
+        commitDrawing(get, set, nextD);
+        if (lostM > 0) set({ equipmentLost: get().equipmentLost + 1, equipmentLostLast: lostM });
+        return nChanged;
+      }
       const r = fillPixels(pixels, width, height, x, y, rgba, opts);
       if (!r) return 0;
       const m = mirrored(get(), pixels, r.next, r.box);
@@ -2394,6 +2633,7 @@ export const useEditorStore = create<PixelEditorState>()(
       // The last preview and this one both repaint: only the pixels that
       // differ from what is on screen, so the canvas lays down that
       // rectangle and not every layer (AUDIT layers-l1 r1 LOW-14).
+      clipToDrawing(get(), m.next);
       const box = diffRect(pixels, m.next, width, height);
       if (!box) return;
       set({ pixels: m.next, lastDirtyRect: box });
@@ -2491,9 +2731,20 @@ export const useEditorStore = create<PixelEditorState>()(
       const { shown, outside } = placePiece(probe, width, height, f, f.x, f.y);
       const before = historyStack[historyIndex];
       const changed = !before || !sameBytes(pixels, before);
+      // Layers L3 (AUDIT layers-l3 r1 M1, DESIGN 2026-12-22-075): on an
+      // equipment layer, what lands where the drawing does not reach is cut
+      // and not counted as moved; when all of it does, nothing moves: the
+      // piece goes back and there is no step.
+      const e = eqActive(get());
+      const lost = e ? lostOffDrawing(pixels, width, height, e.off) : 0;
+      if (lost > 0 && lost >= shown) {
+        set({ floating: null, selection: null, ...(before ? { pixels: new Uint8ClampedArray(before), lastDirtyRect: null } : {}) });
+        return { moved: 0, cutOff: outside, changed: false, offDrawing: lost };
+      }
       set({ floating: null, selection: null });
-      if (changed) get().endStroke();
-      return { moved: changed ? shown : 0, cutOff: outside, changed };
+      // The put-down says its own line for what fell outside.
+      if (changed) { quietLost = true; try { get().endStroke(); } finally { quietLost = false; } }
+      return { moved: changed ? shown - lost : 0, cutOff: outside, changed, ...(lost > 0 ? { offDrawing: lost } : {}) };
     },
 
     cancelSelection: () => {
@@ -2523,6 +2774,17 @@ export const useEditorStore = create<PixelEditorState>()(
       }
       if (!selection) return 0;
       if (refusal(get, set)) return 0;
+      // Layers L3 (AUDIT layers-l3 r1 H1): on an equipment layer, everything
+      // selected (Select all) clears the whole drawing.
+      const e = eqActive(get());
+      if (e && maskCount(selection) === selection.length) {
+        let goneD = 0;
+        for (let p = 3; p < e.eq.drawing.length; p += 4) if (e.eq.drawing[p] > 0) goneD++;
+        set({ selection: null });
+        if (goneD === 0) return 0;
+        commitDrawing(get, set, new Uint8ClampedArray(e.eq.drawing.length));
+        return goneD;
+      }
       let gone = 0;
       for (let p = 0; p < selection.length; p++) if (selection[p] && pixels[p * 4 + 3] > 0) gone++;
       set({ selection: null });
@@ -2655,7 +2917,14 @@ export function framesForDraft(s: PixelEditorState): { id: string; bytes: Uint8C
         return { id, bytes: pixelsMatchOriginal(live, c) ? c : new Uint8ClampedArray(live) };
       });
     }),
-    ...drawings.map((l) => ({ id: `${l.id}@drawing`, bytes: (l.equipment as { drawing: Uint8ClampedArray }).drawing })),
+    ...drawings.map((l) => {
+      const eq = l.equipment as EquipmentData;
+      // A stroke or a lifted piece not put down yet goes into the drawing
+      // the draft keeps (AUDIT layers-l3 r1 L4): the cels are rebuilt from it.
+      const f = s.frames[s.activeFrame];
+      const here = s.layers[s.activeLayer] === l && f && !pixelsMatchOriginal(live, celsOf(f)[s.activeLayer]);
+      return { id: `${l.id}@drawing`, bytes: here ? unshiftInto(eq.drawing, live, s.width, s.height, offsetOf(eq, f.id)) : eq.drawing };
+    }),
   ];
 }
 /** Revert to original has nothing to go back to: the frame drawn on was

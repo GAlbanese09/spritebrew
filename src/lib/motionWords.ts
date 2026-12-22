@@ -9,8 +9,22 @@
  * Tested in scripts/motion-words-test.mjs.
  */
 
-/** What the motion text asks for that an animation cannot do. */
-export type MotionCatch = 'directions' | 'direction' | null;
+import { actionPromptStyle } from './animateConfig';
+import { getTokenCost } from './styleRegistry';
+
+/** The words name an action the picked one will not make (DESIGN's ticket
+ *  design/tickets/motion-mismatch.md, part A): the action picked, the
+ *  action that makes it ('none' when no set action does), and the words as
+ *  the person typed them. */
+export interface MotionMismatch {
+  action: string;
+  mismatch: MotionTarget;
+  word: string;
+}
+
+/** What the motion text asks for that an animation cannot do: another
+ *  action (it wins), more than one direction, or a direction. */
+export type MotionCatch = MotionMismatch | 'directions' | 'direction' | null;
 
 /** The actions whose result keeps the way the picture faces, so a direction
  *  word in the motion text is ignored. The others (crouch, destroy, subtle
@@ -184,11 +198,20 @@ export const TURN_ACTIONS: readonly string[] = ['attack', 'jump'];
 const TURN_PATTERN = /\bturn(?:s|ed|ing)?\b/;
 
 /**
- * What to say about a motion text for an action: 'directions' when it asks
- * for more than one direction (it wins), 'direction' when it names a
- * direction on an action that keeps the picture's facing, else null.
+ * What to say about a motion text for an action: another action first, when
+ * the words name one the picked action will not make (motionMismatch; the
+ * ticket design/tickets/motion-mismatch.md, A6), then the direction lines
+ * (motionDirectionCatch).
  */
 export function motionCatch(text: string, action: string): MotionCatch {
+  return motionMismatch(text, action) ?? motionDirectionCatch(text, action);
+}
+
+/** The direction lines alone (design/tickets/prompt-help-v1a.md): 'directions'
+ *  when the text asks for more than one direction (it wins), 'direction' when
+ *  it names a direction on an action that keeps the picture's facing, else
+ *  null. motionCatch puts the mismatch line first (the ticket's A6). */
+export function motionDirectionCatch(text: string, action: string): 'directions' | 'direction' | null {
   // Any run of spaces, tabs, line breaks or underscores reads as one space,
   // and a hyphen with spaces round it as a hyphen, so a phrase on the lists
   // is caught however its words are spaced.
@@ -232,6 +255,13 @@ export function motionPlaceholder(action: string): string {
     case 'idle': return 'Leave blank, or: breathing, cape blowing';
     case 'attack': return 'Leave blank, or: sword swing, punch';
     case 'jump': return 'Leave blank, or: one jump in place';
+    case 'crouch': return 'Leave blank, or: slow crouch, one hand on the ground';
+    case 'destroy': return 'Leave blank, or: falls backward, then fades';
+    case 'subtle_motion': return 'Leave blank, or: cape and hair in the wind';
+    // WAITS FOR ENG'S TEST (HQ 2026-12-22-214): Custom Action's new example
+    // words (the ticket's A3), "Required: who it is and what it does, e.g. the
+    // armored knight runs, keeping his armor, cape and sword", only if the test
+    // shows that naming the character helps. Until then, today's words.
     case 'custom_action': return 'Required: what it does, e.g. waving hello';
     default: return 'Leave blank, or a few words';
   }
@@ -290,11 +320,13 @@ export function askedFacing(text: string): 'right' | 'left' | 'front' | null {
 
 /** The line under the motion box and its button (4.2), or null.
  *  - "directions": the many-directions line and "Open 4-Angle Walking".
+ *  - "action": the words name another action (the ticket's A2), with no
+ *    button until part B (after Jan 30, in AnimateForm).
  *  - "direction": none when a handed-over character's facing is known and
  *    the text asks for that same facing; the left line for left words,
  *    otherwise the side line, each with "Make a side view". */
 export interface MotionLine {
-  kind: 'side' | 'left' | 'directions';
+  kind: 'side' | 'left' | 'directions' | 'action';
   text: string;
   button: 'side-view' | 'four-angle' | null;
 }
@@ -304,6 +336,7 @@ export function motionLine(
   facing: 'right' | 'left' | 'front' | null,
   fourAngleLabel: string | null
 ): MotionLine | null {
+  if (caught !== null && typeof caught === 'object') return { kind: 'action', text: mismatchLine(caught), button: null };
   if (caught === 'directions') {
     return fourAngleLabel === null ? null : { kind: 'directions', text: directionsLine(fourAngleLabel), button: 'four-angle' };
   }
@@ -313,3 +346,202 @@ export function motionLine(
   if (asked === 'left') return { kind: 'left', text: LEFT_LINE, button: 'side-view' };
   return { kind: 'side', text: SIDE_LINE, button: 'side-view' };
 }
+
+// ---------------------------------------------------------------------------
+// The motion box names a different action (DESIGN's ticket
+// design/tickets/motion-mismatch.md, draft 2, part A; HQ 2026-12-22-219 and
+// -226). The picked action sets the style and the first words sent, and the
+// box only adds words after them, so the style wins: "dodge roll" under
+// Subtle Motion came back as a character standing in the wind. One line says
+// so, plainly. It never blocks Generate, and Custom Action never gets it.
+
+/** The action that makes a family's motion, or 'none' when no set action
+ *  does. */
+export type MotionTarget = 'walking' | 'idle' | 'attack' | 'jump' | 'crouch' | 'destroy' | 'none';
+
+/** The actions' names. Keep in sync with AnimateForm.tsx (ACTIONS), which is
+ *  held, as animateConfig.ts keeps its id list. */
+export const ACTION_NAMES: Readonly<Record<string, string>> = {
+  walking: 'Walk',
+  idle: 'Idle',
+  attack: 'Attack',
+  jump: 'Jump',
+  crouch: 'Crouch',
+  destroy: 'Destroy',
+  subtle_motion: 'Subtle Motion',
+  custom_action: 'Custom Action',
+};
+
+/** What each action makes, read after "only makes" (the ticket's A2). */
+const ACTION_MOTION: Readonly<Record<string, string>> = {
+  walking: 'a walk',
+  idle: 'a standing idle loop',
+  attack: 'a melee swing',
+  jump: 'a jump',
+  crouch: 'a crouch',
+  destroy: 'a fall and fade-out',
+  subtle_motion: 'small motion, like wind',
+};
+
+interface Family {
+  /** Whole words or phrases, as the normalised text has them. */
+  words: readonly string[];
+  target: MotionTarget;
+  /** The actions on which this family is quiet. */
+  fits: readonly string[];
+}
+
+/** The families (the ticket's A4). Bare words that are often a name or a
+ *  look are left out (death, dead, strike, charge, block, spell, fly,
+ *  flying, floating, wave, duck, dash, dashing, limp, pace, hit, defeated);
+ *  their verb forms and phrases stay. */
+const FAMILIES: readonly Family[] = [
+  { target: 'walking', fits: ['walking'], words: ['walk', 'walks', 'walking', 'sneak', 'sneaking', 'tiptoe', 'tiptoeing', 'limping', 'march', 'marching', 'stroll', 'strolling', 'stride', 'striding', 'pacing', 'trudge', 'trudging', 'stagger', 'staggering', 'sneaks', 'tiptoes', 'marches', 'strolls', 'strides', 'trudges', 'staggers', 'limps'] },
+  { target: 'none', fits: [], words: ['run', 'runs', 'running', 'sprint', 'sprinting', 'jog', 'jogging', 'dashes', 'sprints', 'jogs'] },
+  { target: 'attack', fits: ['attack'], words: ['attack', 'attacking', 'swing', 'swings', 'swinging', 'slash', 'slashing', 'stab', 'stabbing', 'punch', 'punching', 'striking', 'thrust', 'thrusting', 'jab', 'chop', 'chopping', 'smash', 'smashing', 'lunge', 'lunging', 'attacks', 'slashes', 'stabs', 'punches', 'thrusts', 'jabs', 'chops', 'smashes', 'lunges'] },
+  { target: 'jump', fits: ['jump'], words: ['jump', 'jumps', 'jumping', 'hop', 'hopping', 'leap', 'leaping', 'hops', 'leaps'] },
+  { target: 'crouch', fits: ['crouch'], words: ['crouch', 'crouching', 'ducking', 'duck down', 'ducks down', 'kneel', 'kneeling', 'squat', 'squatting', 'crouches', 'kneels', 'squats'] },
+  { target: 'destroy', fits: ['destroy'], words: ['dies', 'dying', 'death animation', 'dies and fades', 'collapse', 'collapsing', 'faint', 'fainting', 'explode', 'exploding', 'shatter', 'shattering', 'crumble', 'crumbling', 'fall over', 'falls over', 'knocked out', 'disintegrate', 'collapses', 'faints', 'explodes', 'shatters', 'crumbles', 'disintegrates'] },
+  { target: 'idle', fits: ['idle', 'subtle_motion'], words: ['idle', 'standing still', 'stand still', 'waiting'] },
+  { target: 'none', fits: [], words: ['dodge roll', 'roll', 'rolling', 'dodge', 'dodging', 'kick', 'kicking', 'casting', 'cast a spell', 'casts a spell', 'climb', 'climbing', 'swim', 'swimming', 'fly away', 'flies away', 'takes off', 'waving', 'wave hello', 'waves hello', 'dance', 'dancing', 'throw', 'throwing', 'shoot', 'shooting', 'blocking', 'slide', 'sliding', 'crawl', 'crawling', 'sit', 'sitting', 'sleep', 'sleeping', 'spin', 'spinning', 'flip', 'backflip', 'cartwheel', 'push', 'pushing', 'pull', 'pulling', 'eat', 'eating', 'drink', 'drinking', 'cheer', 'cheering', 'laugh', 'laughing', 'teleport', 'transform', 'rolls', 'dodges', 'kicks', 'climbs', 'swims', 'dances', 'throws', 'shoots', 'slides', 'crawls', 'sits', 'sleeps', 'spins', 'flips', 'backflips', 'cartwheels', 'pushes', 'pulls', 'eats', 'drinks', 'cheers', 'laughs', 'teleports', 'transforms'] },
+];
+
+/** A kick is an attack, though Attack's style is a swing: quiet on Attack. */
+const KICK_WORDS: readonly string[] = ['kick', 'kicking', 'kicks'];
+
+/** The ticket's A8 (drafts 3 and 4; AUDIT 2026-12-22-237 M1 and L1, -244).
+ *  A family word does not count when one of these comes before it, with at
+ *  most one word between ("no walking", "not really jumping"). It quiets that
+ *  word and the family words chained to it by "or", "nor", "and" or a comma
+ *  ("no running, jumping or kicking"); the chain ends at any other word. */
+const NEGATIONS: readonly string[][] = [
+  'no', 'not', 'never', 'without', "don't", "doesn't", "didn't", "isn't", "won't",
+  "can't", 'cannot', "aren't", "wasn't", 'instead of', 'rather than', 'no more',
+  // The same, typed without the apostrophe (AUDIT 2026-12-22-244, L2).
+  'dont', 'doesnt', 'didnt', 'isnt', 'wont', 'cant', 'arent', 'wasnt',
+].map((w) => w.split(' '));
+/** "Stop" quiets only the word right after it, and starts no chain (A8.5):
+ *  "walks, then stops and kicks" still warns. */
+const STOP_WORDS: ReadonlySet<string> = new Set(['stop', 'stops', 'stopped', 'stopping']);
+const JOINERS: ReadonlySet<string> = new Set(['or', 'nor', 'and']);
+/** Forms that are also nouns, quiet right after one of these words (A8.6):
+ *  "on the swings", "a sack of hops". Bare, or after a number, they count. */
+const NOUN_FORMS: ReadonlySet<string> = new Set(['rolls', 'swings', 'hops', 'chops', 'kicks']);
+const DETERMINERS: ReadonlySet<string> = new Set(['the', 'a', 'an', 'of', 'some', 'his', 'her', 'its', 'their', 'my', 'your', 'our', 'these', 'those']);
+/** Nor does a family word right before one of these nouns: it names a thing
+ *  ("walking stick", "sleeping bag", "a shooting star"). */
+const PROP_NOUNS: ReadonlySet<string> = new Set(['stick', 'cane', 'pin', 'shoes', 'boots', 'bag', 'rope', 'gear', 'staff', 'pool', 'trunks', 'knife', 'knives', 'axe', 'axes', 'star', 'stars', 'wheel', 'top', 'mat']);
+
+/** Details, never read for this line on any action (the ticket's A4): the
+ *  subtle family, breathing and blinking in any form, and any family word
+ *  next to a detail noun, with at most one word between. Weapons are not
+ *  detail nouns, so "sword swing" on Walk still warns. */
+const SUBTLE_WORDS: readonly string[] = ['cape blowing', 'hair blowing', 'wind', 'breeze', 'flutter', 'fluttering', 'sway', 'swaying', 'flicker', 'flickering', 'glow', 'glowing', 'ripple', 'rippling'];
+const DETAIL_NOUNS: ReadonlySet<string> = new Set(['cape', 'cloak', 'scarf', 'robe', 'coat', 'skirt', 'hair', 'tail', 'ears', 'wings', 'feathers', 'arms', 'dust', 'sparks', 'leaves', 'smoke', 'flames', 'fire', 'flag', 'banner', 'chain', 'lantern']);
+const BODY_DETAIL = /^(?:breath|blink)/;
+
+/** Each phrase as its words, longest first, so a phrase is found before its
+ *  own words ("dodge roll" before "roll"). */
+interface Phrase { words: string[]; family: number }
+const PHRASES: readonly Phrase[] = [
+  ...FAMILIES.flatMap((f, family) => f.words.map((w) => ({ words: w.split(' '), family }))),
+  ...SUBTLE_WORDS.map((w) => ({ words: w.split(' '), family: -1 })),
+].sort((a, b) => b.words.length - a.words.length);
+/** The phrases by their first word, longest first, so each word of a long
+ *  text costs one lookup. */
+const PHRASES_BY_FIRST: ReadonlyMap<string, readonly Phrase[]> = PHRASES.reduce((m, p) => {
+  m.set(p.words[0], [...(m.get(p.words[0]) ?? []), p]);
+  return m;
+}, new Map<string, Phrase[]>());
+
+/** The words of a text, in lower case, with where each sits in it. Letters,
+ *  digits and apostrophes make a word; anything else (spaces, underscores,
+ *  hyphens, commas) parts them, so "dodge-roll" and "Dodge_Roll" are the
+ *  phrase "dodge roll", quoted as typed. */
+function wordsOf(text: string): { w: string; start: number; end: number }[] {
+  const out: { w: string; start: number; end: number }[] = [];
+  // A curly apostrophe reads as a straight one ("doesn\u2019t"); it is one
+  // character either way, so the places stay the text's own.
+  for (const m of text.replace(/[\u2018\u2019]/g, "'").matchAll(/[\p{L}\p{N}']+/gu)) out.push({ w: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length });
+  return out;
+}
+
+/** A quoted word over 30 characters is cut at a word boundary, with "...". */
+export function quotedWord(word: string): string {
+  if (word.length <= 30) return word;
+  const cut = word.slice(0, 31);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 0 ? cut.slice(0, space) : word.slice(0, 30)).trimEnd()}...`;
+}
+
+/** The ticket's A1: the first word from another family, unless the picked
+ *  action's own family (or one it fits) is there too. Custom Action never. */
+export function motionMismatch(text: string, action: string): MotionMismatch | null {
+  if (action === 'custom_action' || !(action in ACTION_MOTION)) return null;
+  const words = wordsOf(text);
+  const found: { family: number; from: number; to: number }[] = [];
+  for (let i = 0; i < words.length; ) {
+    const hit = PHRASES_BY_FIRST.get(words[i].w)?.find((p) => p.words.every((w, k) => words[i + k]?.w === w));
+    if (!hit) { i++; continue; }
+    found.push({ family: hit.family, from: i, to: i + hit.words.length });
+    i += hit.words.length;
+  }
+  const near = (from: number, to: number) =>
+    [from - 2, from - 1, to, to + 1].some((k) => k >= 0 && k < words.length && DETAIL_NOUNS.has(words[k].w));
+  // A negation ending one or two words before the family word (A8.1), or
+  // "stop" right before it (A8.5).
+  const negatedHere = (from: number) =>
+    NEGATIONS.some((n) => [from - n.length, from - n.length - 1].some((at) => at >= 0 && n.every((w, k) => words[at + k].w === w)));
+  const stoppedHere = (from: number) => from >= 1 && STOP_WORDS.has(words[from - 1].w);
+  // Two finds joined by one "or", "nor" or "and", or by a comma alone (A8.4).
+  const joined = (a: { to: number }, b: { from: number }) => {
+    if (b.from - a.to === 1) return JOINERS.has(words[a.to].w);
+    return b.from === a.to && text.slice(words[a.to - 1].end, words[b.from].start).includes(',');
+  };
+  const negated = new Set<{ family: number; from: number; to: number }>();
+  let chain: { to: number } | null = null;
+  for (const f of found) {
+    const direct = negatedHere(f.from);
+    const chained: boolean = chain !== null && joined(chain, f);
+    if (direct || chained || stoppedHere(f.from)) negated.add(f);
+    chain = direct || chained ? f : null;
+  }
+  // A prop noun right after it (A8.2).
+  const prop = (to: number) => to < words.length && PROP_NOUNS.has(words[to].w);
+  // A form that is also a noun, right after a determiner (A8.6).
+  const nounSense = (f: { from: number; to: number }) =>
+    f.to - f.from === 1 && NOUN_FORMS.has(words[f.from].w) && f.from >= 1 && DETERMINERS.has(words[f.from - 1].w);
+  const counted = found.filter((f) => f.family >= 0 && !near(f.from, f.to) && !BODY_DETAIL.test(words[f.from].w) && !negated.has(f) && !prop(f.to) && !nounSense(f));
+  const quiet = (f: { family: number; from: number; to: number }) =>
+    FAMILIES[f.family].fits.includes(action) || (action === 'attack' && KICK_WORDS.includes(words[f.from].w) && f.to - f.from === 1);
+  if (counted.some(quiet)) return null;
+  const first = counted[0];
+  if (!first) return null;
+  return { action, mismatch: FAMILIES[first.family].target, word: text.slice(words[first.from].start, words[first.to - 1].end) };
+}
+
+/** "No set action makes that." Then the slot.
+ *  WAITS FOR ENG'S TEST (HQ 2026-12-22-214): if the test shows that Custom
+ *  Action with the character named keeps the character and does the action,
+ *  the slot reads " Custom Action can, if you name your character and what it
+ *  keeps." Until then it is empty and the line ends here. */
+const NO_PRESET = 'No set action makes that.';
+const NO_PRESET_SLOT = '';
+
+/** The mismatch line (the ticket's A2). The price comes from the registry,
+ *  and is said only when it differs from the picked action's. */
+export function mismatchLine(m: MotionMismatch): string {
+  const name = ACTION_NAMES[m.action] ?? m.action;
+  const first = `${name} only makes ${ACTION_MOTION[m.action] ?? 'its own motion'}, so it will not make "${quotedWord(m.word)}".`;
+  if (m.mismatch === 'none') return `${first} ${NO_PRESET}${NO_PRESET_SLOT}`;
+  const target = ACTION_NAMES[m.mismatch];
+  const cost = getTokenCost(actionPromptStyle(m.mismatch));
+  return cost === getTokenCost(actionPromptStyle(m.action))
+    ? `${first} For that, pick ${target}.`
+    : `${first} For that, pick ${target}, which costs ${cost} tokens.`;
+}
+
+// WAITS FOR ENG'S TEST (HQ 2026-12-22-214): the short-prompt line on Custom
+// Action (the ticket's A3), "Short prompts can lose your character. Say who
+// it is and what it keeps, such as "the armored knight runs, keeping his
+// armor and cape".", for one or two words. Not shown until the test answers.

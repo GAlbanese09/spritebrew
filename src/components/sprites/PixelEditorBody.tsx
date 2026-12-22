@@ -3917,7 +3917,7 @@ export default function PixelEditorBody({
   const toolLearn = (id: ToolId, load: boolean) => (
     <div className="flex flex-col gap-2">
       <p className="text-[11px] font-mono leading-snug text-text-secondary">{CARD_WORDS[id].line}</p>
-      {id === 'magicfix' && fixLayerName && <p data-magic-layer="" className="text-[11px] font-mono leading-snug text-text-primary">{magicFixLayerLine(fixLayerName)}</p>}
+      {id === 'magicfix' && fixLayerName && <p data-magic-layer="" className="text-[11px] font-mono leading-snug text-text-primary [overflow-wrap:anywhere]">{magicFixLayerLine(fixLayerName)}</p>}
       <EditorToolDemo key={id} id={id} name={toolDef(id)?.label ?? id} width={192} mode="twice" load={load} />
     </div>
   );
@@ -4430,7 +4430,7 @@ export default function PixelEditorBody({
           >
             <p className="min-w-0">
               {magicPreview.removed + magicPreview.filled > 0 ? fixBarLine(magicPreview.removed, magicPreview.filled) : NO_SPECKS}
-              {fixLayerName && <span data-magic-layer="" className="text-text-secondary"> {magicFixLayerLine(fixLayerName)}</span>}
+              {fixLayerName && <span data-magic-layer="" className="text-text-secondary [overflow-wrap:anywhere]"> {magicFixLayerLine(fixLayerName)}</span>}
             </p>
             {magicPreview.gaps.count > 0 && (
               <label className="flex items-center gap-2 min-h-11 md:min-h-8 md:pointer-coarse:min-h-11 cursor-pointer">
@@ -4885,7 +4885,7 @@ export default function PixelEditorBody({
           {activeDef && (
             <>
               <p className="text-[11px] font-mono leading-snug text-text-secondary">{CARD_WORDS[activeDef.id].line}</p>
-              {activeDef.id === 'magicfix' && fixLayerName && <p data-magic-layer="" className="text-[11px] font-mono leading-snug text-text-primary">{magicFixLayerLine(fixLayerName)}</p>}
+              {activeDef.id === 'magicfix' && fixLayerName && <p data-magic-layer="" className="text-[11px] font-mono leading-snug text-text-primary [overflow-wrap:anywhere]">{magicFixLayerLine(fixLayerName)}</p>}
               <EditorToolDemo
                 key={activeDef.id}
                 id={activeDef.id}

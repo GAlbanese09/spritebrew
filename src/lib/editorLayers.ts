@@ -106,7 +106,9 @@ export function defaultLayer(id: string = newLayerId()): EditorLayer {
 
 /** Some layer is hidden, and some is not (Save leaves the hidden out). */
 export function someHidden(layers: readonly EditorLayer[]): boolean {
-  return layers.some((l) => !l.visible) && layers.some((l) => l.visible);
+  // Layers L2: a hidden reference layer is no news, references never save
+  // (AUDIT layers-l2 r1 L3).
+  return layers.some((l) => !l.visible && l.role !== 'reference') && layers.some((l) => l.visible);
 }
 /** Every layer is hidden: Save refuses, there being nothing to show. */
 /** Layers L2: what Save writes leaves reference layers out, so with no

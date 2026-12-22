@@ -77,6 +77,7 @@ import {
   layersMatch,
   livePicture,
   moveLayer as moveLayerIn,
+  isReference,
   moveLayerCels,
   newLayerId,
   nextLayerName,
@@ -2062,7 +2063,9 @@ export const useEditorStore = create<PixelEditorState>()(
       const frames = done.filter((d) => d.changed > 0).length;
       // Layers L1: a copy is one picture, the frame as shown with the layer
       // drawn on remapped (each a buffer of its own).
-      const one = st.layers.length <= 1 && (st.layers[0]?.visible ?? true);
+      // Layers L2: a lone reference layer is never written (AUDIT layers-l2
+      // r1 H1); the composite leaves it out.
+      const one = st.layers.length <= 1 && (st.layers[0]?.visible ?? true) && !isReference(st.layers[0]);
       const picture = (d: (typeof done)[number]) => (one ? d.out : new Uint8ClampedArray(frameImage(d.f, st.layers, st.width, st.height, { layer: st.activeLayer, pixels: d.out })));
       return { copies: done.map((d) => ({ sourceId: d.f.id, durationMs: d.f.durationMs, pixels: picture(d) })), pixels, frames };
     },

@@ -1066,12 +1066,57 @@ await attempt('k5: wiring: the row mark and its label; Reference layer is presse
     && /<button type="button" onClick=\{toggleReference\} aria-pressed=\{isRef\} aria-label=\{REFERENCE_LAYER_LABEL\}/.test(panelL2);
   const add = /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*fileInput\.current\?\.click\(\);/.test(panelL2)
     && /if \(file\.size > REFERENCE_IMAGE_MAX_MB \* 1024 \* 1024\) \{ say\(REFERENCE_TOO_LARGE_LINE\); return; \}/.test(panelL2)
-    && /try \{ bitmap = await createImageBitmap\(file\); \} catch \{ say\(REFERENCE_UNREADABLE_LINE\); return; \}/.test(panelL2)
+    && /try \{ bitmap = await createImageBitmap\(file\); \} catch \{ if \(alive\.current && st\(\)\.loadedFrames === session\) say\(REFERENCE_UNREADABLE_LINE\); return; \}/.test(panelL2)
     && /const at = fitReference\(bitmap\.width, bitmap\.height, s\.width, s\.height\);/.test(panelL2)
     && /ctx\.drawImage\(bitmap, at\.x, at\.y, at\.w, at\.h\);/.test(panelL2)
     && /<input ref=\{fileInput\} type="file" accept="image\/png,image\/webp,image\/gif,image\/jpeg"/.test(panelL2);
   return { ok: mark && toggle && add, detail: { mark, toggle, add } };
 });
+
+// ---- l. Layers L2, AUDIT round 1 fixes (H1, M2, L1, L3, L6, L7) ----
+const remapSrc = read('src/components/sprites/EditorRemapColors.tsx');
+await attempt('l1 (H1): Apply to a copy never writes a reference: remapCopies with a lone reference gives clear pictures; Apply to a copy refuses with Save\'s line first', () => {
+  fresh(2); st().addReferenceLayer(px(BLUE), 'ref');
+  st().setActiveLayer(0); st().deleteLayer(0);
+  const lone = st().layers.length === 1 && st().layers[0].role === 'reference';
+  const r = st().remapCopies({ mapping: new Map([[key(10, 10, 200), key(0, 255, 0)]]), scope: 'all' });
+  const clear = r.copies.length > 0 && r.copies.every((c) => c.pixels.every((v, i) => i % 4 !== 3 || v === 0));
+  const refused = /const held = saveRefusal\(st\.layers\);\s*if \(held\) \{ setCopyLine\(held\); return; \}\s*const r = st\.remapCopies/.test(remapSrc)
+    && /<p role="status" aria-live="polite" data-copy-line=""[^>]*>\{copyLine \?\? ''\}<\/p>/.test(remapSrc);
+  return { ok: lone && clear && refused, detail: { lone, copies: r.copies.length, clear, refused } };
+});
+await attempt('l2 (M2, L1): the reference decode is tied to its session and mount, closes its bitmap when dropped, and waits out a stroke in flight instead of saying the limit line', () => {
+  const sess = /const session = st\(\)\.loadedFrames;/.test(panelL2)
+    && /if \(!alive\.current \|\| s\.loadedFrames !== session \|\| s\.width <= 0 \|\| s\.height <= 0\) \{ bitmap\.close\(\); return; \}/.test(panelL2)
+    && /useEffect\(\(\) => \{ alive\.current = true; return \(\) => \{ alive\.current = false; \}; \}, \[\]\);/.test(panelL2);
+  const busy = /for \(let tries = 0; tries < 50; tries\+\+\) \{\s*const now = st\(\);\s*if \(!alive\.current \|\| now\.loadedFrames !== session\) return;\s*if \(!layersFit\(now\.width, now\.height, Math\.max\(1, now\.frames\.length\), now\.layers\.length \+ 1\)\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*if \(now\.addReferenceLayer\(pic, name\)\) \{ setLine\(null\); return; \}/.test(panelL2);
+  return { ok: sess && busy, detail: { sess, busy } };
+});
+await attempt('l3 (L3): the hidden line ignores hidden reference layers', () =>
+  !Ly.someHidden([{ visible: true, role: 'art' }, { visible: false, role: 'reference' }]) && Ly.someHidden([{ visible: true, role: 'art' }, { visible: false, role: 'art' }]));
+await attempt('l4 (L7): the stroke patch lays a reference down at REFERENCE_ALPHA, as the whole canvas does; thumbnails, the preview and onion skin (frameShown) leave it out', () => {
+  const base = px(RED), ref = px(BLUE);
+  const layers = [{ id: 'a', name: 'A', visible: true, locked: false, role: 'art' }, { id: 'r', name: 'R', visible: true, locked: false, role: 'reference' }];
+  const f = { id: 'l4f', durationMs: 100, pixels: base, cels: [base, ref] };
+  const whole = Ly.livePicture(f, layers, W, H, 0, base, Ly.REFERENCE_ALPHA);
+  const patch = Ly.liveRegion(f, layers, W, { x: 1, y: 1, w: 2, h: 1 }, 0, base, Ly.REFERENCE_ALPHA);
+  const patchSame = same(Array.from(patch.slice(0, 4)), at(whole, 1, 1));
+  Ly.forgetShown();
+  const shown = Ly.frameShown(f, layers, W, H);
+  return { ok: patchSame && at(whole, 1, 1)[2] > 50 && same(at(shown, 0, 0), RED), detail: { patch: Array.from(patch.slice(0, 4)), whole: at(whole, 1, 1), shown: at(shown, 0, 0) } };
+});
+await attempt('l5 (L7): the frames path leaves a reference out; a default-named reference layer is not a default layer; Add reference image respects the size cap', () => {
+  fresh(2); st().addReferenceLayer(px(BLUE), 'ref');
+  const framesOk = st().getFramesForSave().every((f, i) => same(at(f.pixels, 0, 0), at(st().frames[i].cels[0], 0, 0)));
+  const notDefault = P.isDefaultLayer({ name: 'Layer 1', visible: true, locked: false, role: 'reference' }) === false && P.isDefaultLayer({ name: 'Layer 1', visible: true, locked: false, role: 'art' }) === true;
+  const big = 1024, n = big * big * 4;
+  st().reset();
+  st().loadFrames(Array.from({ length: 16 }, (_, i) => ({ id: `c${i}`, durationMs: 100, pixels: new Uint8ClampedArray(n) })), big, big);
+  const capped = st().addReferenceLayer(new Uint8ClampedArray(n), 'big') === false && st().layers.length === 1;
+  return { ok: framesOk && notDefault && capped, detail: { framesOk, notDefault, capped } };
+});
+await attempt('l6 (L6): a long layer name wraps in Magic fix\'s card and bar', () =>
+  (body.match(/data-magic-layer=""[^>]*\[overflow-wrap:anywhere\]/g) || []).length === 3);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -122,13 +122,19 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     if (!room) { say(LAYER_LIMIT_LINE); return; }
     fileInput.current?.click();
   };
+  // The decode is tied to the session it began in (AUDIT layers-l2 r1 M2):
+  // a picture that arrives after the editor closed or opened something else
+  // is dropped, and its bitmap closed.
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const takeReference = async (file: File | undefined) => {
     if (!file) return;
     if (file.size > REFERENCE_IMAGE_MAX_MB * 1024 * 1024) { say(REFERENCE_TOO_LARGE_LINE); return; }
+    const session = st().loadedFrames;
     let bitmap: ImageBitmap;
-    try { bitmap = await createImageBitmap(file); } catch { say(REFERENCE_UNREADABLE_LINE); return; }
+    try { bitmap = await createImageBitmap(file); } catch { if (alive.current && st().loadedFrames === session) say(REFERENCE_UNREADABLE_LINE); return; }
     const s = st();
-    if (s.width <= 0 || s.height <= 0) { bitmap.close(); return; }
+    if (!alive.current || s.loadedFrames !== session || s.width <= 0 || s.height <= 0) { bitmap.close(); return; }
     const at = fitReference(bitmap.width, bitmap.height, s.width, s.height);
     const c = document.createElement('canvas');
     c.width = s.width; c.height = s.height;
@@ -138,8 +144,16 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     ctx.drawImage(bitmap, at.x, at.y, at.w, at.h);
     bitmap.close();
     const name = file.name.replace(/\.[^.]+$/, '');
-    if (!st().addReferenceLayer(new Uint8ClampedArray(ctx.getImageData(0, 0, s.width, s.height).data), name)) { say(LAYER_LIMIT_LINE); return; }
-    setLine(null);
+    const pic = new Uint8ClampedArray(ctx.getImageData(0, 0, s.width, s.height).data);
+    // A stroke in flight holds the add back (AUDIT layers-l2 r1 L1): it is
+    // tried again until the stroke ends, within the same session.
+    for (let tries = 0; tries < 50; tries++) {
+      const now = st();
+      if (!alive.current || now.loadedFrames !== session) return;
+      if (!layersFit(now.width, now.height, Math.max(1, now.frames.length), now.layers.length + 1)) { say(LAYER_LIMIT_LINE); return; }
+      if (now.addReferenceLayer(pic, name)) { setLine(null); return; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
   };
   const startRename = () => {
     if (!layers[active]) return;

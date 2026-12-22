@@ -54,6 +54,7 @@ import {
 } from '@/lib/paletteRemap';
 import { CANCEL_LABEL } from '@/lib/editorFrames';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
+import { saveRefusal } from '@/lib/editorLayers';
 import type { SavedPalette } from '@/lib/palettes';
 
 interface Props {
@@ -109,6 +110,9 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   const [paletteId, setPaletteId] = useState<string | null>(palettes[0]?.id ?? null);
   const palette = palettes.find((p) => p.id === paletteId) ?? palettes[0] ?? null;
   const [matchLine, setMatchLine] = useState('');
+  // Layers L2: a copy is a picture Save would write; with nothing that
+  // saves showing it refuses with Save's line (AUDIT layers-l2 r1 H1, L8).
+  const [copyLine, setCopyLine] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<ColorKey | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [holding, setHolding] = useState(false);
@@ -150,6 +154,8 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   const applyCopy = () => {
     if (!canApply || !onApplyCopy) return;
     const st = useEditorStore.getState();
+    const held = saveRefusal(st.layers);
+    if (held) { setCopyLine(held); return; }
     const r = st.remapCopies({ mapping, scope: effectiveScope });
     if (r.copies.length === 0) return;
     const name = onApplyCopy(r.copies.map((c) => ({ dataUrl: pixelsToPngDataUrl(c.pixels, st.width, st.height), durationMs: c.durationMs })));
@@ -440,6 +446,7 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
         </button>
       </div>
       <p className="sr-only" role="status" aria-live="polite">{spoken}</p>
+      <p role="status" aria-live="polite" data-copy-line="" className="text-xs font-mono text-amber-300 min-h-[1px]">{copyLine ?? ''}</p>
 
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => onClose(null)} className={`${touch} px-3 rounded border border-border-default text-xs font-mono text-text-primary hover:bg-bg-hover cursor-pointer`}>

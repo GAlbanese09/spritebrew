@@ -52,7 +52,7 @@ export const ENGINE_PRESETS: readonly EnginePreset[] = [
     // NAME is the download's file name (presetNote). "keeps its name" became
     // "keeps its speed and loop setting": names are snake_case by default (G1).
     note:
-      'You get a PNG and a SpriteFrames .tres in one zip. Put both in the top folder of your project (res://), then choose the .tres as the Sprite Frames of an AnimatedSprite2D. Each animation keeps its speed and loop setting. The zip also holds NAME.tscn, a starter scene: an AnimatedSprite2D with crisp pixels and its origin at the bottom center, so it stands on the floor where you place it. For crisp pixels across your project, set Project Settings > Rendering > Textures > Default Texture Filter to Nearest.',
+      'You get a PNG and a SpriteFrames .tres in one zip. Put both in the top folder of your project (res://), then choose the .tres as the Sprite Frames of an AnimatedSprite2D. Each animation keeps its speed and loop setting. The zip also holds NAME.tscn, a starter scene: an AnimatedSprite2D with crisp pixels and its origin at the bottom center, so it stands on the floor where you place it. For crisp pixels across your project, set Project Settings > Rendering > Textures > Canvas Textures > Default Texture Filter to Nearest.',
     summary: "A PNG and a SpriteFrames .tres. Choose the .tres as an AnimatedSprite2D's Sprite Frames.",
   },
   {

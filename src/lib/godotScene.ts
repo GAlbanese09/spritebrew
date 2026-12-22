@@ -5,7 +5,8 @@
  * bottom edge of its frames, so its origin is where the feet touch the
  * ground. SpriteFrames cannot hold either setting: both belong to the node.
  * The text follows Godot 4's scene format (format=3). Pure, so it is tested
- * offline (scripts/godot-scene-test.mjs).
+ * offline (scripts/export-engine-test.mjs, checks G2 to G4; AUDIT main sweep
+ * L4: the file this named never existed).
  */
 
 import { godotString } from './exportPresets';
@@ -25,6 +26,10 @@ export interface StarterSceneInput {
   nodeName: string;
   /** The animation it shows and plays first, or null for none. */
   animation: string | null;
+  /** The animations the SpriteFrames holds, when known: an animation that
+   *  is not among them is left out, so Godot never autoplays a name it
+   *  lacks (HQ 2026-12-22-077, research C1). */
+  animations?: readonly string[];
   frameWidth: number;
   frameHeight: number;
 }
@@ -46,7 +51,7 @@ export function godotStarterScene(input: StarterSceneInput): string {
     `texture_filter = ${GODOT_TEXTURE_FILTER_NEAREST}`,
     'sprite_frames = ExtResource("1")',
   ];
-  if (input.animation !== null) {
+  if (input.animation !== null && (!input.animations || input.animations.includes(input.animation))) {
     lines.push(`animation = &"${godotString(input.animation)}"`);
     lines.push(`autoplay = "${godotString(input.animation)}"`);
   }

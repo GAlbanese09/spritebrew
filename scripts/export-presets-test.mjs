@@ -54,8 +54,8 @@ check('the Unity note names the package to add',
   /2D Aseprite Importer/.test(enginePreset('unity').note) && /com\.unity\.2d\.aseprite/.test(enginePreset('unity').note));
 check('the Unity note names the PNG grid fallback', /slice the PNG by cell size/.test(enginePreset('unity').note));
 check('the GameMaker note explains the _stripN name', /_strip8/.test(enginePreset('gamemaker').note));
-check('the Godot note names the starter scene, its origin and the Default Texture Filter setting, in DESIGN\'s words (export check G2, G3; DESIGN 2026-12-21-035)',
-  enginePreset('godot').note.includes('The zip also holds NAME.tscn, a starter scene: an AnimatedSprite2D with crisp pixels and its origin at the bottom center, so it stands on the floor where you place it. For crisp pixels across your project, set Project Settings > Rendering > Textures > Default Texture Filter to Nearest.')
+check('the Godot note names the starter scene, its origin and the Default Texture Filter setting under Canvas Textures, in DESIGN\'s words (export check G2, G3; DESIGN 2026-12-21-035; HQ 2026-12-22-077)',
+  enginePreset('godot').note.includes('The zip also holds NAME.tscn, a starter scene: an AnimatedSprite2D with crisp pixels and its origin at the bottom center, so it stands on the floor where you place it. For crisp pixels across your project, set Project Settings > Rendering > Textures > Canvas Textures > Default Texture Filter to Nearest.')
     && !/keeps its name/.test(enginePreset('godot').note));
 check('presetNote names the scene after the download (NAME becomes the file base) and leaves other notes as they are',
   presetNote(enginePreset('godot').note, 'my_hero').includes('The zip also holds my_hero.tscn, a starter scene') && !presetNote(enginePreset('godot').note, 'x').includes('NAME') && presetNote(enginePreset('unity').note, 'x') === enginePreset('unity').note);

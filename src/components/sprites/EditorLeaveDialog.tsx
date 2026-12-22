@@ -68,12 +68,13 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
   const press = useFreshPress(open);
   // Layers L1: with more than one layer the download merges them (LOW-17).
   const layered = useEditorStore((s) => s.layers.length > 1);
+  const references = useEditorStore((s) => s.layers.some((l) => l.visible && l.role === 'reference'));
   // With every layer hidden the download would be a clear picture: it is
   // dimmed and off, the question says how to get back to the layers, and
   // Keep editing has the focus (AUDIT layers-l1 r3 R3-L1; DESIGN -092).
   const heldLine = useEditorStore((s) => leaveHeldLine(s.layers));
   const noneShown = heldLine !== null;
-  const view = leaveDialogView(saveState, waitedOut, savingShown, layered);
+  const view = leaveDialogView(saveState, waitedOut, savingShown, layered, references);
   const button = 'w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 rounded text-xs font-mono whitespace-nowrap cursor-pointer';
   const primary = `${button} border border-transparent bg-accent-amber text-bg-primary hover:bg-accent-amber-strong disabled:opacity-50 disabled:cursor-wait`;
   const neutral = `${button} bg-bg-elevated text-text-secondary hover:bg-bg-hover border border-border-subtle`;

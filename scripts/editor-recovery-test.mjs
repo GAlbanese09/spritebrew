@@ -144,9 +144,8 @@ function loadFrame(kind = 'generation') {
   const px = new Uint8ClampedArray(16);
   [10, 20, 30, 40].forEach((r, i) => { px[i * 4] = r; px[i * 4 + 3] = 255; });
   R.useEditorStore.getState().loadFrame('f1', px, 4, 1, { kind });
-  // Layers L2: a generation opens on Generated under an empty Art layer;
-  // these cases edit the generation itself.
-  R.useEditorStore.getState().setActiveLayer(0);
+  // Layers L2: a generation opens on Generated, drawn on, under an empty
+  // Art layer, so these cases edit the generation itself.
 }
 const edit = () => R.useEditorStore.getState().flipHorizontal();
 let n = 0;

@@ -48,6 +48,9 @@ export const LEAVE_SAVED_HIDDEN_LINE = 'Every layer that saves is hidden. Keep e
 export const REFERENCE_UNREADABLE_LINE = 'That image could not be read.';
 /** The largest reference image file taken, as Upload's. */
 export const REFERENCE_IMAGE_MAX_MB = 10;
+// DESIGN 2026-12-22-002 (AUDIT layers-l2 r1 H2): a reference layer refuses
+// drawing, as a locked layer does.
+export const REFERENCE_DRAW_LINE = 'This is a reference layer. Turn off Reference layer to draw on it.';
 export const REFERENCE_TOO_LARGE_LINE = `That image is too large to add. Try one under ${REFERENCE_IMAGE_MAX_MB} MB.`;
 /** Magic fix's card and bar name the layer it works on, with layers. */
 export function magicFixLayerLine(name: string): string {
@@ -155,6 +158,7 @@ export function blockedReason(layer: EditorLayer | undefined): string | null {
   if (!layer) return null;
   if (layer.locked) return LOCKED_LAYER_LINE;
   if (!layer.visible) return HIDDEN_LAYER_LINE;
+  if (layer.role === 'reference') return REFERENCE_DRAW_LINE;
   return null;
 }
 

@@ -891,11 +891,11 @@ await attempt('e5: the Layers group: below Color in the panel (DESIGN -084) and 
 const modalSrc = read('src/components/sprites/PixelEditor.tsx');
 const leaveSrc = read('src/components/sprites/EditorLeaveDialog.tsx');
 await attempt('g7: wiring: Save refuses with every layer hidden and says the hidden line after; the question refuses too; Delete refuses a locked layer; the strip\'s tip; the leave dialog knows layers', () =>
-  /const held = saveRefusal\(layersNow\);\s*if \(held\) \{ say\(held, PALETTE_LINE_MS\); return; \}\s*fn\(\);\s*if \(someHidden\(layersNow\)\) say\(SAVE_HIDDEN_LINE, PALETTE_LINE_MS\);/.test(body)
-  && /const held = saveRefusal\(useEditorStore\.getState\(\)\.layers\);\s*if \(held\) \{ setConfirmLine\(held\); return; \}/.test(modalSrc)
+  /const held = useEditorStore\.getState\(\)\.saveHeld\(\);\s*if \(held\) \{ say\(held, PALETTE_LINE_MS\); return; \}\s*fn\(\);\s*if \(someHidden\(layersNow\)\) say\(SAVE_HIDDEN_LINE, PALETTE_LINE_MS\);/.test(body)
+  && /const held = useEditorStore\.getState\(\)\.saveHeld\(\);\s*if \(held\) \{ setConfirmLine\(held\); return; \}/.test(modalSrc)
   && /if \(lockedHere\) \{ say\(LOCKED_DELETE_LINE\); return; \}/.test(panelSrc) && /someHidden\(layers\) && <p[^>]*>\{SAVE_HIDDEN_LINE\}/.test(panelSrc)
   && /title=\{canGrow \? ADD_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip) && /title=\{canGrow \? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip)
-  && /leaveDialogView\(saveState, waitedOut, savingShown, layered\)/.test(leaveSrc));
+  && /leaveDialogView\(saveState, waitedOut, savingShown, layered(, references)?\)/.test(leaveSrc));
 await attempt('g11 (R3-L1, L2, L3): the leave question\'s Download is off and dimmed with every layer hidden, Keep editing has the focus and the line; a move keeps the active row in sight; the line clears the bottom fade; Revert reads its dimming from the store', () => {
   const leave = /const heldLine = useEditorStore\(\(s\) => leaveHeldLine\(s\.layers\)\);\s*const noneShown = heldLine !== null;/.test(leaveSrc)
     && /<button autoFocus=\{noneShown\} onClick=\{onStay\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\}/.test(leaveSrc)
@@ -961,32 +961,33 @@ await attempt('h5: Undo of a reference step puts the layer back as art and keeps
 await attempt('h6: wiring: the canvas lays reference layers down at REFERENCE_ALPHA in its three paints; Save, the question and the leave question count only saved layers; the strip shows what is saved', () => {
   const paints = (body.match(/livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, (live|pixels), REFERENCE_ALPHA\)/g) || []).length
     + (body.match(/liveRegion\(frames\[activeFrame\], layers, width, rect, activeLayer, pixels, REFERENCE_ALPHA\)/g) || []).length;
-  const gates = /const held = saveRefusal\(layersNow\);/.test(body) && /const held = saveRefusal\(useEditorStore\.getState\(\)\.layers\);/.test(modalSrc) && /leaveHeldLine\(s\.layers\)/.test(leaveSrc);
+  const gates = /const held = useEditorStore\.getState\(\)\.saveHeld\(\);/.test(body) && /const held = useEditorStore\.getState\(\)\.saveHeld\(\);/.test(modalSrc) && /leaveHeldLine\(s\.layers\)/.test(leaveSrc);
   const stripSaved = !/REFERENCE_ALPHA/.test(strip);
   return { ok: paints === 3 && gates && stripSaved, detail: { paints, gates, stripSaved } };
 });
 
 // ---- i. Layers L2, part 3: a generation opens on its own layer ----
 const openGen = () => { st().reset(); st().loadFrame('current', px(RED), W, H, { kind: 'generation' }); };
-await attempt('i1: a generation opens on "Generated" (role generated) under an empty "Art" layer that is drawn on; nothing counts as a change; Save writes the generation', () => {
+await attempt('i1 (M1, DESIGN 2026-12-22-002): a generation opens on "Generated" (role generated), drawn on, under an empty "Art" layer; nothing counts as a change; Save writes the generation', () => {
   openGen();
   const L = st().layers;
-  const shape = L.length === 2 && L[0].name === Ly.GENERATED_LAYER_NAME && L[0].role === 'generated' && L[1].name === Ly.ART_LAYER_NAME && L[1].role === 'art' && st().activeLayer === 1;
+  const shape = L.length === 2 && L[0].name === Ly.GENERATED_LAYER_NAME && L[0].role === 'generated' && L[1].name === Ly.ART_LAYER_NAME && L[1].role === 'art' && st().activeLayer === 0;
   const cels = st().frames[0].cels;
-  const content = same(at(cels[0], 0, 0), RED) && at(cels[1], 0, 0)[3] === 0 && at(st().pixels, 0, 0)[3] === 0;
+  const content = same(at(cels[0], 0, 0), RED) && at(cels[1], 0, 0)[3] === 0 && same(at(st().pixels, 0, 0), RED);
   const clean = !selectHasPixelChanges(st()) && !selectHasPictureChanges(st()) && st().historyIndex === 0;
   const saved = same(at(st().getShownPixels(), 0, 0), RED);
   const words = Ly.GENERATED_LAYER_NAME === 'Generated' && Ly.ART_LAYER_NAME === 'Art';
-  return { ok: shape && content && clean && saved && words && projected(), detail: { shape, content, clean, saved, layers: L.map((l) => `${l.name}:${l.role}`) } };
+  return { ok: shape && content && clean && saved && words && projected(), detail: { shape, content, clean, saved, layers: L.map((l) => `${l.name}:${l.role}`), active: st().activeLayer } };
 });
-await attempt('i2: a stroke goes on Art, over the generation, which stays as it opened; Revert puts the opened state back', () => {
+await attempt('i2: the tools work on the generation as before layers (a stroke, Flip); Art stays empty; Revert puts the generation back', () => {
   openGen(); stroke(1, 1, '#0000ff');
-  const gen = same(at(st().frames[0].cels[0], 1, 1), RED);
-  const shown = same(at(st().getShownPixels(), 1, 1), [0, 0, 255, 255]) && same(at(st().getShownPixels(), 0, 0), RED);
-  const changed = selectHasPictureChanges(st());
+  const onGen = same(at(st().frames[0].cels[0], 1, 1), [0, 0, 255, 255]) && at(st().frames[0].cels[1], 1, 1)[3] === 0;
+  const i0 = st().historyIndex;
+  st().flipHorizontal();
+  const flipped = st().historyIndex === i0 + 1;
   const why = st().revertToOriginal();
-  const back = why === null && st().layers.length === 2 && st().activeLayer === 1 && at(st().pixels, 1, 1)[3] === 0 && !selectHasPictureChanges(st());
-  return { ok: gen && shown && changed && back, detail: { gen, shown, changed, why, back } };
+  const back = why === null && st().layers.length === 2 && st().activeLayer === 0 && same(at(st().pixels, 1, 1), RED) && !selectHasPictureChanges(st());
+  return { ok: onGen && flipped && back, detail: { onGen, flipped, why, back } };
 });
 await attempt('i3: any other source opens on one default layer, as before', () => {
   st().reset(); st().loadFrame('current', px(RED), W, H, { kind: 'upload' });
@@ -996,7 +997,7 @@ await attempt('i3: any other source opens on one default layer, as before', () =
   return { ok: up && none, detail: { up, none } };
 });
 await attempt('i4: an edited generation\'s draft keeps both layers, their roles and the layer drawn on', () => {
-  openGen(); stroke(2, 2, '#00ff00');
+  openGen(); st().setActiveLayer(1); stroke(2, 2, '#00ff00');
   const p = JSON.parse(JSON.stringify(st().toProject()));
   const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
   st().reset();
@@ -1081,7 +1082,7 @@ await attempt('l1 (H1): Apply to a copy never writes a reference: remapCopies wi
   const lone = st().layers.length === 1 && st().layers[0].role === 'reference';
   const r = st().remapCopies({ mapping: new Map([[key(10, 10, 200), key(0, 255, 0)]]), scope: 'all' });
   const clear = r.copies.length > 0 && r.copies.every((c) => c.pixels.every((v, i) => i % 4 !== 3 || v === 0));
-  const refused = /const held = saveRefusal\(st\.layers\);\s*if \(held\) \{ setCopyLine\(held\); return; \}\s*const r = st\.remapCopies/.test(remapSrc)
+  const refused = /const held = st\.saveHeld\(\);\s*if \(held\) \{ setCopyLine\(held\); return; \}\s*const r = st\.remapCopies/.test(remapSrc)
     && /<p role="status" aria-live="polite" data-copy-line=""[^>]*>\{copyLine \?\? ''\}<\/p>/.test(remapSrc);
   return { ok: lone && clear && refused, detail: { lone, copies: r.copies.length, clear, refused } };
 });
@@ -1117,6 +1118,38 @@ await attempt('l5 (L7): the frames path leaves a reference out; a default-named 
 });
 await attempt('l6 (L6): a long layer name wraps in Magic fix\'s card and bar', () =>
   (body.match(/data-magic-layer=""[^>]*\[overflow-wrap:anywhere\]/g) || []).length === 3);
+
+// ---- m. Layers L2, AUDIT round 1, DESIGN 2026-12-22-002 (H2, L2, L3, L5) ----
+await attempt('m1 (H2): a reference layer refuses drawing with DESIGN\'s line, as a locked layer does; the store\'s strokes leave it untouched', () => {
+  const line = Ly.REFERENCE_DRAW_LINE === 'This is a reference layer. Turn off Reference layer to draw on it.'
+    && Ly.blockedReason({ visible: true, locked: false, role: 'reference' }) === Ly.REFERENCE_DRAW_LINE
+    && Ly.blockedReason({ visible: true, locked: true, role: 'reference' }) === Ly.LOCKED_LAYER_LINE
+    && Ly.blockedReason({ visible: true, locked: false, role: 'generated' }) === null;
+  fresh(); st().addReferenceLayer(px(BLUE), 'ref');
+  const i0 = st().historyIndex, r0 = st().drawRefused;
+  stroke(0, 0, '#00ff00');
+  const kept = same(at(st().pixels, 0, 0), BLUE) && st().historyIndex === i0 && st().drawRefused === r0 + 1;
+  const fill = st().fillAt ? (st().fillAt(1, 1), same(at(st().pixels, 1, 1), BLUE) && st().historyIndex === i0) : true;
+  return { ok: line && kept && fill, detail: { line, kept, fill } };
+});
+await attempt('m2 (L2): with a reference showing and nothing else Save would write, saveHeld refuses with the reference line; with art drawn on, it does not', () => {
+  openGen(); st().setLayerReference(0, true);
+  const held = st().saveHeld();
+  st().setActiveLayer(1); stroke(1, 1, '#00ff00');
+  const free = st().saveHeld();
+  fresh(); const none = st().saveHeld();
+  return { ok: held === Ly.SAVE_REFERENCE_ONLY_LINE && free === null && none === null, detail: { held, free, none } };
+});
+await attempt('m3 (L3): the leave question says reference layers are left out of the copy when one shows', () =>
+  copy.leaveEditorText('unsaved', true, true) === 'Your edits could not be saved on this device. Use Download PNG to keep a copy of what shows, with the layers merged into one, reference layers left out, or keep editing.'
+  && copy.leaveDialogView('unsaved', false, true, true, true).text === copy.leaveEditorText('unsaved', true, true)
+  && /leaveDialogView\(saveState, waitedOut, savingShown, layered, references\)/.test(leaveSrc));
+await attempt('m4 (L5): Generated made a reference and then not goes back to Generated; an art layer goes back to art', () => {
+  openGen(); st().setLayerReference(0, true); st().setLayerReference(0, false);
+  const gen = st().layers[0].role === 'generated';
+  st().setLayerReference(1, true); st().setLayerReference(1, false);
+  return { ok: gen && st().layers[1].role === 'art', detail: { roles: st().layers.map((l) => l.role) } };
+});
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

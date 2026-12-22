@@ -54,7 +54,6 @@ import {
 } from '@/lib/paletteRemap';
 import { CANCEL_LABEL } from '@/lib/editorFrames';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
-import { saveRefusal } from '@/lib/editorLayers';
 import type { SavedPalette } from '@/lib/palettes';
 
 interface Props {
@@ -154,7 +153,7 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   const applyCopy = () => {
     if (!canApply || !onApplyCopy) return;
     const st = useEditorStore.getState();
-    const held = saveRefusal(st.layers);
+    const held = st.saveHeld();
     if (held) { setCopyLine(held); return; }
     const r = st.remapCopies({ mapping, scope: effectiveScope });
     if (r.copies.length === 0) return;

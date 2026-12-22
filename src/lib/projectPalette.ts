@@ -16,7 +16,7 @@
  */
 
 import { applyMapping, keyOf, nearestMapping, type ColorKey } from './paletteRemap';
-import type { SavedPalette, StorageLike } from './palettes';
+import { readPalettes, type SavedPalette, type StorageLike } from './palettes';
 
 // ---- Words (DESIGN's spec, section 1) ----
 export const USE_AS_PROJECT_LABEL = 'Use as project palette';
@@ -84,6 +84,17 @@ export function resolveProjectPalette(s: ProjectPaletteSetting, palettes: readon
 }
 
 /** "Stop using as project palette": no project palette, the setting kept. */
+/** The project palette this browser keeps, or null for none (unset, removed,
+ *  or storage that cannot be read). The export page reads it (slice P2).
+ *  Never throws. */
+export function projectPaletteIn(storage: StorageLike | null): SavedPalette | null {
+  try {
+    return resolveProjectPalette(readProjectPalette(storage), readPalettes(storage));
+  } catch {
+    return null;
+  }
+}
+
 export function stopProjectPalette(s: ProjectPaletteSetting): ProjectPaletteSetting {
   return { ...s, id: null };
 }

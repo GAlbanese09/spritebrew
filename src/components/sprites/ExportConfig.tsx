@@ -17,9 +17,24 @@ import {
   exportRPGMaker,
   exportGodot,
   exportRawFrames,
+  indexedScanTargets,
+  scanForIndexed,
   type ExportOptions,
   type RPGMakerOptions,
 } from '@/lib/exportEngine';
+import {
+  ASEPRITE_INDEXED_LABEL,
+  EXPORT_FULL_COLOR,
+  INDEXED_FAILED,
+  INDEXED_MAX_COLORS,
+  INDEXED_OPTION_LABEL,
+  INDEXED_TOO_MANY,
+  PALETTE_FILES_LABEL,
+  SNAP_AND_EXPORT,
+  exportPromptLine,
+} from '@/lib/indexedPng';
+import { PROJECT_PALETTE_KEY, projectHeading, projectPaletteIn } from '@/lib/projectPalette';
+import { PALETTES_KEY, type SavedPalette } from '@/lib/palettes';
 import {
   assembleGridSheet,
   assembleStripSheet,
@@ -107,6 +122,14 @@ async function exportAnimatedGifs(opts: {
 
 const RPG_DIRECTIONS = ['Down', 'Left', 'Right', 'Up'] as const;
 
+function browserStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function ExportConfig() {
   const animations = useSpriteStore((s) => s.animations);
   const spriteSheet = useSpriteStore((s) => s.spriteSheet);
@@ -135,6 +158,27 @@ export default function ExportConfig() {
   const [exporting, setExporting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
+  // The project palette (P2; spec specs/project-palette.md section 4): read
+  // from this browser after the first paint, and again when another tab
+  // changes it. Its options show only when one is set.
+  const [projectPalette, setProjectPalette] = useState<SavedPalette | null>(null);
+  const [indexedOn, setIndexedOn] = useState(false);
+  const [paletteFilesOn, setPaletteFilesOn] = useState(false);
+  // The indexed export's prompt (DESIGN 2026-12-21-015), and its error.
+  const [indexedPrompt, setIndexedPrompt] = useState<string | null>(null);
+  const [indexedError, setIndexedError] = useState<string | null>(null);
+  const promptRef = useRef<HTMLDivElement>(null);
+  const promptLineId = useId();
+
+  useEffect(() => {
+    const read = () => setProjectPalette(projectPaletteIn(browserStorage()));
+    read();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === PALETTES_KEY || e.key === PROJECT_PALETTE_KEY) read();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   // Wave M2: measure the preview wrapper's actual width so mobile-portrait
@@ -183,6 +227,12 @@ export default function ExportConfig() {
   // (external audit SB-02).
   const rpgMap = useMemo(() => rpgMapInUse(directionMap, activeAnimations), [directionMap, activeAnimations]);
   const rpgBlank = selectedEngine === 'rpgmaker' && !rpgHasRow(directionMap, activeAnimations);
+  // P2: the palette options, for every format but the GIF (which has its own
+  // palette); indexed only up to 255 colors (index 0 is see-through).
+  const paletteOffered = projectPalette !== null && projectPalette.colors.length > 0 && selectedEngine !== 'animated-gif';
+  const indexedAvailable = paletteOffered && projectPalette.colors.length <= INDEXED_MAX_COLORS;
+  const indexedChosen = indexedAvailable && indexedOn;
+  const filesChosen = paletteOffered && paletteFilesOn;
   // ED-12: a format that plays every frame at one speed, and the checked
   // groups it will play at their fps although their frames have their own
   // timing (RPG Maker: the groups set to a direction).
@@ -203,6 +253,18 @@ export default function ExportConfig() {
   useEffect(() => {
     setWarnings([]);
   }, [rpgMap]);
+
+  // The prompt's count is for the export as it was set up: any change that
+  // could change it takes the prompt away, and Download counts again.
+  useEffect(() => {
+    setIndexedPrompt(null);
+    setIndexedError(null);
+  }, [selectedEngine, activeAnimations, frameDataUrls, resizeEnabled, resizeW, resizeH, rpgMap, rpgFrameW, rpgFrameH, indexedChosen, projectPalette]);
+  // When the prompt shows, its first button takes focus, so the line (its
+  // group's name) is read out with it.
+  useEffect(() => {
+    if (indexedPrompt) promptRef.current?.querySelector('button')?.focus();
+  }, [indexedPrompt]);
 
   const toggleAnim = useCallback((id: string) => {
     setSelectedAnims((prev) => {
@@ -316,7 +378,9 @@ export default function ExportConfig() {
     return () => { cancelled = true; };
   }, [activeAnimations, frameDataUrls, selectedEngine, padding, powerOfTwo, resizeEnabled, resizeW, resizeH, fw, fh, containerWidth, rpgMap, rpgFrameW, rpgFrameH]);
 
-  const handleExport = useCallback(async () => {
+  // P2: 'check' is Download (an indexed export counts first and asks when a
+  // pixel would change); 'snap' and 'full' are the prompt's two buttons.
+  const runExport = useCallback(async (mode: 'check' | 'snap' | 'full') => {
     // Off while RPG Maker has no direction to draw (aria-disabled, so the
     // press does nothing here).
     if (rpgBlank) return;
@@ -324,7 +388,10 @@ export default function ExportConfig() {
     setWarnings([]);
     setGifError(null);
     setShowSuccess(false);
+    setIndexedPrompt(null);
+    setIndexedError(null);
 
+    const indexed = indexedChosen && mode !== 'full';
     try {
       const baseOpts: ExportOptions = {
         animations: activeAnimations,
@@ -339,6 +406,27 @@ export default function ExportConfig() {
         sheetName: spriteSheet?.name ?? 'spritesheet',
         snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,
       };
+
+      if (projectPalette && (indexed || filesChosen)) {
+        if (indexed && mode === 'check') {
+          const rpg = selectedEngine === 'rpgmaker' ? { rpgFrameWidth: rpgFrameW, rpgFrameHeight: rpgFrameH, directionMap: rpgMap } : undefined;
+          const scan = await scanForIndexed(indexedScanTargets(baseOpts, rpg), frameDataUrls, projectPalette.colors);
+          const line = exportPromptLine(scan.offPalette, scan.halfSeeThrough);
+          // Nothing is snapped silently: the person chooses.
+          if (line) {
+            setIndexedPrompt(line);
+            return;
+          }
+        }
+        baseOpts.palette = {
+          name: projectPalette.name,
+          colors: projectPalette.colors,
+          names: projectPalette.names,
+          indexed,
+          snap: indexed && mode === 'snap',
+          files: filesChosen,
+        };
+      }
 
       switch (selectedEngine) {
         case 'texturepacker':
@@ -391,6 +479,12 @@ export default function ExportConfig() {
 
       setShowSuccess(true);
       setTimeout(() => setShowSuccess(false), 3000);
+    } catch (err) {
+      // An indexed export that could not be written says so; anything else
+      // goes on as before.
+      if (!indexed) throw err;
+      console.warn('[export] indexed export failed:', err);
+      setIndexedError(INDEXED_FAILED);
     } finally {
       setExporting(false);
     }
@@ -398,7 +492,9 @@ export default function ExportConfig() {
     activeAnimations, frameDataUrls, fw, fh, padding, powerOfTwo,
     resizeEnabled, resizeW, resizeH, includeMetadata, snakeNames, selectedEngine,
     spriteSheet, rpgFrameW, rpgFrameH, rpgMap, includeManifest, gifScale, rpgBlank,
+    projectPalette, indexedChosen, filesChosen,
   ]);
+  const handleExport = useCallback(() => runExport('check'), [runExport]);
 
   const engineInfo = TARGETS.find((e) => e.id === selectedEngine)!;
   const activePreset = ENGINE_PRESETS.find((p) => p.id === presetId && p.target === selectedEngine) ?? null;
@@ -582,6 +678,36 @@ export default function ExportConfig() {
                   text-xs font-mono text-text-primary focus:outline-none focus:border-accent-amber"
               />
             </div>
+          </div>
+        )}
+
+        {/* The project palette (P2): indexed in palette order, and the palette
+            files. Every format but the GIF. */}
+        {paletteOffered && projectPalette && (
+          <div className="space-y-1">
+            <p className="text-[10px] font-mono text-text-muted">{projectHeading(projectPalette)}</p>
+            {indexedAvailable ? (
+              <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
+                <input
+                  type="checkbox"
+                  checked={indexedOn}
+                  onChange={(e) => setIndexedOn(e.target.checked)}
+                  className="accent-[var(--accent-amber)] cursor-pointer"
+                />
+                {selectedEngine === 'aseprite' ? ASEPRITE_INDEXED_LABEL : INDEXED_OPTION_LABEL}
+              </label>
+            ) : (
+              <p className="text-xs font-mono text-accent-amber">{INDEXED_TOO_MANY}</p>
+            )}
+            <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
+              <input
+                type="checkbox"
+                checked={paletteFilesOn}
+                onChange={(e) => setPaletteFilesOn(e.target.checked)}
+                className="accent-[var(--accent-amber)] cursor-pointer"
+              />
+              {PALETTE_FILES_LABEL}
+            </label>
           </div>
         )}
 
@@ -800,6 +926,30 @@ export default function ExportConfig() {
       {/* Export button; while RPG Maker has no direction to draw, the line
           under it says why it is off (DESIGN 2026-11-25-042). */}
       <div className="flex flex-col items-end gap-2">
+        {/* The indexed export's prompt (DESIGN 2026-12-21-015): what would
+            change, and the person's two choices. */}
+        {indexedPrompt && (
+          <div
+            ref={promptRef}
+            role="group"
+            aria-labelledby={promptLineId}
+            className="w-full max-w-xl rounded-lg border border-accent-amber/40 bg-accent-amber-glow p-4 space-y-3"
+          >
+            <p id={promptLineId} className="text-xs font-mono text-text-primary leading-relaxed">{indexedPrompt}</p>
+            {/* Stacked full width on a phone, in a row from 640 px. */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+              <Button size="sm" className="w-full sm:w-auto" onClick={() => runExport('snap')} disabled={exporting}>
+                {SNAP_AND_EXPORT}
+              </Button>
+              <Button size="sm" variant="secondary" className="w-full sm:w-auto" onClick={() => runExport('full')} disabled={exporting}>
+                {EXPORT_FULL_COLOR}
+              </Button>
+            </div>
+          </div>
+        )}
+        {indexedError && (
+          <p className="text-xs font-mono text-red-400 text-right" role="alert">{indexedError}</p>
+        )}
         <Button
           size="lg"
           onClick={handleExport}

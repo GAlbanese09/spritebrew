@@ -613,5 +613,22 @@ attempt('c19: Remap colors opening drops the preview, as Replace color does', ()
 attempt('c20: Enter and Escape stay with Remap colors', () =>
   /if \(remapOpenRef\.current\) return;\s*if \(replaceOpenRef\.current \|\| sheetOpenRef\.current \|\| leaveAskOpenRef\.current \|\| zoomMenuOpenRef\.current\) return;\s*if \(magicPressRef\.current\) return;/.test(bodySrc));
 
+attempt('b8 (Layers L2): Magic fix works on the layer drawn on: a blank layer above has nothing to fix; on the art layer it fixes the specks, as one step, and leaves the other layer as it was', () => {
+  if (!hasStore() || typeof st().addLayer !== 'function') return false;
+  openOne(body().px, 40, 40);
+  st().addLayer();
+  const { mask } = M.loopMask(box(0, 0, 20, 40), 40, 40);
+  const top = st().magicPlan(mask);
+  const onTop = !top || top.removed + top.filled === 0;
+  st().setActiveLayer(0);
+  const below = st().magicPlan(mask);
+  const h0 = st().historyIndex;
+  const aboveBefore = new Uint8ClampedArray(st().frames[0].cels[1]);
+  const r = st().magicFix(mask);
+  const step = st().historyIndex === h0 + 1;
+  const aboveSame = aboveBefore.every((v, i) => v === st().frames[0].cels[1][i]);
+  return { ok: onTop && !!below && below.removed === 3 && r.removed === 3 && step && aboveSame, detail: { onTop, below: below && below.removed, r, step, aboveSame } };
+});
+
 console.log(failed ? `${failed} FAILED` : 'all pass');
 process.exit(failed ? 1 : 0);

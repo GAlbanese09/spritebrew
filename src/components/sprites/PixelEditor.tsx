@@ -15,7 +15,7 @@ import type { EditorFrameSource, SavedEditorFrame } from '@/lib/editorFrames';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import { newDraftKey } from '@/lib/editorRecovery';
 import { unsavedEditsText } from '@/lib/editorCopy';
-import { allHidden, SAVE_ALL_HIDDEN_LINE, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 
 /**
  * Modal-mode wrapper around <PixelEditorBody>. Preserves the existing
@@ -124,7 +124,8 @@ export default function PixelEditor({
   const saveAndCloseFromConfirm = useCallback(() => {
     // Layers L1: with every layer hidden there is nothing to save; the
     // question stays open and says so (DESIGN 2026-12-21-084).
-    if (allHidden(useEditorStore.getState().layers)) { setConfirmLine(SAVE_ALL_HIDDEN_LINE); return; }
+    const held = useEditorStore.getState().saveHeld();
+    if (held) { setConfirmLine(held); return; }
     setConfirmOpen(false);
     void closeEditorDraft(draftKey);
     const state = useEditorStore.getState();

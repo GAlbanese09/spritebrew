@@ -524,7 +524,7 @@ check('L10 the leave question: Leave waits while saving, both Leaves act only on
   && /const saving = open && saveState === 'saving';/.test(leaveDlg) && /setTimeout\(\(\) => setWaitedOut\(true\), LEAVE_SAVE_WAIT_MS\);[\s\S]{0,120}\}, \[saving\]\);/.test(leaveDlg) && /useFreshPress\(open\)/.test(leaveDlg));
 check('SB-25 the leave question counts 300 ms from each save on its way, and while saving keeps the line\'s height with the saved sentence, unseen and unread (DESIGN -067)',
   /export const LEAVE_SAVING_SHOW_MS = 300;/.test(leaveDlg) && /setTimeout\(\(\) => setSavingShown\(true\), LEAVE_SAVING_SHOW_MS\);[\s\S]{0,120}\}, \[saving\]\);/.test(leaveDlg)
-  && /leaveDialogView\(saveState, waitedOut, savingShown(?:, layered)?\)/.test(leaveDlg)
+  && /leaveDialogView\(saveState, waitedOut, savingShown(?:, layered(?:, references)?)?\)/.test(leaveDlg)
   && /\{view\.state === 'saving' && <span className="invisible col-start-1 row-start-1" aria-hidden="true">\{leaveEditorText\('saved'\)\}<\/span>\}/.test(leaveDlg)
   && /\{!view\.quiet && <span className="col-start-1 row-start-1">\{view\.text\}<\/span>\}/.test(leaveDlg));
 check('L6 Generate\'s banner shows the question, and its Discard deletes, only while the draft it names is the one offered',

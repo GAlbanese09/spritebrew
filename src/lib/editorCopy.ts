@@ -48,11 +48,14 @@ export type LeaveSaveState = 'saved' | 'saving' | 'unsaved';
 
 /** The leave question's text for each state. Only "saved" says the edits
  *  are on this device; "unsaved" points to the download instead. */
-export function leaveEditorText(state: LeaveSaveState, layered = false): string {
+export function leaveEditorText(state: LeaveSaveState, layered = false, references = false): string {
   if (state === 'saved') return 'Your edits are saved on this device. You can restore them from the Editor.';
   if (state === 'saving') return 'Saving your edits on this device\u2026';
   // Layers L1: the download is one picture, so with layers it says what is
   // lost (DESIGN 2026-12-21-084, AUDIT layers-l1 r1 LOW-17).
+  // Layers L2: with a reference layer showing, the copy leaves it out
+  // (DESIGN 2026-12-22-002, AUDIT layers-l2 r1 L3).
+  if (layered && references) return `Your edits could not be saved on this device. Use ${DOWNLOAD_PNG_LABEL} to keep a copy of what shows, with the layers merged into one, reference layers left out, or keep editing.`;
   if (layered) return `Your edits could not be saved on this device. Use ${DOWNLOAD_PNG_LABEL} to keep a copy of what shows, with the layers merged into one, or keep editing.`;
   return `Your edits could not be saved on this device. Use ${DOWNLOAD_PNG_LABEL} to keep a copy, or keep editing.`;
 }
@@ -67,13 +70,13 @@ export const LEAVE_ANYWAY_LABEL = 'Leave anyway';
  *  a save on its way that has not yet taken `savingShown`'s while says
  *  nothing, so a quick save never reads saving and then saved (DESIGN
  *  2026-11-25-067). */
-export function leaveDialogView(state: LeaveSaveState, waitedOut: boolean, savingShown = true, layered = false): {
+export function leaveDialogView(state: LeaveSaveState, waitedOut: boolean, savingShown = true, layered = false, references = false): {
   state: LeaveSaveState; text: string; download: boolean; leaveLabel: string; leaveEnabled: boolean; quiet: boolean;
 } {
   const shown: LeaveSaveState = state === 'saving' && waitedOut ? 'unsaved' : state;
   return {
     state: shown,
-    text: leaveEditorText(shown, layered),
+    text: leaveEditorText(shown, layered, references),
     download: shown === 'unsaved',
     leaveLabel: shown === 'unsaved' ? LEAVE_ANYWAY_LABEL : 'Leave',
     leaveEnabled: shown !== 'saving',

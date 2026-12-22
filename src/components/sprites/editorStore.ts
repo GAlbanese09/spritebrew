@@ -77,9 +77,14 @@ import {
   layersMatch,
   livePicture,
   moveLayer as moveLayerIn,
+  isReference,
+  saveRefusal,
+  SAVE_REFERENCE_ONLY_LINE,
   moveLayerCels,
   newLayerId,
   nextLayerName,
+  GENERATED_LAYER_NAME,
+  ART_LAYER_NAME,
   projectFrames,
   withActiveCel,
   type EditorLayer,
@@ -424,6 +429,19 @@ export interface PixelEditorState {
   moveLayer: (from: number, to: number) => boolean;
   setLayerVisible: (index: number, visible: boolean) => boolean;
   setLayerLocked: (index: number, locked: boolean) => boolean;
+  /** Layers L2: make a layer a reference layer (shown at half opacity on the
+   *  canvas, never saved or exported) or art again. One step, keeping the
+   *  layer drawn on, as the eye. A generated layer may become a reference
+   *  layer; art again makes it art. */
+  setLayerReference: (index: number, reference: boolean) => boolean;
+  /** Layers L2: a picture (width by height, already placed) as a new
+   *  reference layer above the active one, the same in every frame, made
+   *  active. One step; false with no room. */
+  addReferenceLayer: (pixels: Uint8ClampedArray, name: string) => boolean;
+  /** Layers L2: why Save (and Apply to a copy) refuse, or null: nothing
+   *  that saves is shown, or a reference shows and every frame Save would
+   *  write is fully clear (DESIGN 2026-12-22-002, AUDIT layers-l2 r1 L2). */
+  saveHeld: () => string | null;
   /** Draw on another layer. No step, as switching frames; a lifted piece is
    *  put down first; ignored while a stroke is in flight. */
   setActiveLayer: (index: number) => void;
@@ -1288,6 +1306,26 @@ export const useEditorStore = create<PixelEditorState>()(
       // to loadProject; ImageData is not retained.
       const imageData = new ImageData(new Uint8ClampedArray(pixels), width, height);
       const project = createProjectFromImageData(imageData, { source });
+      if (source?.kind === 'generation') {
+        // Layers L2: a generation opens on its own layer, "Generated", drawn
+        // on, under an empty "Art" layer for edits kept apart (DESIGN
+        // 2026-12-22-002, AUDIT layers-l2 r1 M1: the tools need pixels under
+        // them). That is the state opened: no change to save until an edit.
+        // Through loadProject's v2 path, the same as a layered draft.
+        const gen = { id: newLayerId(), name: GENERATED_LAYER_NAME, visible: true, locked: false, role: 'generated' as const };
+        const art = { id: newLayerId(), name: ART_LAYER_NAME, visible: true, locked: false, role: 'art' as const };
+        const f0 = project.frames[0];
+        const genRef = { kind: 'memory' as const, key: ACTIVE_FRAME_MEMORY_KEY };
+        const layered = {
+          ...project,
+          schemaVersion: SPRITE_PROJECT_SCHEMA_VERSION_LAYERS,
+          layers: [gen, art],
+          frames: [{ ...f0, pixelRef: genRef, cels: [{ layerId: gen.id, pixelRef: genRef }, { layerId: art.id, pixelRef: { kind: 'memory' as const, key: `cel:${f0.id}@${art.id}` } }] }],
+        };
+        const blank = new Uint8ClampedArray(pixels.length);
+        get().loadProject(layered as unknown as SpriteProject, pixels, [pixels, blank]);
+        return;
+      }
       get().loadProject(project, pixels);
     },
 
@@ -1388,6 +1426,40 @@ export const useEditorStore = create<PixelEditorState>()(
       return true;
     },
 
+    saveHeld: () => {
+      const st = get();
+      const why = saveRefusal(st.layers);
+      if (why) return why;
+      if (!st.layers.some((l) => l.visible && l.role === 'reference')) return null;
+      const clear = st.getFramesForSave().every((f) => { for (let i = 3; i < f.pixels.length; i += 4) if (f.pixels[i] !== 0) return false; return true; });
+      return clear ? SAVE_REFERENCE_ONLY_LINE : null;
+    },
+
+    addReferenceLayer: (pixels, name) => {
+      if (strokeOpen) return false;
+      get().settleSelection();
+      const st = get();
+      const size = st.width * st.height * 4;
+      if (!st.pixels || st.frames.length === 0 || st.layers.length === 0 || pixels.length !== size) return false;
+      if (!layersFit(st.width, st.height, st.frames.length, st.layers.length + 1)) return false;
+      const at = st.activeLayer + 1;
+      const layer: EditorLayer = { id: newLayerId(), name: cleanLayerName(name) ?? nextLayerName(st.layers), visible: true, locked: false, role: 'reference' };
+      const layers = [...st.layers.slice(0, at), layer, ...st.layers.slice(at)];
+      // One buffer for every frame: cels are never changed in place.
+      const pic = new Uint8ClampedArray(pixels);
+      const frames = insertLayerCels(st.frames, at, size, at).map((f) => {
+        const cels = [...(f.cels as Uint8ClampedArray[])];
+        cels[at] = pic;
+        return { ...f, cels, pixels: pic };
+      });
+      const a = st.activeFrame;
+      pushStep(get, set, frames, a, frames[a].id, {
+        layers, activeLayer: at, pixels: new Uint8ClampedArray(pic),
+        originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
+      }, layer.id);
+      return true;
+    },
+
     deleteLayer: (index) => {
       if (strokeOpen) return false;
       get().settleSelection();
@@ -1460,6 +1532,21 @@ export const useEditorStore = create<PixelEditorState>()(
       const layers = now.layers.map((l, i) => (i === index ? { ...l, locked } : l));
       // As the eye: Undo and Redo of a lock keep the layer drawn on (MED-2).
       pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, hasAttemptedEdit: true }, null);
+      return true;
+    },
+
+    setLayerReference: (index, reference) => {
+      if (strokeOpen) return false;
+      const st = get();
+      if (!st.pixels || index < 0 || index >= st.layers.length || (st.layers[index].role === 'reference') === reference) return false;
+      if (index === st.activeLayer) get().settleSelection();
+      const now = get();
+      // Art again, or Generated again for a layer that opened as one (DESIGN
+      // 2026-12-22-002, AUDIT layers-l2 r1 L5).
+      const was = now.loadedLayers.find((l) => l.id === now.layers[index].id)?.role;
+      const role: EditorLayer['role'] = reference ? 'reference' : was === 'generated' ? 'generated' : 'art';
+      const layers = now.layers.map((l, i) => (i === index ? { ...l, role } : l));
+      pushStep(get, set, now.frames, now.activeFrame, now.frames[now.activeFrame].id, { layers, lastDirtyRect: null, hasAttemptedEdit: true }, null);
       return true;
     },
 
@@ -1994,7 +2081,9 @@ export const useEditorStore = create<PixelEditorState>()(
       const frames = done.filter((d) => d.changed > 0).length;
       // Layers L1: a copy is one picture, the frame as shown with the layer
       // drawn on remapped (each a buffer of its own).
-      const one = st.layers.length <= 1 && (st.layers[0]?.visible ?? true);
+      // Layers L2: a lone reference layer is never written (AUDIT layers-l2
+      // r1 H1); the composite leaves it out.
+      const one = st.layers.length <= 1 && (st.layers[0]?.visible ?? true) && !isReference(st.layers[0]);
       const picture = (d: (typeof done)[number]) => (one ? d.out : new Uint8ClampedArray(frameImage(d.f, st.layers, st.width, st.height, { layer: st.activeLayer, pixels: d.out })));
       return { copies: done.map((d) => ({ sourceId: d.f.id, durationMs: d.f.durationMs, pixels: picture(d) })), pixels, frames };
     },

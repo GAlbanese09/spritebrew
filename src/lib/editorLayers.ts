@@ -35,6 +35,53 @@ export const SAVE_ALL_HIDDEN_LINE = 'Show a layer to save.';
 // question with every layer hidden (R3-L1).
 export const REVERT_LOCKED_LINE = 'Some layers are locked. Unlock them to revert.';
 export const REVERT_LIMIT_LINE = 'No room to bring back the deleted layers at this size and frame count. Delete some frames, then revert.';
+// Layers L2, DESIGN 2026-12-21-118: a generation opens on two layers;
+// reference layers; Magic fix names its layer.
+export const GENERATED_LAYER_NAME = 'Generated';
+export const ART_LAYER_NAME = 'Art';
+export const REFERENCE_LAYER_LABEL = 'Reference layer';
+export const ADD_REFERENCE_IMAGE_LABEL = 'Add reference image';
+export const REFERENCE_MARK = 'ref';
+export const GENERATED_MARK = 'gen';
+export const SAVE_REFERENCE_ONLY_LINE = 'Show a layer to save. Reference layers are never saved.';
+export const LEAVE_SAVED_HIDDEN_LINE = 'Every layer that saves is hidden. Keep editing and show a layer to save a copy.';
+export const REFERENCE_UNREADABLE_LINE = 'That image could not be read.';
+/** The largest reference image file taken, as Upload's. */
+export const REFERENCE_IMAGE_MAX_MB = 10;
+// DESIGN 2026-12-22-002 (AUDIT layers-l2 r1 H2): a reference layer refuses
+// drawing, as a locked layer does.
+export const REFERENCE_DRAW_LINE = 'This is a reference layer. Turn off Reference layer to draw on it.';
+export const REFERENCE_TOO_LARGE_LINE = `That image is too large to add. Try one under ${REFERENCE_IMAGE_MAX_MB} MB.`;
+/** Magic fix's card and bar name the layer it works on, with layers. */
+export function magicFixLayerLine(name: string): string {
+  return `On layer: ${name}`;
+}
+/** What a screen reader hears for a reference or generated row; null for
+ *  art (its name alone). */
+export function layerRowLabel(layer: Pick<EditorLayer, 'name' | 'role'>): string | null {
+  if (layer.role === 'reference') return `${layer.name}, reference`;
+  if (layer.role === 'generated') return `${layer.name}, generated`;
+  return null;
+}
+/** Why Save refuses, or null: nothing that saves is shown. With a
+ *  reference layer showing, the line says references never save. */
+export function saveRefusal(layers: readonly EditorLayer[]): string | null {
+  if (!noneSaved(layers)) return null;
+  return layers.some((l) => l.visible && l.role === 'reference') ? SAVE_REFERENCE_ONLY_LINE : SAVE_ALL_HIDDEN_LINE;
+}
+/** The leave question's line when nothing that saves is shown, or null. */
+export function leaveHeldLine(layers: readonly EditorLayer[]): string | null {
+  if (!noneSaved(layers)) return null;
+  return layers.some((l) => l.visible && l.role === 'reference') ? LEAVE_SAVED_HIDDEN_LINE : LEAVE_ALL_HIDDEN_LINE;
+}
+/** Where a reference image of iw by ih goes on a w by h canvas: centered,
+ *  at its own size, or scaled down to fit, keeping its shape (DESIGN
+ *  2026-12-21-118). */
+export function fitReference(iw: number, ih: number, w: number, h: number): { x: number; y: number; w: number; h: number } {
+  const k = Math.min(1, w / iw, h / ih);
+  const dw = Math.max(1, Math.round(iw * k)), dh = Math.max(1, Math.round(ih * k));
+  return { x: Math.floor((w - dw) / 2), y: Math.floor((h - dh) / 2), w: dw, h: dh };
+}
 export const LEAVE_ALL_HIDDEN_LINE = 'Every layer is hidden. Keep editing and show a layer to save a copy.';
 export function visibilityLabel(name: string, visible: boolean): string {
   return `${visible ? 'Hide' : 'Show'} layer ${name}`;
@@ -62,9 +109,23 @@ export function defaultLayer(id: string = newLayerId()): EditorLayer {
 
 /** Some layer is hidden, and some is not (Save leaves the hidden out). */
 export function someHidden(layers: readonly EditorLayer[]): boolean {
-  return layers.some((l) => !l.visible) && layers.some((l) => l.visible);
+  // Layers L2: a hidden reference layer is no news, references never save
+  // (AUDIT layers-l2 r1 L3).
+  return layers.some((l) => !l.visible && l.role !== 'reference') && layers.some((l) => l.visible);
 }
 /** Every layer is hidden: Save refuses, there being nothing to show. */
+/** Layers L2: what Save writes leaves reference layers out, so with no
+ *  shown layer but reference ones there is nothing to save. */
+export function noneSaved(layers: readonly EditorLayer[]): boolean {
+  return layers.length > 0 && !layers.some((l) => l.visible && l.role !== 'reference');
+}
+/** A reference layer: on the canvas at REFERENCE_ALPHA, out of every saved
+ *  or exported picture (Layers L2). */
+export function isReference(layer: EditorLayer | undefined): boolean {
+  return layer?.role === 'reference';
+}
+/** How a reference layer shows on the canvas: half opacity. */
+export const REFERENCE_ALPHA = 128;
 export function allHidden(layers: readonly EditorLayer[]): boolean {
   return layers.length > 0 && layers.every((l) => !l.visible);
 }
@@ -97,6 +158,7 @@ export function blockedReason(layer: EditorLayer | undefined): string | null {
   if (!layer) return null;
   if (layer.locked) return LOCKED_LAYER_LINE;
   if (!layer.visible) return HIDDEN_LAYER_LINE;
+  if (layer.role === 'reference') return REFERENCE_DRAW_LINE;
   return null;
 }
 
@@ -189,27 +251,35 @@ export function layersFit(width: number, height: number, frames: number, layers:
 /** What a frame shows: its visible layers, bottom to top, laid down with
  *  Aseprite's Normal blend in whole numbers (compositor.ts), at full
  *  opacity. `live` stands in for one layer's cel (the buffer being drawn
- *  on). One visible layer is shown as is; none shows clear. */
+ *  on). Reference layers are left out (refAlpha 0, every saved or exported
+ *  picture), or laid down at refAlpha (the canvas: REFERENCE_ALPHA). One
+ *  layer at full opacity is shown as is; none shows clear. */
 export function compositeCels(
   cels: readonly Uint8ClampedArray[],
   layers: readonly EditorLayer[],
   width: number,
   height: number,
   live?: { layer: number; pixels: Uint8ClampedArray },
+  refAlpha = 0,
 ): Uint8ClampedArray {
-  const shown: Uint8ClampedArray[] = [];
+  const shown: { src: Uint8ClampedArray; alpha: number }[] = [];
   for (let i = 0; i < cels.length; i++) {
     if (layers[i] && !layers[i].visible) continue;
-    shown.push(live && live.layer === i ? live.pixels : cels[i]);
+    const alpha = isReference(layers[i]) ? refAlpha : 255;
+    if (alpha === 0) continue;
+    shown.push({ src: live && live.layer === i ? live.pixels : cels[i], alpha });
   }
-  if (shown.length === 1) return shown[0];
+  if (shown.length === 1 && shown[0].alpha === 255) return shown[0].src;
   const out = new Uint8ClampedArray(width * height * 4);
-  for (const src of shown) drawImage(out, width, height, src, width, height, 0, 0, 255);
+  for (const { src, alpha } of shown) drawImage(out, width, height, src, width, height, 0, 0, alpha);
   return out;
 }
 
 /** One pixel of that composite (`i` is its byte offset), as [r, g, b, a]:
- *  for the eyedropper, without laying down the whole frame. */
+ *  for the eyedropper, without laying down the whole frame. Reference
+ *  layers count, at full strength (DESIGN 2026-12-21-118: picking colors
+ *  off a reference is half its use; at the canvas's half opacity a pick
+ *  would come out see-through). */
 export function compositePixel(
   cels: readonly Uint8ClampedArray[],
   layers: readonly EditorLayer[],
@@ -225,18 +295,21 @@ export function compositePixel(
   return [out[0], out[1], out[2], out[3]];
 }
 
-/** The composite of a frame (its cels, or its pixels for one layer). */
-export function frameImage(f: EditorFrame, layers: readonly EditorLayer[], width: number, height: number, live?: { layer: number; pixels: Uint8ClampedArray }): Uint8ClampedArray {
-  return compositeCels(celsOf(f), layers, width, height, live);
+/** The composite of a frame (its cels, or its pixels for one layer);
+ *  refAlpha as compositeCels (0: as saved). */
+export function frameImage(f: EditorFrame, layers: readonly EditorLayer[], width: number, height: number, live?: { layer: number; pixels: Uint8ClampedArray }, refAlpha = 0): Uint8ClampedArray {
+  return compositeCels(celsOf(f), layers, width, height, live, refAlpha);
 }
 
-/** One layer, shown: the canvas can draw the live buffer as it is. */
+/** One layer, shown at full opacity: the canvas can draw the live buffer as
+ *  it is. */
 function plain(layers: readonly EditorLayer[]): boolean {
-  return layers.length === 0 || (layers.length === 1 && layers[0].visible);
+  return layers.length === 0 || (layers.length === 1 && layers[0].visible && !isReference(layers[0]));
 }
 
-/** What the canvas shows for the frame being drawn on, with `live` as the
- *  active layer's cel: the live buffer itself for one shown layer. */
+/** The frame being drawn on, with `live` as the active layer's cel: the
+ *  live buffer itself for one shown layer. refAlpha REFERENCE_ALPHA for the
+ *  canvas; 0 (the default) for what Save writes. */
 export function livePicture(
   f: EditorFrame | undefined,
   layers: readonly EditorLayer[],
@@ -244,9 +317,10 @@ export function livePicture(
   height: number,
   layer: number,
   live: Uint8ClampedArray,
+  refAlpha = 0,
 ): Uint8ClampedArray {
   if (!f || plain(layers)) return live;
-  return frameImage(f, layers, width, height, { layer, pixels: live });
+  return frameImage(f, layers, width, height, { layer, pixels: live }, refAlpha);
 }
 
 /** The same, for one rectangle only (rect.w * rect.h * 4 bytes): what a
@@ -258,6 +332,7 @@ export function liveRegion(
   rect: { x: number; y: number; w: number; h: number },
   layer: number,
   live: Uint8ClampedArray,
+  refAlpha = 0,
 ): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(rect.w * rect.h * 4);
   if (!f || plain(layers)) {
@@ -270,7 +345,9 @@ export function liveRegion(
   const cels = celsOf(f);
   for (let j = 0; j < cels.length; j++) {
     if (layers[j] && !layers[j].visible) continue;
-    drawRegion(out, rect.w, j === layer ? live : cels[j], width, rect.x, rect.y, rect.w, rect.h, 0, 0, 255);
+    const alpha = isReference(layers[j]) ? refAlpha : 255;
+    if (alpha === 0) continue;
+    drawRegion(out, rect.w, j === layer ? live : cels[j], width, rect.x, rect.y, rect.w, rect.h, 0, 0, alpha);
   }
   return out;
 }

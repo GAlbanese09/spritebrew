@@ -376,7 +376,7 @@ attempt('d4: Remap colors and Replace color never open together; opening either 
 attempt('d5: the preview: the frame showing is drawn remapped, and the strip\'s thumbnails in scope and its animation preview show remapped', () => ({
   // Layers L1: the remapped buffer is the layer drawn on, laid down with the
   // other visible layers (livePicture; framePicture in the strip).
-  ok: /const live = remapPreviewRef\.current\?\.get\(frames\[activeFrame\]\?\.id \?\? ''\) \?\? pixels;\s*const shown = livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, live\);/.test(body)
+  ok: /const live = remapPreviewRef\.current\?\.get\(frames\[activeFrame\]\?\.id \?\? ''\) \?\? pixels;\s*const shown = livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, live, REFERENCE_ALPHA\);/.test(body)
     && /new ImageData\(new Uint8ClampedArray\(shown\), width, height\)/.test(body)
     && /previews=\{remapPreview\}/.test(body)
     && /<FrameThumb pixels=\{framePicture\(f, layers, activeLayer, width, height, previews\?\.get\(f\.id\)\)\}/.test(strip)

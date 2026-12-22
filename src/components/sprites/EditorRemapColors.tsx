@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Lock, LockOpen } from 'lucide-react';
+import { blockedReason } from '@/lib/editorLayers';
 import { useEditorStore } from './editorStore';
 import { THIS_FRAME_LABEL, allFramesLabel, hexFromRgb, rgbFromHex, scopeKeyTarget, type Rgb } from '@/lib/replaceColor';
 import {
@@ -155,6 +156,10 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
     const st = useEditorStore.getState();
     const held = st.saveHeld();
     if (held) { setCopyLine(held); return; }
+    // REV layers-l2 REV-L1: with a hidden or reference layer drawn on, the
+    // copies would equal the frames; say why, as Apply does.
+    const blocked = blockedReason(st.layers[st.activeLayer]);
+    if (blocked) { setCopyLine(blocked); return; }
     const r = st.remapCopies({ mapping, scope: effectiveScope });
     if (r.copies.length === 0) return;
     const name = onApplyCopy(r.copies.map((c) => ({ dataUrl: pixelsToPngDataUrl(c.pixels, st.width, st.height), durationMs: c.durationMs })));

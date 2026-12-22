@@ -1082,7 +1082,7 @@ await attempt('l1 (H1): Apply to a copy never writes a reference: remapCopies wi
   const lone = st().layers.length === 1 && st().layers[0].role === 'reference';
   const r = st().remapCopies({ mapping: new Map([[key(10, 10, 200), key(0, 255, 0)]]), scope: 'all' });
   const clear = r.copies.length > 0 && r.copies.every((c) => c.pixels.every((v, i) => i % 4 !== 3 || v === 0));
-  const refused = /const held = st\.saveHeld\(\);\s*if \(held\) \{ setCopyLine\(held\); return; \}\s*const r = st\.remapCopies/.test(remapSrc)
+  const refused = /const held = st\.saveHeld\(\);\s*if \(held\) \{ setCopyLine\(held\); return; \}[\s\S]{0,300}const r = st\.remapCopies/.test(remapSrc)
     && /<p role="status" aria-live="polite" data-copy-line=""[^>]*>\{copyLine \?\? ''\}<\/p>/.test(remapSrc);
   return { ok: lone && clear && refused, detail: { lone, copies: r.copies.length, clear, refused } };
 });
@@ -1367,6 +1367,8 @@ await attempt('p12: when several frames changed in one step, the drawing comes f
   const r = Ly.syncEquipment(prev, [eqL], next, [eqL], W, H, 1, 0);
   return { ok: same(at(r.layers[0].equipment.drawing, 0, 0), BLUE) && same(at(r.frames[0].cels[0], 0, 0), BLUE) && r.drawingChanged, detail: { d: at(r.layers[0].equipment.drawing, 0, 0) } };
 });
+await attempt('q1 (REV-L1): Apply to a copy with a hidden or reference layer drawn on says blockedReason\'s line instead of writing copies equal to the frames', () =>
+  /const blocked = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(blocked\) \{ setCopyLine\(blocked\); return; \}\s*const r = st\.remapCopies/.test(read('src/components/sprites/EditorRemapColors.tsx')));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

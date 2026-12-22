@@ -140,14 +140,17 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // A 4x1 frame whose first pixel's red channel tells the edits apart: a flip
 // moves pixel 3 (red 40) to the front, a second flip moves pixel 0 (red 10)
 // back.
-function loadFrame() {
+function loadFrame(kind = 'generation') {
   const px = new Uint8ClampedArray(16);
   [10, 20, 30, 40].forEach((r, i) => { px[i * 4] = r; px[i * 4 + 3] = 255; });
-  R.useEditorStore.getState().loadFrame('f1', px, 4, 1, { kind: 'generation' });
+  R.useEditorStore.getState().loadFrame('f1', px, 4, 1, { kind });
+  // Layers L2: a generation opens on Generated under an empty Art layer;
+  // these cases edit the generation itself.
+  R.useEditorStore.getState().setActiveLayer(0);
 }
 const edit = () => R.useEditorStore.getState().flipHorizontal();
 let n = 0;
-async function session({ key = `modal:case${++n}`, surface = 'modal', user = 'user_a', loaded = true } = {}) {
+async function session({ key = `modal:case${++n}`, surface = 'modal', user = 'user_a', loaded = true, kind = 'generation' } = {}) {
   // What an earlier case left in flight (an editor's last save or close as
   // it went) lands first, outside this case's log.
   await advance(100);
@@ -157,7 +160,7 @@ async function session({ key = `modal:case${++n}`, surface = 'modal', user = 'us
   timers = [];
   globalThis.__auth = { isLoaded: loaded, userId: user };
   R.useEditorStore.getState().reset();
-  loadFrame();
+  loadFrame(kind);
   const c = R.mount(() => R.useEditorRecovery({ enabled: true, getPalette: () => ['#ffffff'], projectKey: key, surface }));
   return { key, c };
 }
@@ -567,7 +570,8 @@ for (const existing of [false, true]) {
   c.unmount();
 }
 {
-  const { c } = await session({ key: 'modal:one23' });
+  // One layer: an upload (a generation opens on two layers, Layers L2).
+  const { c } = await session({ key: 'modal:one23', kind: 'upload' });
   await drain();
   edit();
   await advance(1000);

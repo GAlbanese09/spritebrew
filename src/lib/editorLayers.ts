@@ -35,13 +35,49 @@ export const SAVE_ALL_HIDDEN_LINE = 'Show a layer to save.';
 // question with every layer hidden (R3-L1).
 export const REVERT_LOCKED_LINE = 'Some layers are locked. Unlock them to revert.';
 export const REVERT_LIMIT_LINE = 'No room to bring back the deleted layers at this size and frame count. Delete some frames, then revert.';
-// Layers L2 (BUILD-2's words, for DESIGN's look): a generation opens on
-// two layers.
+// Layers L2, DESIGN 2026-12-21-118: a generation opens on two layers;
+// reference layers; Magic fix names its layer.
 export const GENERATED_LAYER_NAME = 'Generated';
 export const ART_LAYER_NAME = 'Art';
+export const REFERENCE_LAYER_LABEL = 'Reference layer';
+export const ADD_REFERENCE_IMAGE_LABEL = 'Add reference image';
+export const REFERENCE_MARK = 'ref';
+export const GENERATED_MARK = 'gen';
+export const SAVE_REFERENCE_ONLY_LINE = 'Show a layer to save. Reference layers are never saved.';
+export const LEAVE_SAVED_HIDDEN_LINE = 'Every layer that saves is hidden. Keep editing and show a layer to save a copy.';
+export const REFERENCE_UNREADABLE_LINE = 'That image could not be read.';
+/** The largest reference image file taken, as Upload's. */
+export const REFERENCE_IMAGE_MAX_MB = 10;
+export const REFERENCE_TOO_LARGE_LINE = `That image is too large to add. Try one under ${REFERENCE_IMAGE_MAX_MB} MB.`;
 /** Magic fix's card and bar name the layer it works on, with layers. */
 export function magicFixLayerLine(name: string): string {
-  return `Fixes ${name}.`;
+  return `On layer: ${name}`;
+}
+/** What a screen reader hears for a reference or generated row; null for
+ *  art (its name alone). */
+export function layerRowLabel(layer: Pick<EditorLayer, 'name' | 'role'>): string | null {
+  if (layer.role === 'reference') return `${layer.name}, reference`;
+  if (layer.role === 'generated') return `${layer.name}, generated`;
+  return null;
+}
+/** Why Save refuses, or null: nothing that saves is shown. With a
+ *  reference layer showing, the line says references never save. */
+export function saveRefusal(layers: readonly EditorLayer[]): string | null {
+  if (!noneSaved(layers)) return null;
+  return layers.some((l) => l.visible && l.role === 'reference') ? SAVE_REFERENCE_ONLY_LINE : SAVE_ALL_HIDDEN_LINE;
+}
+/** The leave question's line when nothing that saves is shown, or null. */
+export function leaveHeldLine(layers: readonly EditorLayer[]): string | null {
+  if (!noneSaved(layers)) return null;
+  return layers.some((l) => l.visible && l.role === 'reference') ? LEAVE_SAVED_HIDDEN_LINE : LEAVE_ALL_HIDDEN_LINE;
+}
+/** Where a reference image of iw by ih goes on a w by h canvas: centered,
+ *  at its own size, or scaled down to fit, keeping its shape (DESIGN
+ *  2026-12-21-118). */
+export function fitReference(iw: number, ih: number, w: number, h: number): { x: number; y: number; w: number; h: number } {
+  const k = Math.min(1, w / iw, h / ih);
+  const dw = Math.max(1, Math.round(iw * k)), dh = Math.max(1, Math.round(ih * k));
+  return { x: Math.floor((w - dw) / 2), y: Math.floor((h - dh) / 2), w: dw, h: dh };
 }
 export const LEAVE_ALL_HIDDEN_LINE = 'Every layer is hidden. Keep editing and show a layer to save a copy.';
 export function visibilityLabel(name: string, visible: boolean): string {
@@ -235,7 +271,9 @@ export function compositeCels(
 
 /** One pixel of that composite (`i` is its byte offset), as [r, g, b, a]:
  *  for the eyedropper, without laying down the whole frame. Reference
- *  layers are left out: it picks what Save writes (Layers L2). */
+ *  layers count, at full strength (DESIGN 2026-12-21-118: picking colors
+ *  off a reference is half its use; at the canvas's half opacity a pick
+ *  would come out see-through). */
 export function compositePixel(
   cels: readonly Uint8ClampedArray[],
   layers: readonly EditorLayer[],
@@ -244,7 +282,7 @@ export function compositePixel(
 ): [number, number, number, number] {
   const out = new Uint8ClampedArray(4);
   for (let j = 0; j < cels.length; j++) {
-    if (layers[j] && (!layers[j].visible || isReference(layers[j]))) continue;
+    if (layers[j] && !layers[j].visible) continue;
     const src = live && live.layer === j ? live.pixels : cels[j];
     blendNormal(out, 0, src[i], src[i + 1], src[i + 2], src[i + 3], 255);
   }

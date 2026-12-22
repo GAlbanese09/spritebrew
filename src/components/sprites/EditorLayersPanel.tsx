@@ -9,13 +9,27 @@
  * step in the store, with no confirm. A refused change (the last layer, no
  * room) says why in the group's own status line, which a phone's sheet does
  * not cover.
+ *
+ * Layers L2 (DESIGN 2026-12-21-118): a reference or generated row carries a
+ * muted mark; under the foot, Reference layer (pressed when the active layer
+ * is one) and Add reference image (a picture file, centered, scaled down to
+ * fit, as a new reference layer above the active one).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, LockOpen, PenLine, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Lock, LockOpen, PenLine, Plus, ScanEye, Trash2 } from 'lucide-react';
 import { useEditorStore } from './editorStore';
 import {
   ADD_LAYER_LABEL,
+  ADD_REFERENCE_IMAGE_LABEL,
+  GENERATED_MARK,
+  REFERENCE_IMAGE_MAX_MB,
+  REFERENCE_LAYER_LABEL,
+  REFERENCE_MARK,
+  REFERENCE_TOO_LARGE_LINE,
+  REFERENCE_UNREADABLE_LINE,
+  fitReference,
+  layerRowLabel,
   DELETE_LAYER_LABEL,
   LAST_LAYER_REASON,
   LAYER_LIMIT_LINE,
@@ -100,6 +114,33 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     if (lockedHere) { say(LOCKED_DELETE_LINE); return; }
     if (st().deleteLayer()) setLine(null);
   };
+  // Layers L2: the active layer as a reference layer, and back to art.
+  const isRef = layers[active]?.role === 'reference';
+  const toggleReference = () => { if (st().setLayerReference(active, !isRef)) setLine(null); };
+  const fileInput = useRef<HTMLInputElement>(null);
+  const addReference = () => {
+    if (!room) { say(LAYER_LIMIT_LINE); return; }
+    fileInput.current?.click();
+  };
+  const takeReference = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > REFERENCE_IMAGE_MAX_MB * 1024 * 1024) { say(REFERENCE_TOO_LARGE_LINE); return; }
+    let bitmap: ImageBitmap;
+    try { bitmap = await createImageBitmap(file); } catch { say(REFERENCE_UNREADABLE_LINE); return; }
+    const s = st();
+    if (s.width <= 0 || s.height <= 0) { bitmap.close(); return; }
+    const at = fitReference(bitmap.width, bitmap.height, s.width, s.height);
+    const c = document.createElement('canvas');
+    c.width = s.width; c.height = s.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) { bitmap.close(); say(REFERENCE_UNREADABLE_LINE); return; }
+    ctx.imageSmoothingEnabled = at.w < bitmap.width || at.h < bitmap.height;
+    ctx.drawImage(bitmap, at.x, at.y, at.w, at.h);
+    bitmap.close();
+    const name = file.name.replace(/\.[^.]+$/, '');
+    if (!st().addReferenceLayer(new Uint8ClampedArray(ctx.getImageData(0, 0, s.width, s.height).data), name)) { say(LAYER_LIMIT_LINE); return; }
+    setLine(null);
+  };
   const startRename = () => {
     if (!layers[active]) return;
     renameDone.current = false;
@@ -172,9 +213,11 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
                   onClick={() => st().setActiveLayer(i)}
                   onDoubleClick={() => { st().setActiveLayer(i); renameDone.current = false; setRenaming({ index: i, text: l.name }); }}
                   aria-pressed={on}
+                  aria-label={layerRowLabel(l) ?? undefined}
                   className={`flex-1 min-w-0 ${rowHeight} px-2 rounded text-left text-xs font-mono truncate cursor-pointer ${on ? 'text-accent-amber' : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'} ${l.visible ? '' : 'opacity-60'} ${FOCUS_RING}`}
                 >
                   {l.name}
+                  {l.role !== 'art' && <span data-layer-mark="" aria-hidden="true" className="ml-1.5 text-[10px] text-text-muted">{l.role === 'reference' ? REFERENCE_MARK : GENERATED_MARK}</span>}
                 </button>
               )}
             </li>
@@ -199,6 +242,17 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
         <button ref={renameButton} type="button" onClick={startRename} aria-label={RENAME_LAYER_LABEL} className={footButton}>
           <PenLine size={16} aria-hidden="true" /><span>{RENAME_LAYER_LABEL}</span>
         </button>
+      </div>
+      {/* Layers L2 (DESIGN 2026-12-21-118). */}
+      <div className="grid grid-cols-2 gap-1">
+        <button type="button" onClick={toggleReference} aria-pressed={isRef} aria-label={REFERENCE_LAYER_LABEL} className={isRef ? footButton.replace('text-text-secondary', 'text-accent-amber bg-accent-amber/15') : footButton}>
+          <ScanEye size={16} aria-hidden="true" /><span>{REFERENCE_LAYER_LABEL}</span>
+        </button>
+        <button type="button" onClick={addReference} aria-disabled={!room} aria-label={ADD_REFERENCE_IMAGE_LABEL} className={footButton}>
+          <ImagePlus size={16} aria-hidden="true" /><span>{ADD_REFERENCE_IMAGE_LABEL}</span>
+        </button>
+        <input ref={fileInput} type="file" accept="image/png,image/webp,image/gif,image/jpeg" className="hidden" tabIndex={-1} aria-hidden="true"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void takeReference(f); }} />
       </div>
       {/* With a layer hidden, Save leaves it out (DESIGN 2026-12-21-084). */}
       {someHidden(layers) && <p className="text-[11px] font-mono leading-snug text-text-muted">{SAVE_HIDDEN_LINE}</p>}

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Dialog } from '@headlessui/react';
 import { Download } from 'lucide-react';
 import { DOWNLOAD_PNG_LABEL, leaveDialogView, leaveEditorText, type LeaveSaveState } from '@/lib/editorCopy';
-import { noneSaved, LEAVE_ALL_HIDDEN_LINE } from '@/lib/editorLayers';
+import { leaveHeldLine } from '@/lib/editorLayers';
 import { useFreshPress } from './useFreshPress';
 import { useEditorStore } from './editorStore';
 
@@ -71,7 +71,8 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
   // With every layer hidden the download would be a clear picture: it is
   // dimmed and off, the question says how to get back to the layers, and
   // Keep editing has the focus (AUDIT layers-l1 r3 R3-L1; DESIGN -092).
-  const noneShown = useEditorStore((s) => noneSaved(s.layers));
+  const heldLine = useEditorStore((s) => leaveHeldLine(s.layers));
+  const noneShown = heldLine !== null;
   const view = leaveDialogView(saveState, waitedOut, savingShown, layered);
   const button = 'w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 rounded text-xs font-mono whitespace-nowrap cursor-pointer';
   const primary = `${button} border border-transparent bg-accent-amber text-bg-primary hover:bg-accent-amber-strong disabled:opacity-50 disabled:cursor-wait`;
@@ -94,7 +95,7 @@ export default function EditorLeaveDialog({ open, saveState, onStay, onLeave, on
               {view.state === 'saving' && <span className="invisible col-start-1 row-start-1" aria-hidden="true">{leaveEditorText('saved')}</span>}
               {!view.quiet && <span className="col-start-1 row-start-1">{view.text}</span>}
             </p>
-            {view.download && noneShown && <p id="leave-download-held" className="text-xs font-mono text-amber-300 mt-1.5">{LEAVE_ALL_HIDDEN_LINE}</p>}
+            {view.download && noneShown && <p id="leave-download-held" className="text-xs font-mono text-amber-300 mt-1.5">{heldLine}</p>}
           </div>
           {/* DESIGN 2026-11-25-032: from 640 px one row, the red action at
               the left and the primary last; under 640 full width, stacked

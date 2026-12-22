@@ -891,17 +891,17 @@ await attempt('e5: the Layers group: below Color in the panel (DESIGN -084) and 
 const modalSrc = read('src/components/sprites/PixelEditor.tsx');
 const leaveSrc = read('src/components/sprites/EditorLeaveDialog.tsx');
 await attempt('g7: wiring: Save refuses with every layer hidden and says the hidden line after; the question refuses too; Delete refuses a locked layer; the strip\'s tip; the leave dialog knows layers', () =>
-  /if \(noneSaved\(layersNow\)\) \{ say\(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS\); return; \}\s*fn\(\);\s*if \(someHidden\(layersNow\)\) say\(SAVE_HIDDEN_LINE, PALETTE_LINE_MS\);/.test(body)
-  && /if \(noneSaved\(useEditorStore\.getState\(\)\.layers\)\) \{ setConfirmLine\(SAVE_ALL_HIDDEN_LINE\); return; \}/.test(modalSrc)
+  /const held = saveRefusal\(layersNow\);\s*if \(held\) \{ say\(held, PALETTE_LINE_MS\); return; \}\s*fn\(\);\s*if \(someHidden\(layersNow\)\) say\(SAVE_HIDDEN_LINE, PALETTE_LINE_MS\);/.test(body)
+  && /const held = saveRefusal\(useEditorStore\.getState\(\)\.layers\);\s*if \(held\) \{ setConfirmLine\(held\); return; \}/.test(modalSrc)
   && /if \(lockedHere\) \{ say\(LOCKED_DELETE_LINE\); return; \}/.test(panelSrc) && /someHidden\(layers\) && <p[^>]*>\{SAVE_HIDDEN_LINE\}/.test(panelSrc)
   && /title=\{canGrow \? ADD_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip) && /title=\{canGrow \? DUPLICATE_FRAME_LABEL : FRAME_LIMIT_LINE\}/.test(strip)
   && /leaveDialogView\(saveState, waitedOut, savingShown, layered\)/.test(leaveSrc));
 await attempt('g11 (R3-L1, L2, L3): the leave question\'s Download is off and dimmed with every layer hidden, Keep editing has the focus and the line; a move keeps the active row in sight; the line clears the bottom fade; Revert reads its dimming from the store', () => {
-  const leave = /const noneShown = useEditorStore\(\(s\) => noneSaved\(s\.layers\)\);/.test(leaveSrc)
+  const leave = /const heldLine = useEditorStore\(\(s\) => leaveHeldLine\(s\.layers\)\);\s*const noneShown = heldLine !== null;/.test(leaveSrc)
     && /<button autoFocus=\{noneShown\} onClick=\{onStay\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\}/.test(leaveSrc)
     && /<button autoFocus=\{!noneShown\} onClick=\{onDownload\} disabled=\{noneShown\} aria-describedby=\{noneShown \? 'leave-download-held' : undefined\} className=\{noneShown \? held : primary\}>/.test(leaveSrc)
     && /const held = `\$\{button\.replace\('cursor-pointer', 'cursor-not-allowed'\)\}[^`]* opacity-50`;/.test(leaveSrc)
-    && /view\.download && noneShown && <p id="leave-download-held"[^>]*>\{LEAVE_ALL_HIDDEN_LINE\}<\/p>/.test(leaveSrc);
+    && /view\.download && noneShown && <p id="leave-download-held"[^>]*>\{heldLine\}<\/p>/.test(leaveSrc);
   const move = /\}, \[activeId, active, layers\.length\]\);/.test(panelSrc);
   const fade = /<p ref=\{lineRef\} role="status"[^>]*className="[^"]*scroll-mb-10[^"]*"/.test(panelSrc);
   const dim = /const noOriginal = useEditorStore\(selectNoOriginal\);/.test(body);
@@ -915,7 +915,7 @@ await attempt('h1: v2 takes the roles art, generated and reference; equipment (L
   const no = P.validateProject({ ...d, layers: [d.layers[0], { ...d.layers[1], role: 'equipment' }] }).ok;
   return { ok: ok.every(Boolean) && no === false, detail: { ok, no } };
 });
-await attempt('h2: the composite leaves a reference layer out (refAlpha 0) or lays it down at refAlpha; the eyedropper\'s pixel leaves it out', () => {
+await attempt('h2: the composite leaves a reference layer out (refAlpha 0) or lays it down at refAlpha; the eyedropper\'s pixel takes it at full strength (DESIGN -118)', () => {
   const base = px(RED), ref = px(BLUE);
   const layers = [{ id: 'a', name: 'A', visible: true, locked: false, role: 'art' }, { id: 'r', name: 'R', visible: true, locked: false, role: 'reference' }];
   const out = Ly.compositeCels([base, ref], layers, W, H);
@@ -923,7 +923,7 @@ await attempt('h2: the composite leaves a reference layer out (refAlpha 0) or la
   const pick = Ly.compositePixel([base, ref], layers, 0);
   const half = at(canvas, 0, 0);
   const asArt = Ly.compositeCels([base, ref], [layers[0], { ...layers[1], role: 'art' }], W, H);
-  return { ok: same(at(out, 0, 0), RED) && same(pick, RED) && Ly.REFERENCE_ALPHA === 128 && half[2] > 90 && half[2] < 120 && half[0] > 90 && half[0] < 120 && same(at(asArt, 0, 0), BLUE), detail: { out: at(out, 0, 0), half, pick } };
+  return { ok: same(at(out, 0, 0), RED) && same(pick, BLUE) && Ly.REFERENCE_ALPHA === 128 && half[2] > 90 && half[2] < 120 && half[0] > 90 && half[0] < 120 && same(at(asArt, 0, 0), BLUE), detail: { out: at(out, 0, 0), half, pick } };
 });
 await attempt('h3: a lone reference layer saves clear; the canvas shows it at half opacity; noneSaved counts only layers that are saved', () => {
   const ref = [{ id: 'r', name: 'R', visible: true, locked: false, role: 'reference' }];
@@ -961,7 +961,7 @@ await attempt('h5: Undo of a reference step puts the layer back as art and keeps
 await attempt('h6: wiring: the canvas lays reference layers down at REFERENCE_ALPHA in its three paints; Save, the question and the leave question count only saved layers; the strip shows what is saved', () => {
   const paints = (body.match(/livePicture\(frames\[activeFrame\], layers, width, height, activeLayer, (live|pixels), REFERENCE_ALPHA\)/g) || []).length
     + (body.match(/liveRegion\(frames\[activeFrame\], layers, width, rect, activeLayer, pixels, REFERENCE_ALPHA\)/g) || []).length;
-  const gates = /if \(noneSaved\(layersNow\)\)/.test(body) && /if \(noneSaved\(useEditorStore\.getState\(\)\.layers\)\)/.test(modalSrc) && /noneSaved\(s\.layers\)/.test(leaveSrc);
+  const gates = /const held = saveRefusal\(layersNow\);/.test(body) && /const held = saveRefusal\(useEditorStore\.getState\(\)\.layers\);/.test(modalSrc) && /leaveHeldLine\(s\.layers\)/.test(leaveSrc);
   const stripSaved = !/REFERENCE_ALPHA/.test(strip);
   return { ok: paints === 3 && gates && stripSaved, detail: { paints, gates, stripSaved } };
 });
@@ -1007,12 +1007,70 @@ await attempt('i4: an edited generation\'s draft keeps both layers, their roles 
 
 // ---- j. Layers L2, part 4: Magic fix names the layer it works on ----
 await attempt('j1: with layers, Magic fix\'s card (panel and phone sheet) and its bar name the layer drawn on; one layer shows no name', () => {
-  const words = Ly.magicFixLayerLine('Art') === 'Fixes Art.';
+  const words = Ly.magicFixLayerLine('Art') === 'On layer: Art';
   const read = /const fixLayerName = useEditorStore\(\(s\) => \(s\.layers\.length > 1 \? s\.layers\[s\.activeLayer\]\?\.name \?\? null : null\)\);/.test(body);
   const panel = /\{activeDef\.id === 'magicfix' && fixLayerName && <p data-magic-layer=""[^>]*>\{magicFixLayerLine\(fixLayerName\)\}<\/p>\}/.test(body);
   const sheet = /\{id === 'magicfix' && fixLayerName && <p data-magic-layer=""[^>]*>\{magicFixLayerLine\(fixLayerName\)\}<\/p>\}/.test(body);
   const bar = /\{fixLayerName && <span data-magic-layer=""[^>]*> \{magicFixLayerLine\(fixLayerName\)\}<\/span>\}/.test(body);
   return { ok: words && read && panel && sheet && bar, detail: { words, read, panel, sheet, bar } };
+});
+
+// ---- k. Layers L2, parts 2 and 5: the panel's reference controls; Add reference image ----
+const panelL2 = read('src/components/sprites/EditorLayersPanel.tsx');
+await attempt('k1: DESIGN -118 words, as given', () =>
+  Ly.REFERENCE_LAYER_LABEL === 'Reference layer' && Ly.ADD_REFERENCE_IMAGE_LABEL === 'Add reference image'
+  && Ly.REFERENCE_MARK === 'ref' && Ly.GENERATED_MARK === 'gen'
+  && Ly.SAVE_REFERENCE_ONLY_LINE === 'Show a layer to save. Reference layers are never saved.'
+  && Ly.LEAVE_SAVED_HIDDEN_LINE === 'Every layer that saves is hidden. Keep editing and show a layer to save a copy.'
+  && Ly.REFERENCE_UNREADABLE_LINE === 'That image could not be read.'
+  && Ly.REFERENCE_TOO_LARGE_LINE === 'That image is too large to add. Try one under 10 MB.'
+  && Ly.layerRowLabel({ name: 'Layer 2', role: 'reference' }) === 'Layer 2, reference'
+  && Ly.layerRowLabel({ name: 'Generated', role: 'generated' }) === 'Generated, generated'
+  && Ly.layerRowLabel({ name: 'Art', role: 'art' }) === null);
+await attempt('k2: Save\'s and the leave question\'s lines: every layer hidden keeps the old lines; only references showing gets the new ones; anything saved showing, none', () => {
+  const art = { id: 'a', name: 'A', visible: true, locked: false, role: 'art' };
+  const ref = { id: 'r', name: 'R', visible: true, locked: false, role: 'reference' };
+  const hiddenArt = { ...art, visible: false }, hiddenRef = { ...ref, visible: false };
+  const r = [
+    Ly.saveRefusal([hiddenArt, hiddenRef]) === Ly.SAVE_ALL_HIDDEN_LINE && Ly.leaveHeldLine([hiddenArt, hiddenRef]) === Ly.LEAVE_ALL_HIDDEN_LINE,
+    Ly.saveRefusal([hiddenArt, ref]) === Ly.SAVE_REFERENCE_ONLY_LINE && Ly.leaveHeldLine([hiddenArt, ref]) === Ly.LEAVE_SAVED_HIDDEN_LINE,
+    Ly.saveRefusal([art, ref]) === null && Ly.leaveHeldLine([art, hiddenRef]) === null,
+  ];
+  return { ok: r.every(Boolean), detail: r };
+});
+await attempt('k3: a reference image is centered at its own size, or scaled down to fit keeping its shape', () => {
+  const a = Ly.fitReference(2, 2, 4, 3);
+  const b = Ly.fitReference(8, 4, 4, 3);
+  const c = Ly.fitReference(3, 9, 4, 3);
+  return { ok: a.x === 1 && a.y === 0 && a.w === 2 && a.h === 2 && b.w === 4 && b.h === 2 && b.x === 0 && b.y === 0 && c.h === 3 && c.w === 1 && c.x === 1 && c.y === 0, detail: { a, b, c } };
+});
+await attempt('k4: addReferenceLayer: one step, a reference layer above the active one, made active, the same picture in every frame, Save leaves it out; Undo takes it away; with no room it is refused', () => {
+  fresh(3);
+  const pic = px(BLUE);
+  const i0 = st().historyIndex;
+  const before = at(st().getShownPixels(), 0, 0);
+  const ok = st().addReferenceLayer(pic, 'sketch.png'.replace(/\.[^.]+$/, ''));
+  const L = st().layers;
+  const shape = ok && L.length === 2 && L[1].role === 'reference' && L[1].name === 'sketch' && st().activeLayer === 1 && st().historyIndex === i0 + 1;
+  const every = st().frames.every((f) => f.cels && same(at(f.cels[1], 0, 0), BLUE) && f.cels[1] === st().frames[0].cels[1]);
+  const saved = same(at(st().getShownPixels(), 0, 0), before);
+  st().undo();
+  const undone = st().layers.length === 1;
+  const sizeRefused = st().addReferenceLayer(new Uint8ClampedArray(8), 'x') === false && st().layers.length === 1;
+  return { ok: shape && every && saved && undone && sizeRefused, detail: { shape, every, saved, undone, sizeRefused, layers: L.map((l) => `${l.name}:${l.role}`) } };
+});
+await attempt('k5: wiring: the row mark and its label; Reference layer is pressed for a reference layer and toggles it; Add reference image checks room, size and decoding, then places the picture centered and scaled down to fit', () => {
+  const mark = /\{l\.role !== 'art' && <span data-layer-mark="" aria-hidden="true"[^>]*>\{l\.role === 'reference' \? REFERENCE_MARK : GENERATED_MARK\}<\/span>\}/.test(panelL2)
+    && /aria-label=\{layerRowLabel\(l\) \?\? undefined\}/.test(panelL2);
+  const toggle = /const isRef = layers\[active\]\?\.role === 'reference';\s*const toggleReference = \(\) => \{ if \(st\(\)\.setLayerReference\(active, !isRef\)\) setLine\(null\); \};/.test(panelL2)
+    && /<button type="button" onClick=\{toggleReference\} aria-pressed=\{isRef\} aria-label=\{REFERENCE_LAYER_LABEL\}/.test(panelL2);
+  const add = /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*fileInput\.current\?\.click\(\);/.test(panelL2)
+    && /if \(file\.size > REFERENCE_IMAGE_MAX_MB \* 1024 \* 1024\) \{ say\(REFERENCE_TOO_LARGE_LINE\); return; \}/.test(panelL2)
+    && /try \{ bitmap = await createImageBitmap\(file\); \} catch \{ say\(REFERENCE_UNREADABLE_LINE\); return; \}/.test(panelL2)
+    && /const at = fitReference\(bitmap\.width, bitmap\.height, s\.width, s\.height\);/.test(panelL2)
+    && /ctx\.drawImage\(bitmap, at\.x, at\.y, at\.w, at\.h\);/.test(panelL2)
+    && /<input ref=\{fileInput\} type="file" accept="image\/png,image\/webp,image\/gif,image\/jpeg"/.test(panelL2);
+  return { ok: mark && toggle && add, detail: { mark, toggle, add } };
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

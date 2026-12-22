@@ -431,6 +431,10 @@ export interface PixelEditorState {
    *  layer drawn on, as the eye. A generated layer may become a reference
    *  layer; art again makes it art. */
   setLayerReference: (index: number, reference: boolean) => boolean;
+  /** Layers L2: a picture (width by height, already placed) as a new
+   *  reference layer above the active one, the same in every frame, made
+   *  active. One step; false with no room. */
+  addReferenceLayer: (pixels: Uint8ClampedArray, name: string) => boolean;
   /** Draw on another layer. No step, as switching frames; a lifted piece is
    *  put down first; ignored while a stroke is in flight. */
   setActiveLayer: (index: number) => void;
@@ -1410,6 +1414,31 @@ export const useEditorStore = create<PixelEditorState>()(
       const a = st.activeFrame;
       pushStep(get, set, frames, a, frames[a].id, {
         layers, activeLayer: at, pixels: new Uint8ClampedArray(frames[a].pixels),
+        originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
+      }, layer.id);
+      return true;
+    },
+
+    addReferenceLayer: (pixels, name) => {
+      if (strokeOpen) return false;
+      get().settleSelection();
+      const st = get();
+      const size = st.width * st.height * 4;
+      if (!st.pixels || st.frames.length === 0 || st.layers.length === 0 || pixels.length !== size) return false;
+      if (!layersFit(st.width, st.height, st.frames.length, st.layers.length + 1)) return false;
+      const at = st.activeLayer + 1;
+      const layer: EditorLayer = { id: newLayerId(), name: cleanLayerName(name) ?? nextLayerName(st.layers), visible: true, locked: false, role: 'reference' };
+      const layers = [...st.layers.slice(0, at), layer, ...st.layers.slice(at)];
+      // One buffer for every frame: cels are never changed in place.
+      const pic = new Uint8ClampedArray(pixels);
+      const frames = insertLayerCels(st.frames, at, size, at).map((f) => {
+        const cels = [...(f.cels as Uint8ClampedArray[])];
+        cels[at] = pic;
+        return { ...f, cels, pixels: pic };
+      });
+      const a = st.activeFrame;
+      pushStep(get, set, frames, a, frames[a].id, {
+        layers, activeLayer: at, pixels: new Uint8ClampedArray(pic),
         originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
       }, layer.id);
       return true;

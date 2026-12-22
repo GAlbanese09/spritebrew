@@ -238,7 +238,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { blockedReason, magicFixLayerLine, noneSaved, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_ALL_HIDDEN_LINE, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { blockedReason, magicFixLayerLine, REFERENCE_ALPHA, saveRefusal, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
@@ -2305,8 +2305,10 @@ export default function PixelEditorBody({
     // every layer hidden there is nothing to save; with some hidden, the
     // picture leaves them out, and an editor that stays open says so.
     const layersNow = useEditorStore.getState().layers;
-    // L2: reference layers are never saved, so they do not count as shown.
-    if (noneSaved(layersNow)) { say(SAVE_ALL_HIDDEN_LINE, PALETTE_LINE_MS); return; }
+    // L2: reference layers are never saved, so they do not count as shown;
+    // with one showing, the line says so (DESIGN 2026-12-21-118).
+    const held = saveRefusal(layersNow);
+    if (held) { say(held, PALETTE_LINE_MS); return; }
     fn();
     if (someHidden(layersNow)) say(SAVE_HIDDEN_LINE, PALETTE_LINE_MS);
   }, [say]);

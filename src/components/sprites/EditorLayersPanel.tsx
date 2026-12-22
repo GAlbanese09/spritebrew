@@ -17,10 +17,26 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Lock, LockOpen, PenLine, Plus, ScanEye, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Copy, Eye, EyeOff, ImagePlus, Lock, LockOpen, PenLine, Plus, RotateCcw, ScanEye, Shirt, Trash2 } from 'lucide-react';
 import { useEditorStore } from './editorStore';
 import {
+  ADD_EQUIPMENT_LABEL,
+  EQUIPMENT_HINT,
+  EQUIPMENT_MARK,
+  EQUIPMENT_NOT_REFERENCE_TITLE,
+  EQUIPMENT_OFF_CANVAS_TITLE,
+  NUDGES,
+  RESET_OFFSET_LABEL,
+  RESET_OFFSET_WORD,
+  nudgeStopped,
+  offsetOf,
+  offsetReadout,
   ADD_LAYER_LABEL,
+  DUPLICATE_LAYER_LABEL,
+  MERGE_DOWN_LABEL,
+  duplicatedLine,
+  mergeDownRefusal,
+  mergedLine,
   ADD_REFERENCE_IMAGE_LABEL,
   GENERATED_MARK,
   REFERENCE_IMAGE_MAX_MB,
@@ -114,9 +130,35 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     if (lockedHere) { say(LOCKED_DELETE_LINE); return; }
     if (st().deleteLayer()) setLine(null);
   };
+  // Layers L3: Duplicate layer and Merge down; a refusal says why in the
+  // group's own line.
+  // Success says so in the same line (DESIGN 2026-12-22-047).
+  const duplicate = () => {
+    if (!room) { say(LAYER_LIMIT_LINE); return; }
+    const name = layers[active]?.name ?? '';
+    if (st().duplicateLayer()) say(duplicatedLine(name));
+  };
+  const mergeHeld = mergeDownRefusal(layers, active);
+  const mergeDown = () => {
+    const name = layers[active]?.name ?? '', below = layers[active - 1]?.name ?? '';
+    const why = st().mergeDown();
+    // '' is nothing done and nothing to say (a stroke is open).
+    if (why === '') return;
+    say(why ?? mergedLine(name, below));
+  };
+  // Layers L3: equipment layers. With one active, the block under the foot
+  // nudges it on this frame and resets that (DESIGN 2026-12-22-047).
+  const addEquipment = () => {
+    if (!room) { say(LAYER_LIMIT_LINE); return; }
+    if (st().addEquipmentLayer()) setLine(null);
+  };
+  const frameId = useEditorStore((s) => s.frames[s.activeFrame]?.id ?? '');
+  const eq = layers[active]?.role === 'equipment' ? layers[active]?.equipment ?? null : null;
+  const off = eq ? offsetOf(eq, frameId) : { x: 0, y: 0 };
+  const isEquipment = layers[active]?.role === 'equipment';
   // Layers L2: the active layer as a reference layer, and back to art.
   const isRef = layers[active]?.role === 'reference';
-  const toggleReference = () => { if (st().setLayerReference(active, !isRef)) setLine(null); };
+  const toggleReference = () => { if (isEquipment) { say(EQUIPMENT_NOT_REFERENCE_TITLE); return; } if (st().setLayerReference(active, !isRef)) setLine(null); };
   const fileInput = useRef<HTMLInputElement>(null);
   const addReference = () => {
     if (!room) { say(LAYER_LIMIT_LINE); return; }
@@ -146,8 +188,9 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     const name = file.name.replace(/\.[^.]+$/, '');
     const pic = new Uint8ClampedArray(ctx.getImageData(0, 0, s.width, s.height).data);
     // A stroke in flight holds the add back (AUDIT layers-l2 r1 L1): it is
-    // tried again until the stroke ends, within the same session.
-    for (let tries = 0; tries < 50; tries++) {
+    // tried again until the stroke ends, within the same session (r2
+    // R2-L2: up to ten minutes, so a long stroke never drops it).
+    for (let tries = 0; tries < 6000; tries++) {
       const now = st();
       if (!alive.current || now.loadedFrames !== session) return;
       if (!layersFit(now.width, now.height, Math.max(1, now.frames.length), now.layers.length + 1)) { say(LAYER_LIMIT_LINE); return; }
@@ -231,7 +274,7 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
                   className={`flex-1 min-w-0 ${rowHeight} px-2 rounded text-left text-xs font-mono truncate cursor-pointer ${on ? 'text-accent-amber' : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'} ${l.visible ? '' : 'opacity-60'} ${FOCUS_RING}`}
                 >
                   {l.name}
-                  {l.role !== 'art' && <span data-layer-mark="" aria-hidden="true" className="ml-1.5 text-[10px] text-text-muted">{l.role === 'reference' ? REFERENCE_MARK : GENERATED_MARK}</span>}
+                  {l.role !== 'art' && <span data-layer-mark="" aria-hidden="true" className="ml-1.5 text-[10px] text-text-muted">{l.role === 'reference' ? REFERENCE_MARK : l.role === 'equipment' ? EQUIPMENT_MARK : GENERATED_MARK}</span>}
                 </button>
               )}
             </li>
@@ -259,7 +302,7 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
       </div>
       {/* Layers L2 (DESIGN 2026-12-21-118). */}
       <div className="grid grid-cols-2 gap-1">
-        <button type="button" onClick={toggleReference} aria-pressed={isRef} aria-label={REFERENCE_LAYER_LABEL} className={isRef ? footButton.replace('text-text-secondary', 'text-accent-amber bg-accent-amber/15') : footButton}>
+        <button type="button" onClick={toggleReference} aria-pressed={isRef} aria-label={REFERENCE_LAYER_LABEL} aria-disabled={isEquipment || undefined} title={isEquipment ? EQUIPMENT_NOT_REFERENCE_TITLE : undefined} className={isRef ? footButton.replace('text-text-secondary', 'text-accent-amber bg-accent-amber/15') : footButton}>
           <ScanEye size={16} aria-hidden="true" /><span>{REFERENCE_LAYER_LABEL}</span>
         </button>
         <button type="button" onClick={addReference} aria-disabled={!room} aria-label={ADD_REFERENCE_IMAGE_LABEL} className={footButton}>
@@ -268,6 +311,43 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
         <input ref={fileInput} type="file" accept="image/png,image/webp,image/gif,image/jpeg" className="hidden" tabIndex={-1} aria-hidden="true"
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void takeReference(f); }} />
       </div>
+      {/* Layers L3: one row of three under the L2 row, and the equipment
+          block under the foot (DESIGN 2026-12-22-047 1.1; AUDIT layers-l3 r1
+          L8). */}
+      <div className="grid grid-cols-3 gap-1">
+        <button type="button" onClick={duplicate} aria-disabled={!room} aria-label={DUPLICATE_LAYER_LABEL} title={room ? undefined : LAYER_LIMIT_LINE} className={footButton}>
+          <Copy size={16} aria-hidden="true" /><span>{DUPLICATE_LAYER_LABEL}</span>
+        </button>
+        <button type="button" onClick={mergeDown} aria-disabled={mergeHeld !== null} aria-label={MERGE_DOWN_LABEL} title={mergeHeld ?? undefined} className={footButton}>
+          <ArrowDownToLine size={16} aria-hidden="true" /><span>{MERGE_DOWN_LABEL}</span>
+        </button>
+        <button type="button" onClick={addEquipment} aria-disabled={!room} aria-label={ADD_EQUIPMENT_LABEL} title={room ? undefined : LAYER_LIMIT_LINE} className={footButton}>
+          <Shirt size={16} aria-hidden="true" /><span>{ADD_EQUIPMENT_LABEL}</span>
+        </button>
+      </div>
+      {eq && (
+        <div data-equipment-block="" className="flex flex-col gap-1">
+          <p className="text-[11px] font-mono leading-snug text-text-secondary">{EQUIPMENT_HINT}</p>
+          <p role="status" aria-live="polite" className="text-[11px] font-mono leading-snug text-text-primary">{offsetReadout(off)}</p>
+          <div className="grid grid-cols-5 gap-1">
+            {NUDGES.map((n) => {
+              const stopped = nudgeStopped(eq, frameId, width, height, n.dx, n.dy);
+              const Icon = n.dy < 0 ? ArrowUp : n.dy > 0 ? ArrowDown : n.dx < 0 ? ArrowLeft : ArrowRight;
+              // A dimmed nudge says its title when pressed (DESIGN 1.1; AUDIT
+              // layers-l3 r1 L6).
+              const press = () => { if (stopped) { say(EQUIPMENT_OFF_CANVAS_TITLE); return; } if (st().nudgeEquipment(n.dx, n.dy)) setLine(null); };
+              return (
+                <button key={n.label} type="button" onClick={press} aria-disabled={stopped || undefined} aria-label={n.heard} title={stopped ? EQUIPMENT_OFF_CANVAS_TITLE : n.label} className={footButton}>
+                  <Icon size={16} aria-hidden="true" /><span aria-hidden="true">{n.word}</span>
+                </button>
+              );
+            })}
+            <button type="button" onClick={() => { if (st().resetEquipmentOffset()) setLine(null); }} aria-disabled={(off.x === 0 && off.y === 0) || undefined} aria-label={RESET_OFFSET_LABEL} title={RESET_OFFSET_LABEL} className={footButton}>
+              <RotateCcw size={16} aria-hidden="true" /><span aria-hidden="true">{RESET_OFFSET_WORD}</span>
+            </button>
+          </div>
+        </div>
+      )}
       {/* With a layer hidden, Save leaves it out (DESIGN 2026-12-21-084). */}
       {someHidden(layers) && <p className="text-[11px] font-mono leading-snug text-text-muted">{SAVE_HIDDEN_LINE}</p>}
       {/* In the page while empty, so a screen reader hears it when set

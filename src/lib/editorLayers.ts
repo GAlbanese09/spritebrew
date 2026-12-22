@@ -51,6 +51,83 @@ export const REFERENCE_IMAGE_MAX_MB = 10;
 // DESIGN 2026-12-22-002 (AUDIT layers-l2 r1 H2): a reference layer refuses
 // drawing, as a locked layer does.
 export const REFERENCE_DRAW_LINE = 'This is a reference layer. Turn off Reference layer to draw on it.';
+// DESIGN 2026-12-22-012 (AUDIT layers-l2 r2 R2-L1): Replace's picker reads
+// the color as shown; a color picked from another layer says so.
+export const OTHER_LAYER_LINE = 'That color is on another layer. Choose that layer in Layers to replace it.';
+// Layers L3, DESIGN 2026-12-22-047 (specs/layers-l3-l4-words.md part 1):
+// duplicate and merge down.
+export const DUPLICATE_LAYER_LABEL = 'Duplicate layer';
+export const MERGE_DOWN_LABEL = 'Merge down';
+export const MERGE_BOTTOM_LINE = 'There is no layer below to merge into.';
+export const MERGE_LOCKED_LINE = 'Unlock both layers to merge.';
+export const MERGE_HIDDEN_LINE = 'Show both layers to merge.';
+export const MERGE_REFERENCE_LINE = 'Reference layers do not merge.';
+export const MERGE_EQUIPMENT_LINE = 'Nothing merges into an equipment layer. Merge it down instead, or move this layer under it.';
+export function duplicatedLine(name: string): string {
+  return `Duplicated ${name}.`;
+}
+export function mergedLine(name: string, below: string): string {
+  return `Merged ${name} into ${below}.`;
+}
+/** A copy's name: "NAME copy", then "NAME copy 2", one past the highest
+ *  number in use; the base is cut so the name fits 64 characters. */
+export function copyLayerName(name: string, layers: readonly Pick<EditorLayer, 'name'>[] = []): string {
+  const names = new Set(layers.map((l) => l.name));
+  const fit = (suffix: string) => `${cutName(name, Math.max(1, 64 - suffix.length))}${suffix}`;
+  const first = fit(' copy');
+  if (!names.has(first)) return first;
+  // Any number in use counts, past 999 too (AUDIT layers-l3 r1 L9).
+  let max = 1;
+  for (const l of layers) {
+    const m = / copy (\d+)$/.exec(l.name);
+    if (m && l.name === fit(` copy ${m[1]}`)) max = Math.max(max, Number(m[1]));
+  }
+  return fit(` copy ${max + 1}`);
+}
+/** `s` cut to at most `n` UTF-16 units, never between the two halves of a
+ *  character outside the basic plane (AUDIT layers-l3 r1 L9). */
+export function cutName(s: string, n: number): string {
+  if (s.length <= n) return s;
+  const c = s.charCodeAt(n - 1);
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+}
+// Layers L3, DESIGN 2026-12-22-047: equipment layers.
+export const ADD_EQUIPMENT_LABEL = 'Add equipment layer';
+export const EQUIPMENT_MARK = 'equip';
+export const EQUIPMENT_LAYER_NAME = 'Equipment';
+export const EQUIPMENT_HINT = 'One drawing on every frame. Nudge it on this frame only.';
+export const EQUIPMENT_EVERY_FRAME_LINE = 'This is an equipment layer, so this changed every frame. Undo brings it back.';
+export const EQUIPMENT_OFF_CANVAS_TITLE = 'The drawing is off the canvas on this side.';
+export const EQUIPMENT_NOT_REFERENCE_TITLE = 'Equipment layers cannot be reference layers.';
+export const RESET_OFFSET_LABEL = 'Reset offset';
+// The words under the icons (AUDIT layers-l3 r1 L7; DESIGN 2026-12-22-075).
+export const RESET_OFFSET_WORD = 'Reset';
+export const NUDGES = [
+  { dx: 0, dy: -1, label: 'Nudge up', word: 'Up', heard: 'Nudge up 1 pixel, this frame only' },
+  { dx: 0, dy: 1, label: 'Nudge down', word: 'Down', heard: 'Nudge down 1 pixel, this frame only' },
+  { dx: -1, dy: 0, label: 'Nudge left', word: 'Left', heard: 'Nudge left 1 pixel, this frame only' },
+  { dx: 1, dy: 0, label: 'Nudge right', word: 'Right', heard: 'Nudge right 1 pixel, this frame only' },
+] as const;
+/** AUDIT layers-l3 r1 M1, DESIGN 2026-12-22-075: a press where the drawing
+ *  does not reach on this frame, and a put-down that lands there. */
+export const EQUIPMENT_OFF_DRAWING_LINE = 'The equipment drawing does not reach this spot on this frame. Nudge it back, or draw here on another frame.';
+export const EQUIPMENT_NOTHING_MOVED_LINE = 'Nothing moved: the spot is outside the equipment drawing on this frame.';
+export function equipmentMovedLine(moved: number, outside: number): string {
+  return `Moved ${moved.toLocaleString('en-US')} ${moved === 1 ? 'pixel' : 'pixels'}. ${outside.toLocaleString('en-US')} fell outside the equipment drawing.`;
+}
+export function offsetReadout(o: { x: number; y: number }): string {
+  return `Offset on this frame: x ${o.x}, y ${o.y}`;
+}
+/** "Equipment", then "Equipment 2", one past the highest in use. */
+export function nextEquipmentName(layers: readonly Pick<EditorLayer, 'name'>[]): string {
+  let max = 0;
+  for (const l of layers) {
+    if (l.name === EQUIPMENT_LAYER_NAME) max = Math.max(max, 1);
+    const m = /^Equipment (\d+)$/.exec(l.name);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max === 0 ? EQUIPMENT_LAYER_NAME : `${EQUIPMENT_LAYER_NAME} ${max + 1}`;
+}
 export const REFERENCE_TOO_LARGE_LINE = `That image is too large to add. Try one under ${REFERENCE_IMAGE_MAX_MB} MB.`;
 /** Magic fix's card and bar name the layer it works on, with layers. */
 export function magicFixLayerLine(name: string): string {
@@ -60,6 +137,7 @@ export function magicFixLayerLine(name: string): string {
  *  art (its name alone). */
 export function layerRowLabel(layer: Pick<EditorLayer, 'name' | 'role'>): string | null {
   if (layer.role === 'reference') return `${layer.name}, reference`;
+  if (layer.role === 'equipment') return `${layer.name}, equipment`;
   if (layer.role === 'generated') return `${layer.name}, generated`;
   return null;
 }
@@ -96,6 +174,271 @@ export interface EditorLayer {
   visible: boolean;
   locked: boolean;
   role: SpriteLayerRole;
+  /** Layers L3: an equipment layer's one drawing and its offset on each
+   *  frame. Its cel in every frame is the drawing shifted by that frame's
+   *  offset (shiftDrawing), kept so by syncEquipment on every step. */
+  equipment?: EquipmentData;
+  /** Layers L3 (AUDIT layers-l3 r1 L10): set while a layer that was
+   *  Generated is a reference, so turning Reference layer off makes it
+   *  Generated again; never saved. */
+  refFrom?: 'generated';
+}
+
+/** Layers L3: one drawing (canvas-sized, in its own coordinates, never
+ *  changed in place) and its offset by frame id; a frame not listed sits at
+ *  0, 0. What moves off the canvas stays in the drawing. */
+export interface EquipmentData {
+  drawing: Uint8ClampedArray;
+  offsets: Readonly<Record<string, { x: number; y: number }>>;
+}
+
+const ZERO = { x: 0, y: 0 } as const;
+export function offsetOf(eq: EquipmentData, frameId: string): { x: number; y: number } {
+  return eq.offsets[frameId] ?? ZERO;
+}
+
+/** The drawing as it shows on a frame: shifted by `off`, cut at the canvas. */
+export function shiftDrawing(drawing: Uint8ClampedArray, width: number, height: number, off: { x: number; y: number }): Uint8ClampedArray {
+  if (off.x === 0 && off.y === 0) return drawing;
+  const out = new Uint8ClampedArray(width * height * 4);
+  const x0 = Math.max(0, off.x), x1 = Math.min(width, width + off.x);
+  if (x1 <= x0) return out;
+  for (let y = Math.max(0, off.y); y < Math.min(height, height + off.y); y++) {
+    const sy = y - off.y;
+    out.set(drawing.subarray((sy * width + (x0 - off.x)) * 4, (sy * width + (x1 - off.x)) * 4), (y * width + x0) * 4);
+  }
+  return out;
+}
+
+/** The drawing after a frame's cel changed: what shows on the canvas at
+ *  `off` comes from the cel; what is off the canvas stays. */
+export function unshiftInto(drawing: Uint8ClampedArray, cel: Uint8ClampedArray, width: number, height: number, off: { x: number; y: number }): Uint8ClampedArray {
+  // The same buffer back when no byte would change (AUDIT layers-l3 r1 M3).
+  const x0 = Math.max(0, off.x), x1 = Math.min(width, width + off.x);
+  if (x1 <= x0) return drawing;
+  let out: Uint8ClampedArray | null = null;
+  for (let y = Math.max(0, off.y); y < Math.min(height, height + off.y); y++) {
+    const sy = y - off.y;
+    const from = (y * width + x0) * 4, to = (sy * width + (x0 - off.x)) * 4, n = (x1 - x0) * 4;
+    if (!out) {
+      let same = true;
+      for (let i = 0; i < n; i++) if (cel[from + i] !== drawing[to + i]) { same = false; break; }
+      if (same) continue;
+      out = new Uint8ClampedArray(drawing);
+    }
+    out.set(cel.subarray(from, from + n), to);
+  }
+  return out ?? drawing;
+}
+
+/** The part of the canvas the drawing covers on a frame at `off` (x0, y0
+ *  included; x1, y1 not); empty when x1 <= x0 or y1 <= y0. */
+export function coveredBox(width: number, height: number, off: { x: number; y: number }): { x0: number; y0: number; x1: number; y1: number } {
+  return { x0: Math.max(0, off.x), y0: Math.max(0, off.y), x1: Math.min(width, width + off.x), y1: Math.min(height, height + off.y) };
+}
+/** Canvas pixel (x, y) is on the strip the drawing does not reach at `off`
+ *  (AUDIT layers-l3 r1 M1). */
+export function offDrawing(width: number, height: number, off: { x: number; y: number }, x: number, y: number): boolean {
+  const b = coveredBox(width, height, off);
+  return x < b.x0 || x >= b.x1 || y < b.y0 || y >= b.y1;
+}
+/** How many pixels showing something a cel holds on that strip: what a
+ *  fold-back into the drawing cannot keep. */
+export function lostOffDrawing(cel: Uint8ClampedArray, width: number, height: number, off: { x: number; y: number }): number {
+  if (off.x === 0 && off.y === 0) return 0;
+  const b = coveredBox(width, height, off);
+  let n = 0;
+  for (let y = 0; y < height; y++) {
+    const inside = y >= b.y0 && y < b.y1;
+    for (let x = 0; x < width; x++) {
+      if (inside && x >= b.x0 && x < b.x1) continue;
+      if (cel[(y * width + x) * 4 + 3] > 0) n++;
+    }
+  }
+  return n;
+}
+/** A canvas mask (one byte per pixel) moved into the drawing's own
+ *  coordinates on a frame at `off`; what falls outside is dropped. */
+export function maskIntoDrawing(mask: Uint8Array, width: number, height: number, off: { x: number; y: number }): Uint8Array {
+  if (off.x === 0 && off.y === 0) return mask;
+  const out = new Uint8Array(width * height);
+  const b = coveredBox(width, height, off);
+  for (let y = b.y0; y < b.y1; y++) {
+    for (let x = b.x0; x < b.x1; x++) out[(y - off.y) * width + (x - off.x)] = mask[y * width + x];
+  }
+  return out;
+}
+/** On how many frames a change to the drawing shows: those whose window
+ *  (the drawing at that frame's offset) holds a changed pixel. */
+export function framesShowing(changed: Uint8Array, eq: EquipmentData, frameIds: readonly string[], width: number, height: number): number {
+  return frameIds.filter((id) => {
+    const o = offsetOf(eq, id);
+    const b = coveredBox(width, height, o);
+    for (let y = b.y0; y < b.y1; y++) {
+      for (let x = b.x0; x < b.x1; x++) if (changed[(y - o.y) * width + (x - o.x)]) return true;
+    }
+    return false;
+  }).length;
+}
+
+/** The drawing's painted box, or null when it is empty. */
+export function drawingBounds(drawing: Uint8ClampedArray, width: number, height: number): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (drawing[(y * width + x) * 4 + 3] === 0) continue;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+/** Nudging this way is stopped: the drawing is wholly off the canvas on
+ *  that side already (DESIGN 2026-12-22-047), or the offset is at its
+ *  reach. An empty drawing stops only at the reach. */
+export function nudgeStopped(eq: EquipmentData, frameId: string, width: number, height: number, dx: number, dy: number): boolean {
+  const o = offsetOf(eq, frameId);
+  const nx = o.x + dx, ny = o.y + dy;
+  // Past the reach only stops a nudge that goes further out: an offset a
+  // document brought from further away can always come back (AUDIT
+  // layers-l3 r1 L14).
+  if ((Math.abs(nx) > width && Math.abs(nx) > Math.abs(o.x)) || (Math.abs(ny) > height && Math.abs(ny) > Math.abs(o.y))) return true;
+  const b = drawingBounds(eq.drawing, width, height);
+  if (!b) return false;
+  if (dx > 0) return b.x0 + o.x >= width;
+  if (dx < 0) return b.x1 + o.x < 0;
+  if (dy > 0) return b.y0 + o.y >= height;
+  if (dy < 0) return b.y1 + o.y < 0;
+  return false;
+}
+
+/**
+ * Layers L3: keeps every equipment layer's cels and drawing as one, after a
+ * step made `frames` and `layers` from `prev`. A cel changed on some frame
+ * (a stroke, a piece put down, Magic fix...) folds back into the drawing,
+ * from the frame showing when it changed, else the first that did; what it
+ * holds on the strip the drawing does not reach at that offset is counted
+ * as `lost` (AUDIT layers-l3 r1 M1). A step may also give a layer a new
+ * drawing (the frame-wide commands, H1). A new frame takes the offset of the
+ * frame whose cel it shares (Duplicate frame), else 0, 0; a frame gone drops
+ * its offset. Then every frame's cel is the drawing at its offset: all of
+ * them when the drawing changed, else only the ones the step touched, and
+ * frames at one offset share one cel (M3). `drawingChanged` compares with
+ * the drawing before the step. Returns the same arrays when nothing changed.
+ */
+export function syncEquipment(
+  prevFrames: readonly EditorFrame[],
+  prevLayers: readonly EditorLayer[],
+  frames: EditorFrame[],
+  layers: EditorLayer[],
+  width: number,
+  height: number,
+  activeFrame: number,
+  activeLayer: number,
+): { frames: EditorFrame[]; layers: EditorLayer[]; drawingChanged: boolean; lost: number } {
+  if (!layers.some((l) => l.role === 'equipment' && l.equipment) || frames.length === 0) return { frames, layers, drawingChanged: false, lost: 0 };
+  const prevById = new Map(prevFrames.map((f) => [f.id, f]));
+  let outFrames: EditorFrame[] | null = null;
+  let outLayers: EditorLayer[] | null = null;
+  let drawingChanged = false;
+  let lost = 0;
+  layers.forEach((l, k) => {
+    if (l.role !== 'equipment' || !l.equipment) return;
+    const eq = l.equipment;
+    const pk = prevLayers.findIndex((p) => p.id === l.id);
+    const before = pk >= 0 ? prevLayers[pk].equipment?.drawing : undefined;
+    const offsets: Record<string, { x: number; y: number }> = {};
+    let src = -1;
+    const touched = new Set<number>();
+    const cur = outFrames ?? frames;
+    cur.forEach((f, i) => {
+      const cel = celsOf(f)[k];
+      const prev = prevById.get(f.id);
+      if (f.id in eq.offsets) offsets[f.id] = eq.offsets[f.id];
+      if (!prev || pk < 0 || !before) {
+        if (!(f.id in eq.offsets)) {
+          const from = pk >= 0 ? prevFrames.find((p) => celsOf(p)[pk] === cel) : undefined;
+          const o = from ? offsetOf(eq, from.id) : ZERO;
+          if (o.x !== 0 || o.y !== 0) offsets[f.id] = o;
+        }
+        touched.add(i);
+        return;
+      }
+      if (celsOf(prev)[pk] !== cel) {
+        touched.add(i);
+        if (src < 0 || i === activeFrame) src = i;
+      }
+    });
+    const offsetsGone = Object.keys(eq.offsets).some((id) => !(id in offsets));
+    let drawing = eq.drawing;
+    if (src >= 0) {
+      const f = cur[src];
+      const o = offsets[f.id] ?? ZERO;
+      drawing = unshiftInto(eq.drawing, celsOf(f)[k], width, height, o);
+      lost += lostOffDrawing(celsOf(f)[k], width, height, o);
+    }
+    const changed = !!before && drawing !== before && drawing.some((v, i) => v !== before[i]);
+    drawingChanged = drawingChanged || changed;
+    // A new drawing redraws every frame; otherwise only the frames the step
+    // touched go back to the drawing at their offset.
+    const all = changed || drawing !== eq.drawing || !before;
+    if (!all && touched.size === 0 && !offsetsGone) return;
+    const byOffset = new Map<string, Uint8ClampedArray>();
+    const key = (o: { x: number; y: number }) => `${o.x},${o.y}`;
+    if (!all) {
+      cur.forEach((f, i) => {
+        if (touched.has(i)) return;
+        const kk = key(offsets[f.id] ?? ZERO);
+        if (!byOffset.has(kk)) byOffset.set(kk, celsOf(f)[k]);
+      });
+    }
+    outFrames = framesWithCels(cur).map((f, i) => {
+      if (!all && !touched.has(i)) return f;
+      const o = offsets[f.id] ?? ZERO;
+      let cel = byOffset.get(key(o));
+      if (!cel) { cel = shiftDrawing(drawing, width, height, o); byOffset.set(key(o), cel); }
+      const cels = [...(f.cels as Uint8ClampedArray[])];
+      cels[k] = cel;
+      return { ...f, cels, pixels: cels[Math.min(activeLayer, cels.length - 1)] };
+    });
+    outLayers = outLayers ?? [...layers];
+    outLayers[k] = { ...l, equipment: { drawing, offsets } };
+  });
+  return { frames: outFrames ?? frames, layers: outLayers ?? layers, drawingChanged, lost };
+}
+
+/** Every equipment layer's cels rebuilt from its drawing and offsets, one
+ *  cel per offset (Undo and Redo onto a history entry kept without them,
+ *  and Revert). */
+export function rematerializeEquipment(frames: readonly EditorFrame[], layers: readonly EditorLayer[], width: number, height: number, activeLayer: number): EditorFrame[] {
+  if (!layers.some((l) => l.role === 'equipment' && l.equipment)) return [...frames];
+  const shared = layers.map(() => new Map<string, Uint8ClampedArray>());
+  return framesWithCels(frames).map((f) => {
+    const cels = [...(f.cels as Uint8ClampedArray[])];
+    layers.forEach((l, k) => {
+      if (l.role !== 'equipment' || !l.equipment) return;
+      const o = offsetOf(l.equipment, f.id);
+      const kk = `${o.x},${o.y}`;
+      let cel = shared[k].get(kk);
+      if (!cel) { cel = shiftDrawing(l.equipment.drawing, width, height, o); shared[k].set(kk, cel); }
+      cels[k] = cel;
+    });
+    return { ...f, cels, pixels: cels[Math.min(activeLayer, cels.length - 1)] };
+  });
+}
+
+/** Layers L3 (AUDIT layers-l3 r1 M3): a history entry kept without its
+ *  equipment cels (the drawings and offsets say what they are); Undo and
+ *  Redo put them back with rematerializeEquipment. */
+export const NO_CEL = new Uint8ClampedArray(0);
+export function withoutEquipmentCels(frames: readonly EditorFrame[], layers: readonly EditorLayer[], activeLayer: number): EditorFrame[] | null {
+  const eqAt = layers.flatMap((l, k) => (l.role === 'equipment' && l.equipment ? [k] : []));
+  if (eqAt.length === 0) return null;
+  return frames.map((f) => {
+    if (!f.cels) return f;
+    const cels = f.cels.map((c, k) => (eqAt.includes(k) ? NO_CEL : c));
+    return { ...f, cels, pixels: cels[Math.min(activeLayer, cels.length - 1)] };
+  });
 }
 
 export function newLayerId(): string {
@@ -148,7 +491,7 @@ export function nextLayerName(layers: readonly EditorLayer[]): string {
 
 /** A name as typed, trimmed, at most 64 characters; null when nothing is left. */
 export function cleanLayerName(name: string): string | null {
-  const t = name.replace(/\s+/g, ' ').trim().slice(0, 64);
+  const t = cutName(name.replace(/\s+/g, ' ').trim(), 64).trim();
   return t.length > 0 ? t : null;
 }
 
@@ -157,6 +500,16 @@ export function cleanLayerName(name: string): string | null {
 export function blockedReason(layer: EditorLayer | undefined): string | null {
   if (!layer) return null;
   if (layer.locked) return LOCKED_LAYER_LINE;
+  if (!layer.visible) return HIDDEN_LAYER_LINE;
+  if (layer.role === 'reference') return REFERENCE_DRAW_LINE;
+  return null;
+}
+
+/** Why Apply to a copy refuses on a layer, or null: hidden or reference
+ *  only, as REV-L1 asked; a copy writes no layer, so a locked one is fine
+ *  (AUDIT layers-l3 r1 L1). */
+export function copyRefusal(layer: EditorLayer | undefined): string | null {
+  if (!layer) return null;
   if (!layer.visible) return HIDDEN_LAYER_LINE;
   if (layer.role === 'reference') return REFERENCE_DRAW_LINE;
   return null;
@@ -214,6 +567,43 @@ export function deleteLayerCels(frames: readonly EditorFrame[], at: number, acti
     const next = [...cels.slice(0, at), ...cels.slice(at + 1)];
     return { ...f, cels: next, pixels: next[Math.min(active, next.length - 1)] };
   });
+}
+
+/** Layers L3: layer `at`'s cels copied to a new layer above it in every
+ *  frame (the same buffers: cels are never changed in place); `active` is
+ *  the layer drawn on after. */
+export function duplicateLayerCels(frames: readonly EditorFrame[], at: number, active: number): EditorFrame[] {
+  return framesWithCels(frames).map((f) => {
+    const cels = [...(f.cels as Uint8ClampedArray[])];
+    cels.splice(at + 1, 0, cels[at]);
+    return { ...f, cels, pixels: cels[active] };
+  });
+}
+
+/** Layers L3: layer `at` laid onto the layer below with the Normal blend in
+ *  every frame; the two become one at `at - 1`, which is drawn on after. */
+export function mergeDownCels(frames: readonly EditorFrame[], at: number, width: number, height: number): EditorFrame[] {
+  return framesWithCels(frames).map((f) => {
+    const cels = f.cels as Uint8ClampedArray[];
+    const out = new Uint8ClampedArray(cels[at - 1]);
+    drawImage(out, width, height, cels[at], width, height, 0, 0, 255);
+    const next = [...cels.slice(0, at - 1), out, ...cels.slice(at + 1)];
+    return { ...f, cels: next, pixels: out };
+  });
+}
+
+/** Why Merge down refuses for the layer at `at`, or null (Layers L3; the
+ *  words are BUILD-2's, for DESIGN's look). */
+export function mergeDownRefusal(layers: readonly EditorLayer[], at: number): string | null {
+  if (at <= 0 || at >= layers.length) return MERGE_BOTTOM_LINE;
+  const up = layers[at], down = layers[at - 1];
+  // DESIGN's order: bottom, locked, hidden, reference (equipment with L3's
+  // equipment layers).
+  if (up.locked || down.locked) return MERGE_LOCKED_LINE;
+  if (!up.visible || !down.visible) return MERGE_HIDDEN_LINE;
+  if (up.role === 'reference' || down.role === 'reference') return MERGE_REFERENCE_LINE;
+  if (down.role === 'equipment') return MERGE_EQUIPMENT_LINE;
+  return null;
 }
 
 /** Layer `from`'s cel moved to `to` in every frame. */
@@ -404,5 +794,13 @@ export function diffRect(a: Uint8ClampedArray, b: Uint8ClampedArray, width: numb
 /** The same layers: ids, names, visibility, locks and roles, in order. */
 export function layersMatch(a: readonly EditorLayer[], b: readonly EditorLayer[]): boolean {
   if (a.length !== b.length) return false;
-  return a.every((l, i) => l.id === b[i].id && l.name === b[i].name && l.visible === b[i].visible && l.locked === b[i].locked && l.role === b[i].role);
+  return a.every((l, i) => l.id === b[i].id && l.name === b[i].name && l.visible === b[i].visible && l.locked === b[i].locked && l.role === b[i].role && equipmentMatch(l.equipment, b[i].equipment));
+}
+/** The same equipment: drawing bytes and every offset (AUDIT layers-l3 r1
+ *  M2: Revert took two layers with different drawings for one). */
+export function equipmentMatch(a: EquipmentData | undefined, b: EquipmentData | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  if (a.drawing !== b.drawing && (a.drawing.length !== b.drawing.length || a.drawing.some((v, i) => v !== b.drawing[i]))) return false;
+  const ka = Object.keys(a.offsets), kb = Object.keys(b.offsets);
+  return ka.length === kb.length && ka.every((id) => b.offsets[id] !== undefined && b.offsets[id].x === a.offsets[id].x && b.offsets[id].y === a.offsets[id].y);
 }

@@ -238,7 +238,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { blockedReason, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
@@ -643,7 +643,7 @@ export default function PixelEditorBody({
   // its To, and the scope it opens with. From 768 px it takes the Tool
   // group's place; below, it is a sheet with no backdrop, so the picture
   // can still be pressed. While it is open a press draws nothing.
-  const [replaceUi, setReplaceUi] = useState<{ from: string | null; picking: boolean; to: string; everywhere: boolean } | null>(null);
+  const [replaceUi, setReplaceUi] = useState<{ from: string | null; fromOther?: boolean; picking: boolean; to: string; everywhere: boolean } | null>(null);
   const replaceOpenRef = useRef(false);
   const replacePickingRef = useRef(false);
   const pendingPickRef = useRef<{ x: number; y: number } | null>(null);
@@ -786,6 +786,14 @@ export default function PixelEditorBody({
   // ED-11: with frames open, onion skin reads the editor's own neighbours.
   const storeFrames = useEditorStore((s) => s.frames);
   const storeLayers = useEditorStore((s) => s.layers);
+  // Layers L3: this frame's offset on the active equipment layer, as "x,y"
+  // ('' when the active layer is not equipment or sits at 0, 0).
+  const equipmentOffsetKey = useEditorStore((s) => {
+    const l = s.layers[s.activeLayer], f = s.frames[s.activeFrame];
+    if (l?.role !== 'equipment' || !l.equipment || !f) return '';
+    const o = offsetOf(l.equipment, f.id);
+    return o.x === 0 && o.y === 0 ? '' : `${o.x},${o.y}`;
+  });
   const storeActive = useEditorStore((s) => s.activeFrame);
   // ED-12: the frames' timing in the side panel (placed by frame count below).
   const frameGroup = (
@@ -1976,6 +1984,18 @@ export default function PixelEditorBody({
     if (why) say(why, 3000);
   }, [revertToOriginal, say]);
 
+  // Layers L3: the first change to an equipment drawing in a session says
+  // that it changed every frame (DESIGN 2026-12-22-047).
+  useEffect(() => useEditorStore.subscribe((st) => st.equipmentNotices, (n) => {
+    if (n > 0) say(EQUIPMENT_EVERY_FRAME_LINE, 5000);
+  }), [say]);
+  // Layers L3 (AUDIT layers-l3 r1 M1): pixels put where the equipment
+  // drawing does not reach on this frame are not kept, and the editor says
+  // why.
+  useEffect(() => useEditorStore.subscribe((st) => st.equipmentLost, (n) => {
+    if (n > 0) say(EQUIPMENT_OFF_DRAWING_LINE, 5000);
+  }), [say]);
+
   // Layers L1: a press refused on a hidden or locked layer says why
   // (DESIGN -035).
   useEffect(() => useEditorStore.subscribe((st) => st.drawRefused, () => {
@@ -2166,7 +2186,11 @@ export default function PixelEditorBody({
   // many pixels moved. A selection that was never lifted just ends.
   const doneSelection = useCallback(() => {
     const r = putDownSelection();
-    if (r.changed && r.moved > 0) say(movedLine(r.moved));
+    // Layers L3 (DESIGN 2026-12-22-075): on an equipment layer, what fell
+    // outside the drawing is said.
+    if (r.offDrawing && !r.changed) say(EQUIPMENT_NOTHING_MOVED_LINE);
+    else if (r.offDrawing && r.moved > 0) say(equipmentMovedLine(r.moved, r.offDrawing));
+    else if (r.changed && r.moved > 0) say(movedLine(r.moved));
   }, [putDownSelection, say]);
 
   const deleteSelected = useCallback(() => {
@@ -2225,16 +2249,26 @@ export default function PixelEditorBody({
   // Layers L1: the color as shown, every visible layer, as the eyedropper
   // picks; Replace then counts it on the layer drawn on (AUDIT layers-l1 r1
   // LOW-13).
+  // Layers L2 (DESIGN 2026-12-22-012): as the eyedropper, reference layers
+  // included; a color that is not on the layer drawn on at that point says
+  // so when nothing matches.
   const pickReplaceFrom = useCallback((x: number, y: number) => {
     const st = useEditorStore.getState();
-    const { width, height } = st;
-    const pixels = st.getShownPixels();
-    if (!pixels || x < 0 || y < 0 || x >= width || y >= height) return;
+    const { width, height, pixels } = st;
+    const f = st.frames[st.activeFrame];
+    if (!pixels || !f || x < 0 || y < 0 || x >= width || y >= height) return;
     const i = (y * width + x) * 4;
-    if (pixels[i + 3] === 0) return;
+    const shown = st.layers.length > 1 ? compositePixel(celsOf(f), st.layers, i, { layer: st.activeLayer, pixels }) : [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]];
+    if (shown[3] === 0) return;
     replacePickingRef.current = false;
-    const hex = hexFromRgb([pixels[i], pixels[i + 1], pixels[i + 2]]);
-    setReplaceUi((u) => (u ? { ...u, from: hex, picking: false } : u));
+    const hex = hexFromRgb([shown[0], shown[1], shown[2]]);
+    // Only when another shown layer holds that color there, and the layer
+    // drawn on does not (AUDIT layers-l3 r1 L5: a see-through pixel blends
+    // a color neither holds).
+    const cels = celsOf(f);
+    const holds = (px: Uint8ClampedArray | undefined) => !!px && px[i + 3] > 0 && px[i] === shown[0] && px[i + 1] === shown[1] && px[i + 2] === shown[2];
+    const fromOther = !holds(pixels) && st.layers.some((l, k) => k !== st.activeLayer && l.visible && holds(cels[k]));
+    setReplaceUi((u) => (u ? { ...u, from: hex, fromOther, picking: false } : u));
   }, []);
 
   // The preview's cyan marks on the frame showing; the picture itself is
@@ -3665,7 +3699,23 @@ export default function PixelEditorBody({
     return '';
   }, [floating?.mask, floating?.w, floating?.h, selection, editorWidth, editorHeight, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
   const selShift = floating ? { x: floating.x * zoom, y: floating.y * zoom } : { x: 0, y: 0 };
-  const cutOff = floating ? cellsOutside(editorWidth, editorHeight, floating, floating.x, floating.y) : 0;
+  // Layers L3 (AUDIT layers-l3 r1 M1): on an equipment layer, the cells
+  // that land where the drawing does not reach on this frame are cut off
+  // too, so the warning shows before Done.
+  const stripCells = (() => {
+    if (!floating || !equipmentOffsetKey) return 0;
+    const [ox, oy] = equipmentOffsetKey.split(',').map(Number);
+    let n = 0;
+    for (let py = 0; py < floating.h; py++) {
+      for (let qx = 0; qx < floating.w; qx++) {
+        if (!floating.mask[py * floating.w + qx]) continue;
+        const tx = floating.x + qx, ty = floating.y + py;
+        if (tx >= 0 && ty >= 0 && tx < editorWidth && ty < editorHeight && offDrawing(editorWidth, editorHeight, { x: ox, y: oy }, tx, ty)) n++;
+      }
+    }
+    return n;
+  })();
+  const cutOff = floating ? cellsOutside(editorWidth, editorHeight, floating, floating.x, floating.y) + stripCells : 0;
   const hasSelection = selection !== null || floating !== null;
   // Below 4x a thin piece's outline is hard to see: the selected cells are
   // tinted cyan as well.
@@ -4848,6 +4898,7 @@ export default function PixelEditorBody({
           <EditorReplaceColor
             layout="panel"
             from={replaceUi.from}
+            fromOther={replaceUi.fromOther ?? false}
             picking={replaceUi.picking}
             onPickingChange={setReplacePicking}
             to={replaceUi.to}
@@ -5359,6 +5410,7 @@ export default function PixelEditorBody({
         <EditorReplaceColor
           layout="sheet"
           from={replaceUi.from}
+          fromOther={replaceUi.fromOther ?? false}
           picking={replaceUi.picking}
           onPickingChange={setReplacePicking}
           to={replaceUi.to}

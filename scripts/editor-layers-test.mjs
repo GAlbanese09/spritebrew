@@ -966,5 +966,44 @@ await attempt('h6: wiring: the canvas lays reference layers down at REFERENCE_AL
   return { ok: paints === 3 && gates && stripSaved, detail: { paints, gates, stripSaved } };
 });
 
+// ---- i. Layers L2, part 3: a generation opens on its own layer ----
+const openGen = () => { st().reset(); st().loadFrame('current', px(RED), W, H, { kind: 'generation' }); };
+await attempt('i1: a generation opens on "Generated" (role generated) under an empty "Art" layer that is drawn on; nothing counts as a change; Save writes the generation', () => {
+  openGen();
+  const L = st().layers;
+  const shape = L.length === 2 && L[0].name === Ly.GENERATED_LAYER_NAME && L[0].role === 'generated' && L[1].name === Ly.ART_LAYER_NAME && L[1].role === 'art' && st().activeLayer === 1;
+  const cels = st().frames[0].cels;
+  const content = same(at(cels[0], 0, 0), RED) && at(cels[1], 0, 0)[3] === 0 && at(st().pixels, 0, 0)[3] === 0;
+  const clean = !selectHasPixelChanges(st()) && !selectHasPictureChanges(st()) && st().historyIndex === 0;
+  const saved = same(at(st().getShownPixels(), 0, 0), RED);
+  const words = Ly.GENERATED_LAYER_NAME === 'Generated' && Ly.ART_LAYER_NAME === 'Art';
+  return { ok: shape && content && clean && saved && words && projected(), detail: { shape, content, clean, saved, layers: L.map((l) => `${l.name}:${l.role}`) } };
+});
+await attempt('i2: a stroke goes on Art, over the generation, which stays as it opened; Revert puts the opened state back', () => {
+  openGen(); stroke(1, 1, '#0000ff');
+  const gen = same(at(st().frames[0].cels[0], 1, 1), RED);
+  const shown = same(at(st().getShownPixels(), 1, 1), [0, 0, 255, 255]) && same(at(st().getShownPixels(), 0, 0), RED);
+  const changed = selectHasPictureChanges(st());
+  const why = st().revertToOriginal();
+  const back = why === null && st().layers.length === 2 && st().activeLayer === 1 && at(st().pixels, 1, 1)[3] === 0 && !selectHasPictureChanges(st());
+  return { ok: gen && shown && changed && back, detail: { gen, shown, changed, why, back } };
+});
+await attempt('i3: any other source opens on one default layer, as before', () => {
+  st().reset(); st().loadFrame('current', px(RED), W, H, { kind: 'upload' });
+  const up = st().layers.length === 1 && Ly.layersAreDefault(st().layers) && st().toProject().schemaVersion === 1;
+  st().reset(); st().loadFrame('current', px(RED), W, H);
+  const none = st().layers.length === 1 && st().toProject().schemaVersion === 1;
+  return { ok: up && none, detail: { up, none } };
+});
+await attempt('i4: an edited generation\'s draft keeps both layers, their roles and the layer drawn on', () => {
+  openGen(); stroke(2, 2, '#00ff00');
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const cels = framesForDraft(st()).map((c) => new Uint8ClampedArray(c.bytes));
+  st().reset();
+  const ok = st().loadProject(p, cels[0], cels) !== false;
+  const L = st().layers;
+  return { ok: ok && p.schemaVersion === 2 && L.map((l) => l.role).join() === 'generated,art' && st().activeLayer === 1 && same(at(st().pixels, 2, 2), [0, 255, 0, 255]) && same(at(st().frames[0].cels[0], 2, 2), RED), detail: { ok, roles: L.map((l) => l.role), active: st().activeLayer } };
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

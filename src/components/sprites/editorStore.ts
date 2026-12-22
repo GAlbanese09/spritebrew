@@ -80,6 +80,8 @@ import {
   moveLayerCels,
   newLayerId,
   nextLayerName,
+  GENERATED_LAYER_NAME,
+  ART_LAYER_NAME,
   projectFrames,
   withActiveCel,
   type EditorLayer,
@@ -1293,6 +1295,26 @@ export const useEditorStore = create<PixelEditorState>()(
       // to loadProject; ImageData is not retained.
       const imageData = new ImageData(new Uint8ClampedArray(pixels), width, height);
       const project = createProjectFromImageData(imageData, { source });
+      if (source?.kind === 'generation') {
+        // Layers L2: a generation opens on its own layer, "Generated", under
+        // an empty "Art" layer that is drawn on, so hand edits paint over
+        // the generation and never change it. That is the state opened: no
+        // change to save until an edit. Through loadProject's v2 path, the
+        // same as a layered draft.
+        const gen = { id: newLayerId(), name: GENERATED_LAYER_NAME, visible: true, locked: false, role: 'generated' as const };
+        const art = { id: newLayerId(), name: ART_LAYER_NAME, visible: true, locked: false, role: 'art' as const };
+        const f0 = project.frames[0];
+        const genRef = { kind: 'memory' as const, key: `cel:${f0.id}@${gen.id}` };
+        const layered = {
+          ...project,
+          schemaVersion: SPRITE_PROJECT_SCHEMA_VERSION_LAYERS,
+          layers: [gen, art],
+          frames: [{ ...f0, pixelRef: genRef, cels: [{ layerId: gen.id, pixelRef: genRef }, { layerId: art.id, pixelRef: { kind: 'memory' as const, key: ACTIVE_FRAME_MEMORY_KEY } }] }],
+        };
+        const blank = new Uint8ClampedArray(pixels.length);
+        get().loadProject(layered as unknown as SpriteProject, blank, [pixels, blank]);
+        return;
+      }
       get().loadProject(project, pixels);
     },
 

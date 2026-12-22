@@ -35,6 +35,10 @@ export const SAVE_ALL_HIDDEN_LINE = 'Show a layer to save.';
 // question with every layer hidden (R3-L1).
 export const REVERT_LOCKED_LINE = 'Some layers are locked. Unlock them to revert.';
 export const REVERT_LIMIT_LINE = 'No room to bring back the deleted layers at this size and frame count. Delete some frames, then revert.';
+// Layers L2 (BUILD-2's words, for DESIGN's look): a generation opens on
+// two layers.
+export const GENERATED_LAYER_NAME = 'Generated';
+export const ART_LAYER_NAME = 'Art';
 export const LEAVE_ALL_HIDDEN_LINE = 'Every layer is hidden. Keep editing and show a layer to save a copy.';
 export function visibilityLabel(name: string, visible: boolean): string {
   return `${visible ? 'Hide' : 'Show'} layer ${name}`;

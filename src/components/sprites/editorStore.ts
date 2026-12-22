@@ -58,6 +58,7 @@ import {
   SPRITE_PROJECT_SCHEMA_VERSION_LAYERS,
   validateProject,
   type SpriteProject,
+  type SpriteFrameV2,
   type SpriteProjectSource,
 } from '@/lib/spriteProject';
 import {
@@ -78,6 +79,11 @@ import {
   livePicture,
   moveLayer as moveLayerIn,
   isReference,
+  syncEquipment,
+  offsetOf,
+  shiftDrawing,
+  nudgeStopped,
+  nextEquipmentName,
   copyLayerName,
   duplicateLayerCels,
   mergeDownCels,
@@ -296,6 +302,11 @@ export interface PixelEditorState {
   /** Bumps each time drawing is refused on a hidden or locked layer, so the
    *  editor can say why (blockedReason). */
   drawRefused: number;
+  /** Layers L3: bumps when an equipment drawing first changes in a session
+   *  with more than one frame, so the editor can say it changed every frame;
+   *  equipmentNoticed is set then, until the next open. */
+  equipmentNotices: number;
+  equipmentNoticed: boolean;
   /**
    * Bumps on every history write that changes what the editor holds (load,
    * a stroke end that changed pixels, undo, redo, revert, flip, reset). The
@@ -437,6 +448,14 @@ export interface PixelEditorState {
    *  one step; the lower keeps its name (Generated becomes art). Returns the
    *  refusal's line, or null when merged. */
   mergeDown: () => string | null;
+  /** Layers L3: a new, empty equipment layer above the active one, made
+   *  active: one drawing on every frame. One step; false with no room. */
+  addEquipmentLayer: () => boolean;
+  /** Layers L3: the active equipment layer moved by dx, dy on this frame
+   *  only, as one step; false when stopped (nudgeStopped) or not one. */
+  nudgeEquipment: (dx: number, dy: number) => boolean;
+  /** Layers L3: this frame's offset back to 0, 0, as one step. */
+  resetEquipmentOffset: () => boolean;
   renameLayer: (index: number, name: string) => boolean;
   moveLayer: (from: number, to: number) => boolean;
   setLayerVisible: (index: number, visible: boolean) => boolean;
@@ -841,12 +860,21 @@ type StoreSet = (partial: Partial<PixelEditorState>) => void;
  * committed pixels on historyStack, the whole document on historyDocs),
  * keep MAX_HISTORY, and make the given frames the editor's.
  */
-function pushStep(get: StoreGet, set: StoreSet, frames: EditorFrame[], active: number, changed: string | null, extra: Partial<PixelEditorState> = {}, changedLayer?: string | null) {
+function pushStep(get: StoreGet, set: StoreSet, framesIn: EditorFrame[], active: number, changed: string | null, extraIn: Partial<PixelEditorState> = {}, changedLayer?: string | null) {
   const st = get();
+  const activeLayer = extraIn.activeLayer ?? st.activeLayer;
+  // Layers L3: an equipment layer's cels and its one drawing stay as one.
+  const synced = syncEquipment(st.frames, st.layers, framesIn, extraIn.layers ?? st.layers, st.width, st.height, active, activeLayer);
+  const frames = synced.frames;
+  let extra = extraIn;
+  if (synced.layers !== (extraIn.layers ?? st.layers)) extra = { ...extra, layers: synced.layers };
+  if (frames !== framesIn && frames[active]) extra = { ...extra, pixels: new Uint8ClampedArray(frames[active].pixels) };
+  // The first change to an equipment drawing with more than one frame says
+  // that it changed every frame (DESIGN 2026-12-22-047).
+  if (synced.drawingChanged && frames.length > 1 && !st.equipmentNoticed) extra = { ...extra, equipmentNoticed: true, equipmentNotices: st.equipmentNotices + 1 };
   const at = frames[active];
   const keep = st.historyIndex + 1;
   const layers = extra.layers ?? st.layers;
-  const activeLayer = extra.activeLayer ?? st.activeLayer;
   const stack = [...st.historyStack.slice(0, keep), at.pixels];
   const docs = [...alignedDocs(st).slice(0, keep), {
     frames, active, changed, layers, activeLayer,
@@ -860,6 +888,24 @@ function pushStep(get: StoreGet, set: StoreSet, frames: EditorFrame[], active: n
     ...extra,
   });
 }
+/** Layers L3: the active equipment layer's offset on the frame showing set
+ *  to `o`, as one step; its cel there follows (the drawing itself does not
+ *  change). The step names no layer, as the eye's. */
+function setEquipmentOffset(get: StoreGet, set: StoreSet, o: { x: number; y: number }): boolean {
+  const st = get();
+  const k = st.activeLayer, a = st.activeFrame;
+  const l = st.layers[k], f = st.frames[a];
+  if (!l?.equipment || !f) return false;
+  const offsets = { ...l.equipment.offsets };
+  if (o.x === 0 && o.y === 0) delete offsets[f.id]; else offsets[f.id] = o;
+  const equipment = { drawing: l.equipment.drawing, offsets };
+  const layers = st.layers.map((x, i) => (i === k ? { ...x, equipment } : x));
+  const cel = shiftDrawing(equipment.drawing, st.width, st.height, o);
+  const frames = st.frames.map((x, i) => (i === a ? withActiveCel(x, k, cel) : x));
+  pushStep(get, set, frames, a, f.id, { layers, pixels: new Uint8ClampedArray(cel), lastDirtyRect: null, hasAttemptedEdit: true }, null);
+  return true;
+}
+
 /** A pixel step on the active frame: `committed` becomes its pixels. */
 function pushPixels(get: StoreGet, set: StoreSet, committed: Uint8ClampedArray, extra: Partial<PixelEditorState> = {}) {
   // Layers L1: nothing is written to a hidden or locked layer.
@@ -1095,6 +1141,8 @@ export const useEditorStore = create<PixelEditorState>()(
     activeLayer: 0,
     loadedLayers: [],
     drawRefused: 0,
+    equipmentNotices: 0,
+    equipmentNoticed: false,
     revision: 0,
     originalPixels: null,
     hasAttemptedEdit: false,
@@ -1129,10 +1177,13 @@ export const useEditorStore = create<PixelEditorState>()(
       const p = result.project;
       // Layers L1: a v2 document's layers, bottom to top, with one buffer per
       // cel, frame by frame, in allFrames; v1 has one default layer.
-      const layers: EditorLayer[] = projectLayers(p, newLayerId()).map((l) => ({ ...l }));
+      const layers: EditorLayer[] = projectLayers(p, newLayerId()).map((l) => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, role: l.role }));
       const L = layers.length;
       const site = activeSite(p);
       const cels = p.frames.length * L;
+      // Layers L3: each equipment layer's drawing follows the cels.
+      const equipmentAt = layers.flatMap((l, k) => (l.role === 'equipment' ? [k] : []));
+      const total = cels + equipmentAt.length;
 
       // Cross-check the supplied pixel bytes against the document's declared
       // canvas dims. A length mismatch is an integration bug — refuse rather
@@ -1151,14 +1202,28 @@ export const useEditorStore = create<PixelEditorState>()(
       // ED-11: a draft of several frames opens every frame; Layers L1: one
       // of several cels opens every cel. A layered document without its
       // cels is refused, never opened flattened.
-      if (p.schemaVersion === SPRITE_PROJECT_SCHEMA_VERSION_LAYERS && cels > 1 && !allFrames) return false;
-      if (allFrames && cels > 1) {
-        if (allFrames.length !== cels || allFrames.some((b) => b.length !== expectedLength)) return false;
+      if (p.schemaVersion === SPRITE_PROJECT_SCHEMA_VERSION_LAYERS && total > 1 && !allFrames) return false;
+      if (allFrames && total > 1) {
+        if (allFrames.length !== total || allFrames.some((b) => b.length !== expectedLength)) return false;
+        // Layers L3: an equipment layer's cels are its drawing at each
+        // frame's offset, rebuilt here, so a draft's cels never disagree.
+        equipmentAt.forEach((k, e) => {
+          const offsets: Record<string, { x: number; y: number }> = {};
+          for (const f of p.frames as SpriteFrameV2[]) {
+            const o = f.cels[k].offset;
+            if (o && (o.x !== 0 || o.y !== 0)) offsets[f.id] = { x: o.x, y: o.y };
+          }
+          layers[k] = { ...layers[k], equipment: { drawing: allFrames[cels + e], offsets } };
+        });
+        const celsFor = (i: number) => allFrames.slice(i * L, (i + 1) * L).map((c, k) => {
+          const eq = layers[k].equipment;
+          return eq ? shiftDrawing(eq.drawing, p.canvas.width, p.canvas.height, offsetOf(eq, p.frames[i].id)) : c;
+        });
         const ok = get().loadFrames(
-          p.frames.map((f, i) => ({
-            id: f.id, durationMs: f.durationMs, pixels: allFrames[i * L + site.layer],
-            ...(L > 1 ? { cels: allFrames.slice(i * L, (i + 1) * L) } : {}),
-          })),
+          p.frames.map((f, i) => {
+            const fc = celsFor(i);
+            return { id: f.id, durationMs: f.durationMs, pixels: fc[site.layer], ...(L > 1 || equipmentAt.length > 0 ? { cels: fc } : {}) };
+          }),
           p.canvas.width, p.canvas.height,
           { active: site.frame, name: p.name, source: p.source, layers, activeLayer: site.layer },
         );
@@ -1254,12 +1319,18 @@ export const useEditorStore = create<PixelEditorState>()(
         return {
           ...head,
           schemaVersion: SPRITE_PROJECT_SCHEMA_VERSION_LAYERS,
-          layers: s.layers.map((l) => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, role: l.role })),
+          // Layers L3: an equipment layer carries its drawing; its cels, their
+          // offsets when not 0, 0.
+          layers: s.layers.map((l) => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, role: l.role, ...(l.role === 'equipment' && l.equipment ? { drawing: { kind: 'memory' as const, key: `drawing:${l.id}` } } : {}) })),
           frames: list.map((f, i) => {
-            const cels = s.layers.map((l, j) => ({
-              layerId: l.id,
-              pixelRef: { kind: 'memory' as const, key: f.id === s.frameId && j === s.activeLayer ? ACTIVE_FRAME_MEMORY_KEY : `cel:${f.id}@${l.id}` },
-            }));
+            const cels = s.layers.map((l, j) => {
+              const o = l.role === 'equipment' && l.equipment ? offsetOf(l.equipment, f.id) : null;
+              return {
+                layerId: l.id,
+                pixelRef: { kind: 'memory' as const, key: f.id === s.frameId && j === s.activeLayer ? ACTIVE_FRAME_MEMORY_KEY : `cel:${f.id}@${l.id}` },
+                ...(o && (o.x !== 0 || o.y !== 0) ? { offset: { x: o.x, y: o.y } } : {}),
+              };
+            });
             return { id: f.id, index: i, durationMs: f.durationMs, pixelRef: cels[0].pixelRef, cels };
           }),
         };
@@ -1480,7 +1551,9 @@ export const useEditorStore = create<PixelEditorState>()(
       if (!st.pixels || st.frames.length === 0 || i < 0 || i >= st.layers.length) return false;
       if (!layersFit(st.width, st.height, st.frames.length, st.layers.length + 1)) return false;
       const src = st.layers[i];
-      const copy: EditorLayer = { id: newLayerId(), name: copyLayerName(src.name, st.layers), visible: true, locked: false, role: src.role === 'generated' ? 'art' : src.role };
+      // An equipment copy keeps the drawing and every frame's offset (DESIGN
+      // 2026-12-22-047).
+      const copy: EditorLayer = { id: newLayerId(), name: copyLayerName(src.name, st.layers), visible: true, locked: false, role: src.role === 'generated' ? 'art' : src.role, ...(src.equipment ? { equipment: src.equipment } : {}) };
       const layers = [...st.layers.slice(0, i + 1), copy, ...st.layers.slice(i + 1)];
       const frames = duplicateLayerCels(st.frames, i, i + 1);
       const a = st.activeFrame;
@@ -1489,6 +1562,52 @@ export const useEditorStore = create<PixelEditorState>()(
         originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
       }, copy.id);
       return true;
+    },
+
+    addEquipmentLayer: () => {
+      if (strokeOpen) return false;
+      get().settleSelection();
+      const st = get();
+      const size = st.width * st.height * 4;
+      if (!st.pixels || st.frames.length === 0 || st.layers.length === 0) return false;
+      if (!layersFit(st.width, st.height, st.frames.length, st.layers.length + 1)) return false;
+      const at = st.activeLayer + 1;
+      const layer: EditorLayer = {
+        id: newLayerId(), name: nextEquipmentName(st.layers), visible: true, locked: false, role: 'equipment',
+        equipment: { drawing: new Uint8ClampedArray(size), offsets: {} },
+      };
+      const layers = [...st.layers.slice(0, at), layer, ...st.layers.slice(at)];
+      const frames = insertLayerCels(st.frames, at, size, at);
+      const a = st.activeFrame;
+      pushStep(get, set, frames, a, frames[a].id, {
+        layers, activeLayer: at, pixels: new Uint8ClampedArray(frames[a].pixels),
+        originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
+      }, layer.id);
+      return true;
+    },
+
+    nudgeEquipment: (dx, dy) => {
+      if (strokeOpen) return false;
+      get().settleSelection();
+      const st = get();
+      const l = st.layers[st.activeLayer];
+      const f = st.frames[st.activeFrame];
+      if (!st.pixels || !f || l?.role !== 'equipment' || !l.equipment) return false;
+      if (nudgeStopped(l.equipment, f.id, st.width, st.height, dx, dy)) return false;
+      const o = offsetOf(l.equipment, f.id);
+      return setEquipmentOffset(get, set, { x: o.x + dx, y: o.y + dy });
+    },
+
+    resetEquipmentOffset: () => {
+      if (strokeOpen) return false;
+      get().settleSelection();
+      const st = get();
+      const l = st.layers[st.activeLayer];
+      const f = st.frames[st.activeFrame];
+      if (!st.pixels || !f || l?.role !== 'equipment' || !l.equipment) return false;
+      const o = offsetOf(l.equipment, f.id);
+      if (o.x === 0 && o.y === 0) return false;
+      return setEquipmentOffset(get, set, { x: 0, y: 0 });
     },
 
     mergeDown: () => {
@@ -1592,6 +1711,8 @@ export const useEditorStore = create<PixelEditorState>()(
       if (strokeOpen) return false;
       const st = get();
       if (!st.pixels || index < 0 || index >= st.layers.length || (st.layers[index].role === 'reference') === reference) return false;
+      // Layers L3: an equipment layer cannot be a reference (DESIGN -047).
+      if (st.layers[index].role === 'equipment') return false;
       if (index === st.activeLayer) get().settleSelection();
       const now = get();
       // Art again, or Generated again for a layer that opened as one (DESIGN
@@ -1703,7 +1824,15 @@ export const useEditorStore = create<PixelEditorState>()(
       const next = duplicateAt(st.frames, st.activeFrame);
       if (next === st.frames) return;
       const a = st.activeFrame + 1;
+      // Layers L3: the copy keeps each equipment layer's offset (DESIGN -047).
+      const srcId = st.frames[st.activeFrame].id, newId = next[a].id;
+      const layers = st.layers.map((l) => {
+        if (!l.equipment) return l;
+        const o = offsetOf(l.equipment, srcId);
+        return o.x === 0 && o.y === 0 ? l : { ...l, equipment: { ...l.equipment, offsets: { ...l.equipment.offsets, [newId]: o } } };
+      });
       pushStep(get, set, next, a, next[a].id, {
+        layers,
         pixels: new Uint8ClampedArray(next[a].pixels), selectedFrameIds: [next[a].id],
         originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
       });
@@ -2513,16 +2642,21 @@ export function framesForDraft(s: PixelEditorState): { id: string; bytes: Uint8C
   // the ids celIds(toProject()) gives (a v1 session's are its frame ids).
   const layered = s.layers.length > 0 && !layersAreDefault(s.layers);
   const L = layered ? s.layers.length : 1;
-  if (!s.pixels || s.frames.length * L < 2) return undefined;
+  // Layers L3: each equipment drawing follows the cels (celIds' order).
+  const drawings = layered ? s.layers.filter((l) => l.role === 'equipment' && l.equipment) : [];
+  if (!s.pixels || s.frames.length * L + drawings.length < 2) return undefined;
   const live = s.pixels;
-  return s.frames.flatMap((f, i) => {
-    const cels = layered ? celsOf(f) : [f.pixels];
-    return cels.map((c, j) => {
-      const id = layered ? `${f.id}@${s.layers[j].id}` : f.id;
-      if (i !== s.activeFrame || (layered && j !== s.activeLayer)) return { id, bytes: c };
-      return { id, bytes: pixelsMatchOriginal(live, c) ? c : new Uint8ClampedArray(live) };
-    });
-  });
+  return [
+    ...s.frames.flatMap((f, i) => {
+      const cels = layered ? celsOf(f) : [f.pixels];
+      return cels.map((c, j) => {
+        const id = layered ? `${f.id}@${s.layers[j].id}` : f.id;
+        if (i !== s.activeFrame || (layered && j !== s.activeLayer)) return { id, bytes: c };
+        return { id, bytes: pixelsMatchOriginal(live, c) ? c : new Uint8ClampedArray(live) };
+      });
+    }),
+    ...drawings.map((l) => ({ id: `${l.id}@drawing`, bytes: (l.equipment as { drawing: Uint8ClampedArray }).drawing })),
+  ];
 }
 /** Revert to original has nothing to go back to: the frame drawn on was
  *  added here (Layers L1; AUDIT layers-l1 r3 R3-L4 pins it). A layer added

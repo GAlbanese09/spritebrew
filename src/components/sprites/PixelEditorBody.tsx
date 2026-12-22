@@ -238,7 +238,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { blockedReason, celsOf, compositePixel, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
@@ -1975,6 +1975,12 @@ export default function PixelEditorBody({
     const why = revertToOriginal();
     if (why) say(why, 3000);
   }, [revertToOriginal, say]);
+
+  // Layers L3: the first change to an equipment drawing in a session says
+  // that it changed every frame (DESIGN 2026-12-22-047).
+  useEffect(() => useEditorStore.subscribe((st) => st.equipmentNotices, (n) => {
+    if (n > 0) say(EQUIPMENT_EVERY_FRAME_LINE, 5000);
+  }), [say]);
 
   // Layers L1: a press refused on a hidden or locked layer says why
   // (DESIGN -035).

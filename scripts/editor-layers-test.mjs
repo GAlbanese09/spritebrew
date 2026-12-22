@@ -1061,9 +1061,9 @@ await attempt('k4: addReferenceLayer: one step, a reference layer above the acti
   return { ok: shape && every && saved && undone && sizeRefused, detail: { shape, every, saved, undone, sizeRefused, layers: L.map((l) => `${l.name}:${l.role}`) } };
 });
 await attempt('k5: wiring: the row mark and its label; Reference layer is pressed for a reference layer and toggles it; Add reference image checks room, size and decoding, then places the picture centered and scaled down to fit', () => {
-  const mark = /\{l\.role !== 'art' && <span data-layer-mark="" aria-hidden="true"[^>]*>\{l\.role === 'reference' \? REFERENCE_MARK : GENERATED_MARK\}<\/span>\}/.test(panelL2)
+  const mark = /\{l\.role !== 'art' && <span data-layer-mark="" aria-hidden="true"[^>]*>\{l\.role === 'reference' \? REFERENCE_MARK : l\.role === 'equipment' \? EQUIPMENT_MARK : GENERATED_MARK\}<\/span>\}/.test(panelL2)
     && /aria-label=\{layerRowLabel\(l\) \?\? undefined\}/.test(panelL2);
-  const toggle = /const isRef = layers\[active\]\?\.role === 'reference';\s*const toggleReference = \(\) => \{ if \(st\(\)\.setLayerReference\(active, !isRef\)\) setLine\(null\); \};/.test(panelL2)
+  const toggle = /const isRef = layers\[active\]\?\.role === 'reference';\s*const toggleReference = \(\) => \{ if \(isEquipment\) \{ say\(EQUIPMENT_NOT_REFERENCE_TITLE\); return; \} if \(st\(\)\.setLayerReference\(active, !isRef\)\) setLine\(null\); \};/.test(panelL2)
     && /<button type="button" onClick=\{toggleReference\} aria-pressed=\{isRef\} aria-label=\{REFERENCE_LAYER_LABEL\}/.test(panelL2);
   const add = /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*fileInput\.current\?\.click\(\);/.test(panelL2)
     && /if \(file\.size > REFERENCE_IMAGE_MAX_MB \* 1024 \* 1024\) \{ say\(REFERENCE_TOO_LARGE_LINE\); return; \}/.test(panelL2)
@@ -1227,6 +1227,145 @@ await attempt('o5: DESIGN -047 words: the status lines, the equipment merge line
     && Ly.MERGE_EQUIPMENT_LINE === 'Nothing merges into an equipment layer. Merge it down instead, or move this layer under it.'
     && Ly.copyLayerName('Hero', [{ name: 'Hero' }]) === 'Hero copy' && Ly.copyLayerName('Hero', L) === 'Hero copy 4'
     && long.length === 64 && long.endsWith(' copy');
+});
+
+// ---- p. Layers L3, part 2: equipment layers ----
+const GREEN = [0, 255, 0, 255];
+const eqOpen = (frames = 2) => { fresh(frames); st().addEquipmentLayer(); };
+await attempt('p1: Add equipment layer: one step, "Equipment" (then "Equipment 2"), role equipment, made active, empty on every frame', () => {
+  fresh(2); const i0 = st().historyIndex;
+  const ok = st().addEquipmentLayer();
+  const L = st().layers;
+  const one = ok && L.length === 2 && L[1].name === 'Equipment' && L[1].role === 'equipment' && st().activeLayer === 1 && st().historyIndex === i0 + 1
+    && st().frames.every((f) => f.cels[1].every((v) => v === 0)) && L[1].equipment && Object.keys(L[1].equipment.offsets).length === 0;
+  st().addEquipmentLayer();
+  const two = st().layers[2].name === 'Equipment 2' && Ly.nextEquipmentName([{ name: 'Equipment' }, { name: 'Equipment 5' }]) === 'Equipment 6';
+  return { ok: one && two, detail: { one, two, layers: st().layers.map((l) => `${l.name}:${l.role}`) } };
+});
+await attempt('p2: a stroke on one frame shows on every frame, as one step; the drawing holds it; the first change says the every-frame line once', () => {
+  eqOpen(3); const n0 = st().equipmentNotices, i0 = st().historyIndex;
+  stroke(1, 1, '#00ff00');
+  const step = st().historyIndex === i0 + 1;
+  const every = st().frames.every((f) => same(at(f.cels[1], 1, 1), GREEN));
+  const drawing = same(at(st().layers[1].equipment.drawing, 1, 1), GREEN);
+  const notice = st().equipmentNotices === n0 + 1 && st().equipmentNoticed;
+  st().setActiveFrame(2); stroke(2, 1, '#00ff00');
+  const once = st().equipmentNotices === n0 + 1 && same(at(st().frames[0].cels[1], 2, 1), GREEN);
+  return { ok: step && every && drawing && notice && once, detail: { step, every, drawing, notice, once } };
+});
+await attempt('p3: a nudge moves the drawing on this frame only, as one step; Undo puts it back; Reset offset returns 0, 0; off-canvas the drawing is kept', () => {
+  eqOpen(2); stroke(0, 0, '#00ff00');
+  st().setActiveFrame(1);
+  const i0 = st().historyIndex;
+  const moved = st().nudgeEquipment(1, 0) && st().historyIndex === i0 + 1;
+  const here = same(at(st().frames[1].cels[1], 1, 0), GREEN) && at(st().frames[1].cels[1], 0, 0)[3] === 0 && same(at(st().pixels, 1, 0), GREEN);
+  const there = same(at(st().frames[0].cels[1], 0, 0), GREEN);
+  const readout = Ly.offsetReadout(Ly.offsetOf(st().layers[1].equipment, st().frames[1].id)) === 'Offset on this frame: x 1, y 0';
+  st().undo();
+  const undone = Ly.offsetOf(st().layers[1].equipment, st().frames[1].id).x === 0 && same(at(st().frames[1].cels[1], 0, 0), GREEN);
+  st().redo();
+  const reset = st().resetEquipmentOffset() && Ly.offsetOf(st().layers[1].equipment, st().frames[1].id).x === 0 && st().resetEquipmentOffset() === false;
+  let k = 0; while (st().nudgeEquipment(1, 0) && k < 20) k++;
+  const stopped = k === W && st().nudgeEquipment(1, 0) === false && st().frames[1].cels[1].every((v) => v === 0);
+  for (let j = 0; j < W; j++) st().nudgeEquipment(-1, 0);
+  const kept = same(at(st().frames[1].cels[1], 0, 0), GREEN);
+  return { ok: moved && here && there && readout && undone && reset && stopped && kept, detail: { moved, here, there, readout, undone, reset, k, stopped, kept } };
+});
+await attempt('p4: a stroke on a nudged frame lands in the drawing where it shows, and the other frames show it at their own offset', () => {
+  eqOpen(2); st().setActiveFrame(1); st().nudgeEquipment(1, 0);
+  stroke(2, 1, '#00ff00');
+  const d = same(at(st().layers[1].equipment.drawing, 1, 1), GREEN);
+  const f0 = same(at(st().frames[0].cels[1], 1, 1), GREEN);
+  const f1 = same(at(st().frames[1].cels[1], 2, 1), GREEN);
+  return { ok: d && f0 && f1, detail: { d, f0, f1 } };
+});
+await attempt('p5: frames: Duplicate frame copies the offset; a new frame starts at 0, 0 showing the drawing; deleting a frame drops its offset', () => {
+  eqOpen(2); stroke(0, 0, '#00ff00'); st().setActiveFrame(1); st().nudgeEquipment(0, 1);
+  const srcId = st().frames[1].id;
+  st().duplicateFrame();
+  const dupId = st().frames[2].id;
+  const dup = Ly.offsetOf(st().layers[1].equipment, dupId).y === 1 && same(at(st().frames[2].cels[1], 0, 1), GREEN);
+  st().addFrame();
+  const newId = st().frames[st().activeFrame].id;
+  const fresh0 = Ly.offsetOf(st().layers[1].equipment, newId).y === 0 && same(at(st().frames[st().activeFrame].cels[1], 0, 0), GREEN);
+  st().setActiveFrame(1); st().deleteFrame();
+  const dropped = !(srcId in st().layers[1].equipment.offsets) && st().frames.every((f) => f.id !== srcId);
+  return { ok: dup && fresh0 && dropped, detail: { dup, fresh0, dropped } };
+});
+await attempt('p6: Duplicate keeps the drawing and offsets; Merge down bakes equipment into the layer below at each offset, cut at the canvas; nothing merges into equipment; equipment is never a reference', () => {
+  eqOpen(2); stroke(0, 0, '#00ff00'); st().setActiveFrame(1); st().nudgeEquipment(1, 0);
+  st().duplicateLayer();
+  const copy = st().layers[2].role === 'equipment' && st().layers[2].name === 'Equipment copy' && Ly.offsetOf(st().layers[2].equipment, st().frames[1].id).x === 1 && same(at(st().frames[1].cels[2], 1, 0), GREEN);
+  const into = st().mergeDown() === Ly.MERGE_EQUIPMENT_LINE && st().layers.length === 3;
+  st().setActiveLayer(1);
+  const merged = st().mergeDown() === null && st().layers.length === 2 && st().layers[0].role === 'art'
+    && same(at(st().frames[0].cels[0], 0, 0), GREEN) && same(at(st().frames[1].cels[0], 1, 0), GREEN);
+  const noRef = st().setLayerReference(1, true) === false && st().layers[1].role === 'equipment';
+  return { ok: copy && into && merged && noRef, detail: { copy, into, merged, noRef } };
+});
+await attempt('p7: the document and draft carry the drawing and offsets; a round trip keeps them, the off-canvas part included', () => {
+  eqOpen(2); stroke(0, 0, '#00ff00'); st().setActiveFrame(1);
+  for (let j = 0; j < W; j++) st().nudgeEquipment(1, 0);
+  const p = JSON.parse(JSON.stringify(st().toProject()));
+  const doc = p.layers[1].drawing && p.layers[1].drawing.kind === 'memory' && p.frames[1].cels[1].offset.x === W && p.frames[0].cels[1].offset === undefined;
+  const ids = P.celIds(p);
+  const recs = framesForDraft(st());
+  const order = ids.length === recs.length && ids[ids.length - 1] === `${st().layers[1].id}@drawing` && recs.every((r, i) => r.id === ids[i]);
+  const cels = recs.map((r) => new Uint8ClampedArray(r.bytes));
+  st().reset();
+  const ok = st().loadProject(p, cels[0], cels) !== false;
+  const back = ok && st().layers[1].role === 'equipment' && Ly.offsetOf(st().layers[1].equipment, st().frames[1].id).x === W && st().frames[1].cels[1].every((v) => v === 0);
+  st().setActiveFrame(1); st().setActiveLayer(1);
+  for (let j = 0; j < W; j++) st().nudgeEquipment(-1, 0);
+  const kept = same(at(st().frames[1].cels[1], 0, 0), GREEN);
+  return { ok: doc && order && back && kept, detail: { doc, order, ok, back, kept } };
+});
+await attempt('p8: validation: equipment needs a drawing, only equipment has one, an offset only on equipment cels, whole numbers in reach', () => {
+  const d = v2Doc();
+  const ref = { kind: 'memory', key: 'drawing:x' };
+  const eqL = { ...d.layers[1], role: 'equipment', drawing: ref };
+  const ok = P.validateProject({ ...d, layers: [d.layers[0], eqL], frames: d.frames.map((f) => ({ ...f, cels: [f.cels[0], { ...f.cels[1], offset: { x: 2, y: -3 } }] })) }).ok;
+  const noDrawing = P.validateProject({ ...d, layers: [d.layers[0], { ...d.layers[1], role: 'equipment' }] }).ok === false;
+  const artDrawing = P.validateProject({ ...d, layers: [d.layers[0], { ...d.layers[1], drawing: ref }] }).ok === false;
+  const artOffset = P.validateProject({ ...d, frames: d.frames.map((f) => ({ ...f, cels: [{ ...f.cels[0], offset: { x: 1, y: 0 } }, f.cels[1]] })) }).ok === false;
+  const badOffset = P.validateProject({ ...d, layers: [d.layers[0], eqL], frames: d.frames.map((f) => ({ ...f, cels: [f.cels[0], { ...f.cels[1], offset: { x: 1.5, y: 0 } }] })) }).ok === false;
+  return { ok: ok && noDrawing && artDrawing && artOffset && badOffset, detail: { ok, noDrawing, artDrawing, artOffset, badOffset } };
+});
+await attempt('p9: Save\'s picture shows equipment at the frame\'s offset, as art', () => {
+  eqOpen(2); stroke(0, 0, '#00ff00'); st().setActiveFrame(1); st().nudgeEquipment(0, 1);
+  const s1 = st().getShownPixels();
+  return { ok: same(at(s1, 0, 1), GREEN) && same(at(s1, 0, 0), at(st().frames[1].cels[0], 0, 0)), detail: { s1: at(s1, 0, 1) } };
+});
+await attempt('p10: DESIGN -047 words and wiring: the mark, the block, the nudges heard, Reset offset dimmed at 0, 0, the reference button dimmed on equipment, the editor says the every-frame line', () => {
+  const words = Ly.ADD_EQUIPMENT_LABEL === 'Add equipment layer' && Ly.EQUIPMENT_MARK === 'equip' && Ly.EQUIPMENT_HINT === 'One drawing on every frame. Nudge it on this frame only.'
+    && Ly.EQUIPMENT_EVERY_FRAME_LINE === 'This is an equipment layer, so this changed every frame. Undo brings it back.'
+    && Ly.EQUIPMENT_OFF_CANVAS_TITLE === 'The drawing is off the canvas on this side.' && Ly.EQUIPMENT_NOT_REFERENCE_TITLE === 'Equipment layers cannot be reference layers.'
+    && Ly.RESET_OFFSET_LABEL === 'Reset offset' && Ly.NUDGES.map((n) => n.heard).join('|') === 'Nudge up 1 pixel, this frame only|Nudge down 1 pixel, this frame only|Nudge left 1 pixel, this frame only|Nudge right 1 pixel, this frame only'
+    && Ly.layerRowLabel({ name: 'Hat', role: 'equipment' }) === 'Hat, equipment';
+  const panel = /l\.role === 'equipment' \? EQUIPMENT_MARK/.test(panelL3) && /\{eq && \(\s*<div data-equipment-block=""/.test(panelL3)
+    && /aria-label=\{n\.heard\} title=\{stopped \? EQUIPMENT_OFF_CANVAS_TITLE : n\.label\}/.test(panelL3)
+    && /aria-disabled=\{\(off\.x === 0 && off\.y === 0\) \|\| undefined\} aria-label=\{RESET_OFFSET_LABEL\}/.test(panelL3)
+    && /aria-disabled=\{isEquipment \|\| undefined\} title=\{isEquipment \? EQUIPMENT_NOT_REFERENCE_TITLE : undefined\}/.test(panelL3);
+  const notice = /useEditorStore\.subscribe\(\(st\) => st\.equipmentNotices, \(n\) => \{\s*if \(n > 0\) say\(EQUIPMENT_EVERY_FRAME_LINE, 5000\);/.test(body);
+  return { ok: words && panel && notice, detail: { words, panel, notice } };
+});
+
+await attempt('p11: the nudge stops once the drawing is wholly off the canvas on that side, with its content, not at the reach', () => {
+  eqOpen(2); stroke(2, 0, '#00ff00'); st().setActiveFrame(1);
+  let k = 0; while (st().nudgeEquipment(1, 0) && k < 20) k++;
+  const right = k === W - 2;
+  const titled = Ly.nudgeStopped(st().layers[1].equipment, st().frames[1].id, W, H, 1, 0) && !Ly.nudgeStopped(st().layers[1].equipment, st().frames[1].id, W, H, -1, 0);
+  return { ok: right && titled, detail: { k, right, titled } };
+});
+await attempt('p12: when several frames changed in one step, the drawing comes from the frame showing', () => {
+  const size = W * H * 4;
+  const eqL = { id: 'e', name: 'Equipment', visible: true, locked: false, role: 'equipment', equipment: { drawing: new Uint8ClampedArray(size), offsets: {} } };
+  const blank = new Uint8ClampedArray(size);
+  const prev = [{ id: 'a', durationMs: 100, pixels: blank, cels: [blank] }, { id: 'b', durationMs: 100, pixels: blank, cels: [blank] }];
+  const ca = px(RED), cb = px(BLUE);
+  const next = [{ ...prev[0], pixels: ca, cels: [ca] }, { ...prev[1], pixels: cb, cels: [cb] }];
+  const r = Ly.syncEquipment(prev, [eqL], next, [eqL], W, H, 1, 0);
+  return { ok: same(at(r.layers[0].equipment.drawing, 0, 0), BLUE) && same(at(r.frames[0].cels[0], 0, 0), BLUE) && r.drawingChanged, detail: { d: at(r.layers[0].equipment.drawing, 0, 0) } };
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

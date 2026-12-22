@@ -140,8 +140,8 @@ export interface SpriteProjectSaveStateV1 {
 /** What a layer is for (Layers L2): art; generated, a generation as it
  *  opened; reference, shown in the editor but never saved or exported.
  *  Equipment layers come in L3. */
-export type SpriteLayerRole = 'art' | 'generated' | 'reference';
-export const SPRITE_LAYER_ROLES: readonly SpriteLayerRole[] = ['art', 'generated', 'reference'];
+export type SpriteLayerRole = 'art' | 'generated' | 'reference' | 'equipment';
+export const SPRITE_LAYER_ROLES: readonly SpriteLayerRole[] = ['art', 'generated', 'reference', 'equipment'];
 
 export interface SpriteLayerV2 {
   id: string;
@@ -149,12 +149,21 @@ export interface SpriteLayerV2 {
   visible: boolean;
   locked: boolean;
   role: SpriteLayerRole;
+  /** Layers L3: an equipment layer's one drawing (canvas-sized, its own
+   *  coordinates), shown on every frame at that frame's cel offset. Only on
+   *  equipment layers, and always there. */
+  drawing?: PixelRef;
 }
 
 /** One layer's image in one frame. */
 export interface SpriteCelV2 {
   layerId: string;
   pixelRef: PixelRef;
+  /** Layers L3: where an equipment layer's drawing sits on this frame, in
+   *  whole pixels (y grows downward). Only on equipment cels; 0, 0 when
+   *  absent. Keyed by the frame, so the shape stays open to one drawing
+   *  shared across a set's directions later (HQ 2026-12-22-033). */
+  offset?: { x: number; y: number };
 }
 
 export interface SpriteFrameV2 extends SpriteFrameV1 {
@@ -244,7 +253,12 @@ export function activeSite(project: SpriteProject): { frame: number; layer: numb
  *  document's are "frameId@layerId". Draft stores check records against it. */
 export function celIds(project: SpriteProject): string[] {
   if (project.schemaVersion !== SPRITE_PROJECT_SCHEMA_VERSION_LAYERS) return project.frames.map((f) => f.id);
-  return project.frames.flatMap((f) => f.cels.map((c) => `${f.id}@${c.layerId}`));
+  // Layers L3: each equipment layer's drawing follows the cels, as
+  // `LAYERID@drawing` (a frame id never contains '@').
+  return [
+    ...project.frames.flatMap((f) => f.cels.map((c) => `${f.id}@${c.layerId}`)),
+    ...project.layers.filter((l) => l.role === 'equipment').map((l) => `${l.id}@drawing`),
+  ];
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -375,6 +389,15 @@ export type ValidateProjectResult =
 
 const LAYER_FIELDS = ['id', 'name', 'visible', 'locked', 'role'];
 const CEL_FIELDS = ['layerId', 'pixelRef'];
+/** Layers L3: an equipment offset's reach either way, in pixels. */
+export const EQUIPMENT_OFFSET_MAX = 8192;
+const isOffset = (o: unknown): boolean => {
+  if (!o || typeof o !== 'object') return false;
+  const v = o as Record<string, unknown>;
+  return Object.keys(v).every((k) => k === 'x' || k === 'y')
+    && Number.isInteger(v.x) && Number.isInteger(v.y)
+    && Math.abs(v.x as number) <= EQUIPMENT_OFFSET_MAX && Math.abs(v.y as number) <= EQUIPMENT_OFFSET_MAX;
+};
 
 /** Layers and cels in a v2 document: at least one layer with unique ids, a
  *  name, booleans and a known role; every frame's cels in the layers' order,
@@ -394,9 +417,14 @@ function layersError(p: Record<string, unknown>): string | null {
     // A field L1 does not know (opacity, blend, bounds...) is refused, so a
     // later slice's document is never opened and written back without it
     // (AUDIT layers-l1 r1 LOW-16); that slice raises the schema version.
-    const extra = Object.keys(l).find((k) => !LAYER_FIELDS.includes(k));
+    // Layers L3: an equipment layer has its drawing, and only it does. An
+    // L1 or L2 build refuses the role, so it never writes one back without.
+    const equipment = l.role === 'equipment';
+    const extra = Object.keys(l).find((k) => !LAYER_FIELDS.includes(k) && !(equipment && k === 'drawing'));
     if (extra !== undefined) return `Layer ${i} has a field this version does not know: "${extra}".`;
+    if (equipment && !isValidPixelRef(l.drawing)) return `Layer ${i} is equipment and needs a drawing.`;
   }
+  const roles = (p.layers as Record<string, unknown>[]).map((l) => l.role);
   const frames = p.frames as Record<string, unknown>[];
   for (let i = 0; i < frames.length; i++) {
     const cels = frames[i].cels;
@@ -405,8 +433,9 @@ function layersError(p: Record<string, unknown>): string | null {
       const c = cels[j] as Record<string, unknown> | undefined;
       if (!c || typeof c !== 'object' || c.layerId !== ids[j]) return `Frame ${i} cel ${j} is not layer "${ids[j]}".`;
       if (!isValidPixelRef(c.pixelRef)) return `Frame ${i} cel ${j} has invalid pixelRef.`;
-      const extra = Object.keys(c).find((k) => !CEL_FIELDS.includes(k));
+      const extra = Object.keys(c).find((k) => !CEL_FIELDS.includes(k) && !(roles[j] === 'equipment' && k === 'offset'));
       if (extra !== undefined) return `Frame ${i} cel ${j} has a field this version does not know: "${extra}".`;
+      if (c.offset !== undefined && !isOffset(c.offset)) return `Frame ${i} cel ${j} has an invalid offset.`;
     }
   }
   return null;

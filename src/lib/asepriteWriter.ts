@@ -13,6 +13,14 @@
  *   frame with identical pixels (type 1). A fully transparent frame has no
  *   cel. Frames are never dropped, so tag ranges stay right.
  *
+ * Indexed (the project palette, slice P2; spec specs/project-palette.md
+ * section 4): with `indexed`, the file is 8 bits a pixel, its palette is a
+ * see-through slot at index 0 (the transparent index) and then the project
+ * palette in its own order, unused colors kept, as the indexed PNG has it;
+ * each cel holds palette indexes. A pixel outside the palette, or half see-
+ * through, is refused rather than written (the export snaps first when the
+ * person asks).
+ *
  * zlib comes from the browser's CompressionStream('deflate'), which writes
  * exactly the zlib format a cel needs; where it is missing, a stored
  * (uncompressed) zlib stream is written instead, which every inflater
@@ -21,6 +29,8 @@
  * Pure apart from the compressor, which callers may pass in; tested
  * offline by scripts/aseprite-writer-test.mjs with its own reader.
  */
+
+import { INDEXED_TOO_MANY, indexedOrder, paletteIndexes } from './indexedPng';
 
 /** One frame: W x H RGBA bytes and its duration in ms. */
 export interface AseFrame {
@@ -48,6 +58,9 @@ export interface AseDocument {
   frames: AseFrame[];
   tags: AseTag[];
   layerName?: string;
+  /** The project palette ('#rrggbb', at most 255): write the file indexed
+   *  against it. Absent: RGBA, as before. */
+  indexed?: readonly string[];
 }
 
 /** Compresses bytes to a zlib stream. */
@@ -275,9 +288,19 @@ export async function encodeAseprite(doc: AseDocument, compress: ZlibCompress = 
   }
 
   const { plans } = planCels(frames, W, H);
-  const zipped = await Promise.all(plans.map((p) => (p.kind === 'image' ? compress(p.raw) : Promise.resolve(null))));
+  // Indexed: each cel's pixels as palette indexes, refused when one cannot
+  // be (paletteIndexes throws), so nothing is written silently.
+  const indexed = doc.indexed ? indexedOrder(doc.indexed) : null;
+  if (doc.indexed && !indexed) throw new Error(INDEXED_TOO_MANY);
+  const celBytes = plans.map((p) => (p.kind !== 'image' ? null : indexed ? paletteIndexes(p.raw, indexed.colors).indexes : p.raw));
+  const zipped = await Promise.all(celBytes.map((b) => (b ? compress(b) : Promise.resolve(null))));
 
-  const palette = collectPalette(frames);
+  const palette: [number, number, number, number][] = indexed
+    ? [[0, 0, 0, 0], ...indexed.colors.map((c): [number, number, number, number] => {
+        const k = parseInt(c.slice(1), 16);
+        return [(k >> 16) & 255, (k >> 8) & 255, k & 255, 255];
+      })]
+    : collectPalette(frames);
   if (palette.length === 0) palette.push([0, 0, 0, 255]);
   const tags = doc.tags.filter((t) => t.from >= 0 && t.to >= t.from && t.to < frames.length);
 
@@ -288,12 +311,12 @@ export async function encodeAseprite(doc: AseDocument, compress: ZlibCompress = 
   w.word(frames.length);
   w.word(W);
   w.word(H);
-  w.word(32); // RGBA
+  w.word(indexed ? 8 : 32); // indexed, or RGBA
   w.dword(1); // flags: layer opacity valid
   w.word(clampWord(frames[0].durationMs, 1)); // speed (deprecated): the first frame's
   w.dword(0);
   w.dword(0);
-  w.byte(0); // transparent index (indexed sprites only)
+  w.byte(0); // transparent index (indexed sprites only): the see-through slot
   w.zeros(3);
   w.word(palette.length === MAX_PALETTE ? 0 : palette.length); // number of colours (0 means 256)
   w.byte(1); // pixel width

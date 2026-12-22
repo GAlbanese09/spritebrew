@@ -6,13 +6,13 @@ import {
   downloadFile,
   downloadAsZip,
   resizeFrame,
-  sanitizeFilename,
 } from '@/lib/downloadUtils';
 import { loadImage } from '@/lib/spriteUtils';
-import { exportNames, snakeLabels } from '@/lib/exportNames';
+import { exportNames, fileBase, sheetFileBase, snakeLabels } from '@/lib/exportNames';
 import { godotStarterScene } from '@/lib/godotScene';
 import { godotFloat, godotString, tagRanges, wholePx } from '@/lib/exportPresets';
-import { asepriteDocumentFrom, encodeAseprite, type AseAnimationInput } from '@/lib/asepriteWriter';
+import { asepriteDocumentFrom, encodeAseprite, zlibCompress, type AseAnimationInput } from '@/lib/asepriteWriter';
+import { encodeIndexedPng, indexedScan, paletteGplFile, paletteHexFile, paletteStripPng, snapForIndexed, type IndexedScan } from '@/lib/indexedPng';
 import { RPG_COLS, RPG_ROWS, rpgCutNote, rpgRows } from '@/lib/rpgDirections';
 import { exportDurations } from '@/lib/groupEditing';
 
@@ -29,34 +29,164 @@ export interface ExportOptions {
   sheetName: string;
   /** Godot only: name animations in snake_case (export check G1). Off unless asked. */
   snakeCaseNames?: boolean;
+  /** The project palette's options (slice P2). Absent: full color, as before. */
+  palette?: ExportPalette;
+}
+
+/** The project palette at export (spec specs/project-palette.md section 4). */
+export interface ExportPalette {
+  /** The palette's name, for the palette files. */
+  name: string;
+  /** '#rrggbb', in the palette's own order. */
+  colors: string[];
+  /** Each color's name from a .gpl, in step with colors. */
+  names?: string[];
+  /** Every PNG (and the .aseprite file) indexed in palette order. */
+  indexed: boolean;
+  /** "Snap and export": each frame snapped before it is written. Only with
+   *  indexed; without it a pixel the PNG cannot hold stops the export. */
+  snap: boolean;
+  /** "Include the palette": .hex, .gpl and a PNG strip beside the art. */
+  files: boolean;
 }
 
 // ─── Helpers ───
 
 async function loadFrameCanvases(
-  frames: SpriteAnimation['frames'],
+  frames: readonly { id: string }[],
   frameDataUrls: Map<string, string>,
   resizeW?: number,
-  resizeH?: number
+  resizeH?: number,
+  snapTo?: readonly string[] | null
 ): Promise<HTMLCanvasElement[]> {
   const canvases: HTMLCanvasElement[] = [];
   for (const frame of frames) {
     const url = frameDataUrls.get(frame.id);
     if (!url) continue;
     const img = await loadImage(url);
-    const canvas = document.createElement('canvas');
+    let canvas = document.createElement('canvas');
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, 0, 0);
     if (resizeW && resizeH && (resizeW !== canvas.width || resizeH !== canvas.height)) {
-      canvases.push(resizeFrame(canvas, resizeW, resizeH));
-    } else {
-      canvases.push(canvas);
+      canvas = resizeFrame(canvas, resizeW, resizeH);
     }
+    // "Snap and export" (P2): the frame as it will be written, snapped to
+    // the project palette with hard alpha. Only this copy changes.
+    if (snapTo && canvas.width > 0 && canvas.height > 0) {
+      const c2 = canvas.getContext('2d')!;
+      const data = c2.getImageData(0, 0, canvas.width, canvas.height);
+      data.data.set(snapForIndexed(data.data, snapTo));
+      c2.putImageData(data, 0, 0);
+    }
+    canvases.push(canvas);
   }
   return canvases;
+}
+
+/** The palette to snap each frame to: only for "Snap and export". */
+function snapTo(opts: ExportOptions): readonly string[] | null {
+  return opts.palette?.indexed && opts.palette.snap ? opts.palette.colors : null;
+}
+
+/** A sheet, strip or frame as PNG: indexed in palette order when asked
+ *  (throws for a pixel it cannot hold, so none is written silently), else
+ *  full color as before. */
+async function pngOf(canvas: HTMLCanvasElement, opts: ExportOptions): Promise<Blob> {
+  const p = opts.palette;
+  if (!p?.indexed) return canvasToBlob(canvas);
+  const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+  const bytes = await encodeIndexedPng(data, canvas.width, canvas.height, p.colors, zlibCompress);
+  return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+}
+
+type ExportFile = { name: string; data: Blob | string };
+
+/** "Include the palette": <name>_palette.hex, .gpl and .png (the strip), none
+ *  of them taking a name already in the download. */
+async function paletteFiles(opts: ExportOptions, taken: readonly ExportFile[]): Promise<ExportFile[]> {
+  const p = opts.palette;
+  if (!p?.files) return [];
+  const used = new Set(taken.map((f) => f.name));
+  const free = (stem: string, ext: string) => {
+    let name = `${stem}${ext}`;
+    for (let n = 2; used.has(name); n++) name = `${stem}_${n}${ext}`;
+    used.add(name);
+    return name;
+  };
+  const stem = `${fileBase(p.name, 'project')}_palette`;
+  const strip = await paletteStripPng(p.colors, zlibCompress);
+  return [
+    { name: free(stem, '.hex'), data: paletteHexFile(p.colors) },
+    { name: free(stem, '.gpl'), data: paletteGplFile(p.name, p.colors, p.names) },
+    { name: free(stem, '.png'), data: new Blob([strip as Uint8Array<ArrayBuffer>], { type: 'image/png' }) },
+  ];
+}
+
+/** Downloads the files, with the palette files when asked: one file alone,
+ *  else a zip (raw frames always zip). */
+async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions, alwaysZip = false): Promise<void> {
+  const all = [...files, ...(await paletteFiles(opts, files))];
+  if (all.length === 1 && !alwaysZip) downloadFile(all[0].data, all[0].name);
+  else await downloadAsZip(all, zipName);
+}
+
+// ─── The scan before an indexed export (P2) ───
+
+/** A frame the export draws: its id, the size it is drawn at, and how many
+ *  times it is drawn. */
+export interface ScanTarget {
+  frameId: string;
+  width: number;
+  height: number;
+  times: number;
+}
+
+/** What an export draws, for the count in the indexed export's prompt: each
+ *  frame with an image as often as it is drawn, at the export size; for RPG
+ *  Maker, the cells of the mapped rows at its frame size. */
+export function indexedScanTargets(
+  opts: ExportOptions,
+  rpg?: Pick<RPGMakerOptions, 'rpgFrameWidth' | 'rpgFrameHeight' | 'directionMap'>
+): ScanTarget[] {
+  const tally = new Map<string, ScanTarget>();
+  const add = (frameId: string, width: number, height: number) => {
+    const k = `${frameId}\u0000${width}x${height}`;
+    const t = tally.get(k);
+    if (t) t.times++;
+    else tally.set(k, { frameId, width, height, times: 1 });
+  };
+  if (rpg) {
+    for (const r of rpgRows(rpg.directionMap, opts.animations, (id) => opts.frameDataUrls.has(id))) {
+      if (r) for (const id of r.frameIds) add(id, rpg.rpgFrameWidth, rpg.rpgFrameHeight);
+    }
+  } else {
+    const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
+    const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
+    for (const a of opts.animations) for (const f of a.frames) if (opts.frameDataUrls.has(f.id)) add(f.id, fw, fh);
+  }
+  return [...tally.values()];
+}
+
+/** The off-palette and half see-through pixels the export would write, each
+ *  frame read as the export reads it. */
+export async function scanForIndexed(
+  targets: readonly ScanTarget[],
+  frameDataUrls: Map<string, string>,
+  colors: readonly string[]
+): Promise<IndexedScan> {
+  let offPalette = 0;
+  let halfSeeThrough = 0;
+  for (const t of targets) {
+    const [c] = await loadFrameCanvases([{ id: t.frameId }], frameDataUrls, t.width, t.height);
+    if (!c || c.width === 0 || c.height === 0) continue;
+    const s = indexedScan(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, colors);
+    offPalette += s.offPalette * t.times;
+    halfSeeThrough += s.halfSeeThrough * t.times;
+  }
+  return { offPalette, halfSeeThrough };
 }
 
 function optimalColumns(totalFrames: number): number {
@@ -78,7 +208,7 @@ export async function exportTexturePacker(opts: ExportOptions): Promise<void> {
   const allFrames: { anim: SpriteAnimation; frameIdx: number; canvas: HTMLCanvasElement; name: string }[] = [];
 
   for (const [animIdx, anim] of animations.entries()) {
-    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh);
+    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts));
     for (let i = 0; i < canvases.length; i++) {
       const name = `${names[animIdx].file}_${i}`;
       allFrames.push({ anim, frameIdx: i, canvas: canvases[i], name });
@@ -95,8 +225,11 @@ export async function exportTexturePacker(opts: ExportOptions): Promise<void> {
     powerOfTwo
   );
 
-  const pngFilename = `${sanitizeFilename(sheetName)}.png`;
-  const jsonFilename = `${sanitizeFilename(sheetName)}.json`;
+  // One base for the sheet's own files, "spritesheet" when its name has no
+  // Latin letters or digits (AUDIT sweep 647c9324, M2).
+  const fileStem = sheetFileBase(sheetName);
+  const pngFilename = `${fileStem}.png`;
+  const jsonFilename = `${fileStem}.json`;
 
   // Build JSON Hash
   const framesObj: Record<string, unknown> = {};
@@ -137,19 +270,11 @@ export async function exportTexturePacker(opts: ExportOptions): Promise<void> {
   };
 
   const jsonData = JSON.stringify({ frames: framesObj, meta }, null, 2);
-  const pngBlob = await canvasToBlob(sheet);
+  const pngBlob = await pngOf(sheet, opts);
 
-  if (includeMetadata) {
-    await downloadAsZip(
-      [
-        { name: pngFilename, data: pngBlob },
-        { name: jsonFilename, data: jsonData },
-      ],
-      `spritebrew_export_texturepacker.zip`
-    );
-  } else {
-    downloadFile(pngBlob, pngFilename);
-  }
+  const files: ExportFile[] = [{ name: pngFilename, data: pngBlob }];
+  if (includeMetadata) files.push({ name: jsonFilename, data: jsonData });
+  await deliver(files, 'spritebrew_export_texturepacker.zip', opts);
 }
 
 // ─── Aseprite JSON ───
@@ -163,7 +288,7 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
   const allFrames: { anim: SpriteAnimation; frameIdx: number; canvas: HTMLCanvasElement; name: string }[] = [];
 
   for (const [animIdx, anim] of animations.entries()) {
-    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh);
+    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts));
     for (let i = 0; i < canvases.length; i++) {
       const name = `${names[animIdx].file}_${i}`;
       allFrames.push({ anim, frameIdx: i, canvas: canvases[i], name });
@@ -180,8 +305,11 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
     powerOfTwo
   );
 
-  const pngFilename = `${sanitizeFilename(sheetName)}.png`;
-  const jsonFilename = `${sanitizeFilename(sheetName)}.json`;
+  // One base for the sheet's own files, "spritesheet" when its name has no
+  // Latin letters or digits (AUDIT sweep 647c9324, M2).
+  const fileStem = sheetFileBase(sheetName);
+  const pngFilename = `${fileStem}.png`;
+  const jsonFilename = `${fileStem}.json`;
   // ED-12: a group whose frames have their own timing writes each frame's
   // duration (one per frame drawn); any other group writes 1000 / fps, as
   // it always has.
@@ -239,28 +367,27 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
   };
 
   const jsonData = JSON.stringify({ frames: framesArr, meta }, null, 2);
-  const pngBlob = await canvasToBlob(sheet);
+  const pngBlob = await pngOf(sheet, opts);
 
   // The .aseprite file itself (W2; HQ 2026-11-03-021): one layer, each frame
   // with the duration playback shows, one tag per animation, from the same
   // frames the sheet uses. A failure here never costs the PNG and JSON.
-  const files: { name: string; data: Blob | string }[] = [{ name: pngFilename, data: pngBlob }];
+  const files: ExportFile[] = [{ name: pngFilename, data: pngBlob }];
   if (includeMetadata) files.push({ name: jsonFilename, data: jsonData });
   try {
     // Whole pixels, as a canvas holds them: a typed 32.5 makes 32 px frames.
     const aw = Math.max(1, Math.floor(fw));
     const ah = Math.max(1, Math.floor(fh));
-    const aseBytes = await encodeAseprite(asepriteDocumentFrom(asepriteInputs(allFrames, animations, names, aw, ah, ownMs), aw, ah));
-    files.push({ name: `${sanitizeFilename(sheetName)}.aseprite`, data: new Blob([aseBytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }) });
+    const aseDoc = asepriteDocumentFrom(asepriteInputs(allFrames, animations, names, aw, ah, ownMs), aw, ah);
+    // P2: indexed against the project palette when asked, like the sheet.
+    if (opts.palette?.indexed) aseDoc.indexed = opts.palette.colors;
+    const aseBytes = await encodeAseprite(aseDoc);
+    files.push({ name: `${fileStem}.aseprite`, data: new Blob([aseBytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }) });
   } catch (err) {
     console.warn('[exportAseprite] .aseprite file skipped:', err);
   }
 
-  if (files.length > 1) {
-    await downloadAsZip(files, `spritebrew_export_aseprite.zip`);
-  } else {
-    downloadFile(pngBlob, pngFilename);
-  }
+  await deliver(files, 'spritebrew_export_aseprite.zip', opts);
 }
 
 /** Groups the exported frames by animation for the .aseprite file, each
@@ -308,25 +435,21 @@ export async function exportGameMaker(opts: ExportOptions): Promise<void> {
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
   const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
 
-  const files: { name: string; data: Blob }[] = [];
+  const files: ExportFile[] = [];
   const names = exportNames(animations.map((a) => a.name), (i) => animations[i].frames.length === 0);
 
   for (const [animIdx, anim] of animations.entries()) {
     if (anim.frames.length === 0) continue;
-    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh);
+    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts));
     const strip = assembleStripSheet(canvases);
-    const blob = await canvasToBlob(strip);
+    const blob = await pngOf(strip, opts);
     const name = `${names[animIdx].file}_strip${canvases.length}.png`;
     files.push({ name, data: blob });
   }
 
   if (files.length === 0) return;
 
-  if (files.length === 1) {
-    downloadFile(files[0].data, files[0].name);
-  } else {
-    await downloadAsZip(files, 'spritebrew_export_gamemaker.zip');
-  }
+  await deliver(files, 'spritebrew_export_gamemaker.zip', opts);
 }
 
 // ─── RPG Maker MV/MZ ───
@@ -370,15 +493,15 @@ export async function exportRPGMaker(opts: RPGMakerOptions): Promise<{ warnings:
     const cut = rpgCutNote(anim.name, withImage);
     if (cut) warnings.push(cut);
     const frames = r.frameIds.map((id) => anim.frames.find((f) => f.id === id)!);
-    const canvases = await loadFrameCanvases(frames, frameDataUrls, rpgFrameWidth, rpgFrameHeight);
+    const canvases = await loadFrameCanvases(frames, frameDataUrls, rpgFrameWidth, rpgFrameHeight, snapTo(opts));
     for (let col = 0; col < COLS; col++) {
       ctx.drawImage(canvases[col], col * rpgFrameWidth, row * rpgFrameHeight);
     }
   }
 
-  const filename = `$${sanitizeFilename(sheetName)}.png`;
-  const blob = await canvasToBlob(canvas);
-  downloadFile(blob, filename);
+  const filename = `$${sheetFileBase(sheetName)}.png`;
+  const blob = await pngOf(canvas, opts);
+  await deliver([{ name: filename, data: blob }], 'spritebrew_export_rpgmaker.zip', opts);
 
   return { warnings };
 }
@@ -408,7 +531,7 @@ export async function exportGodot(opts: ExportOptions): Promise<void> {
 
   for (const [animIdx, anim] of animations.entries()) {
     if (anim.frames.length === 0) continue;
-    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh);
+    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts));
     animMeta.push({ name: names[animIdx], startIdx: allCanvases.length, count: canvases.length, fps: anim.fps, loop: anim.loop !== false, durations: exportDurations(anim, frameDataUrls) });
     allCanvases.push(...canvases);
   }
@@ -418,9 +541,11 @@ export async function exportGodot(opts: ExportOptions): Promise<void> {
   const columns = optimalColumns(allCanvases.length);
   const sheet = assembleGridSheet(allCanvases, columns, padding, powerOfTwo);
 
-  const pngFilename = `${sanitizeFilename(sheetName)}.png`;
-  const tresFilename = `${sanitizeFilename(sheetName)}.tres`;
-  const sceneFilename = `${sanitizeFilename(sheetName)}.tscn`;
+  // The scene loads res://<this>.tres, so it must never be empty (M2).
+  const fileStem = sheetFileBase(sheetName);
+  const pngFilename = `${fileStem}.png`;
+  const tresFilename = `${fileStem}.tres`;
+  const sceneFilename = `${fileStem}.tscn`;
 
   // Build .tres
   const animEntries = animMeta.map((am) => {
@@ -473,21 +598,17 @@ ${subResources.join('\n\n')}
 animations = [${animEntries.join(', ')}]
 `;
 
-  const pngBlob = await canvasToBlob(sheet);
+  const pngBlob = await pngOf(sheet, opts);
 
+  const files: ExportFile[] = [{ name: pngFilename, data: pngBlob }];
   if (includeMetadata) {
-    await downloadAsZip(
-      [
-        { name: pngFilename, data: pngBlob },
-        { name: tresFilename, data: tres },
-        // The starter scene: nearest filtering and a bottom pivot (G2, G3).
-        { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: sanitizeFilename(sheetName), animation: animMeta[0]?.name ?? null, animations: animMeta.map((am) => am.name), frameWidth: fw, frameHeight: fh }) },
-      ],
-      'spritebrew_export_godot.zip'
+    files.push(
+      { name: tresFilename, data: tres },
+      // The starter scene: nearest filtering and a bottom pivot (G2, G3).
+      { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: fileStem, animation: animMeta[0]?.name ?? null, animations: animMeta.map((am) => am.name), frameWidth: fw, frameHeight: fh }) },
     );
-  } else {
-    downloadFile(pngBlob, pngFilename);
   }
+  await deliver(files, 'spritebrew_export_godot.zip', opts);
 }
 
 // ─── Raw Individual Frames ───
@@ -497,19 +618,19 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
   const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
 
-  const files: { name: string; data: Blob | string }[] = [];
+  const files: ExportFile[] = [];
   const manifestAnimations: unknown[] = [];
   const names = exportNames(animations.map((a) => a.name), (i) => animations[i].frames.length === 0);
 
   for (const [animIdx, anim] of animations.entries()) {
     if (anim.frames.length === 0) continue;
-    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh);
+    const canvases = await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts));
     const animName = names[animIdx].file;
     const frameFiles: string[] = [];
 
     for (let i = 0; i < canvases.length; i++) {
       const filename = `${animName}_${String(i).padStart(2, '0')}.png`;
-      const blob = await canvasToBlob(canvases[i]);
+      const blob = await pngOf(canvases[i], opts);
       files.push({ name: filename, data: blob });
       frameFiles.push(filename);
     }
@@ -544,5 +665,5 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
     files.push({ name: 'manifest.json', data: manifest });
   }
 
-  await downloadAsZip(files, 'spritebrew_export_raw_frames.zip');
+  await deliver(files, 'spritebrew_export_raw_frames.zip', opts, true);
 }

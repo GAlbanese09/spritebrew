@@ -5,8 +5,7 @@
  * bottom edge of its frames, so its origin is where the feet touch the
  * ground. SpriteFrames cannot hold either setting: both belong to the node.
  * The text follows Godot 4's scene format (format=3). Pure, so it is tested
- * offline (scripts/export-engine-test.mjs, checks G2 to G4; AUDIT main sweep
- * L4: the file this named never existed).
+ * offline (scripts/export-engine-test.mjs and scripts/export-file-names-test.mjs).
  */
 
 import { godotString } from './exportPresets';

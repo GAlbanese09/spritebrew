@@ -395,14 +395,28 @@ await attempt('5c: a link to a frame with no cel on that layer is skipped as no 
     && hidden.ok && same(px(hidden.sprite.frames[1], 1, 0, 0), RED) && group.ok && same(px(group.sprite.frames[1], 1, 0, 0), RED);
   return { ok, detail: [drawn.error, brokenDrawn.error, hidden.error, group.error] };
 });
+// 5g measures how the time grows, not the time itself, so a loaded machine
+// does not fail it (AUDIT sweep 647c9324, L5): one step per frame makes 256
+// frames about 4 times 64 frames; one step per link back makes it about 16.
+// The best of three runs of each is compared, under a cap that a slow
+// machine still meets.
 await attempt('5g: a chain of links over 255 layers and 256 frames is planned in one step per frame, not one per link back (R2-L3)', async () => {
   const NL = 255;
   const layers = Array.from({ length: NL }, (_, i) => layerChunk({ name: `L${i}` }));
-  const fr = [frameBytes([...layers, ...Array.from({ length: NL }, (_, i) => celChunk({ layer: i, kind: 0, w: 1, h: 1, px: new Uint8Array(BLUE) }))])];
-  for (let k = 1; k < 256; k++) fr.push(frameBytes(Array.from({ length: NL }, (_, i) => celChunk({ layer: i, kind: 1, link: k - 1 }))));
-  const file = aseFile({ w: 1, h: 1, frames: fr });
-  const t = Date.now(); const r = await read(file); const ms = Date.now() - t;
-  return { ok: r.ok && ms < 350 && same(px(r.sprite.frames[255], 1, 0, 0), BLUE), detail: { ms, error: r.error } };
+  const chain = (n) => {
+    const fr = [frameBytes([...layers, ...Array.from({ length: NL }, (_, i) => celChunk({ layer: i, kind: 0, w: 1, h: 1, px: new Uint8Array(BLUE) }))])];
+    for (let k = 1; k < n; k++) fr.push(frameBytes(Array.from({ length: NL }, (_, i) => celChunk({ layer: i, kind: 1, link: k - 1 }))));
+    return aseFile({ w: 1, h: 1, frames: fr });
+  };
+  const best = async (file) => {
+    let ms = Infinity, r = null;
+    for (let i = 0; i < 3; i++) { const t = Date.now(); r = await read(file); ms = Math.min(ms, Date.now() - t); }
+    return { ms, r };
+  };
+  const small = await best(chain(64));
+  const big = await best(chain(256));
+  const r = big.r;
+  return { ok: r.ok && small.r.ok && big.ms <= 8 * small.ms + 60 && big.ms < 5000 && same(px(r.sprite.frames[255], 1, 0, 0), BLUE), detail: { ms64: small.ms, ms256: big.ms, error: r.error } };
 });
 await attempt('5d: a cel on a layer that does not exist is refused (bad-cel)', async () => {
   const r = await read(aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk(), one(RED, 3)])] }));
@@ -751,7 +765,9 @@ await attempt('10a: 256 frames of 256 by 256, one compressed cel each, read with
   return { ok: r.ok && r.sprite.frames.length === 256 && ms < 3000, detail: { ok: r.ok, error: r.error, ms } };
 });
 
-await attempt('10b: a large ordinary file stays inside the work cap: 64 frames of 256 square, 8 full layers, in under 3 s', async () => {
+// 10b's time is the best of two runs, with headroom for a loaded 2-core
+// machine (AUDIT sweep 647c9324, L5: 3.3 s beside a build, 1.1 to 1.5 s idle).
+await attempt('10b: a large ordinary file stays inside the work cap: 64 frames of 256 square, 8 full layers, in under 6 s (best of two)', async () => {
   const S = 256, NL = 8;
   const pxs = rgba(S, S, (x, y) => [(x >> 4) * 16, (y >> 4) * 16, 0, (x + y) % 2 ? 255 : 128]);
   const z = deflateSync(Buffer.from(pxs));
@@ -759,8 +775,10 @@ await attempt('10b: a large ordinary file stays inside the work cap: 64 frames o
   const cels = Array.from({ length: NL }, (_, i) => celChunk({ layer: i, w: S, h: S, zlib: z }));
   const fr = [frameBytes([...layers, ...cels])];
   for (let i = 1; i < 64; i++) fr.push(frameBytes(cels));
-  const t = Date.now(); const r = await read(aseFile({ w: S, h: S, frames: fr })); const ms = Date.now() - t;
-  return { ok: r.ok && r.sprite.frames.length === 64 && ms < 3000, detail: { ok: r.ok, error: r.error, ms } };
+  const file = aseFile({ w: S, h: S, frames: fr });
+  let ms = Infinity, r = null;
+  for (let i = 0; i < 2; i++) { const t = Date.now(); r = await read(file); ms = Math.min(ms, Date.now() - t); }
+  return { ok: r.ok && r.sprite.frames.length === 64 && ms < 6000, detail: { ok: r.ok, error: r.error, ms } };
 });
 
 // ---------------------------------------------------------------------------

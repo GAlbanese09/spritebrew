@@ -4,14 +4,14 @@ import { sanitizeFilename } from '@/lib/downloadUtils';
  * Unique names for a sheet's animation groups in an export.
  *
  * Every exporter builds frame keys and file names from
- * sanitizeFilename(group name), which lowercases, so two groups named "Idle",
+ * fileBase(group name), which lowercases, so two groups named "Idle",
  * or "Idle" and "idle", used to overwrite each other's frames (TexturePacker
  * and Aseprite key frames by name, GameMaker strips and raw frames are files
  * by name, Godot animation names must be unique). This helper hands each
  * group, in order:
  *
- * - `file`: the base for frame keys and file names. sanitizeFilename(name),
- *   or "animation" when that is empty, then _2, _3 and so on for a repeat,
+ * - `file`: the base for frame keys and file names. fileBase(name) (the
+ *   sanitized name, cut to FILE_BASE_MAX), or "animation" when that is empty, then _2, _3 and so on for a repeat,
  *   compared on the sanitized form. A numbered base never collides with
  *   another group's own sanitized name (so two "Idle" groups beside a group
  *   named "Idle 2" give idle, idle_3 and idle_2).
@@ -34,6 +34,34 @@ export interface ExportName {
 }
 
 const EMPTY_FILE_BASE = 'animation';
+
+/** The longest file base an export writes (AUDIT's sweep of main 647c9324,
+ *  L2): with a suffix and an extension, every zip entry stays well under the
+ *  255 bytes file systems take. */
+export const FILE_BASE_MAX = 100;
+
+/** The base of an export's own files when the sheet's name has no Latin
+ *  letters or digits (AUDIT's sweep, M2), as the GIF zip always had. */
+export const SHEET_FILE_FALLBACK = 'spritesheet';
+
+/**
+ * A file base: sanitizeFilename(name), without leading or trailing dots and
+ * underscores (a leading dot hides a file), cut to FILE_BASE_MAX characters,
+ * or `fallback` when nothing is left (歩く騎士, emoji, "...").
+ */
+export function fileBase(name: string | null | undefined, fallback: string): string {
+  const s = sanitizeFilename(name ?? '')
+    .replace(/^[._]+/, '')
+    .slice(0, FILE_BASE_MAX)
+    .replace(/[._]+$/, '');
+  return s || fallback;
+}
+
+/** The base for a sheet's own files (the PNG, JSON, .aseprite, .tres and
+ *  .tscn, the GIF zip) and the starter scene's path and node. */
+export function sheetFileBase(name: string | null | undefined): string {
+  return fileBase(name, SHEET_FILE_FALLBACK);
+}
 
 interface NameItem {
   /** The value to make unique. */
@@ -70,7 +98,7 @@ export function exportNames(
 ): ExportName[] {
   const files = uniqueInOrder(
     names.map((name, i) => {
-      const sanitized = sanitizeFilename(name);
+      const sanitized = fileBase(name, '');
       return { base: sanitized || EMPTY_FILE_BASE, owns: sanitized !== '', skip: isEmpty(i) };
     }),
     '_'

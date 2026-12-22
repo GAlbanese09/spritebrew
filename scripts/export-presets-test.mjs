@@ -113,9 +113,12 @@ check('a format card click and the three settings clear the preset',
   (exportConfig.match(/presetEvent\(\{ type: 'changeSetting' \}\)/g) ?? []).length === 3);
 check('the format cards say which one is chosen (aria-pressed, type button)', /type="button"\s+aria-pressed=\{active\}/.test(exportConfig));
 check('the shown note is presetNote with the download\'s file base, so the starter scene is named as the zip names it',
-  /\? presetNote\(activePreset\.note, sanitizeFilename\(spriteSheet\?\.name \?\? 'spritesheet'\)\)/.test(exportConfig));
+  // sheetFileBase: the exporters' own base, "spritesheet" for a name with no Latin letters (AUDIT sweep 647c9324, M2).
+  /\? presetNote\(activePreset\.note, sheetFileBase\(spriteSheet\?\.name\)\)/.test(exportConfig));
 check('the note is one live region that is always rendered', (exportConfig.match(/aria-live="polite"/g) ?? []).length === 1 && !/activePreset \? \(/.test(exportConfig));
-check('every exporter draws whole-pixel frame sizes', (exportEngine.match(/= wholePx\(opts\.resize(Width|Height) \?\? opts\.frame(Width|Height)\)/g) ?? []).length === 10);
+// 10 for the five exporters, 2 for the indexed export's scan, which reads
+// the frames at the size they are drawn (project palette P2).
+check('every exporter draws whole-pixel frame sizes', (exportEngine.match(/= wholePx\(opts\.resize(Width|Height) \?\? opts\.frame(Width|Height)\)/g) ?? []).length === 12);
 check('the presets row is on the Export page', /ENGINE_PRESETS\.map/.test(exportConfig) && /Quick setup: pick your engine/.test(exportConfig));
 check('the format cards read as the other way in (George, Nov 4)', /Or pick a format yourself/.test(exportConfig) && !/>\s*Export Format\s*</.test(exportConfig));
 

@@ -137,9 +137,11 @@ export interface SpriteProjectSaveStateV1 {
 
 // ── Layers (schema v2) ──────────────────────────────────────────────────────
 
-/** What a layer is for. L1 has art layers only; later slices add generated
- *  (L2), reference (L2) and equipment (L3) layers. */
-export type SpriteLayerRole = 'art';
+/** What a layer is for (Layers L2): art; generated, a generation as it
+ *  opened; reference, shown in the editor but never saved or exported.
+ *  Equipment layers come in L3. */
+export type SpriteLayerRole = 'art' | 'generated' | 'reference';
+export const SPRITE_LAYER_ROLES: readonly SpriteLayerRole[] = ['art', 'generated', 'reference'];
 
 export interface SpriteLayerV2 {
   id: string;
@@ -388,7 +390,7 @@ function layersError(p: Record<string, unknown>): string | null {
     ids.push(l.id);
     if (typeof l.name !== 'string' || l.name.trim().length === 0) return `Layer ${i} needs a name.`;
     if (typeof l.visible !== 'boolean' || typeof l.locked !== 'boolean') return `Layer ${i} visible and locked must be booleans.`;
-    if (l.role !== 'art') return `Layer ${i} has an unknown role "${String(l.role)}".`;
+    if (!SPRITE_LAYER_ROLES.includes(l.role as SpriteLayerRole)) return `Layer ${i} has an unknown role "${String(l.role)}".`;
     // A field L1 does not know (opacity, blend, bounds...) is refused, so a
     // later slice's document is never opened and written back without it
     // (AUDIT layers-l1 r1 LOW-16); that slice raises the schema version.

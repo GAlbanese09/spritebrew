@@ -21,6 +21,7 @@ import { keyOf, type ColorKey } from './paletteRemap';
 import { offPalette, snapPixels } from './projectPalette';
 import { toHexFile } from './palettes';
 import type { ZlibCompress } from './asepriteWriter';
+import type { ExportPalette } from './exportEngine';
 
 // ---- Words (DESIGN's spec, section 4; DESIGN 2026-12-21-015) ----
 export const INDEXED_OPTION_LABEL = 'Indexed, project palette order (palette-swap safe)';
@@ -36,13 +37,47 @@ const HARD_ALPHA = 'Indexed PNG needs every pixel fully solid or fully see-throu
 /** The export prompt's line, or null when every pixel can be written. */
 export function exportPromptLine(offPalettePixels: number, halfSeeThroughPixels: number): string | null {
   const off = offPalettePixels, half = halfSeeThroughPixels;
-  const pixels = (n: number) => `${n} ${n === 1 ? 'pixel is' : 'pixels are'}`;
+  // "17,426", as the app's other counts read (AUDIT P2 r1 L1).
+  const num = (n: number) => n.toLocaleString('en-US');
+  const pixels = (n: number) => `${num(n)} ${n === 1 ? 'pixel is' : 'pixels are'}`;
   if (off > 0 && half > 0) {
-    return `${pixels(off)} not in your project palette, and ${half} ${half === 1 ? 'is' : 'are'} half see-through. ${HARD_ALPHA}`;
+    return `${pixels(off)} not in your project palette, and ${num(half)} ${half === 1 ? 'is' : 'are'} half see-through. ${HARD_ALPHA}`;
   }
   if (half > 0) return `${pixels(half)} half see-through. ${HARD_ALPHA}`;
   if (off > 0) return `${pixels(off)} not in your project palette. Snap them, or export in full color.`;
   return null;
+}
+
+// ---- One press, its plan ----
+/** The export page's three presses: Download, and the prompt's two buttons. */
+export type ExportPress = 'check' | 'snap' | 'full';
+
+/**
+ * What one press exports with (AUDIT P2 r1 L2): whether Download counts
+ * first, and the palette options. Only "Snap and export" snaps, and only an
+ * indexed export; "Export in full color" is never indexed; the palette files
+ * go with any press when chosen. No project palette, or nothing chosen: no
+ * palette options, the export as before.
+ */
+export function paletteExportPlan(
+  press: ExportPress,
+  project: { name: string; colors: string[]; names?: string[] } | null,
+  indexedChosen: boolean,
+  filesChosen: boolean,
+): { countFirst: boolean; palette: ExportPalette | undefined } {
+  const indexed = project !== null && indexedChosen && press !== 'full';
+  if (!project || (!indexed && !filesChosen)) return { countFirst: false, palette: undefined };
+  return {
+    countFirst: indexed && press === 'check',
+    palette: {
+      name: project.name,
+      colors: project.colors,
+      names: project.names,
+      indexed,
+      snap: indexed && press === 'snap',
+      files: filesChosen,
+    },
+  };
 }
 
 // ---- The order ----

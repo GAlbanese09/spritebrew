@@ -83,7 +83,6 @@ export function resolveProjectPalette(s: ProjectPaletteSetting, palettes: readon
   return palettes.find((p) => p.id === s.id) ?? null;
 }
 
-/** "Stop using as project palette": no project palette, the setting kept. */
 /** The project palette this browser keeps, or null for none (unset, removed,
  *  or storage that cannot be read). The export page reads it (slice P2).
  *  Never throws. */
@@ -95,6 +94,7 @@ export function projectPaletteIn(storage: StorageLike | null): SavedPalette | nu
   }
 }
 
+/** "Stop using as project palette": no project palette, the setting kept. */
 export function stopProjectPalette(s: ProjectPaletteSetting): ProjectPaletteSetting {
   return { ...s, id: null };
 }

@@ -32,6 +32,7 @@ import {
   PALETTE_FILES_LABEL,
   SNAP_AND_EXPORT,
   exportPromptLine,
+  paletteExportPlan,
 } from '@/lib/indexedPng';
 import { PROJECT_PALETTE_KEY, projectHeading, projectPaletteIn } from '@/lib/projectPalette';
 import { PALETTES_KEY, type SavedPalette } from '@/lib/palettes';
@@ -41,8 +42,8 @@ import {
   downloadAsZip,
   downloadFile,
   resizeFrame,
-  sanitizeFilename,
 } from '@/lib/downloadUtils';
+import { fileBase, sheetFileBase } from '@/lib/exportNames';
 import { encodeGif, GIF_SCALES, GIF_SCALE_DEFAULT, type GifScale } from '@/lib/gifExport';
 import type { SpriteAnimation } from '@/lib/types';
 import { loadImage } from '@/lib/spriteUtils';
@@ -106,7 +107,7 @@ async function exportAnimatedGifs(opts: {
   for (const anim of opts.animations) {
     const frames = await loadGroupFrames(anim, opts.frameDataUrls, opts.width, opts.height);
     if (frames.length === 0) continue;
-    const base = sanitizeFilename(anim.name) || 'animation';
+    const base = fileBase(anim.name, 'animation');
     let name = `${base}.gif`;
     for (let n = 2; used.has(name); n++) name = `${base}_${n}.gif`;
     used.add(name);
@@ -116,7 +117,7 @@ async function exportAnimatedGifs(opts: {
   if (files.length === 1) {
     downloadFile(files[0].data, files[0].name);
   } else {
-    await downloadAsZip(files, `${sanitizeFilename(opts.sheetName) || 'spritesheet'}_gifs.zip`);
+    await downloadAsZip(files, `${sheetFileBase(opts.sheetName)}_gifs.zip`);
   }
 }
 
@@ -391,7 +392,10 @@ export default function ExportConfig() {
     setIndexedPrompt(null);
     setIndexedError(null);
 
-    const indexed = indexedChosen && mode !== 'full';
+    // What this press exports with (paletteExportPlan, tested offline): only
+    // "Snap and export" snaps, and Download counts first (AUDIT P2 r1 L2).
+    const plan = paletteExportPlan(mode, projectPalette, indexedChosen, filesChosen);
+    const indexed = plan.palette?.indexed ?? false;
     try {
       const baseOpts: ExportOptions = {
         animations: activeAnimations,
@@ -407,26 +411,17 @@ export default function ExportConfig() {
         snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,
       };
 
-      if (projectPalette && (indexed || filesChosen)) {
-        if (indexed && mode === 'check') {
-          const rpg = selectedEngine === 'rpgmaker' ? { rpgFrameWidth: rpgFrameW, rpgFrameHeight: rpgFrameH, directionMap: rpgMap } : undefined;
-          const scan = await scanForIndexed(indexedScanTargets(baseOpts, rpg), frameDataUrls, projectPalette.colors);
-          const line = exportPromptLine(scan.offPalette, scan.halfSeeThrough);
-          // Nothing is snapped silently: the person chooses.
-          if (line) {
-            setIndexedPrompt(line);
-            return;
-          }
+      if (plan.countFirst && plan.palette) {
+        const rpg = selectedEngine === 'rpgmaker' ? { rpgFrameWidth: rpgFrameW, rpgFrameHeight: rpgFrameH, directionMap: rpgMap } : undefined;
+        const scan = await scanForIndexed(indexedScanTargets(baseOpts, rpg), frameDataUrls, plan.palette.colors);
+        const line = exportPromptLine(scan.offPalette, scan.halfSeeThrough);
+        // Nothing is snapped silently: the person chooses.
+        if (line) {
+          setIndexedPrompt(line);
+          return;
         }
-        baseOpts.palette = {
-          name: projectPalette.name,
-          colors: projectPalette.colors,
-          names: projectPalette.names,
-          indexed,
-          snap: indexed && mode === 'snap',
-          files: filesChosen,
-        };
       }
+      baseOpts.palette = plan.palette;
 
       switch (selectedEngine) {
         case 'texturepacker':
@@ -551,7 +546,7 @@ export default function ExportConfig() {
           aria-live="polite"
         >
           {activePreset
-            ? presetNote(activePreset.note, sanitizeFilename(spriteSheet?.name ?? 'spritesheet'))
+            ? presetNote(activePreset.note, sheetFileBase(spriteSheet?.name))
             : 'Pick your engine to choose the format and settings for it, or pick a format below.'}
         </p>
       </div>

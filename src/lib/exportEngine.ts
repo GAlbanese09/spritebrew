@@ -6,10 +6,9 @@ import {
   downloadFile,
   downloadAsZip,
   resizeFrame,
-  sanitizeFilename,
 } from '@/lib/downloadUtils';
 import { loadImage } from '@/lib/spriteUtils';
-import { exportNames, snakeLabels } from '@/lib/exportNames';
+import { exportNames, fileBase, sheetFileBase, snakeLabels } from '@/lib/exportNames';
 import { godotStarterScene } from '@/lib/godotScene';
 import { godotFloat, godotString, tagRanges, wholePx } from '@/lib/exportPresets';
 import { asepriteDocumentFrom, encodeAseprite, zlibCompress, type AseAnimationInput } from '@/lib/asepriteWriter';
@@ -117,7 +116,7 @@ async function paletteFiles(opts: ExportOptions, taken: readonly ExportFile[]): 
     used.add(name);
     return name;
   };
-  const stem = `${sanitizeFilename(p.name) || 'project'}_palette`;
+  const stem = `${fileBase(p.name, 'project')}_palette`;
   const strip = await paletteStripPng(p.colors, zlibCompress);
   return [
     { name: free(stem, '.hex'), data: paletteHexFile(p.colors) },
@@ -226,8 +225,11 @@ export async function exportTexturePacker(opts: ExportOptions): Promise<void> {
     powerOfTwo
   );
 
-  const pngFilename = `${sanitizeFilename(sheetName)}.png`;
-  const jsonFilename = `${sanitizeFilename(sheetName)}.json`;
+  // One base for the sheet's own files, "spritesheet" when its name has no
+  // Latin letters or digits (AUDIT sweep 647c9324, M2).
+  const fileStem = sheetFileBase(sheetName);
+  const pngFilename = `${fileStem}.png`;
+  const jsonFilename = `${fileStem}.json`;
 
   // Build JSON Hash
   const framesObj: Record<string, unknown> = {};
@@ -303,8 +305,11 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
     powerOfTwo
   );
 
-  const pngFilename = `${sanitizeFilename(sheetName)}.png`;
-  const jsonFilename = `${sanitizeFilename(sheetName)}.json`;
+  // One base for the sheet's own files, "spritesheet" when its name has no
+  // Latin letters or digits (AUDIT sweep 647c9324, M2).
+  const fileStem = sheetFileBase(sheetName);
+  const pngFilename = `${fileStem}.png`;
+  const jsonFilename = `${fileStem}.json`;
   // ED-12: a group whose frames have their own timing writes each frame's
   // duration (one per frame drawn); any other group writes 1000 / fps, as
   // it always has.
@@ -377,7 +382,7 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
     // P2: indexed against the project palette when asked, like the sheet.
     if (opts.palette?.indexed) aseDoc.indexed = opts.palette.colors;
     const aseBytes = await encodeAseprite(aseDoc);
-    files.push({ name: `${sanitizeFilename(sheetName)}.aseprite`, data: new Blob([aseBytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }) });
+    files.push({ name: `${fileStem}.aseprite`, data: new Blob([aseBytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }) });
   } catch (err) {
     console.warn('[exportAseprite] .aseprite file skipped:', err);
   }
@@ -494,7 +499,7 @@ export async function exportRPGMaker(opts: RPGMakerOptions): Promise<{ warnings:
     }
   }
 
-  const filename = `$${sanitizeFilename(sheetName)}.png`;
+  const filename = `$${sheetFileBase(sheetName)}.png`;
   const blob = await pngOf(canvas, opts);
   await deliver([{ name: filename, data: blob }], 'spritebrew_export_rpgmaker.zip', opts);
 
@@ -536,9 +541,11 @@ export async function exportGodot(opts: ExportOptions): Promise<void> {
   const columns = optimalColumns(allCanvases.length);
   const sheet = assembleGridSheet(allCanvases, columns, padding, powerOfTwo);
 
-  const pngFilename = `${sanitizeFilename(sheetName)}.png`;
-  const tresFilename = `${sanitizeFilename(sheetName)}.tres`;
-  const sceneFilename = `${sanitizeFilename(sheetName)}.tscn`;
+  // The scene loads res://<this>.tres, so it must never be empty (M2).
+  const fileStem = sheetFileBase(sheetName);
+  const pngFilename = `${fileStem}.png`;
+  const tresFilename = `${fileStem}.tres`;
+  const sceneFilename = `${fileStem}.tscn`;
 
   // Build .tres
   const animEntries = animMeta.map((am) => {
@@ -598,7 +605,7 @@ animations = [${animEntries.join(', ')}]
     files.push(
       { name: tresFilename, data: tres },
       // The starter scene: nearest filtering and a bottom pivot (G2, G3).
-      { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: sanitizeFilename(sheetName), animation: animMeta[0]?.name ?? null, frameWidth: fw, frameHeight: fh }) },
+      { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: fileStem, animation: animMeta[0]?.name ?? null, frameWidth: fw, frameHeight: fh }) },
     );
   }
   await deliver(files, 'spritebrew_export_godot.zip', opts);

@@ -1213,11 +1213,20 @@ await attempt('o3: Merge down refuses, with its line and no step: the bottom lay
   const g = st().mergeDown() === null && st().layers.length === 1 && st().layers[0].role === 'art' && st().layers[0].name === 'Generated';
   return { ok: bottom && locked && hidden && ref && words && g, detail: { bottom, locked, hidden, ref, words, g } };
 });
-await attempt('o4: wiring: the panel\'s Duplicate layer checks room; Merge down says its refusal in the group\'s line and is dimmed while refused', () => {
-  const dup = /const duplicate = \(\) => \{\s*if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*if \(st\(\)\.duplicateLayer\(\)\) setLine\(null\);/.test(panelL3);
-  const merge = /const mergeHeld = mergeDownRefusal\(layers, active\);/.test(panelL3) && /const why = st\(\)\.mergeDown\(\);\s*if \(why\) say\(why\); else setLine\(null\);/.test(panelL3)
-    && /onClick=\{mergeDown\} aria-disabled=\{mergeHeld !== null\} aria-label=\{MERGE_DOWN_LABEL\}/.test(panelL3);
+await attempt('o4: wiring: Duplicate layer checks room and says "Duplicated NAME."; Merge down says its refusal or "Merged NAME into NAME BELOW." in the group\'s line; a refusal known before the press is the dimmed button\'s title', () => {
+  const dup = /const duplicate = \(\) => \{\s*if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*const name = layers\[active\]\?\.name \?\? '';\s*if \(st\(\)\.duplicateLayer\(\)\) say\(duplicatedLine\(name\)\);/.test(panelL3)
+    && /onClick=\{duplicate\} aria-disabled=\{!room\} aria-label=\{DUPLICATE_LAYER_LABEL\} title=\{room \? undefined : LAYER_LIMIT_LINE\}/.test(panelL3);
+  const merge = /const mergeHeld = mergeDownRefusal\(layers, active\);/.test(panelL3) && /const why = st\(\)\.mergeDown\(\);\s*say\(why \?\? mergedLine\(name, below\)\);/.test(panelL3)
+    && /onClick=\{mergeDown\} aria-disabled=\{mergeHeld !== null\} aria-label=\{MERGE_DOWN_LABEL\} title=\{mergeHeld \?\? undefined\}/.test(panelL3);
   return { ok: dup && merge, detail: { dup, merge } };
+});
+await attempt('o5: DESIGN -047 words: the status lines, the equipment merge line, and copy names counting up', () => {
+  const L = [{ name: 'Hero' }, { name: 'Hero copy' }, { name: 'Hero copy 3' }];
+  const long = Ly.copyLayerName('x'.repeat(64), []);
+  return Ly.duplicatedLine('Hero') === 'Duplicated Hero.' && Ly.mergedLine('Hero', 'Back') === 'Merged Hero into Back.'
+    && Ly.MERGE_EQUIPMENT_LINE === 'Nothing merges into an equipment layer. Merge it down instead, or move this layer under it.'
+    && Ly.copyLayerName('Hero', [{ name: 'Hero' }]) === 'Hero copy' && Ly.copyLayerName('Hero', L) === 'Hero copy 4'
+    && long.length === 64 && long.endsWith(' copy');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

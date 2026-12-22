@@ -1480,7 +1480,7 @@ export const useEditorStore = create<PixelEditorState>()(
       if (!st.pixels || st.frames.length === 0 || i < 0 || i >= st.layers.length) return false;
       if (!layersFit(st.width, st.height, st.frames.length, st.layers.length + 1)) return false;
       const src = st.layers[i];
-      const copy: EditorLayer = { id: newLayerId(), name: copyLayerName(src.name), visible: true, locked: false, role: src.role === 'generated' ? 'art' : src.role };
+      const copy: EditorLayer = { id: newLayerId(), name: copyLayerName(src.name, st.layers), visible: true, locked: false, role: src.role === 'generated' ? 'art' : src.role };
       const layers = [...st.layers.slice(0, i + 1), copy, ...st.layers.slice(i + 1)];
       const frames = duplicateLayerCels(st.frames, i, i + 1);
       const a = st.activeFrame;

@@ -54,16 +54,35 @@ export const REFERENCE_DRAW_LINE = 'This is a reference layer. Turn off Referenc
 // DESIGN 2026-12-22-012 (AUDIT layers-l2 r2 R2-L1): Replace's picker reads
 // the color as shown; a color picked from another layer says so.
 export const OTHER_LAYER_LINE = 'That color is on another layer. Choose that layer in Layers to replace it.';
-// Layers L3 (BUILD-2's words, for DESIGN's look): duplicate and merge down.
+// Layers L3, DESIGN 2026-12-22-047 (specs/layers-l3-l4-words.md part 1):
+// duplicate and merge down.
 export const DUPLICATE_LAYER_LABEL = 'Duplicate layer';
 export const MERGE_DOWN_LABEL = 'Merge down';
 export const MERGE_BOTTOM_LINE = 'There is no layer below to merge into.';
 export const MERGE_LOCKED_LINE = 'Unlock both layers to merge.';
 export const MERGE_HIDDEN_LINE = 'Show both layers to merge.';
 export const MERGE_REFERENCE_LINE = 'Reference layers do not merge.';
-/** A copy's name: "NAME copy", within the name limit. */
-export function copyLayerName(name: string): string {
-  return `${name.slice(0, 59)} copy`;
+export const MERGE_EQUIPMENT_LINE = 'Nothing merges into an equipment layer. Merge it down instead, or move this layer under it.';
+export function duplicatedLine(name: string): string {
+  return `Duplicated ${name}.`;
+}
+export function mergedLine(name: string, below: string): string {
+  return `Merged ${name} into ${below}.`;
+}
+/** A copy's name: "NAME copy", then "NAME copy 2", one past the highest
+ *  number in use; the base is cut so the name fits 64 characters. */
+export function copyLayerName(name: string, layers: readonly Pick<EditorLayer, 'name'>[] = []): string {
+  const names = new Set(layers.map((l) => l.name));
+  const fit = (suffix: string) => `${name.slice(0, Math.max(1, 64 - suffix.length))}${suffix}`;
+  const first = fit(' copy');
+  if (!names.has(first)) return first;
+  let max = 1;
+  for (const l of layers) {
+    for (let k = 2; k < 1000; k++) {
+      if (l.name === fit(` copy ${k}`)) { max = Math.max(max, k); break; }
+    }
+  }
+  return fit(` copy ${max + 1}`);
 }
 export const REFERENCE_TOO_LARGE_LINE = `That image is too large to add. Try one under ${REFERENCE_IMAGE_MAX_MB} MB.`;
 /** Magic fix's card and bar name the layer it works on, with layers. */
@@ -258,9 +277,11 @@ export function mergeDownCels(frames: readonly EditorFrame[], at: number, width:
 export function mergeDownRefusal(layers: readonly EditorLayer[], at: number): string | null {
   if (at <= 0 || at >= layers.length) return MERGE_BOTTOM_LINE;
   const up = layers[at], down = layers[at - 1];
-  if (up.role === 'reference' || down.role === 'reference') return MERGE_REFERENCE_LINE;
+  // DESIGN's order: bottom, locked, hidden, reference (equipment with L3's
+  // equipment layers).
   if (up.locked || down.locked) return MERGE_LOCKED_LINE;
   if (!up.visible || !down.visible) return MERGE_HIDDEN_LINE;
+  if (up.role === 'reference' || down.role === 'reference') return MERGE_REFERENCE_LINE;
   return null;
 }
 

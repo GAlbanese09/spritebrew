@@ -1090,7 +1090,7 @@ await attempt('l2 (M2, L1): the reference decode is tied to its session and moun
   const sess = /const session = st\(\)\.loadedFrames;/.test(panelL2)
     && /if \(!alive\.current \|\| s\.loadedFrames !== session \|\| s\.width <= 0 \|\| s\.height <= 0\) \{ bitmap\.close\(\); return; \}/.test(panelL2)
     && /useEffect\(\(\) => \{ alive\.current = true; return \(\) => \{ alive\.current = false; \}; \}, \[\]\);/.test(panelL2);
-  const busy = /for \(let tries = 0; tries < 50; tries\+\+\) \{\s*const now = st\(\);\s*if \(!alive\.current \|\| now\.loadedFrames !== session\) return;\s*if \(!layersFit\(now\.width, now\.height, Math\.max\(1, now\.frames\.length\), now\.layers\.length \+ 1\)\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*if \(now\.addReferenceLayer\(pic, name\)\) \{ setLine\(null\); return; \}/.test(panelL2);
+  const busy = /for \(let tries = 0; tries < 6000; tries\+\+\) \{\s*const now = st\(\);\s*if \(!alive\.current \|\| now\.loadedFrames !== session\) return;\s*if \(!layersFit\(now\.width, now\.height, Math\.max\(1, now\.frames\.length\), now\.layers\.length \+ 1\)\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*if \(now\.addReferenceLayer\(pic, name\)\) \{ setLine\(null\); return; \}/.test(panelL2);
   return { ok: sess && busy, detail: { sess, busy } };
 });
 await attempt('l3 (L3): the hidden line ignores hidden reference layers', () =>
@@ -1149,6 +1149,17 @@ await attempt('m4 (L5): Generated made a reference and then not goes back to Gen
   const gen = st().layers[0].role === 'generated';
   st().setLayerReference(1, true); st().setLayerReference(1, false);
   return { ok: gen && st().layers[1].role === 'art', detail: { roles: st().layers.map((l) => l.role) } };
+});
+
+// ---- n. Next fix: DESIGN 2026-12-22-012 (R2-L1), AUDIT layers-l2 r2 R2-L2 ----
+const replaceSrcN = read('src/components/sprites/EditorReplaceColor.tsx');
+await attempt('n1 (R2-L1): Replace\'s picker takes the color as shown, references included, and marks a color not on the layer drawn on there; nothing matching then says DESIGN\'s other-layer line', () => {
+  const words = Ly.OTHER_LAYER_LINE === 'That color is on another layer. Choose that layer in Layers to replace it.';
+  const pick = /const shown = st\.layers\.length > 1 \? compositePixel\(celsOf\(f\), st\.layers, i, \{ layer: st\.activeLayer, pixels \}\) : \[pixels\[i\], pixels\[i \+ 1\], pixels\[i \+ 2\], pixels\[i \+ 3\]\];/.test(body)
+    && /const fromOther = pixels\[i \+ 3\] === 0 \|\| pixels\[i\] !== shown\[0\] \|\| pixels\[i \+ 1\] !== shown\[1\] \|\| pixels\[i \+ 2\] !== shown\[2\];/.test(body)
+    && (body.match(/fromOther=\{replaceUi\.fromOther \?\? false\}/g) || []).length === 2;
+  const line = /plan\.pixels === 0 \? \(fromOther \? OTHER_LAYER_LINE : NO_MATCH_LINE\)/.test(replaceSrcN);
+  return { ok: words && pick && line, detail: { words, pick, line } };
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

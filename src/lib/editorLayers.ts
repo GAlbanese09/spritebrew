@@ -51,6 +51,9 @@ export const REFERENCE_IMAGE_MAX_MB = 10;
 // DESIGN 2026-12-22-002 (AUDIT layers-l2 r1 H2): a reference layer refuses
 // drawing, as a locked layer does.
 export const REFERENCE_DRAW_LINE = 'This is a reference layer. Turn off Reference layer to draw on it.';
+// DESIGN 2026-12-22-012 (AUDIT layers-l2 r2 R2-L1): Replace's picker reads
+// the color as shown; a color picked from another layer says so.
+export const OTHER_LAYER_LINE = 'That color is on another layer. Choose that layer in Layers to replace it.';
 export const REFERENCE_TOO_LARGE_LINE = `That image is too large to add. Try one under ${REFERENCE_IMAGE_MAX_MB} MB.`;
 /** Magic fix's card and bar name the layer it works on, with layers. */
 export function magicFixLayerLine(name: string): string {

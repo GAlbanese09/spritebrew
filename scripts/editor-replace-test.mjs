@@ -310,7 +310,7 @@ attempt('c7: open, the panel takes the Tool group\'s place from 768 px; below, a
 attempt('c8: while it is open a press draws nothing; picking takes From on release, never a see-through pixel', () => ({
   ok: /if \(size === 1 && !gestureSessionRef\.current && replaceOpenRef\.current\) \{/.test(body)
     && /if \(size === 0 && pendingPickRef\.current\) \{/.test(body)
-    && /if \(pixels\[i \+ 3\] === 0\) return;/.test(body),
+    && /if \(shown\[3\] === 0\) return;/.test(body),
 }));
 attempt('c9: opening it puts a lifted piece down', () => ({
   ok: /const openReplace = useCallback\([\s\S]{0,400}if \(st\.floating\) doneSelection\(\);/.test(body),

@@ -146,8 +146,9 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     const name = file.name.replace(/\.[^.]+$/, '');
     const pic = new Uint8ClampedArray(ctx.getImageData(0, 0, s.width, s.height).data);
     // A stroke in flight holds the add back (AUDIT layers-l2 r1 L1): it is
-    // tried again until the stroke ends, within the same session.
-    for (let tries = 0; tries < 50; tries++) {
+    // tried again until the stroke ends, within the same session (r2
+    // R2-L2: up to ten minutes, so a long stroke never drops it).
+    for (let tries = 0; tries < 6000; tries++) {
       const now = st();
       if (!alive.current || now.loadedFrames !== session) return;
       if (!layersFit(now.width, now.height, Math.max(1, now.frames.length), now.layers.length + 1)) { say(LAYER_LIMIT_LINE); return; }

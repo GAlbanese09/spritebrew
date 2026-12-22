@@ -238,7 +238,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { blockedReason, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { blockedReason, celsOf, compositePixel, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
@@ -643,7 +643,7 @@ export default function PixelEditorBody({
   // its To, and the scope it opens with. From 768 px it takes the Tool
   // group's place; below, it is a sheet with no backdrop, so the picture
   // can still be pressed. While it is open a press draws nothing.
-  const [replaceUi, setReplaceUi] = useState<{ from: string | null; picking: boolean; to: string; everywhere: boolean } | null>(null);
+  const [replaceUi, setReplaceUi] = useState<{ from: string | null; fromOther?: boolean; picking: boolean; to: string; everywhere: boolean } | null>(null);
   const replaceOpenRef = useRef(false);
   const replacePickingRef = useRef(false);
   const pendingPickRef = useRef<{ x: number; y: number } | null>(null);
@@ -2225,16 +2225,21 @@ export default function PixelEditorBody({
   // Layers L1: the color as shown, every visible layer, as the eyedropper
   // picks; Replace then counts it on the layer drawn on (AUDIT layers-l1 r1
   // LOW-13).
+  // Layers L2 (DESIGN 2026-12-22-012): as the eyedropper, reference layers
+  // included; a color that is not on the layer drawn on at that point says
+  // so when nothing matches.
   const pickReplaceFrom = useCallback((x: number, y: number) => {
     const st = useEditorStore.getState();
-    const { width, height } = st;
-    const pixels = st.getShownPixels();
-    if (!pixels || x < 0 || y < 0 || x >= width || y >= height) return;
+    const { width, height, pixels } = st;
+    const f = st.frames[st.activeFrame];
+    if (!pixels || !f || x < 0 || y < 0 || x >= width || y >= height) return;
     const i = (y * width + x) * 4;
-    if (pixels[i + 3] === 0) return;
+    const shown = st.layers.length > 1 ? compositePixel(celsOf(f), st.layers, i, { layer: st.activeLayer, pixels }) : [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]];
+    if (shown[3] === 0) return;
     replacePickingRef.current = false;
-    const hex = hexFromRgb([pixels[i], pixels[i + 1], pixels[i + 2]]);
-    setReplaceUi((u) => (u ? { ...u, from: hex, picking: false } : u));
+    const hex = hexFromRgb([shown[0], shown[1], shown[2]]);
+    const fromOther = pixels[i + 3] === 0 || pixels[i] !== shown[0] || pixels[i + 1] !== shown[1] || pixels[i + 2] !== shown[2];
+    setReplaceUi((u) => (u ? { ...u, from: hex, fromOther, picking: false } : u));
   }, []);
 
   // The preview's cyan marks on the frame showing; the picture itself is
@@ -4848,6 +4853,7 @@ export default function PixelEditorBody({
           <EditorReplaceColor
             layout="panel"
             from={replaceUi.from}
+            fromOther={replaceUi.fromOther ?? false}
             picking={replaceUi.picking}
             onPickingChange={setReplacePicking}
             to={replaceUi.to}
@@ -5359,6 +5365,7 @@ export default function PixelEditorBody({
         <EditorReplaceColor
           layout="sheet"
           from={replaceUi.from}
+          fromOther={replaceUi.fromOther ?? false}
           picking={replaceUi.picking}
           onPickingChange={setReplacePicking}
           to={replaceUi.to}

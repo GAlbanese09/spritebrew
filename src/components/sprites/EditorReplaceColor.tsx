@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { OTHER_LAYER_LINE } from '@/lib/editorLayers';
 import { useEditorStore } from './editorStore';
 import { FILL_TOLERANCE_MAX, EXACT_LABEL, TOLERANCE_LABEL } from '@/lib/editorTools';
 import {
@@ -34,6 +35,9 @@ import { CANCEL_LABEL } from '@/lib/editorFrames';
 interface Props {
   /** From's color ("#rrggbb"), or null before one is picked. */
   from: string | null;
+  /** Layers L2: From was picked where the layer drawn on holds another
+   *  color (DESIGN 2026-12-22-012). */
+  fromOther?: boolean;
   /** "Pick from the picture" is on: the next press on the canvas sets From. */
   picking: boolean;
   onPickingChange: (on: boolean) => void;
@@ -54,7 +58,7 @@ interface Props {
   initialScope?: ReplaceScope;
 }
 
-export default function EditorReplaceColor({ from, picking, onPickingChange, to, onToChange, currentColor, tolerance, onToleranceChange, onPreview, onClose, layout, initialScope }: Props) {
+export default function EditorReplaceColor({ from, fromOther = false, picking, onPickingChange, to, onToChange, currentColor, tolerance, onToleranceChange, onPreview, onClose, layout, initialScope }: Props) {
   const frameCount = useEditorStore((s) => s.frames.length);
   const hasSelection = useEditorStore((s) => s.selection !== null && s.floating === null);
   const revision = useEditorStore((s) => s.revision);
@@ -85,7 +89,7 @@ export default function EditorReplaceColor({ from, picking, onPickingChange, to,
   useEffect(() => { onPreview(plan.mask); }, [plan, onPreview]);
   useEffect(() => () => onPreview(null), [onPreview]);
 
-  const line = !fromRgb ? '' : plan.pixels === 0 ? NO_MATCH_LINE : willChangeLine(plan.pixels, plan.frames, effectiveScope !== 'all');
+  const line = !fromRgb ? '' : plan.pixels === 0 ? (fromOther ? OTHER_LAYER_LINE : NO_MATCH_LINE) : willChangeLine(plan.pixels, plan.frames, effectiveScope !== 'all');
   // The count is said once, half a second after the last change.
   const [spoken, setSpoken] = useState('');
   useEffect(() => {

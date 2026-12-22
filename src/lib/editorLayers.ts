@@ -108,6 +108,28 @@ export const NUDGES = [
   { dx: -1, dy: 0, label: 'Nudge left', word: 'Left', heard: 'Nudge left 1 pixel, this frame only' },
   { dx: 1, dy: 0, label: 'Nudge right', word: 'Right', heard: 'Nudge right 1 pixel, this frame only' },
 ] as const;
+/** AUDIT main sweep M1, DESIGN 2026-12-22-125: Remap colors with nothing on
+ *  the layer drawn on in the chosen frames, while another shown layer holds
+ *  what shows (or only reference layers do). */
+export const REMAP_OTHER_LAYER_LINE = 'This layer has nothing to remap in these frames. The colors you see are on another layer. Choose that layer in Layers to remap them.';
+export const REMAP_REFERENCE_ONLY_LINE = 'This layer has nothing to remap in these frames. The colors you see are on a reference layer, which Remap does not change.';
+/** Which of those lines applies: the layer at `active` holds nothing in
+ *  these frames' cels, and some other shown layer does ('other'), or only
+ *  shown reference layers do ('reference'); null otherwise. */
+export function remapElsewhere(frames: readonly EditorFrame[], layers: readonly EditorLayer[], active: number): 'other' | 'reference' | null {
+  const holds = (px: Uint8ClampedArray | undefined) => { if (!px) return false; for (let i = 3; i < px.length; i += 4) if (px[i] > 0) return true; return false; };
+  if (layers.length < 2 || frames.some((f) => holds(celsOf(f)[active]))) return null;
+  let ref = false;
+  for (const f of frames) {
+    const cels = celsOf(f);
+    for (let k = 0; k < layers.length; k++) {
+      if (k === active || !layers[k].visible || !holds(cels[k])) continue;
+      if (layers[k].role !== 'reference') return 'other';
+      ref = true;
+    }
+  }
+  return ref ? 'reference' : null;
+}
 /** AUDIT layers-l3 r1 M1, DESIGN 2026-12-22-075: a press where the drawing
  *  does not reach on this frame, and a put-down that lands there. */
 export const EQUIPMENT_OFF_DRAWING_LINE = 'The equipment drawing does not reach this spot on this frame. Nudge it back, or draw here on another frame.';

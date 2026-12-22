@@ -85,6 +85,7 @@ import {
   maskIntoDrawing,
   framesShowing,
   rematerializeEquipment,
+  remapElsewhere as remapElsewhereOf,
   withoutEquipmentCels,
   unshiftInto,
   type EquipmentData,
@@ -582,6 +583,9 @@ export interface PixelEditorState {
   replaceColor: (opts: ReplaceOptions) => { pixels: number; frames: number };
   /** ED-16: the colors in the frames in scope, most used first. */
   remapColorsIn: (scope: RemapScope) => ColorCount[];
+  /** AUDIT main sweep M1: why the list is empty, when the colors shown in
+   *  scope sit on other layers ('other') or only on reference layers. */
+  remapElsewhere: (scope: RemapScope) => 'other' | 'reference' | null;
   /** ED-16: what a palette remap would do, read only: the pixels and frames
    *  that would change, and each frame that changes with the mapping applied,
    *  by id (the one picture with no frames is ''), for the preview. */
@@ -2350,6 +2354,16 @@ export const useEditorStore = create<PixelEditorState>()(
         hasAttemptedEdit: true,
       });
       return { pixels, frames: touched };
+    },
+
+    remapElsewhere: (scope) => {
+      const st = get();
+      const live = st.getFrames();
+      if (!st.pixels || live.length === 0) return null;
+      // An equipment layer's colors are its drawing's (H1).
+      const e = eqActive(st);
+      if (e && e.eq.drawing.some((v, i) => (i & 3) === 3 && v > 0)) return null;
+      return remapElsewhereOf(remapIndices(st, scope).map((i) => live[i]), st.layers, st.activeLayer);
     },
 
     remapColorsIn: (scope) => {

@@ -854,6 +854,25 @@ await attempt('d3: a v2 draft of one cel (a renamed layer) saves as one payload 
   return { ok: project.schemaVersion === 2 && d === undefined && ok && st().layers[0].name === 'Hero' && same(at(st().pixels, 0, 0), RED), detail: { v: project.schemaVersion, d, ok } };
 });
 
+await attempt('d4 (AUDIT main sweep L4): after a one-cel v2 draft, a save of several cels keeps its payload as the first cel\'s fallback, and a broken first record loads it', async () => {
+  fresh(); st().renameLayer(0, 'Hero');
+  const store = new D.IndexedDbDraftStore();
+  await store.saveDraft({ projectKey: 'k4', project: st().toProject(), bytes: new Uint8ClampedArray(st().pixels), reason: 'edit' });
+  stroke(1, 1, '#0000ff'); st().addLayer();
+  const project = st().toProject();
+  const frames = framesForDraft(st());
+  const c = await store.saveDraft({ projectKey: 'k4', project, bytes: frames[0].bytes, frames, reason: 'edit' });
+  const first = c.manifest.frameRecords[0];
+  const fallback = (c.manifest.previousFrameRecords ?? []).find((r) => r.frameId === first.frameId);
+  const db = globalThis.__idb.values().next().value;
+  const payloads = [...db.stores.values()].find((m) => m.has(first.key));
+  payloads.set(first.key, new Blob([new Uint8Array(8)]));
+  let loaded = null;
+  try { loaded = await store.loadDraft('k4'); } catch (e) { return { ok: false, detail: { error: String(e.message), fallback: !!fallback } }; }
+  const ok = !!fallback && first.frameId === P.celIds(project)[0] && loaded.frames.length === 2 && same(at(loaded.frames[0], 1, 1), RED) && same(Array.from(loaded.frames[1]), Array.from(frames[1].bytes));
+  return { ok, detail: { fallback: !!fallback, id: first.frameId, n: loaded.frames.length } };
+});
+
 // ---- e. Wiring ----
 const recovery = read('src/components/sprites/useEditorRecovery.ts');
 const draftStoreSrc = read('src/lib/editorRecovery/indexedDbDraftStore.ts');
@@ -1585,6 +1604,28 @@ await attempt('r17 (M2): a change to an equipment drawing that shows on no frame
   const r = st().replaceColor({ from: [0, 255, 0], to: [0, 0, 255], tolerance: 0, scope: 'all' });
   const ok = opened && quiet && r.pixels === 1 && r.frames === 0 && shown(st().pixels) === 0 && selectHasPixelChanges(st());
   return { ok, detail: { opened, quiet, r, changed: selectHasPixelChanges(st()) } };
+});
+
+// ---- s. AUDIT main sweep M1: Remap colors with an empty layer active ----
+await attempt('s1 (sweep M1, DESIGN -125): with an empty layer active, Remap says the colors are on another layer; only on a reference, it says Remap does not change them; a layer with colors, or one layer, says nothing', () => {
+  fresh(2); stroke(1, 1, '#0000ff'); st().addLayer();
+  const other = st().remapColorsIn('all').length === 0 && st().remapElsewhere('all') === 'other' && st().remapElsewhere('frame') === 'other';
+  st().setLayerVisible(0, false);
+  const hidden = st().remapElsewhere('all') === null;
+  st().setLayerVisible(0, true); st().setLayerReference(0, true);
+  const ref = st().remapElsewhere('all') === 'reference';
+  st().setLayerReference(0, false); stroke(0, 0, '#00ff00');
+  const own = st().remapElsewhere('all') === null;
+  fresh(1);
+  const one = st().remapElsewhere('frame') === null;
+  eqOpen(2); st().setActiveLayer(0); st().setActiveLayer(1); stroke(0, 0, '#00ff00');
+  const eqOwn = st().remapElsewhere('all') === null;
+  const words = Ly.REMAP_OTHER_LAYER_LINE === 'This layer has nothing to remap in these frames. The colors you see are on another layer. Choose that layer in Layers to remap them.'
+    && Ly.REMAP_REFERENCE_ONLY_LINE === 'This layer has nothing to remap in these frames. The colors you see are on a reference layer, which Remap does not change.';
+  const src = read('src/components/sprites/EditorRemapColors.tsx');
+  const wired = /return colors\.length === 0 \? useEditorStore\.getState\(\)\.remapElsewhere\(effectiveScope\) : null;/.test(src)
+    && /\{elsewhere && <p role="status" data-remap-elsewhere=\{elsewhere\}[^>]*>\{elsewhere === 'reference' \? REMAP_REFERENCE_ONLY_LINE : REMAP_OTHER_LAYER_LINE\}<\/p>\}/.test(src);
+  return { ok: other && hidden && ref && own && one && eqOwn && words && wired, detail: { other, hidden, ref, own, one, eqOwn, words, wired } };
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

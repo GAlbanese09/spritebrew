@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Lock, LockOpen } from 'lucide-react';
-import { copyRefusal } from '@/lib/editorLayers';
+import { copyRefusal, REMAP_OTHER_LAYER_LINE, REMAP_REFERENCE_ONLY_LINE } from '@/lib/editorLayers';
 import { useEditorStore } from './editorStore';
 import { THIS_FRAME_LABEL, allFramesLabel, hexFromRgb, rgbFromHex, scopeKeyTarget, type Rgb } from '@/lib/replaceColor';
 import {
@@ -125,6 +125,15 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
     void selectedKey;
     return useEditorStore.getState().remapColorsIn(effectiveScope);
   }, [effectiveScope, revision, activeFrame, activeLayer, selectedKey]);
+  // AUDIT main sweep M1 (DESIGN 2026-12-22-125): an empty list says why when
+  // what shows sits on another layer, or only on reference layers.
+  const elsewhere = useMemo(() => {
+    void revision;
+    void activeFrame;
+    void activeLayer;
+    void selectedKey;
+    return colors.length === 0 ? useEditorStore.getState().remapElsewhere(effectiveScope) : null;
+  }, [colors, effectiveScope, revision, activeFrame, activeLayer, selectedKey]);
   const mapping = useMemo(() => effectiveMapping(colors.map((c) => c.key), targets, locked), [colors, targets, locked]);
   // What would change, read afresh as the frames or the targets change.
   const plan = useMemo(() => {
@@ -431,6 +440,7 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
           );
         })}
       </ul>
+      {elsewhere && <p role="status" data-remap-elsewhere={elsewhere} className="text-xs font-mono text-text-primary leading-relaxed">{elsewhere === 'reference' ? REMAP_REFERENCE_ONLY_LINE : REMAP_OTHER_LAYER_LINE}</p>}
       {colors.length > REMAP_ROW_CAP && <p className="text-xs font-mono text-text-muted leading-relaxed">{capLine(colors.length)}</p>}
       <p className="text-xs font-mono text-text-muted leading-relaxed">{LIST_NOTE}</p>
 

@@ -691,7 +691,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const mirroredDrawn = useMirrored(drawnImageUrl !== displayImageDataUrl ? drawnImageUrl : null, mirrorWanted, mirrorBoxes);
   // The Original and Animated pair turns with the sheet, so the input and
   // the result agree.
-  const mirroredOriginal = useMirrored(originalCharacterDataUrl, framesMirror && mirrorWanted);
+  const mirroredOriginal = useMirrored(cardStartDataUrl, framesMirror && mirrorWanted);
   const mirrored = mirrorWanted && mirroredShown !== null;
   // The unsnapped picture, mirrored as the snapped one is, for a handoff's
   // record (M1).
@@ -1295,8 +1295,8 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
 
   return (
     <div className="space-y-4">
-      {/* Original → Animated comparison */}
-      {originalCharacterDataUrl && (
+      {/* Original → Animated comparison: the start kept with this result (HQ 2026-12-23-060) */}
+      {cardStartDataUrl && (
         <div className={`flex items-center gap-3 justify-center${animateKind ? ' mb-3' : ''}`}>
           <div className="text-center">
             <p className="text-xs font-mono text-text-muted mb-1">Original</p>
@@ -1310,7 +1310,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
               }}
             >
               <img
-                src={(framesMirror && mirrorWanted ? mirroredOriginal : null) ?? originalCharacterDataUrl}
+                src={(framesMirror && mirrorWanted ? mirroredOriginal : null) ?? cardStartDataUrl}
                 alt="Original character"
                 className="block w-16 h-16 object-contain pixel-art-render"
                 style={{ imageRendering: 'pixelated' }}

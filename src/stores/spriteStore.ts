@@ -608,7 +608,10 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
 
   setAnimateMode: (mode) => set({ animateMode: mode }),
 
-  setOriginalCharacter: (dataUrl) => set({ originalCharacterDataUrl: dataUrl }),
+  // Clearing the start (the editor's own art, a job that is not Animate)
+  // clears the card's kept start too; a new start for the next job leaves it.
+  setOriginalCharacter: (dataUrl) =>
+    set(dataUrl === null ? { originalCharacterDataUrl: null, cardStartDataUrl: null } : { originalCharacterDataUrl: dataUrl }),
 
   setGenerationCount: (count, date) => set({ generationCount: count, generationCountDate: date }),
 

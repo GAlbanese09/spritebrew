@@ -241,6 +241,7 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
     const l = rawLayers[i] as Record<string, unknown> | undefined;
     if (!l || typeof l.name !== 'string' || cleanLayerName(l.name) !== l.name) return fail('bad-chunk');
     if (typeof l.visible !== 'boolean' || typeof l.locked !== 'boolean' || typeof l.asNormal !== 'boolean' || typeof l.inGroup !== 'boolean') return fail('bad-chunk');
+    if (typeof l.reordered !== 'boolean' || typeof l.background !== 'boolean') return fail('bad-chunk');
     if (typeof l.role !== 'string' || !ROLES.has(l.role)) return fail('bad-chunk');
     const role = l.role as SpriteLayerRole;
     let equipment: OpenedSprite['layers'][number]['equipment'];
@@ -257,7 +258,7 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
     } else if (l.drawing !== undefined || l.offsets !== undefined) {
       return fail('bad-chunk');
     }
-    layers.push({ name: l.name, visible: l.visible, locked: l.locked, role, ...(equipment ? { equipment } : {}), asNormal: l.asNormal, inGroup: l.inGroup });
+    layers.push({ name: l.name, visible: l.visible, locked: l.locked, role, ...(equipment ? { equipment } : {}), asNormal: l.asNormal, inGroup: l.inGroup, reordered: l.reordered, background: l.background });
   }
 
   const frames: OpenedSprite['frames'] = [];
@@ -273,6 +274,8 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
     frames.push({ durationMs: ms, cels });
   }
 
+  const ff = m.fromFile as { indexed?: unknown; slices?: unknown } | undefined;
+  if (!ff || typeof ff !== 'object' || typeof ff.indexed !== 'boolean' || typeof ff.slices !== 'boolean') return fail('bad-chunk');
   const rawTags = m.tags ?? [], rawLines = m.lines ?? [];
   if (!Array.isArray(rawTags) || rawTags.length > MAX_TAGS || !Array.isArray(rawLines) || rawLines.length > MAX_LINES) return fail('bad-chunk');
   const tags: AseReadTag[] = [];
@@ -288,5 +291,5 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
     if (typeof x !== 'string') return fail('bad-chunk');
     lines.push(x);
   }
-  return { ok: true, sprite: { width: W, height: H, layers, frames, tags, notice: { title: ASE_LAYERS_WORDS.opened(fileName, count), lines } } };
+  return { ok: true, sprite: { width: W, height: H, layers, frames, tags, fromFile: { indexed: ff.indexed, slices: ff.slices }, notice: { title: ASE_LAYERS_WORDS.opened(fileName, count), lines } } };
 }

@@ -64,10 +64,11 @@ class Out {
   done() { return Uint8Array.from(this.b); }
 }
 const chunk = (type, body) => new Out().u32(6 + body.length).u16(type).bytes(body).done();
+const slice = () => chunk(0x2022, new Out().u32(1).u32(0).u32(0).str('Hit').u32(0).i16(0).i16(0).u32(4).u32(4).done());
 const layer = ({ name = 'Layer', flags = 3, type = 0, level = 0, blend = 0, opacity = 255 } = {}) => chunk(0x2004, new Out().u16(flags).u16(type).u16(level).u16(0).u16(0).u16(blend).u8(opacity).zeros(3).str(name).done());
 const mark = (text) => chunk(0x2020, new Out().u32(1).str(text).done());
-const cel = ({ layer: li = 0, x = 0, y = 0, opacity = 255, w = 1, h = 1, px = null, link = null } = {}) => {
-  const o = new Out().u16(li).i16(x).i16(y).u8(opacity).u16(link === null ? 2 : 1).i16(0).zeros(5);
+const cel = ({ layer: li = 0, x = 0, y = 0, opacity = 255, w = 1, h = 1, px = null, link = null, z = 0 } = {}) => {
+  const o = new Out().u16(li).i16(x).i16(y).u8(opacity).u16(link === null ? 2 : 1).i16(z).zeros(5);
   if (link === null) o.u16(w).u16(h).bytes(deflateSync(Buffer.from(px)));
   else o.u16(link);
   return chunk(0x2005, o.done());
@@ -225,6 +226,25 @@ await attempt('4d: names in a line: up to five, then "and N more"', async () => 
   return { ok: o.ok && o.sprite.notice.lines[0] === Wd.blend('L0, L1, L2, L3, L4 and 2 more'), detail: o.ok ? o.sprite.notice.lines : o };
 });
 
+await attempt('4e (AUDIT M1): a cel with its own z-index names its layer in a line after opacity, drawn in layer order', async () => {
+  const f = aseFile({ w: 2, h: 2, frames: [frame([layer({ name: 'Sword' }), layer({ name: 'Body', opacity: 100 }), cel({ layer: 0, w: 1, h: 1, px: new Uint8Array(GREEN) }), cel({ layer: 1, w: 1, h: 1, px: new Uint8Array(RED) })]), frame([cel({ layer: 0, w: 1, h: 1, px: new Uint8Array(GREEN), z: 1 }), cel({ layer: 1, w: 1, h: 1, px: new Uint8Array(RED) })])] });
+  const o = await open(f);
+  if (!o.ok) return { ok: false, detail: o };
+  const layers = o.sprite.layers.map((l) => ({ ...l, id: l.name }));
+  const top = pixel(EL.compositeCels(o.sprite.frames[1].cels, layers, 2, 2), 2, 0, 0);
+  return { ok: same(o.sprite.notice.lines, [Wd.opacity('Body'), Wd.reordered('Sword')]) && same(o.sprite.layers.map((l) => l.reordered), [true, false]) && same(top, RED), detail: o.sprite.notice.lines };
+});
+await attempt('4f (AUDIT L1): the Background flag, an Indexed file and slices are noted for the download, with no line on opening', async () => {
+  const bg = await open(aseFile({ w: 1, h: 1, frames: [frame([layer({ name: 'Back', flags: 3 | 8 }), layer({ name: 'Top' }), slice()])] }));
+  const ix = await open(await W.encodeAsepriteLayers({ width: 1, height: 1, durations: [100], layers: [{ name: 'A', cels: [new Uint8ClampedArray(RED)] }], tags: [], indexed: ['#ff0000'] }));
+  const plain = await open(aseFile({ w: 1, h: 1, frames: [frame([layer()])] }));
+  return {
+    ok: bg.ok && ix.ok && plain.ok && same(bg.sprite.layers.map((l) => l.background), [true, false]) && same(bg.sprite.fromFile, { indexed: false, slices: true })
+      && same(ix.sprite.fromFile, { indexed: true, slices: false }) && same(plain.sprite.fromFile, { indexed: false, slices: false }) && bg.sprite.notice.lines.length === 0,
+    detail: [bg.ok && bg.sprite.fromFile, ix.ok && ix.sprite.fromFile],
+  };
+});
+
 // ---------------------------------------------------------------------------
 // 5. The memory refusal, before any cel is made.
 await attempt('5a: layers that do not fit the editor\'s memory are refused with DESIGN\'s line', async () => {
@@ -304,9 +324,10 @@ await attempt('6e: a Generated layer turned reference saves as reference with no
   const d = AL.asepriteLayersDocument({ width: 1, height: 1, layers: [{ name: 'Generated', visible: true, locked: false, role: 'reference', refFrom: 'generated' }], frames: [{ id: 'a', durationMs: 100, cels: [new Uint8ClampedArray(4)] }] });
   return { ok: d.layers[0].reference === true && d.layers[0].userData === undefined, detail: d.layers[0] };
 });
-await attempt('6f: indexed passes through to the writer', async () => {
+await attempt('6f (HQ -098, AUDIT L2): the layered document is always full color, even when asked for indexed', async () => {
   const d = AL.asepriteLayersDocument({ ...save, indexed: ['#ff0000'] });
-  return same(d.indexed, ['#ff0000']);
+  const r = await R.readAseprite(await W.encodeAsepriteLayers(d));
+  return { ok: d.indexed === undefined && r.ok && r.sprite.colorDepth === 32, detail: [d.indexed, r.ok && r.sprite.colorDepth] };
 });
 
 // ---------------------------------------------------------------------------
@@ -354,10 +375,17 @@ await attempt('8a: the answer hands each buffer over once, and the check gives b
   if (!r.ok) return { ok: false, detail: r };
   const s = r.sprite;
   return {
-    ok: unique && message.kind === 'layers' && s.notice.title === Wd.opened('round.aseprite', 4) && same(s.layers.map((l) => [l.name, l.role, l.visible, l.locked]), o.layers.map((l) => [l.name, l.role, l.visible, l.locked]))
+    ok: unique && message.kind === 'layers' && same(s.fromFile, { indexed: false, slices: false }) && s.layers.every((l) => l.reordered === false && l.background === false) && s.notice.title === Wd.opened('round.aseprite', 4) && same(s.layers.map((l) => [l.name, l.role, l.visible, l.locked]), o.layers.map((l) => [l.name, l.role, l.visible, l.locked]))
       && s.frames.every((fr, k) => fr.cels.every((c, i) => sameBytes(c, o.cels[k][i]))) && same(s.layers[3].equipment.offsets, o.layers[3].equipment.offsets) && sameBytes(s.layers[3].equipment.drawing, o.layers[3].equipment.drawing) && same(s.tags, o.tags),
     detail: { unique, title: s.notice.title },
   };
+});
+await attempt('8h (AUDIT L1): what the file had that a save drops comes through the answer and the check', async () => {
+  const f = aseFile({ w: 1, h: 1, frames: [frame([layer({ name: 'Back', flags: 3 | 8 }), slice()])] });
+  const o = await open(f, '');
+  const { message, transfer } = AL.layersAnswer(o.sprite);
+  const r = CL.checkLayersReply(structuredClone(message, { transfer }), 'f.aseprite');
+  return { ok: r.ok && same(r.sprite.fromFile, { indexed: false, slices: true }) && r.sprite.layers[0].background === true, detail: r.ok ? [r.sprite.fromFile, r.sprite.layers[0]] : r };
 });
 await attempt('8b: shared cels stay shared through the transfer', async () => {
   const { cloned } = await roundTrip();
@@ -382,6 +410,10 @@ const breaks = [
   ['a visible flag that is a string', (m) => { m.layers[0].visible = 'yes'; }],
   ['a tag with an unknown direction', (m) => { m.tags[0].direction = 'sideways'; }],
   ['a line that is not a string', (m) => { m.lines = [3]; }],
+  ['a reordered flag that is not a boolean', (m) => { m.layers[1].reordered = 1; }],
+  ['no background flag', (m) => { delete m.layers[0].background; }],
+  ['no fromFile', (m) => { delete m.fromFile; }],
+  ['a fromFile flag that is not a boolean', (m) => { m.fromFile.indexed = 'no'; }],
   ['too many layers (257)', (m) => { m.layers = Array.from({ length: 257 }, () => m.layers[1]); }],
 ];
 for (const [what, breakIt] of breaks) {
@@ -448,10 +480,11 @@ await attempt('8g: it times out with the import\'s words, and stops the Worker',
 
 // ---------------------------------------------------------------------------
 // 9. The download's lines, and DESIGN's words (draft 2, 5ab55837).
-await attempt('9a: the download\'s lines name layers saved as Normal, then layers from groups, only when there are any', async () => {
-  const a = AL.downloadLines([{ name: 'Mult', asNormal: true }, { name: 'G / In', inGroup: true, asNormal: true }, { name: 'Plain' }]);
+await attempt('9a: the download\'s lines: saved as Normal, in layer order, from groups, not as the Background, then Indexed and slices, only when there are any', async () => {
+  const a = AL.downloadLines([{ name: 'Mult', asNormal: true }, { name: 'G / In', inGroup: true, asNormal: true }, { name: 'Sword', reordered: true }, { name: 'Back', background: true }, { name: 'Plain' }], { indexed: true, slices: true });
   const b = AL.downloadLines([{ name: 'Plain' }]);
-  return { ok: same(a, [Wd.savedAsNormal('Mult, G / In'), Wd.savedFlat('G / In')]) && b.length === 0, detail: a };
+  const c = AL.downloadLines([{ name: 'Plain' }], { indexed: false, slices: false });
+  return { ok: same(a, [Wd.savedAsNormal('Mult, G / In'), Wd.savedInLayerOrder('Sword'), Wd.savedFlat('G / In'), Wd.savedNotBackground('Back'), Wd.savedRgb, Wd.savedNoSlices]) && b.length === 0 && c.length === 0, detail: a };
 });
 await attempt('9b: the words are DESIGN\'s, exactly', () => {
   const ok = Wd.blend('A') === 'These layers use a blend mode SpriteBrew draws as Normal: A.'
@@ -464,6 +497,12 @@ await attempt('9b: the words are DESIGN\'s, exactly', () => {
     && Wd.download === 'Keeps your layers, tags and frame timing.'
     && Wd.savedAsNormal('A') === 'These layers are saved as Normal at full opacity: A.'
     && Wd.savedFlat('A') === 'Groups are saved as plain layers: A.'
+    // BUILD-2's proposals for AUDIT M1 and L1, until DESIGN's words come.
+    && Wd.reordered('A') === 'Some cels in these layers sit above or below other layers, which SpriteBrew draws in layer order: A.'
+    && Wd.savedInLayerOrder('A') === 'These layers are saved in layer order, without their cels\' own order: A.'
+    && Wd.savedNotBackground('A') === 'These layers are saved as normal layers, not as the Background: A.'
+    && Wd.savedRgb === 'The file was in Indexed color mode, and is saved in RGB.'
+    && Wd.savedNoSlices === 'Slices are not saved.'
     && AL.EQUIPMENT_USER_DATA === 'spritebrew:equipment' && AL.GENERATED_USER_DATA === 'spritebrew:generated';
   return ok;
 });

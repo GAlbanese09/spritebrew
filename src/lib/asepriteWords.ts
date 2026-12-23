@@ -32,6 +32,8 @@ export const ASE_LAYERS_WORDS = {
   opened: (name: string, layers: number) => `Opened ${name} with ${layers} ${layers === 1 ? 'layer' : 'layers'}. Your file is unchanged.`,
   blend: (names: string) => `These layers use a blend mode SpriteBrew draws as Normal: ${names}.`,
   opacity: (names: string) => `These layers have opacity below 100%, which SpriteBrew draws at full: ${names}.`,
+  // Proposed by BUILD-2 for AUDIT 2026-12-23-095 (M1, L1); DESIGN's words replace them.
+  reordered: (names: string) => `Some cels in these layers sit above or below other layers, which SpriteBrew draws in layer order: ${names}.`,
   groups: (names: string) => `Groups were opened as plain layers: ${names}.`,
   tags: (names: string) => `These tags point past the last frame and were left out: ${names}.`,
   equipmentChanged: (name: string) => `${name} was changed in Aseprite, so it opened as an art layer, not equipment.`,
@@ -40,5 +42,10 @@ export const ASE_LAYERS_WORDS = {
   download: 'Keeps your layers, tags and frame timing.',
   savedAsNormal: (names: string) => `These layers are saved as Normal at full opacity: ${names}.`,
   savedFlat: (names: string) => `Groups are saved as plain layers: ${names}.`,
+  // Proposed by BUILD-2 for AUDIT 2026-12-23-095 (M1, L1); DESIGN's words replace them.
+  savedInLayerOrder: (names: string) => `These layers are saved in layer order, without their cels' own order: ${names}.`,
+  savedNotBackground: (names: string) => `These layers are saved as normal layers, not as the Background: ${names}.`,
+  savedRgb: 'The file was in Indexed color mode, and is saved in RGB.',
+  savedNoSlices: 'Slices are not saved.',
   readFailed: 'This file could not be read. Try again, or re-save it in Aseprite.',
 } as const;

@@ -21,14 +21,20 @@
  *   flags as reference opens as a reference layer, with a line.
  * - Cels are copied onto canvas-sized cels at full opacity, by layer order:
  *   blend modes, layer and cel opacity and cel z-index are not drawn, and
- *   the pixels are not changed. Linked cels, and cels of one image at one
+ *   the pixels are not changed; the notice names the layers each touches
+ *   (z-index: AUDIT 2026-12-23-095, M1). Linked cels, and cels of one image at one
  *   place, share one buffer (the editor never changes a cel in place).
  * - Before any cel is made, the layers must fit the editor's memory
  *   (editorLayers.layersFit), or the file is refused with DESIGN's line.
  *
  * Saving (2.2): every layer, bottom to top, with its name, visibility, lock
  * and reference flag; Generated and equipment layers carry their mark; an
- * equipment layer is its drawing placed at each frame's offset.
+ * equipment layer is its drawing placed at each frame's offset. The
+ * document is always full color (RGBA): the layered download writes no
+ * indexed file in L4 (HQ 2026-12-23-098, AUDIT L2). What a file had that
+ * the save does not keep (blend and opacity, cels' own order, groups, the
+ * Background flag, Indexed color mode, slices) is named before saving by
+ * downloadLines (HQ -098: AUDIT 2026-12-23-095, M1 and L1).
  */
 
 import type { AseReadCel, AseReadTag, AseSprite } from './asepriteReader';
@@ -56,6 +62,11 @@ export interface OpenedLayer {
   asNormal: boolean;
   /** It sat in a group, which the download saves as a plain layer. */
   inGroup: boolean;
+  /** Some of its cels had their own z-index, which the editor draws, and the
+   *  download saves, in layer order (AUDIT M1). */
+  reordered: boolean;
+  /** It was Aseprite's Background layer; the download saves a normal one. */
+  background: boolean;
 }
 
 export interface OpenedSprite {
@@ -65,6 +76,8 @@ export interface OpenedSprite {
   /** Each frame's duration and its cels, one per layer, bottom to top. */
   frames: { durationMs: number; cels: Uint8ClampedArray[] }[];
   tags: AseReadTag[];
+  /** What the file had that the download does not keep (AUDIT L1). */
+  fromFile: { indexed: boolean; slices: boolean };
   /** The open notice: its title and the lines that apply. */
   notice: { title: string; lines: string[] };
 }
@@ -124,6 +137,7 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
 
   const blendNames: string[] = [];
   const opacityNames: string[] = [];
+  const orderNames: string[] = [];
   const perLayerLines: string[] = [];
   let generatedTaken = false;
   const layers: OpenedLayer[] = [];
@@ -137,8 +151,10 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
     const cels = frameCels.map((row) => row[i] ?? null);
     const blended = l.blend !== 0 || ups.some((g) => all[g].blend !== 0);
     const faded = l.opacity < 255 || ups.some((g) => all[g].opacity < 255) || cels.some((c) => c !== null && c.opacity < 255);
+    const reordered = cels.some((c) => c !== null && c.z !== 0);
     if (blended) blendNames.push(name);
     if (faded) opacityNames.push(name);
+    if (reordered) orderNames.push(name);
 
     let role: SpriteLayerRole = reference ? 'reference' : 'art';
     let equipment: OpenedLayer['equipment'];
@@ -166,12 +182,12 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
       layerCels[fi].push(px);
     });
 
-    layers.push({ name, visible: l.visible, locked: !l.editable, role, ...(equipment ? { equipment } : {}), asNormal: blended || faded, inGroup: ups.length > 0 });
+    layers.push({ name, visible: l.visible, locked: !l.editable, role, ...(equipment ? { equipment } : {}), asNormal: blended || faded, inGroup: ups.length > 0, reordered, background: l.background });
   });
 
   // A file of groups only still opens, on one clear layer.
   if (layers.length === 0) {
-    layers.push({ name: 'Layer 1', visible: true, locked: false, role: 'art', asNormal: false, inGroup: false });
+    layers.push({ name: 'Layer 1', visible: true, locked: false, role: 'art', asNormal: false, inGroup: false, reordered: false, background: false });
     const blank = new Uint8ClampedArray(W * H * 4);
     layerCels.forEach((row) => row.push(blank));
   }
@@ -180,6 +196,7 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
   const lines: string[] = [];
   if (blendNames.length) lines.push(ASE_LAYERS_WORDS.blend(listNames(blendNames)));
   if (opacityNames.length) lines.push(ASE_LAYERS_WORDS.opacity(listNames(opacityNames)));
+  if (orderNames.length) lines.push(ASE_LAYERS_WORDS.reordered(listNames(orderNames)));
   if (groupsSeen.length) lines.push(ASE_LAYERS_WORDS.groups(listNames(groupsSeen)));
   if (badTags.length) lines.push(ASE_LAYERS_WORDS.tags(listNames(badTags)));
   lines.push(...perLayerLines);
@@ -192,6 +209,7 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
       layers,
       frames: s.frames.map((f, fi) => ({ durationMs: f.durationMs, cels: layerCels[fi] })),
       tags: s.tags.map((t) => ({ ...t })),
+      fromFile: { indexed: s.colorDepth === 8, slices: (s.slices ?? 0) > 0 },
       notice: { title: ASE_LAYERS_WORDS.opened(fileName, layers.length), lines },
     },
   };
@@ -232,12 +250,13 @@ export function layersAnswer(o: OpenedSprite): { message: Record<string, unknown
       width: o.width,
       height: o.height,
       layers: o.layers.map((l) => ({
-        name: l.name, visible: l.visible, locked: l.locked, role: l.role, asNormal: l.asNormal, inGroup: l.inGroup,
+        name: l.name, visible: l.visible, locked: l.locked, role: l.role, asNormal: l.asNormal, inGroup: l.inGroup, reordered: l.reordered, background: l.background,
         ...(l.equipment ? { drawing: own(l.equipment.drawing), offsets: l.equipment.offsets } : {}),
       })),
       durations: o.frames.map((f) => f.durationMs),
       cels: o.frames.map((f) => f.cels.map(own)),
       tags: o.tags,
+      fromFile: o.fromFile,
       lines: o.notice.lines,
     },
     transfer: [...buffers],
@@ -252,10 +271,9 @@ export interface LayeredSave {
   layers: readonly Pick<EditorLayer, 'name' | 'visible' | 'locked' | 'role' | 'equipment'>[];
   frames: readonly { id: string; durationMs: number; cels: readonly Uint8ClampedArray[] }[];
   tags?: readonly AseTag[];
-  indexed?: readonly string[];
 }
 
-/** The writer's document for the editor's layers (2.2). */
+/** The writer's document for the editor's layers (2.2), in full color. */
 export function asepriteLayersDocument(save: LayeredSave): AseLayeredDocument {
   const layers: AseWriteLayer[] = save.layers.map((l, li) => {
     const base = { name: l.name, visible: l.visible, editable: !l.locked, reference: l.role === 'reference' };
@@ -271,18 +289,26 @@ export function asepriteLayersDocument(save: LayeredSave): AseLayeredDocument {
     durations: save.frames.map((f) => f.durationMs),
     layers,
     tags: (save.tags ?? []).map((t) => ({ ...t })),
-    ...(save.indexed ? { indexed: save.indexed } : {}),
   };
 }
 
 /** The download's lines under "Keeps your layers, tags and frame timing."
- *  (draft 2): for layers opened at another blend mode or opacity, and for
- *  layers that sat in a group, while they are still there. */
-export function downloadLines(layers: readonly { name: string; asNormal?: boolean; inGroup?: boolean }[]): string[] {
+ *  (draft 2; AUDIT 2026-12-23-095 M1 and L1): for layers opened at another
+ *  blend mode or opacity, with cels in their own order, from a group, or as
+ *  the Background, while they are still there; then for a file that was in
+ *  Indexed color mode or had slices. */
+export function downloadLines(
+  layers: readonly { name: string; asNormal?: boolean; inGroup?: boolean; reordered?: boolean; background?: boolean }[],
+  fromFile: { indexed?: boolean; slices?: boolean } = {},
+): string[] {
   const lines: string[] = [];
-  const normal = layers.filter((l) => l.asNormal).map((l) => l.name);
-  const grouped = layers.filter((l) => l.inGroup).map((l) => l.name);
+  const named = (pick: (l: (typeof layers)[number]) => boolean | undefined) => layers.filter(pick).map((l) => l.name);
+  const normal = named((l) => l.asNormal), order = named((l) => l.reordered), grouped = named((l) => l.inGroup), bg = named((l) => l.background);
   if (normal.length) lines.push(ASE_LAYERS_WORDS.savedAsNormal(listNames(normal)));
+  if (order.length) lines.push(ASE_LAYERS_WORDS.savedInLayerOrder(listNames(order)));
   if (grouped.length) lines.push(ASE_LAYERS_WORDS.savedFlat(listNames(grouped)));
+  if (bg.length) lines.push(ASE_LAYERS_WORDS.savedNotBackground(listNames(bg)));
+  if (fromFile.indexed) lines.push(ASE_LAYERS_WORDS.savedRgb);
+  if (fromFile.slices) lines.push(ASE_LAYERS_WORDS.savedNoSlices);
   return lines;
 }

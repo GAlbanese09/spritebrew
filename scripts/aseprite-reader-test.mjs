@@ -911,6 +911,12 @@ await attempt('13o: as in Aseprite\'s decoder, User Data reaches the last layer 
   const r = await read(f, { layers: true });
   return { ok: r.ok && same(r.sprite.layers.map((l) => l.userData), ['second', 'next frame', undefined]), detail: r.ok ? r.sprite.layers.map((l) => l.userData) : r };
 });
+await attempt('13p: slices are counted (the editor\'s download names them); none leaves no field', async () => {
+  const sl = chunk(0x2022, new Out().u32(1).u32(0).u32(0).str('Hit').u32(0).u32(0).u32(0).u32(4).u32(4).done());
+  const a = await read(aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk(), sl, sl])] }));
+  const b = await read(aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk()])] }));
+  return { ok: a.ok && a.sprite.slices === 2 && b.ok && b.sprite.slices === undefined && !('slices' in b.sprite), detail: [a.ok && a.sprite.slices, b.ok && b.sprite.slices] };
+});
 await attempt('13j: the lock is Aseprite\'s editable flag, on the layer and every group above it', async () => {
   const f = aseFile({ w: 2, h: 2, frames: [frameBytes([
     layerChunk({ name: 'Free', flags: 3 }), layerChunk({ name: 'Locked', flags: 1 }),

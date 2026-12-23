@@ -163,6 +163,9 @@ export interface AseSprite {
   width: number;
   height: number;
   colorDepth: 8 | 16 | 32;
+  /** How many slices the file has, when it has any (Layers L4: the editor's
+   *  download does not keep them). */
+  slices?: number;
   frames: AseReadFrame[];
   tags: AseReadTag[];
   layers: AseReadLayer[];
@@ -323,6 +326,9 @@ interface Parsed {
   layers: Layer[];
   frames: { durationMs: number; cels: Map<number, Cel>; palette: Palette }[];
   rawTags: { name: string; from: number; to: number; dir: number; repeat: number }[];
+  /** Slice chunks seen (Layers L4: the editor's download names what it
+   *  does not keep). */
+  slices: number;
 }
 
 function readPaletteNew(c: Cursor, pal: Palette): void {
@@ -399,6 +405,7 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   const groupAt: number[] = [];
   const frames: Parsed['frames'] = [];
   const rawTags: Parsed['rawTags'] = [];
+  let slices = 0;
   let palette: Palette = new Uint8Array(256 * 4);
   let chunks = 0;
   // The layer a User Data chunk would belong to, as Aseprite's decoder keeps
@@ -494,6 +501,9 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
           }
           break;
         }
+        case 0x2022:
+          slices++;
+          break;
         case 0x2018: {
           const n = c.u16();
           if (rawTags.length + n > L.maxTags) throw new AseError('too-complex');
@@ -529,7 +539,7 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
     frames.push({ durationMs: duration > 0 ? duration : speed > 0 ? speed : 100, cels, palette });
     off = frameEnd;
   }
-  return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags };
+  return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags, slices };
 }
 
 /** A whole cel image as RGBA (Layers L4): the inflated bytes themselves for
@@ -847,6 +857,7 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       width: W,
       height: H,
       colorDepth: depth,
+      ...(s.slices > 0 ? { slices: s.slices } : {}),
       frames: out,
       tags,
       layers: layers.map((l, i) => ({

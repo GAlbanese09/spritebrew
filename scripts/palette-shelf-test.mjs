@@ -91,6 +91,11 @@ check('1g: every color is #rrggbb, lower case, once per palette', s.SHELF.every(
     && [5, 6, 7, 8].every((i) => /No license is stated\./.test(sections[i])));
   check('2e: the Game Boy section says whose rendition it is', /bgb/.test(sections[5]));
   check('2f: no em dash', !credits.includes('\u2014'));
+  check('2g (HQ -085): Sweetie 16 carries TIC-80\'s copyright and permission notice, its source in TIC-80\'s code, and that GrafxKid states no terms; it claims nothing for GrafxKid',
+    sections[1].includes('Copyright (c) 2017 Vadim Grigoruk') && sections[1].includes('Permission is hereby granted, free of charge, to any person obtaining a copy')
+    && sections[1].includes('THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND')
+    && sections[1].includes('https://github.com/nesbox/TIC-80/blob/3f80fb39cdb07e1d4d71ec631edae0b6dc94dd21/src/cart.c')
+    && sections[1].includes('Part of TIC-80, which is under the MIT license.') && /no statement of terms/i.test(sections[1]) && !/free to use/i.test(sections[1]));
 }
 
 // ── 3. The words ──
@@ -111,8 +116,12 @@ check('1g: every color is #rrggbb, lower case, once per palette', s.SHELF.every(
     && cc0.link?.href === 'https://creativecommons.org/publicdomain/zero/1.0/' && cc0.after === ')', cc0);
   check('3c2: PICO-8\'s CC0 links its maker\'s FAQ answer instead (DESIGN -050)', s.termsParts(by('pico-8')).link?.href === 'https://www.lexaloffle.com/pico-8.php?page=faq'
     && s.termsParts(by('pico-8')).before === cc0.before);
-  check('3d: MIT terms, with "MIT license" linking TIC-80\'s license file', mit.before === 'Free to use under the ' && mit.link?.text === 'MIT license'
-    && mit.link?.href === 'https://github.com/nesbox/TIC-80/blob/main/LICENSE' && mit.after === ' (part of TIC-80)', mit);
+  check('3d (HQ -085): Sweetie 16 says only what TIC-80\'s license says: "Part of TIC-80, which is under the MIT license."', mit.before === 'Part of TIC-80, which is under the ' && mit.link?.text === 'MIT license'
+    && mit.link?.href === 'https://github.com/nesbox/TIC-80/blob/main/LICENSE' && mit.after === '.', mit);
+  // TIC-80's own values: src/cart.c, `Sweetie16`, at commit 3f80fb39cdb07e1d4d71ec631edae0b6dc94dd21 (read Dec 23, 2026).
+  const TIC80_SWEETIE16 = [0x1a, 0x1c, 0x2c, 0x5d, 0x27, 0x5d, 0xb1, 0x3e, 0x53, 0xef, 0x7d, 0x57, 0xff, 0xcd, 0x75, 0xa7, 0xf0, 0x70, 0x38, 0xb7, 0x64, 0x25, 0x71, 0x79, 0x29, 0x36, 0x6f, 0x3b, 0x5d, 0xc9, 0x41, 0xa6, 0xf6, 0x73, 0xef, 0xf7, 0xf4, 0xf4, 0xf4, 0x94, 0xb0, 0xc2, 0x56, 0x6c, 0x86, 0x33, 0x3c, 0x57];
+  const fromTic = Array.from({ length: 16 }, (_, i) => '#' + TIC80_SWEETIE16.slice(i * 3, i * 3 + 3).map((v) => v.toString(16).padStart(2, '0')).join(''));
+  check('3e (HQ -085): Sweetie 16\'s colors are TIC-80\'s own, in its order', eq(by('sweetie-16').colors, fromTic), by('sweetie-16').colors);
   check('3e: a machine\'s terms claim nothing: no link, no "free"', gb.before === 'The colors of the Game Boy. No license is stated.' && gb.link === undefined && gb.after === ''
     && s.SHELF.filter((p) => p.terms.kind === 'machine').every((p) => !/free/i.test(s.termsParts(p).before)), gb);
   check('3h: the last line names the palette menu\'s import item as it reads', s.LOSPEC_MORE.after.includes('Import palette file')

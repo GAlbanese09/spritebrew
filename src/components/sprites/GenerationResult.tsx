@@ -11,6 +11,8 @@ import BrewingLoader from './BrewingLoader';
 import PixelEditor from './PixelEditor';
 import SheetLoop from './SheetLoop';
 import LoopFrameStrip from './LoopFrameStrip';
+import ResultCheckBlock from './ResultCheckBlock';
+import { useResultCheck } from './useResultCheck';
 import EngineDownloadMenu from './EngineDownloadMenu';
 import { sheetGeometry } from '@/lib/animationGeometry';
 import { createSequence, playback, type LoopSequence } from '@/lib/loopSequence';
@@ -26,6 +28,7 @@ import { outlineOfPicture } from '@/lib/outlinePicture';
 import { ORIGINAL_LINE, SNAP_BUTTON, TOGGLE_LABEL, paletteKey, snapOffer, snappedLine } from '@/lib/snapNewArt';
 import { snapPicture, useNewArtSetting } from '@/lib/snapPicture';
 import { deliveredOf, resultKeyOf, shownOf, type CardImage, type CardVersion } from '@/lib/cardImage';
+import { ATTACK_STYLE } from '@/lib/resultCheckCard';
 import { tipsFor, type GenerateTab } from '@/lib/generateTabs';
 import { mirrorX } from '@/lib/mirrorImage';
 import {
@@ -194,6 +197,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // edit" keep it. A new result has a new key.
   const resultKey = resultKeyOf(card);
   const originalCharacterDataUrl = useSpriteStore((s) => s.originalCharacterDataUrl);
+  const cardStartDataUrl = useSpriteStore((s) => s.cardStartDataUrl);
   const rescueInfo = useSpriteStore((s) => s.rescueInfo);
   // The card's own hints, also while the Slicer works on a loop sent from
   // this card (the store then holds the loop's; src/lib/loopExport.ts).
@@ -633,6 +637,22 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // The card's kind (G3, g3-ticket.md 1.1; src/lib/resultKind.ts): what the
   // Next row offers and what sits under it. F is today's card.
   const kind = resultKind(resultStyle, resultMode, playedSheetReady);
+  // The result check (design/tickets/result-check.md, draft 2): on an Animate
+  // My Character result with a loop, the sheet as delivered against the
+  // character it was made from, as kept with the result (frame 1 without
+  // one); check 1 is off on Attack. Its marks go on the strip, its block under it, and Take out and
+  // Put them back change the loop the way the strip does, so Download, the
+  // GIF, Download for and Send to Slicer follow.
+  const resultCheck = useResultCheck({
+    enabled: kind === 'D',
+    resultKey,
+    sheetUrl: deliveredOf(card),
+    startUrl: cardStartDataUrl,
+    geometry: loopGeometry,
+    checkAdded: resultStyle !== ATTACK_STYLE,
+    sequence: loopSeq,
+    onChange: handleLoopChange,
+  });
   // An Animate card loads the writers for Download for when it shows, so a
   // press later needs nothing more from the server (AUDIT engine-downloads-1
   // r1 L1). A failure here is left to the press, which shows its line.
@@ -1492,6 +1512,13 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             heldPos={loopHeld}
             onHold={handleLoopHold}
             steps={loopSteps}
+            flags={resultCheck.flags}
+          />
+          <ResultCheckBlock
+            block={resultCheck.view.block}
+            onDismiss={resultCheck.dismiss}
+            onTakeOut={resultCheck.takeOutNow}
+            onPutBack={resultCheck.putBackNow}
           />
         </div>
       )}

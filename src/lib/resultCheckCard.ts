@@ -1,0 +1,228 @@
+// The result check on the Animate card (design/tickets/result-check.md,
+// draft 2, sections 2 and 3; HQ 2026-12-23-018, -041): the library's flags
+// on sheet frames turned into places in the strip as it stands, the words,
+// the marks on the tiles, and Take out with its way back. Pure: no React, no
+// DOM, no store. The card holds the state (what was answered, what was taken
+// out) and calls checkView on every render, so the numbers follow every
+// Remove, move and Duplicate.
+
+import type { LoopSequence } from '@/lib/loopSequence';
+
+/** The Attack style, where check 1 is off (a slash arc is part of an attack). */
+export const ATTACK_STYLE = 'rd_advanced_animation__attack';
+
+export type FlagReason = 'added' | 'changed';
+
+/** The library's flags, as sheet frames (0-based). */
+export interface CheckFlags {
+  added: readonly number[];
+  changed: readonly number[];
+}
+
+/** The lines answered with "Not a problem", for this result. */
+export interface CheckDismissed {
+  added: boolean;
+  changed: boolean;
+}
+
+/** One press of Take out, and what it needs to put the frames back. */
+export interface TakenOut {
+  /** The loop just before the press. */
+  before: LoopSequence;
+  /** The loop the press made. */
+  after: LoopSequence;
+  /** The sheet frames taken out, one entry per place (copies included). */
+  removed: number[];
+  /** The places taken out, in words, as they were at the press. */
+  words: string;
+}
+
+export type CheckBlock =
+  | { kind: 'none' }
+  | {
+      kind: 'lines';
+      lines: { reason: FlagReason; text: string }[];
+      button: { label: string; frames: number[] };
+    }
+  | { kind: 'most'; text: string }
+  | { kind: 'tookOut'; text: string };
+
+export interface CheckView {
+  block: CheckBlock;
+  /** One entry per place in the strip: the reason its tile is marked, or null. */
+  marks: (FlagReason | null)[];
+}
+
+export const ADDED_TILE = 'may show something that is not in your character';
+export const CHANGED_TILE = 'may show a different character';
+export const NOT_A_PROBLEM = 'Not a problem';
+export const PUT_BACK = 'Put them back';
+export const TAKE_OUT_FALLBACK = 'Take out these frames';
+/** A longer button label reads TAKE_OUT_FALLBACK. */
+export const TAKE_OUT_MAX = 40;
+export const MOST_FLAGGED_LINE =
+  'Most frames may show something that is not in your character, so taking them out would leave too little to play. Check the frames in the strip before you use this result.';
+
+const LINE_TAIL: Record<FlagReason, string> = {
+  added: `${ADDED_TILE}, such as a glow or a ring.`,
+  changed: `${CHANGED_TILE}.`,
+};
+
+/**
+ * Frame numbers (from 1) in words: "frame 2", "frames 1 to 3",
+ * "frames 1, 2 and 5", "frames 1 to 3 and 7 to 12". A run of three or more
+ * reads "a to b"; one or two next to each other are named one by one.
+ */
+export function frameListWords(nums: readonly number[]): string {
+  const sorted = [...new Set(nums)].sort((a, b) => a - b);
+  if (sorted.length === 0) return '';
+  if (sorted.length === 1) return `frame ${sorted[0]}`;
+  const items: string[] = [];
+  let i = 0;
+  while (i < sorted.length) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    if (j - i >= 2) items.push(`${sorted[i]} to ${sorted[j]}`);
+    else for (let k = i; k <= j; k++) items.push(String(sorted[k]));
+    i = j + 1;
+  }
+  const list = items.length === 1 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+  return `frames ${list}`;
+}
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** A check's line, for its places (from 1): "Frames 1 to 3 may show ...". */
+export function lineFor(reason: FlagReason, nums: readonly number[]): string {
+  return `${capital(frameListWords(nums))} ${LINE_TAIL[reason]}`;
+}
+
+/** The button: "Take out frames 1 to 3", or TAKE_OUT_FALLBACK when longer than TAKE_OUT_MAX. */
+export function takeOutLabel(nums: readonly number[]): string {
+  const label = `Take out ${frameListWords(nums)}`;
+  return label.length > TAKE_OUT_MAX ? TAKE_OUT_FALLBACK : label;
+}
+
+/** The line after a press, from the words of the places taken out. */
+export function tookOutLine(nums: readonly number[]): string {
+  return tookOutText(frameListWords(nums));
+}
+
+function tookOutText(words: string): string {
+  return `Took out ${words}. Download saves the frames that are left.`;
+}
+
+/** A tile's label: "Frame 3", or with its reason after its place. */
+export function tileLabel(pos: number, reason: FlagReason | null): string {
+  const place = `Frame ${pos + 1}`;
+  if (reason === null) return place;
+  return `${place}, ${reason === 'added' ? ADDED_TILE : CHANGED_TILE}`;
+}
+
+/** The places (0-based) in `order` that hold any of `frames`. */
+export function placesOf(order: readonly number[], frames: readonly number[]): number[] {
+  const set = new Set(frames);
+  const out: number[] = [];
+  order.forEach((f, pos) => {
+    if (set.has(f)) out.push(pos);
+  });
+  return out;
+}
+
+/** True when taking `flagged` places out of `total` would leave fewer than
+ *  3 frames, or fewer than a third of them: then there is no button. */
+export function mostFlagged(total: number, flagged: number): boolean {
+  const left = total - flagged;
+  return left < 3 || left * 3 < total;
+}
+
+/**
+ * Takes every place holding one of `frames` out of the loop's order, as one
+ * change; speed and ping-pong stay. Frames not in the order (removed by
+ * hand) are skipped. Never leaves the order empty: then nothing changes.
+ */
+export function takeOut(seq: LoopSequence, frames: readonly number[]): TakenOut {
+  const set = new Set(frames);
+  const places = placesOf(seq.order, frames);
+  const kept = seq.order.filter((f) => !set.has(f));
+  const removed = seq.order.filter((f) => set.has(f));
+  const after = kept.length === 0 ? { ...seq, order: [...seq.order] } : { ...seq, order: kept };
+  return {
+    before: seq,
+    after,
+    removed: kept.length === 0 ? [] : removed,
+    words: frameListWords(places.map((p) => p + 1)),
+  };
+}
+
+const sameSequence = (a: LoopSequence, b: LoopSequence) =>
+  a.fps === b.fps && a.pingPong === b.pingPong && a.order.length === b.order.length && a.order.every((f, i) => f === b.order[i]);
+
+/**
+ * Puts the frames of a press back. With the loop as the press left it, the
+ * order before the press comes back exactly (a hand reorder before it
+ * included). If the loop changed since, only those frames go back, each
+ * next to its sheet neighbors (before the first entry with a later sheet
+ * frame, else at the end), and every other change stays.
+ */
+export function putBack(taken: TakenOut, current: LoopSequence): LoopSequence {
+  if (sameSequence(current, taken.after)) return { ...taken.before, order: [...taken.before.order] };
+  const order = [...current.order];
+  for (const f of [...taken.removed].sort((a, b) => a - b)) {
+    const at = order.findIndex((e) => e > f);
+    if (at < 0) order.push(f);
+    else order.splice(at, 0, f);
+  }
+  return { ...current, order };
+}
+
+/** A press's "Took out" line holds while none of its frames is back in the
+ *  loop (a Reset brings them back, and the lines with them). */
+export function takenOutHolds(taken: TakenOut, current: LoopSequence): boolean {
+  const removed = new Set(taken.removed);
+  return removed.size > 0 && !current.order.some((f) => removed.has(f));
+}
+
+/**
+ * What the card shows for its check: the block under the strip and the marks
+ * on its tiles, for the loop as it stands. A line shows while it has places
+ * and is not answered; the button acts on the frames of the lines showing;
+ * with too few frames left there is one line and no button.
+ */
+export function checkView(
+  flags: CheckFlags,
+  seq: LoopSequence,
+  dismissed: CheckDismissed,
+  taken: TakenOut | null
+): CheckView {
+  const reasonOf = new Map<number, FlagReason>();
+  if (!dismissed.added) for (const f of flags.added) reasonOf.set(f, 'added');
+  if (!dismissed.changed) for (const f of flags.changed) reasonOf.set(f, 'changed');
+  const marks = seq.order.map((f) => reasonOf.get(f) ?? null);
+
+  if (taken && takenOutHolds(taken, seq)) {
+    return { block: { kind: 'tookOut', text: tookOutText(taken.words) }, marks };
+  }
+
+  const lines: { reason: FlagReason; text: string }[] = [];
+  const places: number[] = [];
+  const frames: number[] = [];
+  for (const reason of ['added', 'changed'] as const) {
+    if (dismissed[reason]) continue;
+    const own = flags[reason].filter((f) => reasonOf.get(f) === reason);
+    const at = placesOf(seq.order, own);
+    if (at.length === 0) continue;
+    lines.push({ reason, text: lineFor(reason, at.map((p) => p + 1)) });
+    places.push(...at);
+    frames.push(...own.filter((f) => seq.order.includes(f)));
+  }
+  if (lines.length === 0) return { block: { kind: 'none' }, marks };
+  if (mostFlagged(seq.order.length, places.length)) {
+    return { block: { kind: 'most', text: MOST_FLAGGED_LINE }, marks };
+  }
+  const sortedFrames = [...new Set(frames)].sort((a, b) => a - b);
+  return {
+    block: { kind: 'lines', lines, button: { label: takeOutLabel(places.map((p) => p + 1)), frames: sortedFrames } },
+    marks,
+  };
+}

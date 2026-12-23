@@ -1,5 +1,6 @@
 /**
- * Generation pause for a provider outage (INCIDENT 2026-10-22). One switch:
+ * Generation pause, for a provider outage or a low prepaid balance (INCIDENT
+ * 2026-10-22; HQ 2026-12-23-006). One switch:
  * NEXT_PUBLIC_GENERATION_PAUSED set to 1 (or true) in the Pages variables of
  * the environment, then a new deployment, since Next inlines NEXT_PUBLIC_
  * values at build time. Unset or any other value leaves everything as it was.
@@ -16,9 +17,9 @@
  * changes nothing on the server.
  */
 
-// DRAFT COPY (HQ `2026-10-22-002`, scoped after Second 063): George approves it before the pause is turned on.
+// DRAFT COPY (DESIGN `2026-12-23-005`, accepted by HQ `2026-12-23-006`): true for an outage or a low balance, so it gives no reason. George approves it before the pause is turned on.
 export const GENERATION_PAUSED_MESSAGE =
-  "Sprite generation is paused while our AI provider is down for maintenance. New generations can't be started until it's back, so no tokens are spent on them. We'll turn it back on as soon as it's back.";
+  'Sprite generation is paused for now, so new generations cannot start and no tokens are spent. The editor, Upload & Slice and exports still work. We will turn generation back on as soon as we can.';
 
 /** Reads the switch's value: on only for 1 or true, any case, spaces ignored. */
 export function generationPausedFrom(value: string | undefined): boolean {

@@ -115,10 +115,12 @@ check('1g: every color is #rrggbb, lower case, once per palette', s.SHELF.every(
     && mit.link?.href === 'https://github.com/nesbox/TIC-80/blob/main/LICENSE' && mit.after === ' (part of TIC-80)', mit);
   check('3e: a machine\'s terms claim nothing: no link, no "free"', gb.before === 'The colors of the Game Boy. No license is stated.' && gb.link === undefined && gb.after === ''
     && s.SHELF.filter((p) => p.terms.kind === 'machine').every((p) => !/free/i.test(s.termsParts(p).before)), gb);
+  check('3h: the last line names the palette menu\'s import item as it reads', s.LOSPEC_MORE.after.includes('Import palette file')
+    && pal.IMPORT_LABEL.startsWith('Import palette file'));
   check('3f: the names a screen reader hears, and the line after a click', s.viewLabel(by('pico-8')) === 'View PICO-8 on Lospec (opens in a new tab)'
     && s.projectButtonLabel(by('pico-8')) === 'Use PICO-8 as project palette' && s.adoptedLine(by('pico-8')) === 'PICO-8 is now your project palette.');
-  check('3g: the last line, in DESIGN\'s words, links the palette list as "on Lospec", named for a new tab', s.LOSPEC_MORE.href === 'https://lospec.com/palette-list'
-    && `${s.LOSPEC_MORE.before}${s.LOSPEC_MORE.link}${s.LOSPEC_MORE.after}` === 'More palettes, such as Endesga 32 and Resurrect 64, are on Lospec. Download one as .hex and use Import HEX.'
+  check('3g: the last line, in DESIGN\'s words (-056: the menu item as it reads), links the palette list as "on Lospec", named for a new tab', s.LOSPEC_MORE.href === 'https://lospec.com/palette-list'
+    && `${s.LOSPEC_MORE.before}${s.LOSPEC_MORE.link}${s.LOSPEC_MORE.after}` === 'More palettes, such as Endesga 32 and Resurrect 64, are on Lospec. Download one as .hex, then use Import palette file in the palette menu.'
     && s.LOSPEC_MORE.link === 'on Lospec' && s.LOSPEC_MORE.label === 'on Lospec (opens in a new tab)');
 }
 

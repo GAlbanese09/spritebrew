@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -25,6 +25,7 @@ import EmailListPanel from '@/components/account/EmailListPanel';
 import FlameIcon from '@/components/rewards/FlameIcon';
 import { CURRENT_VERSION } from '@/lib/changelog';
 import { claimDailyRewardOnce, resetDailyRewardClaim } from '@/lib/dailyRewardClient';
+import { avatarLetter, HIDE_EMAIL_LABEL, identityName, SHOW_EMAIL_LABEL } from '@/lib/accountIdentity';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Home', icon: Home, soon: false },
@@ -245,8 +246,13 @@ function UserIdentity() {
   const router = useRouter();
 
   const email = user?.primaryEmailAddress?.emailAddress ?? '';
-  const name = user?.firstName ?? user?.username ?? email.split('@')[0] ?? 'User';
+  // Never a part of the email (design/tickets/sidebar-email.md).
+  const name = identityName(user);
   const imageUrl = user?.imageUrl;
+  // Hidden on every page load and never stored, so a stream or a screenshot
+  // after a reload shows no address.
+  const [emailShown, setEmailShown] = useState(false);
+  const emailId = useId();
 
   const handleSignOut = async () => {
     resetDailyRewardClaim();
@@ -266,14 +272,27 @@ function UserIdentity() {
         ) : (
           <div className="w-8 h-8 rounded-full bg-accent-amber-glow border border-border-default flex items-center justify-center flex-shrink-0">
             <span className="text-[11px] font-mono text-accent-amber">
-              {name.charAt(0).toUpperCase()}
+              {avatarLetter(name)}
             </span>
           </div>
         )}
         <div className="flex-1 min-w-0">
           <p className="text-[11px] font-mono text-text-primary truncate">{name}</p>
-          {email && email !== name && (
-            <p className="text-[9px] font-mono text-text-muted truncate">{email}</p>
+          {email && (
+            <>
+              <button
+                type="button"
+                onClick={() => setEmailShown((v) => !v)}
+                aria-expanded={emailShown}
+                aria-controls={emailId}
+                className="relative text-[9px] leading-[12px] font-mono text-text-muted hover:text-accent-amber cursor-pointer transition-colors after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] pointer-coarse:after:-inset-y-[16px]"
+              >
+                {emailShown ? HIDE_EMAIL_LABEL : SHOW_EMAIL_LABEL}
+              </button>
+              <p id={emailId} hidden={!emailShown} className="text-[9px] font-mono text-text-muted truncate">
+                {emailShown ? email : ''}
+              </p>
+            </>
           )}
         </div>
       </div>

@@ -14,7 +14,7 @@ import {
 import Button from '@/components/ui/Button';
 import { prepPictureBox, prepPictureDims } from '@/lib/prepPicture';
 import { DIMMED_GENERATE } from '@/lib/generateTabs';
-import { characterSizeDetail, roomToMoveStepOneLine } from '@/lib/roomToMove';
+import { characterSizeDetail, prepShrinkLine, roomToMoveStepOneLine } from '@/lib/roomToMove';
 import { copyMark, withCopy, type Anchor, type PixelFit } from '@/lib/pixelFit';
 import PixelEditor from './PixelEditor';
 import {
@@ -170,6 +170,8 @@ export default function CharacterAutoPrep({
 
   const effectivePct = characterSizePct;
   const fitCurrent = preparedIsCurrent(prepared, { size: targetSize, pct: effectivePct, baseVersion, anchor });
+  // The shrink line under the size line, only for the fit on display.
+  const shrinkLine = fitCurrent && prepared ? prepShrinkLine(prepared.fit, characterSizePct, targetSize) : null;
   const preparedDataUrl = prepared?.dataUrl ?? null;
   const shownSize = prepared?.size ?? targetSize;
 
@@ -530,6 +532,11 @@ export default function CharacterAutoPrep({
             </p>
           ) : (
             <p className="text-xs font-mono text-accent-amber">Preparing character...</p>
+          )}
+          {/* A shrink drops pixels: said here too, in amber, before Use This
+              (DESIGN 2026-12-23-013, section 4). */}
+          {shrinkLine && (
+            <p data-prep-shrink className="text-xs font-mono text-accent-amber">{shrinkLine}</p>
           )}
           {characterSizePct < 100 && (
             <p className="text-xs font-mono text-text-secondary">{roomToMoveStepOneLine(characterSizePct)}</p>

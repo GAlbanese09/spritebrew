@@ -32,9 +32,11 @@ export function unmovedLine(wanted: Anchor): string {
     : 'The picture could not be moved, so it is still on the ground. To try again, press On the ground, then Centered.';
 }
 
-/** The slider's value. */
+/** The slider's value. The slider sets a ceiling, so it says "up to"; the
+ *  "Used" line says why the figure may be smaller (DESIGN 2026-12-23-013,
+ *  section 4). */
 export function sizeValueText(pct: number): string {
-  return pct >= 100 ? '100%, fills the frame' : `${pct}% of the frame`;
+  return `up to ${Math.min(pct, 100)}% of the frame`;
 }
 
 /** Auto-Prep's "Character size" detail row, read only: the size the figure
@@ -42,7 +44,7 @@ export function sizeValueText(pct: number): string {
  *  3.2), ", on the ground" when it stands there (DESIGN 2026-12-08-012),
  *  then the setting when they differ. Before any fit, the setting. */
 export function characterSizeDetail(fit: PixelFit | null, pct: number): string {
-  if (!fit) return pct >= 100 ? '100%, fills the frame' : `${pct}% of the frame, set in step 2`;
+  if (!fit) return `up to ${Math.min(pct, 100)}% of the frame, set in step 2`;
   // An edited copy of a shrunk picture says the shrink first, then the
   // scale (DESIGN 2026-12-04-020).
   const drawn = fit.copy
@@ -86,6 +88,17 @@ export function usedLine(fit: PixelFit | null, pct: number, frame: number): { te
   if (fit.pct !== pct || fit.usedPct === pct) return null;
   const room = fit.usedPct > pct && fit.betterFrame ? ` For more room, pick ${fit.betterFrame} under More settings.` : '';
   return { text: `Used: ${fit.usedPct}%, the largest size that keeps every pixel whole.${room}`, amber: false };
+}
+
+/** In "Check your character", under the size line, while the fit on display
+ *  is a shrink: the same amber line as under Room to move (DESIGN
+ *  2026-12-23-013, section 4; HQ -015). Only the plain shrink: the copy's
+ *  line names "Prepare at", which is on the character card, not in the
+ *  panel. */
+export function prepShrinkLine(fit: PixelFit | null | undefined, pct: number, frame: number): string | null {
+  if (!fit || fit.copy || fit.mode !== 'down') return null;
+  const line = usedLine(fit, pct, frame);
+  return line && line.amber ? line.text : null;
 }
 
 /** Under Auto-Prep's size line, when the size is under 100. */

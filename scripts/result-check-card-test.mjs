@@ -242,6 +242,9 @@ check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2
   check('5k: after Not a problem, focus goes to the button left, else the next Not a problem, else the strip\'s first tile (AUDIT -051 L1)',
     /pendingFocus\.current = 'afterDismiss'/.test(block) && /takeOutRef\.current\.focus\(\)/.test(block)
     && /button\[aria-label\^="Frame "\]/.test(block));
+  check('5l: the "Original" thumbnail shows the start kept with the result (HQ -060), mirrored with the sheet',
+    /\{cardStartDataUrl && \(/.test(card) && /const mirroredOriginal = useMirrored\(cardStartDataUrl, framesMirror && mirrorWanted\);/.test(card)
+    && /\?\? cardStartDataUrl\}/.test(card) && !/\{originalCharacterDataUrl && \(/.test(card));
   check('5h: no network, no storage, no store write in the new files; the check runs after the card\'s first paint',
     ![hook, lib, image, block].some((t) => /\bfetch\(|localStorage|sessionStorage|\/api\//.test(t)) && !/useSpriteStore/.test(hook + lib + image + block)
     && /setTimeout\(/.test(hook));
@@ -274,6 +277,15 @@ check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2
   check('6e: clearing the card clears it', st().cardStartDataUrl === null);
   st().setGeneratedImage(R1, R1);
   check('6f: a result with no start set (a job resumed after a reload) has none, so check 2 runs against frame 1', st().cardStartDataUrl === null);
+  st().setOriginalCharacter('start-3');
+  st().setGeneratedImage(R2, R2);
+  st().setOriginalCharacter(null);
+  check('6g: the editor sends its own art to the card (the start cleared after): the card keeps no start', st().cardStartDataUrl === null && st().originalCharacterDataUrl === null);
+  st().setOriginalCharacter('start-4');
+  st().setGeneratedImage(R1, R1);
+  st().setOriginalCharacter('start-5');
+  check('6h: a new start for the next job leaves the card\'s own', st().cardStartDataUrl === 'start-4');
+  st().clearGeneratedImage();
 }
 
 if (failed) {

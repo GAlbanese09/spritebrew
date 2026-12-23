@@ -192,3 +192,59 @@ export function offPalette(px: Uint8ClampedArray | Uint8Array, palette: readonly
   }
   return { pixels, colors: colors.size, mask };
 }
+
+// ---- The editor's part (slice P4; DESIGN's spec, sections 2 and 3) ----
+
+export const SHOW_OFF_PALETTE_LABEL = 'Show them';
+export const PREVIEW_SNAP_LABEL = 'Preview snap';
+export const NOT_NOW_LABEL = 'Not now';
+
+const pixelsOf = (n: number) => (n === 1 ? '1 pixel' : `${n} pixels`);
+const colorsOf = (n: number) => (n === 1 ? '1 color' : `${n} colors`);
+
+/** The editor's flag: "12 pixels in 3 colors are outside the project
+ *  palette." The verb follows the pixels. */
+export function offPaletteLine(pixels: number, colors: number): string {
+  return `${pixelsOf(pixels)} in ${colorsOf(colors)} ${pixels === 1 ? 'is' : 'are'} outside the project palette.`;
+}
+
+/** The offer on opening art: "This art has 9 colors outside your project
+ *  palette. Snap them?" */
+export function snapOfferLine(colors: number): string {
+  return `This art has ${colorsOf(colors)} outside your project palette. Snap ${colors === 1 ? 'it' : 'them'}?`;
+}
+
+/** The colors outside `palette`, counted once across every frame given
+ *  (each RGBA, as Save writes it); see-through pixels are not counted. */
+export function offPaletteColorsIn(frames: readonly (Uint8ClampedArray | Uint8Array)[], palette: readonly string[]): number {
+  const inPalette = new Set(palette.map(keyOfHex).filter((k): k is ColorKey => k !== null));
+  const out = new Set<ColorKey>();
+  for (const px of frames) {
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] === 0) continue;
+      const k = keyOf(px[i], px[i + 1], px[i + 2]);
+      if (!inPalette.has(k)) out.add(k);
+    }
+  }
+  return out.size;
+}
+
+/** "Show them": cyan marks over the counted pixels, clear elsewhere (Show
+ *  leftover background marks in magenta, so the two read apart). */
+export const OFF_PALETTE_MARK: readonly [number, number, number, number] = [0, 229, 255, 220];
+export function offPaletteOverlay(mask: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(mask.length * 4);
+  for (let p = 0; p < mask.length; p++) if (mask[p]) out.set(OFF_PALETTE_MARK, p * 4);
+  return out;
+}
+
+/** The swatches while drawing: colors that are in the project palette first,
+ *  in its order, then the rest as they were. No color is added or lost. */
+export function projectColorsFirst(colors: readonly string[], project: readonly string[] | null): string[] {
+  if (!project || project.length === 0) return [...colors];
+  const rank = new Map<string, number>();
+  project.forEach((c, i) => { const k = c.toLowerCase(); if (!rank.has(k)) rank.set(k, i); });
+  const inP = colors.filter((c) => rank.has(c.toLowerCase())).sort((a, b) => rank.get(a.toLowerCase())! - rank.get(b.toLowerCase())!);
+  const rest = colors.filter((c) => !rank.has(c.toLowerCase()));
+  return [...inP, ...rest];
+}

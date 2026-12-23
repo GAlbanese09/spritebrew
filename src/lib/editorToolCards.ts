@@ -17,7 +17,8 @@ import { MAGIC_FIX_HINT } from './magicFix';
 export type CardId =
   | ToolId
   | 'mirror' | 'showleftover' | 'showoutline' | 'onion' | 'undo' | 'redo'
-  | 'revert' | 'flip' | 'replace' | 'remap' | 'cleanleftover' | 'cleanoutline';
+  | 'revert' | 'flip' | 'replace' | 'remap' | 'cleanleftover' | 'cleanoutline'
+  | 'showoffpalette';
 
 export interface CardWords {
   /** What the button does, in one plain line. */
@@ -59,6 +60,8 @@ export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
   remap: { line: "Matches the image's colors to a palette you choose.", greyed: HAS_PIXELS },
   cleanleftover: { line: 'Removes stray background pixels left around the sprite.', greyed: HAS_PIXELS },
   cleanoutline: { line: 'Removes a white outline from around the art.', greyed: 'No white outline found, so there is nothing to clean.' },
+  // Project palette, slice P4 (DESIGN's spec, section 3).
+  showoffpalette: { line: 'Marks pixels whose colors are not in your project palette.' },
 };
 
 /** The line a button shows: its line, and while it is greyed, when it

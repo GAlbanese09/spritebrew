@@ -75,6 +75,9 @@ interface Props {
   onClose: (line: string | null) => void;
   /** Opens the palette menu under Color. */
   onGoToPalettes: () => void;
+  /** Project palette, slice P4 ("Preview snap"): open on this saved
+   *  palette with its targets already matched, as "Match to" would. */
+  matchOnOpen?: string;
 }
 
 const hexOf = (c: ColorKey) => hexFromRgb(rgbOfKey(c));
@@ -85,7 +88,7 @@ const keyOfHex = (hex: string): ColorKey | null => {
 // "Remove it on Upload & Slice" is said with the first copy of a visit.
 let copyHintSaid = false;
 
-export default function EditorRemapColors({ layout, palettes, imageColors, currentColor, onApplyCopy, onPreview, onClose, onGoToPalettes }: Props) {
+export default function EditorRemapColors({ layout, palettes, imageColors, currentColor, onApplyCopy, onPreview, onClose, onGoToPalettes, matchOnOpen }: Props) {
   const frameCount = useEditorStore((s) => s.frames.length);
   const selectedCount = useEditorStore((s) => s.selectedFrameIds.length);
   const selectedKey = useEditorStore((s) => s.selectedFrameIds.join('|'));
@@ -105,11 +108,20 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   const effectiveScope: RemapScope =
     scope === 'selected' && selectedCount < 2 ? (frameCount > 1 ? 'all' : 'frame') : scope === 'all' && frameCount < 2 ? 'frame' : scope;
 
-  const [targets, setTargets] = useState<ReadonlyMap<ColorKey, ColorKey>>(new Map());
+  // Opened by "Preview snap" (P4): the targets start matched to that
+  // palette, so the preview shows the snap at once; one read at opening.
+  const [opening] = useState(() => {
+    const pal = matchOnOpen ? palettes.find((p) => p.id === matchOnOpen) ?? null : null;
+    if (!pal) return null;
+    const keys = useEditorStore.getState().remapColorsIn(effectiveScope).map((c) => c.key);
+    const cols = pal.colors.map((h) => rgbFromHex(h)).filter((c): c is Rgb => c !== null);
+    return { targets: nearestMapping(keys, cols, new Set()), line: matchedLine(keys.length, pal.name) };
+  });
+  const [targets, setTargets] = useState<ReadonlyMap<ColorKey, ColorKey>>(() => opening?.targets ?? new Map());
   const [locked, setLocked] = useState<ReadonlySet<ColorKey>>(new Set());
-  const [paletteId, setPaletteId] = useState<string | null>(palettes[0]?.id ?? null);
+  const [paletteId, setPaletteId] = useState<string | null>(matchOnOpen ?? palettes[0]?.id ?? null);
   const palette = palettes.find((p) => p.id === paletteId) ?? palettes[0] ?? null;
-  const [matchLine, setMatchLine] = useState('');
+  const [matchLine, setMatchLine] = useState(opening?.line ?? '');
   // Layers L2: a copy is a picture Save would write; with nothing that
   // saves showing it refuses with Save's line (AUDIT layers-l2 r1 H1, L8).
   const [copyLine, setCopyLine] = useState<string | null>(null);

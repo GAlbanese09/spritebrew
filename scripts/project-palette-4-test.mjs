@@ -62,6 +62,10 @@ check('1d: the snap offer and its buttons', () => [pp.snapOfferLine(9) === 'This
   && pp.snapOfferLine(1) === 'This art has 1 color outside your project palette. Snap it?'
   && pp.PREVIEW_SNAP_LABEL === 'Preview snap' && pp.NOT_NOW_LABEL === 'Not now', [pp.snapOfferLine(9), pp.snapOfferLine(1)]]);
 
+check('1e (DESIGN -075): when the flag clears, "All colors are in the project palette."', () => [pp.ALL_IN_PALETTE_LINE === 'All colors are in the project palette.', pp.ALL_IN_PALETTE_LINE]);
+check('1f (DESIGN -075): the phone\'s Colors button names the flag while the sheet is closed', () => [pp.colorsButtonLabel('Colors', true) === 'Colors (colors outside the project palette)'
+  && pp.colorsButtonLabel('Colors, opacity 50%', true) === 'Colors, opacity 50% (colors outside the project palette)' && pp.colorsButtonLabel('Colors', false) === 'Colors', pp.colorsButtonLabel?.('Colors', true)]);
+
 // ── 2. The counts ──
 
 {
@@ -119,6 +123,11 @@ check('1d: the snap offer and its buttons', () => [pp.snapOfferLine(9) === 'This
     && (ed.match(/imageColors=\{swatchColors\}/g) ?? []).length === 2);
   check('4h: the phone Colors sheet scrolls in itself and keeps its top on screen (HQ -060)',
     /data-colors-sheet=""[\s\S]{0,400}max-h-\[90dvh\] overflow-y-auto overscroll-contain/.test(ed) && /data-colors-sheet=""[\s\S]{0,300}touchAction: 'pan-y'/.test(ed));
+  check('4j (DESIGN -075): the flag is said only when it comes or clears; a count that changes while it stays up is not',
+    /data-offpalette-status=""/.test(ed) && /if \(!prevOff && next\) setOffPalSay\(offPaletteLine\(next\.pixels, next\.colors\)\);/.test(ed)
+    && /else if \(prevOff && !next && project\) setOffPalSay\(ALL_IN_PALETTE_LINE\);/.test(ed));
+  check('4k (DESIGN -075): a cyan dot on the phone\'s Colors button while the flag is up and the sheet closed, named in its label',
+    /aria-label=\{colorsButtonLabel\(colorControlName\('Colors', colorAlpha\), !!offPal && !sheetOpen\)\}/.test(ed) && /\{offPal && !sheetOpen && <span aria-hidden="true" data-offpalette-dot=""/.test(ed));
   check('4i: no em dash added', !read('src/lib/projectPalette.ts').includes('\u2014') && !remap.includes('\u2014'));
 }
 

@@ -49,7 +49,10 @@ const paragraphs = (section) => [...section.matchAll(/<(p|h3)[^>]*>([\s\S]*?)<\/
 
 // The spec's lines (section 1), with straight quotes as the spec writes them.
 const S11 = 'You own the sprites and images you generate with SpriteBrew. You may use them for any lawful purpose, including commercial use in games and other projects, but not to train AI, except as allowed under "No AI training" below. We do not claim ownership of your generated content. We do not use your generated content to train AI models. What Retro Diffusion may do with the art it creates is explained in section 2 of our Privacy Policy.';
-const S13 = "SpriteBrew's AI art is made with Retro Diffusion's models, and their terms require this rule. Unless Retro Diffusion has given you written permission, you may not use art generated with SpriteBrew to train, fine-tune, distill, evaluate or otherwise improve any AI or machine-learning model, build a dataset for that, or let anyone else do any of this. This covers the art in any format, and edited copies of it. It applies even though you own the art. It does not cover pictures you drew yourself and upload (not ones made with SpriteBrew or another AI tool), or your own edits of them.";
+// With DESIGN 2026-12-20-012's clause for Retro Diffusion's December 14 terms
+// and -028's "for any of these" (scripts/terms-benchmark-test.mjs pins the
+// rest of that change).
+const S13 = "SpriteBrew's AI art is made with Retro Diffusion's models, and their terms require this rule. Unless Retro Diffusion has given you written permission, you may not use art generated with SpriteBrew to train, fine-tune, distill, evaluate or otherwise improve any AI or machine-learning model, benchmark one to build a competing model or service, build a dataset for any of these, or let anyone else do any of this. This covers the art in any format, and edited copies of it. It applies even though you own the art. It does not cover pictures you drew yourself and upload (not ones made with SpriteBrew or another AI tool), or your own edits of them.";
 const S14 = "Retro Diffusion's terms say it does not train AI on your prompts or uploaded images. They do let it use the art it creates to train and improve its own models. That is up to Retro Diffusion, not us.";
 const S15 = "Don't use SpriteBrew to make sexual content involving minors in any form, sexual, intimate or deceptive images of real people without their consent, or AI art passed off as a real photograph or evidence. Don't use it to harass, threaten, defame, defraud or impersonate anyone, or to promote violence or hatred. Don't upload malware, try to break SpriteBrew's security, or abuse free tokens, promotions or refunds.";
 const HOWEVER = "However, AI-generated pixel art is produced by Retro Diffusion's models. We encourage you to be transparent about AI usage in your projects, consistent with industry norms and any applicable platform policies (such as Steam's disclosure requirements).";
@@ -84,14 +87,21 @@ const HOWEVER = "However, AI-generated pixel art is produced by Retro Diffusion'
 const dateOn = (page) => (text(page).match(/Last updated: ([A-Z][a-z]+ \d{1,2}, \d{4})/) ?? [])[1];
 const td = dateOn(T);
 const pd = dateOn(P);
-const top = log.RELEASES[0];
+// Release 0.6.6 by its number: newer releases follow it (the support inbox's
+// HELP & MESSAGES, which also moves the privacy page's date).
+const top = log.RELEASES.find((r) => r.version === '0.6.6');
 const asDate = (s) => new Date(`${s} 12:00 UTC`);
+const relDay = (r) => asDate(r.date.replace(/^([A-Z]{3})/, (m) => m[0] + m.slice(1).toLowerCase())).getTime();
 // The ship day itself (AUDIT terms-no-training-1 r1 L1): #129 shipped on
-// December 13, 2026, the day the pages carry.
-check('t6b the day is December 13, 2026, on both pages, and DEC 13, 2026 on release 0.6.6', td === 'December 13, 2026' && pd === 'December 13, 2026' && log.RELEASES.find((r) => r.version === '0.6.6')?.date === 'DEC 13, 2026', { td, pd });
-check('t6 "Last updated" is the same day on both pages and on the Updates entry, and later than before (December 3, 2026)',
-  td && td === pd && asDate(td).getTime() === asDate(top.date.replace(/^([A-Z]{3})/, (m) => m[0] + m.slice(1).toLowerCase())).getTime() && asDate(td) > asDate('December 3, 2026'), { td, pd, entry: top.date });
-check('t7 the newest release is 0.6.6, TERMS AND PRIVACY, with DESIGN\'s one entry',
+// December 13, 2026, the day release 0.6.6 carries. Since then each page
+// moves on its own: the Terms with the December 23 change (terms-benchmark-test
+// b5, no Updates entry), the privacy page with the support inbox's release.
+// These hold before and after the support inbox ships (AUDIT terms-benchmark-1
+// r1 L2).
+check('t6b release 0.6.6 is DEC 13, 2026; the privacy page is that day or later; the Terms are later', top?.date === 'DEC 13, 2026' && !!pd && asDate(pd) >= asDate('December 13, 2026') && !!td && asDate(td) > asDate('December 13, 2026'), { td, pd, entry: top?.date });
+check('t6 "Last updated" on the privacy page is the day of a release on the Updates page, and later than before (December 3, 2026)',
+  pd && log.RELEASES.some((r) => relDay(r) === asDate(pd).getTime()) && asDate(pd) > asDate('December 3, 2026'), { td, pd });
+check('t7 release 0.6.6 is TERMS AND PRIVACY, with DESIGN\'s one entry',
   top.version === '0.6.6' && top.title === 'TERMS AND PRIVACY' && top.entries.length === 1 && top.entries[0].title === 'Terms and Privacy updated'
   && top.entries[0].emoji === String.fromCodePoint(0x1f4dc)
   && top.entries[0].description === "You still own what you make, but art made with SpriteBrew may not be used to train AI without written permission from the service that generates it. Our Privacy Policy now says what that service may do with the art, and the Terms name more of what is not allowed.");

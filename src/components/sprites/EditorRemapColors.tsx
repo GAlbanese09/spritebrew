@@ -56,6 +56,7 @@ import {
 import { CANCEL_LABEL } from '@/lib/editorFrames';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import type { SavedPalette } from '@/lib/palettes';
+import { layersWithOutside, otherLayersLine, snapScope } from '@/lib/projectPalette';
 
 interface Props {
   layout: 'panel' | 'sheet';
@@ -102,8 +103,7 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   // every frame, since the job is a whole animation (DESIGN's section 2).
   const [scope, setScope] = useState<RemapScope>(() => {
     const st = useEditorStore.getState();
-    if (st.selectedFrameIds.length > 1) return 'selected';
-    return st.frames.length > 1 ? 'all' : 'frame';
+    return snapScope(st.selectedFrameIds.length, st.frames.length);
   });
   const effectiveScope: RemapScope =
     scope === 'selected' && selectedCount < 2 ? (frameCount > 1 ? 'all' : 'frame') : scope === 'all' && frameCount < 2 ? 'frame' : scope;
@@ -113,9 +113,16 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   const [opening] = useState(() => {
     const pal = matchOnOpen ? palettes.find((p) => p.id === matchOnOpen) ?? null : null;
     if (!pal) return null;
-    const keys = useEditorStore.getState().remapColorsIn(effectiveScope).map((c) => c.key);
+    const st = useEditorStore.getState();
+    const keys = st.remapColorsIn(effectiveScope).map((c) => c.key);
     const cols = pal.colors.map((h) => rgbFromHex(h)).filter((c): c is Rgb => c !== null);
-    return { targets: nearestMapping(keys, cols, new Set()), line: matchedLine(keys.length, pal.name) };
+    // The other shown art layers still holding colors outside it, in these
+    // frames: this snap leaves them, so the line names them (AUDIT p4 r1 M1).
+    const live = st.getFrames();
+    const ids = new Set(st.selectedFrameIds);
+    const frames = effectiveScope === 'all' ? live : effectiveScope === 'selected' ? live.filter((f) => ids.has(f.id)) : live.slice(st.activeFrame, st.activeFrame + 1);
+    const others = layersWithOutside(frames, st.layers, st.activeLayer, pal.colors);
+    return { targets: nearestMapping(keys, cols, new Set()), line: matchedLine(keys.length, pal.name), others };
   });
   const [targets, setTargets] = useState<ReadonlyMap<ColorKey, ColorKey>>(() => opening?.targets ?? new Map());
   const [locked, setLocked] = useState<ReadonlySet<ColorKey>>(new Set());
@@ -375,6 +382,9 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
             </button>
           </div>
           <p role="status" aria-live="polite" className="text-xs font-mono text-text-muted min-h-4">{matchLine}</p>
+          {opening && opening.others.length > 0 && paletteId === matchOnOpen && (
+            <p role="status" data-remap-other-layers="" className="text-xs font-mono text-text-primary leading-relaxed">{otherLayersLine(opening.others)}</p>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-1">

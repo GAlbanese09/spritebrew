@@ -249,7 +249,7 @@ import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, ty
 import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
-import { ALL_IN_PALETTE_LINE, NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, offPalette, offPaletteColorsIn, offPaletteLine, offPaletteOverlay, projectColorsFirst, snapOfferLine } from '@/lib/projectPalette';
+import { NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, countOutside, flagStep, offPalette, offPaletteLine, offPaletteOverlay, projectColorsFirst, scopeFrames, shouldOffer, snapOfferLine, snapScope } from '@/lib/projectPalette';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
 import DraftDiscardDialog from './DraftDiscardDialog';
@@ -577,7 +577,12 @@ export default function PixelEditorBody({
   const offPaletteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const palettesRef = useRef(palettes);
   const openCheckedRef = useRef(false);
-  const [snapOffer, setSnapOffer] = useState<number | null>(null);
+  // How many colors the offer names, and the layer it names when there
+  // are several art layers (AUDIT p4 r1 M1).
+  const [snapOffer, setSnapOffer] = useState<{ n: number; layer: string | null; many: boolean } | null>(null);
+  // With several frames the flag says "in this frame" (DESIGN -094).
+  const frameCount = useEditorStore((s) => s.frames.length);
+  const offerUpRef = useRef(false);
   const snapOfferRef = useRef<HTMLDivElement>(null);
   // "Preview snap" opens Remap colors matched to this palette.
   const [remapMatch, setRemapMatch] = useState<string | undefined>(undefined);
@@ -1221,6 +1226,7 @@ export default function PixelEditorBody({
   // 2026-12-21-016). Read at call time, so a count after more edits is of
   // the newest pixels. "Show them" marks the same pixels.
   const refreshOffPalette = useCallback(() => {
+    const st = useEditorStore.getState();
     const project = palettesRef.current.project?.colors ?? null;
     const shown = project ? useEditorStore.getState().getShownPixels() : null;
     const o = shown && project ? offPalette(shown, project) : null;
@@ -1229,13 +1235,13 @@ export default function PixelEditorBody({
     offPalRef.current = next;
     setOffPal((prev) => (prev?.pixels === next?.pixels && prev?.colors === next?.colors ? prev : next));
     // Between none and some, the read-out says so; a count that changes
-    // while the flag stays up is not said.
-    if (!prevOff && next) setOffPalSay(offPaletteLine(next.pixels, next.colors));
-    else if (prevOff && !next && project) setOffPalSay(ALL_IN_PALETTE_LINE);
-    // Nothing outside it: the flag goes, and "Show them" with it.
-    if (!next && showOffPaletteRef.current) {
-      showOffPaletteRef.current = false;
-      setShowOffPalette(false);
+    // while the flag stays up is not said. Nothing outside: the flag goes,
+    // and "Show them" with it.
+    const step = flagStep(prevOff, next, showOffPaletteRef.current, !!project, st.frames.length > 1);
+    if (step.say) setOffPalSay(step.say);
+    if (step.show !== showOffPaletteRef.current) {
+      showOffPaletteRef.current = step.show;
+      setShowOffPalette(step.show);
     }
     const c = offPaletteCanvasRef.current;
     if (!c) return;
@@ -1251,28 +1257,55 @@ export default function PixelEditorBody({
     }
   }, []);
 
+  // What the offer counts: the colors Remap colors will list on the layer
+  // drawn on, from the frames it starts on, that are outside the project
+  // palette, so "Preview snap" covers all it names (AUDIT p4 r1 M1). With
+  // several art layers it names that layer.
+  const offerCount = useCallback((): { n: number; layer: string | null; many: boolean } | null => {
+    const project = palettesRef.current.project;
+    const st = useEditorStore.getState();
+    if (!project || !st.pixels) return null;
+    const scope = snapScope(st.selectedFrameIds.length, st.frames.length);
+    const n = countOutside(st.remapColorsIn(scope).map((c) => c.key), project.colors);
+    const art = st.layers.filter((l) => l.role !== 'reference');
+    return { n, layer: art.length > 1 ? st.layers[st.activeLayer]?.name ?? null : null, many: scopeFrames(scope, st.selectedFrameIds.length, st.frames.length) > 1 };
+  }, []);
+
   // The snap offer, on opening art: once per art, only while "Snap new art
-  // to the project palette" is on, counting every frame as Save writes it.
-  // Checked once, when the art's pixels are first there.
+  // to the project palette" is on. Checked once, when the art's pixels are
+  // first there.
   const offerSnapOnOpen = useCallback(() => {
     if (openCheckedRef.current || !useEditorStore.getState().pixels) return;
     openCheckedRef.current = true;
     const { project, projectSetting } = palettesRef.current;
-    if (!project || !projectSetting.snapNew || offeredArt.has(draftKey)) return;
-    const n = offPaletteColorsIn(useEditorStore.getState().getFramesForSave().map((f) => f.pixels), project.colors);
-    if (n === 0) return;
+    const o = offerCount();
+    if (!o || !shouldOffer(o.n, true, projectSetting.snapNew, offeredArt.has(draftKey)) || !project) return;
     offeredArt.add(draftKey);
-    setSnapOffer(n);
-  }, [draftKey]);
+    offerUpRef.current = true;
+    setSnapOffer(o);
+  }, [draftKey, offerCount]);
+
+  // While it is up, the offer recounts as the art, the layer or the frames
+  // change, and goes when nothing is left.
+  const recountOffer = useCallback(() => {
+    const o = offerCount();
+    if (!o || o.n === 0) {
+      setSnapOffer(null);
+      offerUpRef.current = false;
+      return;
+    }
+    setSnapOffer((prev) => (prev && prev.n === o.n && prev.layer === o.layer && prev.many === o.many ? prev : o));
+  }, [offerCount]);
 
   const scheduleOffPalette = useCallback(() => {
     if (offPaletteTimerRef.current !== null) clearTimeout(offPaletteTimerRef.current);
     offPaletteTimerRef.current = setTimeout(() => {
       offPaletteTimerRef.current = null;
       refreshOffPalette();
+      if (offerUpRef.current) recountOffer();
       offerSnapOnOpen();
     }, OFF_PALETTE_RESCAN_MS);
-  }, [refreshOffPalette, offerSnapOnOpen]);
+  }, [refreshOffPalette, offerSnapOnOpen, recountOffer]);
 
   // A pixel change, a layer shown or hidden, another frame: count again
   // once the edits pause. So does a change of project palette.
@@ -1281,6 +1314,9 @@ export default function PixelEditorBody({
       useEditorStore.subscribe((s) => s.pixels, scheduleOffPalette),
       useEditorStore.subscribe((s) => s.layers, scheduleOffPalette),
       useEditorStore.subscribe((s) => s.activeFrame, scheduleOffPalette),
+      // The offer counts the layer drawn on, from the frames Remap starts on.
+      useEditorStore.subscribe((s) => s.activeLayer, scheduleOffPalette),
+      useEditorStore.subscribe((s) => s.selectedFrameIds, scheduleOffPalette),
     ];
     return () => {
       for (const u of unsubs) u();
@@ -2416,6 +2452,7 @@ export default function PixelEditorBody({
     }
     remapReturnRef.current = opts.returnTo;
     setSnapOffer(null);
+    offerUpRef.current = false;
     setMoreOpen(false);
     setOptionsOpen(false);
     setSheetOpen(false);
@@ -2452,6 +2489,7 @@ export default function PixelEditorBody({
   const previewSnap = useCallback(() => {
     const project = palettesRef.current.project;
     setSnapOffer(null);
+    offerUpRef.current = false;
     if (!project) return;
     setRemapMatch(project.id);
     openRemap({ returnTo: () => containerRef.current });
@@ -2461,6 +2499,7 @@ export default function PixelEditorBody({
   const notNowSnap = useCallback(() => {
     const had = !!snapOfferRef.current?.contains(document.activeElement);
     setSnapOffer(null);
+    offerUpRef.current = false;
     if (had) containerRef.current?.focus();
   }, []);
 
@@ -4116,7 +4155,7 @@ export default function PixelEditorBody({
   const swatchColors = useMemo(() => projectColorsFirst(palette, palettes.project?.colors ?? null), [palette, palettes.project]);
   const offPaletteFlag = (where: 'panel' | 'sheet') => offPal && (
     <div data-offpalette="" className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <p className={`${where === 'panel' ? 'text-[11px]' : 'text-xs'} font-mono leading-snug text-text-secondary`}>{offPaletteLine(offPal.pixels, offPal.colors)}</p>
+      <p className={`${where === 'panel' ? 'text-[11px]' : 'text-xs'} font-mono leading-snug text-text-secondary`}>{offPaletteLine(offPal.pixels, offPal.colors, frameCount > 1)}</p>
       {where === 'panel' ? (
         <span {...cards.anchorProps('showoffpalette', true)} className="flex">
           <button
@@ -4635,7 +4674,7 @@ export default function PixelEditorBody({
             reach it. Its line is said politely as it appears. */}
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-offpalette-status="">{offPalSay}</span>
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-snap-offer-status="">
-          {snapOffer !== null && !remapOpen ? snapOfferLine(snapOffer) : ''}
+          {snapOffer !== null && !remapOpen ? snapOfferLine(snapOffer.n, snapOffer.layer, snapOffer.many) : ''}
         </span>
         {snapOffer !== null && !remapOpen && (
           <div
@@ -4646,7 +4685,7 @@ export default function PixelEditorBody({
             className="absolute left-1/2 -translate-x-1/2 z-20 w-max max-w-[calc(100%-1rem)] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-2 rounded-lg bg-bg-primary/95 border border-accent-amber/40 shadow-lg shadow-black/40"
             style={{ top: tool === 'select' && selInset > 0 ? selInset : 8 }}
           >
-            <p className="text-xs font-mono text-text-primary text-center">{snapOfferLine(snapOffer)}</p>
+            <p className="text-xs font-mono text-text-primary text-center">{snapOfferLine(snapOffer.n, snapOffer.layer, snapOffer.many)}</p>
             <div className="flex items-center gap-1">
               <button
                 type="button"

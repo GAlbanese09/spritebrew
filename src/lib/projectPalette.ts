@@ -15,7 +15,7 @@
  * prompt show. Pure, so it is tested offline (scripts/project-palette-test.mjs).
  */
 
-import { applyMapping, keyOf, nearestMapping, type ColorKey } from './paletteRemap';
+import { applyMapping, keyOf, nearestMapping, type ColorKey, type RemapScope } from './paletteRemap';
 import { addPalette, newPaletteId, readPalettes, writePalettes, type SavedPalette, type StorageLike } from './palettes';
 
 // ---- Words (DESIGN's spec, section 1) ----
@@ -204,14 +204,20 @@ const colorsOf = (n: number) => (n === 1 ? '1 color' : `${n} colors`);
 
 /** The editor's flag: "12 pixels in 3 colors are outside the project
  *  palette." The verb follows the pixels. */
-export function offPaletteLine(pixels: number, colors: number): string {
-  return `${pixelsOf(pixels)} in ${colorsOf(colors)} ${pixels === 1 ? 'is' : 'are'} outside the project palette.`;
+export function offPaletteLine(pixels: number, colors: number, manyFrames = false): string {
+  // With several frames it says "in this frame", since it counts the frame
+  // on screen (DESIGN -094, AUDIT p4 r1 L1).
+  return `${pixelsOf(pixels)} in ${colorsOf(colors)}${manyFrames ? ' in this frame' : ''} ${pixels === 1 ? 'is' : 'are'} outside the project palette.`;
 }
 
 /** The offer on opening art: "This art has 9 colors outside your project
  *  palette. Snap them?" */
-export function snapOfferLine(colors: number): string {
-  return `This art has ${colorsOf(colors)} outside your project palette. Snap ${colors === 1 ? 'it' : 'them'}?`;
+export function snapOfferLine(colors: number, layer: string | null = null, manyFrames = false): string {
+  // With several art layers it names, in quotes, the layer "Preview snap"
+  // will change (AUDIT p4 r1 M1); counting several frames, it says so
+  // (DESIGN -094).
+  const who = layer === null ? 'This art' : `Layer "${layer}"`;
+  return `${who} has ${colorsOf(colors)} outside your project palette${manyFrames ? ' across its frames' : ''}. Snap ${colors === 1 ? 'it' : 'them'}?`;
 }
 
 /** The colors outside `palette`, counted once across every frame given
@@ -257,4 +263,83 @@ export const ALL_IN_PALETTE_LINE = 'All colors are in the project palette.';
  *  names it beside its small dot (DESIGN 2026-12-23-075). */
 export function colorsButtonLabel(base: string, offPalette: boolean): string {
   return offPalette ? `${base} (colors outside the project palette)` : base;
+}
+
+// ---- The offer and "Preview snap" agree (AUDIT p4 r1 M1, L2) ----
+
+/** The frames Remap colors starts on, and so the offer counts: the
+ *  selected frames, else every frame, else the one picture. */
+export function snapScope(selectedCount: number, frameCount: number): RemapScope {
+  if (selectedCount > 1) return 'selected';
+  return frameCount > 1 ? 'all' : 'frame';
+}
+
+/** How many frames a scope covers: the selected, every frame, or one. */
+export function scopeFrames(scope: RemapScope, selectedCount: number, frameCount: number): number {
+  return scope === 'selected' ? selectedCount : scope === 'all' ? frameCount : 1;
+}
+
+/** How many of these colors (Remap's keys) are outside the palette. */
+export function countOutside(keys: readonly ColorKey[], palette: readonly string[]): number {
+  const inPalette = new Set(palette.map(keyOfHex).filter((k): k is ColorKey => k !== null));
+  return keys.filter((k) => !inPalette.has(k)).length;
+}
+
+/** The offer comes for one color or more outside, with a project palette,
+ *  while "Snap new art" is on, once per art. */
+export function shouldOffer(outside: number, hasProject: boolean, snapNew: boolean, offered: boolean): boolean {
+  return outside > 0 && hasProject && snapNew && !offered;
+}
+
+/** One step of the flag (DESIGN -075): what is said, only between none and
+ *  some (nothing once the project palette is gone), and whether "Show
+ *  them" stays pressed (it goes with the flag). */
+export function flagStep(
+  prev: { pixels: number; colors: number } | null,
+  next: { pixels: number; colors: number } | null,
+  show: boolean,
+  hasProject: boolean,
+  manyFrames = false,
+): { say: string | null; show: boolean } {
+  if (!prev && next) return { say: offPaletteLine(next.pixels, next.colors, manyFrames), show };
+  if (prev && !next) return { say: hasProject ? ALL_IN_PALETTE_LINE : null, show: false };
+  return { say: null, show: next ? show : false };
+}
+
+/** The other shown art layers (never the layer drawn on, a reference or a
+ *  hidden layer) holding a solid color outside the palette in any frame. */
+export function layersWithOutside(
+  frames: readonly { cels?: readonly Uint8ClampedArray[] }[],
+  layers: readonly { name: string; visible: boolean; role: string }[],
+  active: number,
+  palette: readonly string[],
+): string[] {
+  const inPalette = new Set(palette.map(keyOfHex).filter((k): k is ColorKey => k !== null));
+  const names: string[] = [];
+  for (let k = 0; k < layers.length; k++) {
+    if (k === active || !layers[k].visible || layers[k].role === 'reference') continue;
+    let found = false;
+    for (const f of frames) {
+      const px = f.cels?.[k];
+      if (!px) continue;
+      for (let i = 0; i < px.length && !found; i += 4) {
+        if (px[i + 3] > 0 && !inPalette.has(keyOf(px[i], px[i + 1], px[i + 2]))) found = true;
+      }
+      if (found) break;
+    }
+    if (found) names.push(layers[k].name);
+  }
+  return names;
+}
+
+/** Remap colors, opened by "Preview snap", names those layers. */
+export function otherLayersLine(names: readonly string[]): string {
+  if (names.length === 0) return '';
+  const q = (n: string) => `"${n}"`;
+  if (names.length === 1) return `Layer ${q(names[0])} also has colors outside the project palette. Choose it in Layers to snap it.`;
+  // Past three: the first two, and how many more (DESIGN -094).
+  const list = names.length > 3
+    ? `${q(names[0])}, ${q(names[1])} and ${names.length - 2} more`
+    : `${names.slice(0, -1).map(q).join(', ')} and ${q(names[names.length - 1])}`;
+  return `Layers ${list} also have colors outside the project palette. Choose one in Layers to snap it.`;
 }

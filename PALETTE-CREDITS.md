@@ -13,8 +13,31 @@ The shelf holds only palettes whose makers state terms that allow reuse, and the
 ## Sweetie 16
 
 - **Maker:** GrafxKid.
-- **Colors from:** https://lospec.com/palette-list/sweetie-16 (16 colors). It is the default palette of TIC-80.
-- **Terms:** MIT. The palette is part of TIC-80, whose code is under the MIT license: https://github.com/nesbox/TIC-80/blob/main/LICENSE
+- **Colors from:** TIC-80's code, where it is the default palette: `Sweetie16` in https://github.com/nesbox/TIC-80/blob/3f80fb39cdb07e1d4d71ec631edae0b6dc94dd21/src/cart.c (16 colors, read December 23, 2026). They are the same, in the same order, as https://lospec.com/palette-list/sweetie-16.
+- **Terms:** Part of TIC-80, which is under the MIT license. The license: https://github.com/nesbox/TIC-80/blob/main/LICENSE. We found no statement of terms on GrafxKid's own pages, so nothing here speaks for GrafxKid.
+- **TIC-80's copyright and permission notice,** as its license asks:
+
+> MIT License
+>
+> Copyright (c) 2017 Vadim Grigoruk
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
 
 ## Deep Sea
 

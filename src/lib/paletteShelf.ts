@@ -64,6 +64,7 @@ export const SHELF: readonly ShelfPalette[] = [
     colors: hex('000000 1d2b53 7e2553 008751 ab5236 5f574f c2c3c7 fff1e8 ff004d ffa300 ffec27 00e436 29adff 83769c ff77a8 ffccaa'),
   },
   {
+    // The values are TIC-80's own (src/cart.c, `Sweetie16`), under its MIT license.
     id: 'sweetie-16', name: 'Sweetie 16', author: 'GrafxKid', lospec: lospec('sweetie-16'), terms: { kind: 'mit-tic80' },
     colors: hex('1a1c2c 5d275d b13e53 ef7d57 ffcd75 a7f070 38b764 257179 29366f 3b5dc9 41a6f6 73eff7 f4f4f4 94b0c2 566c86 333c57'),
   },
@@ -109,7 +110,9 @@ export function termsParts(p: ShelfPalette): { before: string; link?: { text: st
     case 'cc0':
       return { before: 'Free for any use, no credit needed (', link: { text: 'CC0', href: p.terms.source ?? CC0_URL }, after: ')' };
     case 'mit-tic80':
-      return { before: 'Free to use under the ', link: { text: 'MIT license', href: TIC80_LICENSE_URL }, after: ' (part of TIC-80)' };
+      // Only what TIC-80's license says; the maker states no terms of his
+      // own (HQ 2026-12-23-085).
+      return { before: 'Part of TIC-80, which is under the ', link: { text: 'MIT license', href: TIC80_LICENSE_URL }, after: '.' };
     case 'machine':
       return { before: `The colors of the ${p.terms.machine}. No license is stated.`, after: '' };
   }

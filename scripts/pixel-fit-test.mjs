@@ -234,7 +234,7 @@ check('4a: Auto-Prep\'s row at its own size, with the setting when they differ',
 check('4b: Auto-Prep\'s row at 2x', words.characterSizeDetail(plan(25, 54, 128, 100), 100) === '84% of the frame, at 2x. Room to move is 100%.');
 check('4c: Auto-Prep\'s row for a shrink', words.characterSizeDetail(plan(55, 140, 128, 100), 100) === '55% of the frame, shrunk by half. Room to move is 100%.');
 check('4d: Auto-Prep\'s row when the size used is the setting', words.characterSizeDetail(plan(32, 64, 64, 100), 100) === '100% of the frame, at its own pixel size');
-check('4e: Auto-Prep\'s row before any fit keeps today\'s words', words.characterSizeDetail(null, 100) === '100%, fills the frame' && words.characterSizeDetail(null, 75) === '75% of the frame, set in step 2');
+check('4e: Auto-Prep\'s row before any fit says "up to" (DESIGN 2026-12-23-013, section 4)', words.characterSizeDetail(null, 100) === 'up to 100% of the frame, set in step 2' && words.characterSizeDetail(null, 75) === 'up to 75% of the frame, set in step 2');
 attempt('4f: under Room to move, larger than the setting, with the bigger frame named', () => {
   const l = words.usedLine(plan(50, 108, 128, 65), 65, 128);
   return l.amber === false && l.text === 'Used: 84%, the largest size that keeps every pixel whole. For more room, pick 256 under More settings.';
@@ -341,6 +341,31 @@ check('5g: an edit on a shrunk fit marks the copy, and the copy\'s re-fits carry
   && /const mark = copyMarkRef\.current;[\s\S]*?show\(\{ \.\.\.made, fit: withCopy\(made\.fit, mark\) \}\)/.test(prep));
 check('5h: a new base (source, tolerance, the skip toggle) clears the mark with the edits', /const setEditedBase = useCallback\(\(url: string \| null\) => \{[\s\S]*?if \(url === null\) copyMarkRef\.current = undefined;/.test(prep));
 check('5e: the old fit functions are gone: only the whole-pixel fit is left in src', oldFits.length === 0 && /export function fitToTransparentSquareWhole\(/.test(utils) && !/Math\.min\(innerSize \/ srcW, innerSize \/ srcH\)/.test(utils), oldFits.map((f) => path.relative(ROOT, f)));
+
+// ── 7. The shrink line in "Check your character" (DESIGN 2026-12-23-013, section 4; HQ -015) ──
+// The same amber line as under Room to move, shown under the pictures while a
+// shrunk fit is on display. Only the plain shrink: the copy's line names
+// "Prepare at", which is on the character card, not in this panel.
+attempt('7a: a shrunk fit gives the Room to move line, word for word', () => {
+  const f = plan(55, 140, 128, 100);
+  return words.prepShrinkLine(f, 100, 128) === words.usedLine(f, 100, 128).text
+    && words.prepShrinkLine(f, 100, 128) === 'Used: 55%. This picture is bigger than the 128 frame, so it is shrunk by half and some pixels are dropped. Pick 256 under More settings to keep every pixel.';
+});
+attempt('7b: no line for a fit that is not a shrink, for another frame, for the copy, or before a fit', () =>
+  words.prepShrinkLine(plan(25, 54, 64, 75), 75, 64) === null
+  && words.prepShrinkLine(plan(50, 108, 128, 65), 65, 128) === null
+  && words.prepShrinkLine(plan(55, 140, 128, 100), 100, 256) === null
+  && words.prepShrinkLine(pf.withCopy(plan(52, 70, 256, 85), { k: 2, keepFrame: 256 }), 85, 256) === null
+  // An edited copy of a shrunk fit: its own line names "Prepare at" (AUDIT 2026-12-23-025 L1).
+  && words.prepShrinkLine(pf.withCopy(plan(55, 140, 128, 100), { k: 2, keepFrame: 256 }), 100, 128) === null
+  && words.usedLine(pf.withCopy(plan(55, 140, 128, 100), { k: 2, keepFrame: 256 }), 100, 128).amber === true
+  && words.prepShrinkLine(null, 100, 128) === null);
+check('7c: the panel shows it in amber under the size line, only while the fit on display is current',
+  /import \{[^}]*\bprepShrinkLine\b[^}]*\} from '@\/lib\/roomToMove';/.test(prep)
+  && /const shrinkLine = fitCurrent && prepared \? prepShrinkLine\(prepared\.fit, characterSizePct, targetSize\) : null;/.test(prep)
+  && /\{shrinkLine && \(\s*<p data-prep-shrink className="text-xs font-mono text-accent-amber">\{shrinkLine\}<\/p>\s*\)\}/.test(prep)
+  && prep.indexOf('data-prep-shrink') > prep.indexOf('Prepared at {prepared.size} by {prepared.size} px.')
+  && prep.indexOf('data-prep-shrink') < prep.indexOf('{roomToMoveStepOneLine(characterSizePct)}'));
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

@@ -31,7 +31,7 @@ export const LOSPEC_MORE = {
   link: 'on Lospec',
   label: 'on Lospec (opens in a new tab)',
   href: 'https://lospec.com/palette-list',
-  after: '. Download one as .hex and use Import HEX.',
+  after: '. Download one as .hex, then use Import palette file in the palette menu.',
 } as const;
 
 export type ShelfTerms =

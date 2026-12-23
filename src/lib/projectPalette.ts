@@ -248,3 +248,13 @@ export function projectColorsFirst(colors: readonly string[], project: readonly 
   const rest = colors.filter((c) => !rank.has(c.toLowerCase()));
   return [...inP, ...rest];
 }
+
+/** Said when the flag clears while a project palette is set (DESIGN
+ *  2026-12-23-075): a read-out only, nothing new on screen. */
+export const ALL_IN_PALETTE_LINE = 'All colors are in the project palette.';
+
+/** The phone's Colors button, while the flag is up and the sheet closed,
+ *  names it beside its small dot (DESIGN 2026-12-23-075). */
+export function colorsButtonLabel(base: string, offPalette: boolean): string {
+  return offPalette ? `${base} (colors outside the project palette)` : base;
+}

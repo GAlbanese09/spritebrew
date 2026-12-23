@@ -249,7 +249,7 @@ import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, ty
 import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
-import { NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, offPalette, offPaletteColorsIn, offPaletteLine, offPaletteOverlay, projectColorsFirst, snapOfferLine } from '@/lib/projectPalette';
+import { ALL_IN_PALETTE_LINE, NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, offPalette, offPaletteColorsIn, offPaletteLine, offPaletteOverlay, projectColorsFirst, snapOfferLine } from '@/lib/projectPalette';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
 import DraftDiscardDialog from './DraftDiscardDialog';
@@ -568,6 +568,9 @@ export default function PixelEditorBody({
   // picture's pixels outside the project palette, "Show them" (its marks on
   // their own layer, as "Show residue"), and the snap offer on opening.
   const [offPal, setOffPal] = useState<{ pixels: number; colors: number } | null>(null);
+  const offPalRef = useRef<{ pixels: number; colors: number } | null>(null);
+  // Said politely only when the flag comes or clears (DESIGN -075).
+  const [offPalSay, setOffPalSay] = useState('');
   const [showOffPalette, setShowOffPalette] = useState(false);
   const showOffPaletteRef = useRef(false);
   const offPaletteCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -1222,7 +1225,13 @@ export default function PixelEditorBody({
     const shown = project ? useEditorStore.getState().getShownPixels() : null;
     const o = shown && project ? offPalette(shown, project) : null;
     const next = o && o.pixels > 0 ? { pixels: o.pixels, colors: o.colors } : null;
+    const prevOff = offPalRef.current;
+    offPalRef.current = next;
     setOffPal((prev) => (prev?.pixels === next?.pixels && prev?.colors === next?.colors ? prev : next));
+    // Between none and some, the read-out says so; a count that changes
+    // while the flag stays up is not said.
+    if (!prevOff && next) setOffPalSay(offPaletteLine(next.pixels, next.colors));
+    else if (prevOff && !next && project) setOffPalSay(ALL_IN_PALETTE_LINE);
     // Nothing outside it: the flag goes, and "Show them" with it.
     if (!next && showOffPaletteRef.current) {
       showOffPaletteRef.current = false;
@@ -4411,13 +4420,16 @@ export default function PixelEditorBody({
           ref={colorsTriggerRef}
           type="button"
           onClick={() => setSheetOpen(true)}
-          aria-label={colorControlName('Colors', colorAlpha)}
+          aria-label={colorsButtonLabel(colorControlName('Colors', colorAlpha), !!offPal && !sheetOpen)}
           title="Colors"
-          className="w-11 h-11 shrink-0 rounded border border-border-default cursor-pointer p-1"
+          className="relative w-11 h-11 shrink-0 rounded border border-border-default cursor-pointer p-1"
         >
           <span className="block w-full h-full rounded-sm" style={seeThrough ? CHECKERBOARD_STYLE : undefined}>
             <span className="block w-full h-full rounded-sm" style={{ backgroundColor: color }} />
           </span>
+          {/* Project palette P4 (DESIGN -075): the flag is out of sight
+              while the sheet is closed, so a small cyan dot says it is up. */}
+          {offPal && !sheetOpen && <span aria-hidden="true" data-offpalette-dot="" className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-cyan-400 border-2 border-bg-secondary" />}
         </button>
         <button
           type="button"
@@ -4621,6 +4633,7 @@ export default function PixelEditorBody({
             the Select tool's bars when they show; outside the pointer-
             capturing container, as Magic fix's bar is, so its presses
             reach it. Its line is said politely as it appears. */}
+        <span className="sr-only" aria-live="polite" aria-atomic="true" data-offpalette-status="">{offPalSay}</span>
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-snap-offer-status="">
           {snapOffer !== null && !remapOpen ? snapOfferLine(snapOffer) : ''}
         </span>

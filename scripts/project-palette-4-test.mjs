@@ -66,6 +66,24 @@ check('1e (DESIGN -075): when the flag clears, "All colors are in the project pa
 check('1f (DESIGN -075): the phone\'s Colors button names the flag while the sheet is closed', () => [pp.colorsButtonLabel('Colors', true) === 'Colors (colors outside the project palette)'
   && pp.colorsButtonLabel('Colors, opacity 50%', true) === 'Colors, opacity 50% (colors outside the project palette)' && pp.colorsButtonLabel('Colors', false) === 'Colors', pp.colorsButtonLabel?.('Colors', true)]);
 
+check('1g (AUDIT M1, DESIGN -094): with several art layers, the offer names the layer it will snap, in quotes; with several frames, "across its frames"', () => [
+  pp.snapOfferLine(2, 'Layer 2') === 'Layer "Layer 2" has 2 colors outside your project palette. Snap them?'
+  && pp.snapOfferLine(1, 'Hair') === 'Layer "Hair" has 1 color outside your project palette. Snap it?'
+  && pp.snapOfferLine(9, null) === 'This art has 9 colors outside your project palette. Snap them?'
+  && pp.snapOfferLine(2, null, true) === 'This art has 2 colors outside your project palette across its frames. Snap them?'
+  && pp.snapOfferLine(1, 'Hair', true) === 'Layer "Hair" has 1 color outside your project palette across its frames. Snap it?', [pp.snapOfferLine(2, 'Layer 2'), pp.snapOfferLine(2, null, true)]]);
+check('1h (AUDIT M1, DESIGN -094): Remap colors names the other layers still holding colors outside', () => [
+  pp.otherLayersLine(['Layer 1']) === 'Layer "Layer 1" also has colors outside the project palette. Choose it in Layers to snap it.'
+  && pp.otherLayersLine(['A', 'B']) === 'Layers "A" and "B" also have colors outside the project palette. Choose one in Layers to snap it.'
+  && pp.otherLayersLine(['A', 'B', 'C']) === 'Layers "A", "B" and "C" also have colors outside the project palette. Choose one in Layers to snap it.'
+  && pp.otherLayersLine(['A', 'B', 'C', 'D']) === 'Layers "A", "B" and 2 more also have colors outside the project palette. Choose one in Layers to snap it.'
+  && pp.otherLayersLine(['A', 'B', 'C', 'D', 'E']) === 'Layers "A", "B" and 3 more also have colors outside the project palette. Choose one in Layers to snap it.'
+  && pp.otherLayersLine([]) === '', [pp.otherLayersLine(['A', 'B']), pp.otherLayersLine(['A', 'B', 'C', 'D'])]]);
+check('1i (AUDIT L1, DESIGN -094): with several frames, the flag says "in this frame"', () => [
+  pp.offPaletteLine(12, 3, true) === '12 pixels in 3 colors in this frame are outside the project palette.'
+  && pp.offPaletteLine(1, 1, true) === '1 pixel in 1 color in this frame is outside the project palette.' && pp.offPaletteLine(12, 3) === '12 pixels in 3 colors are outside the project palette.'
+  && pp.flagStep(null, { pixels: 2, colors: 1 }, false, true, true).say === '2 pixels in 1 color in this frame are outside the project palette.', pp.offPaletteLine(12, 3, true)]);
+
 // ── 2. The counts ──
 
 {
@@ -90,6 +108,37 @@ check('1f (DESIGN -075): the phone\'s Colors button names the flag while the she
   });
 }
 
+{
+  const pal = ['#ff0000', '#00ff00'];
+  check('2e (AUDIT M1): the offer counts the colors Remap will list that are outside the palette', () => pp.countOutside([0xff0000, 0x0000ff, 0x123456, 0x00ff00], pal) === 2 && pp.countOutside([], pal) === 0
+    && pp.countOutside([0xff0000], ['#FF0000']) === 0);
+  const W = 2; // two pixels per cel
+  const cel = (...c) => px(...c);
+  const frames = [
+    { cels: [cel([255, 0, 0, 255], [0, 0, 0, 0]), cel([0, 0, 255, 255], [0, 0, 0, 0]), cel([9, 9, 9, 255], [0, 0, 0, 0]), cel([7, 7, 7, 255], [0, 0, 0, 0]), cel([0, 255, 0, 255], [5, 5, 5, 0])] },
+    { cels: [cel([0, 0, 0, 0], [0, 0, 0, 0]), cel([0, 0, 0, 0], [0, 0, 0, 0]), cel([0, 0, 0, 0], [0, 0, 0, 0]), cel([0, 0, 0, 0], [0, 0, 0, 0]), cel([0, 0, 0, 0], [3, 3, 3, 255])] },
+  ];
+  const layers = [
+    { name: 'Body', visible: true, role: 'art' }, { name: 'Hair', visible: true, role: 'art' }, { name: 'Ref', visible: true, role: 'reference' },
+    { name: 'Hidden', visible: false, role: 'art' }, { name: 'Cape', visible: true, role: 'art' },
+  ];
+  check('2f (AUDIT M1): the other shown art layers holding a color outside, in any frame; never the layer drawn on, a reference, a hidden layer or a see-through pixel', () => {
+    const got = pp.layersWithOutside(frames, layers, 0, pal);
+    const got2 = pp.layersWithOutside(frames, layers, 1, pal);
+    return [W === 2 && JSON.stringify(got) === JSON.stringify(['Hair', 'Cape']) && JSON.stringify(got2) === JSON.stringify(['Cape']), [got, got2]];
+  });
+  check('2g (AUDIT M1): the offer and Remap start on the same frames: selected, else all, else the one', () => pp.snapScope(3, 8) === 'selected' && pp.snapScope(1, 8) === 'all' && pp.snapScope(0, 1) === 'frame' && pp.snapScope(2, 1) === 'selected');
+  check('2g2 (DESIGN -094): how many frames the offer counts: the selected, every frame, or one', () => pp.scopeFrames('selected', 3, 8) === 3 && pp.scopeFrames('all', 0, 8) === 8 && pp.scopeFrames('frame', 0, 8) === 1);
+  check('2h (AUDIT L2): the offer comes for one color or more, with a project palette, the setting on, not offered yet', () => pp.shouldOffer(1, true, true, false) && pp.shouldOffer(9, true, true, false)
+    && !pp.shouldOffer(0, true, true, false) && !pp.shouldOffer(3, false, true, false) && !pp.shouldOffer(3, true, false, false) && !pp.shouldOffer(3, true, true, true));
+  check('2i (AUDIT L2): the flag\'s step: said only between none and some; "Show them" goes when the flag clears', () => {
+    const a = { pixels: 5, colors: 2 }, b = { pixels: 6, colors: 3 };
+    const s1 = pp.flagStep(null, a, false, true), s2 = pp.flagStep(a, b, true, true), s3 = pp.flagStep(b, null, true, true), s4 = pp.flagStep(b, null, true, false), s5 = pp.flagStep(null, null, false, true);
+    return [s1.say === '5 pixels in 2 colors are outside the project palette.' && s1.show === false && s2.say === null && s2.show === true
+      && s3.say === 'All colors are in the project palette.' && s3.show === false && s4.say === null && s4.show === false && s5.say === null, [s1, s2, s3, s4, s5]];
+  });
+}
+
 // ── 3. The swatches ──
 
 {
@@ -109,12 +158,12 @@ check('1f (DESIGN -075): the phone\'s Colors button names the flag while the she
   check('4a: the flag counts the frame as Save writes it (a reference layer never counts), after edits pause',
     /const shown = project \? useEditorStore\.getState\(\)\.getShownPixels\(\) : null;/.test(ed) && /offPalette\(shown, project\)/.test(ed) && /OFF_PALETTE_RESCAN_MS/.test(ed));
   check('4b: the flag shows only with a project palette and something outside it, with "Show them" as a toggle and its card',
-    /offPaletteLine\(offPal\.pixels, offPal\.colors\)/.test(ed) && /aria-pressed=\{showOffPalette\}/.test(ed) && /\{SHOW_OFF_PALETTE_LABEL\}/.test(ed)
+    /offPaletteLine\(offPal\.pixels, offPal\.colors, frameCount > 1\)/.test(ed) && /aria-pressed=\{showOffPalette\}/.test(ed) && /\{SHOW_OFF_PALETTE_LABEL\}/.test(ed)
     && /cards\.anchorProps\('showoffpalette'/.test(ed) && /case 'showoffpalette':/.test(ed));
   check('4c: "Show them" marks those pixels on their own layer over the image', /data-offpalette-overlay=""/.test(ed) && /offPaletteOverlay\(/.test(ed));
-  check('4d: the offer comes once per art, only while snapping new art is on, counting every frame as Save writes it',
+  check('4d: the offer comes once per art, only while snapping new art is on (what it counts: 4l)',
     /offeredArt\.has\(draftKey\)/.test(ed) && /offeredArt\.add\(draftKey\)/.test(ed) && /projectSetting\.snapNew/.test(ed)
-    && /offPaletteColorsIn\(useEditorStore\.getState\(\)\.getFramesForSave\(\)\.map\(\(f\) => f\.pixels\)/.test(ed));
+    && /shouldOffer\(o\.n, true, projectSetting\.snapNew, offeredArt\.has\(draftKey\)\)/.test(ed));
   check('4e: "Preview snap" opens Remap colors matched to the project palette; "Not now" only closes the offer',
     /\{PREVIEW_SNAP_LABEL\}/.test(ed) && /\{NOT_NOW_LABEL\}/.test(ed) && /matchOnOpen=\{remapMatch/.test(ed) && /setRemapMatch\(project\.id\)/.test(ed));
   check('4f: Remap colors, opened matched, starts on that palette with its targets filled (no effect sets them)',
@@ -124,10 +173,23 @@ check('1f (DESIGN -075): the phone\'s Colors button names the flag while the she
   check('4h: the phone Colors sheet scrolls in itself and keeps its top on screen (HQ -060)',
     /data-colors-sheet=""[\s\S]{0,400}max-h-\[90dvh\] overflow-y-auto overscroll-contain/.test(ed) && /data-colors-sheet=""[\s\S]{0,300}touchAction: 'pan-y'/.test(ed));
   check('4j (DESIGN -075): the flag is said only when it comes or clears; a count that changes while it stays up is not',
-    /data-offpalette-status=""/.test(ed) && /if \(!prevOff && next\) setOffPalSay\(offPaletteLine\(next\.pixels, next\.colors\)\);/.test(ed)
-    && /else if \(prevOff && !next && project\) setOffPalSay\(ALL_IN_PALETTE_LINE\);/.test(ed));
+    /data-offpalette-status="">\{offPalSay\}/.test(ed) && /if \(step\.say\) setOffPalSay\(step\.say\);/.test(ed)); // the step itself: 2i
   check('4k (DESIGN -075): a cyan dot on the phone\'s Colors button while the flag is up and the sheet closed, named in its label',
     /aria-label=\{colorsButtonLabel\(colorControlName\('Colors', colorAlpha\), !!offPal && !sheetOpen\)\}/.test(ed) && /\{offPal && !sheetOpen && <span aria-hidden="true" data-offpalette-dot=""/.test(ed));
+  check('4l (AUDIT M1): the offer counts what Remap colors will list, on the layer drawn on, from the same frames',
+    /const scope = snapScope\(st\.selectedFrameIds\.length, st\.frames\.length\);/.test(ed) && /countOutside\(st\.remapColorsIn\(scope\)\.map\(\(c\) => c\.key\), project\.colors\)/.test(ed)
+    && /useState<RemapScope>\(\(\) => \{\s*const st = useEditorStore\.getState\(\);\s*return snapScope\(st\.selectedFrameIds\.length, st\.frames\.length\);/.test(remap)
+    && /layer: art\.length > 1 \? st\.layers\[st\.activeLayer\]\?\.name \?\? null : null/.test(ed) && /const art = st\.layers\.filter\(\(l\) => l\.role !== 'reference'\);/.test(ed));
+  check('4p (DESIGN -094): the flag and its read-out say "in this frame" with several frames; the offer says "across its frames" when it counts more than one',
+    /offPaletteLine\(offPal\.pixels, offPal\.colors, frameCount > 1\)/.test(ed) && /flagStep\(prevOff, next, showOffPaletteRef\.current, !!project, st\.frames\.length > 1\)/.test(ed)
+    && /snapOfferLine\(snapOffer\.n, snapOffer\.layer, snapOffer\.many\)/.test(ed) && /many: scopeFrames\(scope, st\.selectedFrameIds\.length, st\.frames\.length\) > 1/.test(ed));
+  check('4m (AUDIT M1): while it is up, the offer recounts, and goes when nothing is left', /if \(offerUpRef\.current\) recountOffer\(\);/.test(ed) && /if \(!o \|\| o\.n === 0\) \{\s*setSnapOffer\(null\);/.test(ed));
+  check('4n (AUDIT M1): opened by "Preview snap", Remap colors names the other layers still holding colors outside',
+    /layersWithOutside\(/.test(remap) && /data-remap-other-layers=""/.test(remap) && /otherLayersLine\(opening\.others\)/.test(remap));
+  check('4o (AUDIT L2): the flag recounts on a layer change and another frame; "Not now" hands a keyboard focus to the canvas; opening Remap closes the offer; closing it drops the match',
+    /useEditorStore\.subscribe\(\(s\) => s\.layers, scheduleOffPalette\)/.test(ed) && /useEditorStore\.subscribe\(\(s\) => s\.activeFrame, scheduleOffPalette\)/.test(ed)
+    && /if \(had\) containerRef\.current\?\.focus\(\);/.test(ed) && /remapReturnRef\.current = opts\.returnTo;\s*setSnapOffer\(null\);/.test(ed) && /setRemapOpen\(false\);\s*setRemapMatch\(undefined\);/.test(ed)
+    && /nearestMapping\(keys, cols, new Set\(\)\)/.test(remap) && /const keys = st\.remapColorsIn\(effectiveScope\)\.map\(\(c\) => c\.key\);/.test(remap) && /const step = flagStep\(prevOff, next, showOffPaletteRef\.current, !!project, st\.frames\.length > 1\);/.test(ed));
   check('4i: no em dash added', !read('src/lib/projectPalette.ts').includes('\u2014') && !remap.includes('\u2014'));
 }
 

@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, 'local', '.editor-tool-cards-test');
@@ -287,9 +288,20 @@ attempt('5c: IMAGE lines: closed on a fine pointer; open the first time on touch
 //    the script that makes them is in the repo.
 const DEMO_IDS = ['pencil', 'eraser', 'eyedropper', 'fill', 'select', 'line', 'rect', 'erasearea', 'magicfix',
   'mirror', 'showleftover', 'showoutline', 'onion', 'revert', 'flip', 'replace', 'remap', 'cleanleftover', 'cleanoutline'];
-attempt('6a: the 19 demos named in the lib, Undo and Redo none', () =>
-  JSON.stringify([...(lib.DEMO_IDS ?? [])].sort()) === JSON.stringify([...DEMO_IDS].sort())
-  && DEMO_IDS.every((id) => lib.demoSrc(id) === `/editor-demos/${id}.webp`));
+// A demo's address carries the first 8 hex digits of its file's sha256
+// (HQ 2026-12-20-082), so a remade strip reaches browsers at once instead of
+// after the 4 hours they may keep the old one.
+const sha8 = (id) => {
+  const f = path.join(ROOT, 'public', 'editor-demos', `${id}.webp`);
+  return fs.existsSync(f) ? createHash('sha256').update(fs.readFileSync(f)).digest('hex').slice(0, 8) : null;
+};
+attempt('6a: the 19 demos named in the lib, Undo and Redo none, each address versioned by its file', () => {
+  const wrong = DEMO_IDS.filter((id) => lib.demoSrc?.(id) !== `/editor-demos/${id}.webp?v=${sha8(id)}`);
+  return {
+    ok: JSON.stringify([...(lib.DEMO_IDS ?? [])].sort()) === JSON.stringify([...DEMO_IDS].sort()) && wrong.length === 0,
+    detail: wrong.map((id) => [id, lib.demoSrc?.(id) ?? null]).slice(0, 4),
+  };
+});
 function webpInfo(buf) {
   if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WEBP') return null;
   let off = 12; const chunks = [];
@@ -421,6 +433,73 @@ attempt('7l: the panel\'s and the sheets\' boxes take the tool\'s own name, not 
   const boxes = (body.match(/<EditorToolDemo\b/g) || []).length;
   return { ok: panel && sheet && boxes === 2, detail: { panel, sheet, boxes } };
 });
+// ---------------------------------------------------------------------------
+// 8. REV-L1 (REV 2026-12-15-053, placed by HQ 2026-12-20-082): the Escape
+//    that closes a tip or card stops there. In the frame editor it closed
+//    the card and the editor too; on /editor it also ended a selection. Any
+//    other key still closes the tip or card and goes on to do its own work.
+//    An Escape held down after it closed one keeps stopping as it repeats,
+//    until a new key is pressed.
+const step = (key, repeat, shown, held) => (typeof lib.keyOnShown === 'function' ? lib.keyOnShown(key, repeat, shown, held) : null);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+attempt('8a: Escape with a tip or card showing closes it and stops', () =>
+  same(step('Escape', false, true, false), { stop: true, close: true, held: true }));
+attempt('8b: Escape with nothing showing goes on (closes the dialog, ends a selection)', () =>
+  same(step('Escape', false, false, false), { stop: false, close: false, held: false }));
+attempt('8c: another key closes the tip or card and goes on to do its work', () =>
+  same(step('e', false, true, false), { stop: false, close: true, held: false })
+  && same(step('Enter', false, true, false), { stop: false, close: true, held: false }));
+attempt('8d: the held Escape keeps stopping as it repeats, nothing showing', () =>
+  same(step('Escape', true, false, true), { stop: true, close: false, held: true }));
+attempt('8e: a new press of Escape after that goes on', () =>
+  same(step('Escape', false, false, true), { stop: false, close: false, held: false }));
+attempt('8f: a repeat of an Escape that closed nothing goes on', () =>
+  same(step('Escape', true, false, false), { stop: false, close: false, held: false }));
+attempt('8g: another key ends the hold', () =>
+  same(step('a', false, false, true), { stop: false, close: false, held: false })
+  && same(step('a', true, false, true), { stop: false, close: false, held: false }));
+attempt('8h: the key listener is added once, as the editor mounts, ahead of the editor\'s own, on the window\'s capture phase', () => {
+  const hook = cardsUi.slice(cardsUi.indexOf('export function useToolCards'), cardsUi.indexOf('export interface FloatInfo'));
+  const keyFx = /useEffect\(\(\) => \{\s*const onKey = \(e: KeyboardEvent\) => \{[\s\S]*?keyOnShown\(e\.key, e\.repeat,[\s\S]*?window\.addEventListener\('keydown', onKey, true\);\s*return \(\) => window\.removeEventListener\('keydown', onKey, true\);\s*\}, \[ctl\]\);/.exec(hook);
+  const stops = !!keyFx && /e\.preventDefault\(\);\s*e\.stopImmediatePropagation\(\);/.test(keyFx[0]);
+  const call = body.indexOf('useToolCards(');
+  const firstKeys = body.indexOf("addEventListener('keydown'");
+  return { ok: !!keyFx && stops && call > 0 && call < firstKeys, detail: { keyFx: !!keyFx, stops, callBeforeEditorKeys: call > 0 && call < firstKeys } };
+});
+attempt('8m: the listener does what keyOnShown says: keeps the hold, and closes the tip or card on close (AUDIT 2026-12-20-086 L1)', () => {
+  const hook = cardsUi.slice(cardsUi.indexOf('export function useToolCards'), cardsUi.indexOf('export interface FloatInfo'));
+  const fx = /const onKey = \(e: KeyboardEvent\) => \{[\s\S]*?\n {4}\};/.exec(hook);
+  const src = fx ? fx[0] : '';
+  const held = /const next = keyOnShown\(e\.key, e\.repeat, !!ctlRef\.current\?\.state, heldRef\.current\);\s*heldRef\.current = next\.held;/.test(src);
+  const closes = /\n {6}if \(next\.close\) ctl\(\)\.dismiss\(\);\n/.test(src);
+  const stopOnly = /\n {6}if \(next\.stop\) \{\s*e\.preventDefault\(\);\s*e\.stopImmediatePropagation\(\);\s*\}\n/.test(src);
+  return { ok: held && closes && stopOnly, detail: { found: !!fx, held, closes, stopOnly } };
+});
+attempt('8i: the pointer, scroll and wheel still close it; no second key listener', () => {
+  const hook = cardsUi.slice(cardsUi.indexOf('export function useToolCards'), cardsUi.indexOf('export interface FloatInfo'));
+  const keys = (hook.match(/addEventListener\('keydown'/g) || []).length;
+  return { ok: keys === 1 && /addEventListener\('pointerdown', close, true\)/.test(hook) && /addEventListener\('scroll', close, true\)/.test(hook) && /addEventListener\('wheel', close, opts\)/.test(hook), detail: { keys } };
+});
+
+// 8j to 8l. The demo versions: made by the demo script into their own file,
+// one per demo, each equal to the file's own sha256 and to demos.json.
+const VERS = 'src/lib/editorDemoVersions.ts';
+attempt('8j: the demo script writes the versions file', () => {
+  const s = read('scripts/editor-demos/make-demos.mjs');
+  return /editorDemoVersions\.ts/.test(s) && /file_sha256\.slice\(0, 8\)/.test(s);
+});
+attempt('8k: one version per demo, each the first 8 hex digits of its file and of demos.json', () => {
+  const text = read(VERS);
+  const got = Object.fromEntries([...text.matchAll(/^\s+(\w+): '([0-9a-f]{8})',$/gm)].map((m) => [m[1], m[2]]));
+  const manifest = has('scripts/editor-demos/demos.json') ? JSON.parse(read('scripts/editor-demos/demos.json')) : {};
+  const wrong = DEMO_IDS.filter((id) => got[id] !== sha8(id) || manifest[id]?.file_sha256?.slice(0, 8) !== got[id]);
+  return { ok: text.length > 0 && same(Object.keys(got).sort(), [...DEMO_IDS].sort()) && wrong.length === 0, detail: { keys: Object.keys(got).length, wrong } };
+});
+attempt('8l: no em dash in the versions file or the lib', () => {
+  const dash = String.fromCharCode(0x2014);
+  return has(VERS) && !read(VERS).includes(dash) && !read(LIB).includes(dash) && !cardsUi.includes(dash);
+});
+
 attempt('7g: none of the four held files is touched by the cards', () =>
   ['src/components/sprites/AnimateForm.tsx', 'src/components/sprites/GenerationForm.tsx', 'src/app/generate/page.tsx', 'src/app/buy-tokens/page.tsx']
     .every((f) => !read(f).includes('editorToolCards') && !read(f).includes('EditorToolCards')));

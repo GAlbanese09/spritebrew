@@ -9,6 +9,7 @@
  */
 
 import type { ToolId } from './editorToolbar';
+import { DEMO_VERSIONS } from './editorDemoVersions';
 import { MAGIC_FIX_HINT } from './magicFix';
 
 /** Every button that has words: the 9 tools, the rail's toggles, Undo and
@@ -110,8 +111,13 @@ export const DEMO_IDS: readonly CardId[] = [
   'revert', 'flip', 'replace', 'remap', 'cleanleftover', 'cleanoutline',
 ];
 
+/** A demo's address. Its ?v= is the first 8 hex digits of the file's sha256
+ *  (HQ 2026-12-20-082), so a remade strip reaches browsers at once instead of
+ *  after the 4 hours they may keep the old one. */
 export function demoSrc(id: CardId): string | null {
-  return DEMO_IDS.includes(id) ? `/editor-demos/${id}.webp` : null;
+  if (!DEMO_IDS.includes(id)) return null;
+  const v = DEMO_VERSIONS[id];
+  return v ? `/editor-demos/${id}.webp?v=${v}` : `/editor-demos/${id}.webp`;
 }
 
 /** A demo file holds its frames side by side, each DEMO_W wide. */
@@ -208,6 +214,19 @@ export function placeFloat(anchor: Box, size: { width: number; height: number },
 
 // ---- Hover and focus (sections 2 and 3) ----
 export type HoverState = { id: string; mode: 'tip' | 'card' } | null;
+
+/**
+ * What a key does while a tip or card shows (section 3, and REV-L1 from REV
+ * 2026-12-15-053). Escape closes it and stops there, so the same press
+ * closes neither the frame editor's dialog nor a selection nor Magic fix's
+ * preview. Any other key closes it and goes on to do its own work. An Escape
+ * held down after it closed one keeps stopping as it repeats (`held`), until
+ * a new key is pressed.
+ */
+export function keyOnShown(key: string, repeat: boolean, shown: boolean, held: boolean): { stop: boolean; close: boolean; held: boolean } {
+  if (key === 'Escape' && (shown || (repeat && held))) return { stop: true, close: shown, held: true };
+  return { stop: false, close: shown, held: false };
+}
 
 interface Timers {
   set: (fn: () => void, ms: number) => unknown;

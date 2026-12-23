@@ -41,6 +41,16 @@
  * readCelChunk). The z-index order counts groups in the layer index (the
  * spec's NOTE.2 and NOTE.5).
  *
+ * Layers L4 (HQ 2026-12-23-061): with `layers`, the sprite also carries
+ * every layer's cels, hidden and reference layers included, each as its
+ * whole image in RGBA at its place, so the editor can open the file with
+ * its layers (src/lib/asepriteLayers.ts). Linked cels share their source's
+ * image. Each layer also gives its lock (Aseprite's "editable" flag), its
+ * parent group and the text of its User Data, which is where SpriteBrew's
+ * own marks are kept; a User Data chunk belongs to a layer as Aseprite's
+ * decoder decides. The images kept, and the RGBA copies of indexed and
+ * grayscale ones, are counted with the rest before anything is inflated.
+ *
  * Inflating uses the browser's DecompressionStream('deflate'), the zlib
  * format a cel holds; no dependency. Pure apart from that, which callers
  * may replace; tested in node by scripts/aseprite-reader-test.mjs.
@@ -109,11 +119,40 @@ export interface AseReadLayer {
   drawn: boolean;
   reference: boolean;
   background: boolean;
-  /** Aseprite's blend mode number; 0 is Normal. */
+  /** Aseprite's blend mode number; 0 is Normal. A group's is 0 unless the
+   *  header says groups are drawn on their own (flag 2), as drawn. */
   blend: number;
-  /** As drawn: 255 when the header says layer opacity is not valid. */
+  /** As drawn: 255 when the header says layer opacity is not valid, and for
+   *  a group unless groups are drawn on their own. */
   opacity: number;
   level: number;
+  /** The group it sits in (an index into layers), or -1 (Layers L4). */
+  parent: number;
+  /** Aseprite's "editable" flag, on it and every group above it: false
+   *  means locked (Layers L4). */
+  editable: boolean;
+  /** The text of the layer's User Data, if any: where SpriteBrew writes its
+   *  marks, in a User Data chunk right after the layer's (Layers L4). */
+  userData?: string;
+}
+/** One layer's cel on one frame, kept by a read with `layers` (Layers L4). */
+export interface AseReadCel {
+  /** Where the image's top left sits on the canvas; it may reach past it. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The whole image, w by h RGBA (indexed and grayscale converted through
+   *  the frame's palette). Shared, never to be changed: linked cels, and
+   *  cels of one image under one palette, hold the same array. */
+  image: Uint8ClampedArray;
+  /** Which image it shows: equal for a linked cel and its source. */
+  source: number;
+  /** The cel's own opacity, 0 to 255. */
+  opacity: number;
+  /** Aseprite 1.3's z-index: where it is drawn among the layers, relative
+   *  to its own layer (0 for its own place). */
+  z: number;
 }
 export type AseNoteCode = 'hidden-left-out' | 'reference-left-out' | 'blend-as-normal' | 'tags-left-out';
 export interface AseNote {
@@ -133,6 +172,9 @@ export interface AseSprite {
    *  out, and each color once. Absent when the file has none. For "Use this
    *  file's palette as the project palette" (project palette, slice P3). */
   palette?: string[];
+  /** With `layers` only: by frame, then by layer (groups included, always
+   *  null), each layer's cel or null (Layers L4). */
+  cels?: (AseReadCel | null)[][];
 }
 export type AseReadResult = { ok: true; sprite: AseSprite } | { ok: false; error: AseErrorCode; message: string };
 
@@ -154,6 +196,9 @@ export interface AseReadOptions {
   inflate?: ZlibInflate | null;
   limits?: Partial<AseLimits>;
   stats?: AseReadStats;
+  /** Also keep every layer's cels (AseSprite.cels), for the editor's open
+   *  with layers (Layers L4). Off for Upload & Slice, which flattens. */
+  layers?: boolean;
 }
 
 /** The work one compressed cel costs before a pixel is drawn: starting an
@@ -252,6 +297,7 @@ interface Layer {
   blend: number;
   opacity: number;
   parent: number;
+  userData?: string;
 }
 interface Cel {
   layer: number;
@@ -355,6 +401,11 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   const rawTags: Parsed['rawTags'] = [];
   let palette: Palette = new Uint8Array(256 * 4);
   let chunks = 0;
+  // The layer a User Data chunk would belong to, as Aseprite's decoder keeps
+  // it (aseprite_decoder.cpp, last_object_with_user_data): set by a layer,
+  // cleared by a cel, tags, a slice or a tileset, kept by anything else and
+  // across frames (Layers L4).
+  let lastLayer = -1;
   let off = HEADER;
   for (let fi = 0; fi < frameCount; fi++) {
     if (off + FRAME_HEADER > end) throw new AseError('truncated');
@@ -383,6 +434,7 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
       const type = ch.u16();
       if (size < CHUNK_HEADER || p + size > frameEnd) throw new AseError('bad-chunk');
       const c = new Cursor(bytes, p + CHUNK_HEADER, p + size);
+      if (type === 0x2005 || type === 0x2018 || type === 0x2022 || type === 0x2023) lastLayer = -1;
       switch (type) {
         case 0x2004: {
           if (layers.length >= L.maxLayers) throw new AseError('too-many-layers');
@@ -402,6 +454,19 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
           layers.push({ name, flags: lf, kind, level, blend, opacity, parent });
           groupAt.length = level;
           if (kind === 'group') groupAt[level] = index;
+          lastLayer = index;
+          break;
+        }
+        case 0x2020: {
+          // User Data: kept only for a layer, and only its text (flag 1); a
+          // later one replaces it, as in Aseprite. Colors and properties are
+          // skipped, and a short or damaged chunk is skipped as any unknown
+          // chunk is, as before L4.
+          if (lastLayer < 0 || c.left < 6) break;
+          const uf = c.u32();
+          if ((uf & 1) === 0) { delete layers[lastLayer].userData; break; }
+          const n = c.u16();
+          if (n <= c.left) layers[lastLayer].userData = new TextDecoder('utf-8').decode(c.bytes(n));
           break;
         }
         case 0x2005: {
@@ -465,6 +530,14 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
     off = frameEnd;
   }
   return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags };
+}
+
+/** A whole cel image as RGBA (Layers L4): the inflated bytes themselves for
+ *  RGBA sprites, else converted through the palette, as regionRgba does. */
+function wholeRgba(src: Cel, depth: 8 | 16 | 32, palette: Palette, transparent: number, background: boolean): Uint8ClampedArray {
+  const img = src.image as Uint8Array;
+  if (depth === 32) return new Uint8ClampedArray(img.buffer, img.byteOffset, img.length);
+  return new Uint8ClampedArray(regionRgba(src, depth, palette, transparent, background, { x: 0, y: 0, w: src.w, h: src.h }).buffer);
 }
 
 /**
@@ -572,7 +645,9 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
   const groupsOnTheirOwn = (s.flags & 2) !== 0;
   const eye: boolean[] = [];
   const visible: boolean[] = [];
+  const editable: boolean[] = [];
   layers.forEach((l, i) => {
+    editable[i] = (l.flags & 2) !== 0 && (l.parent < 0 || editable[l.parent]);
     eye[i] = (l.flags & 1) !== 0 && (l.parent < 0 || eye[l.parent]);
     visible[i] = (l.flags & 1) !== 0 && (l.flags & 64) === 0 && (l.parent < 0 || visible[l.parent]);
   });
@@ -655,6 +730,23 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       if (cel.kind === 2) toInflate++;
     }
   }
+  // Layers L4: the cels kept as whole RGBA images. A raw RGBA cel is copied
+  // out of the file; an indexed or grayscale one is converted once per
+  // image and palette, and shared by its links (a link stays on its own
+  // layer, so its background flag is its source's). Each copy counts as
+  // memory and as work.
+  const keepKey = (fi: number, src: Cel) => `${id(src)}:${depth === 8 ? id(frames[fi].palette) : 0}`;
+  const kept = new Map<string, number>();
+  if (opts.layers) {
+    frames.forEach((f, fi) => {
+      for (const cel of f.cels.values()) {
+        const src = resolve(fi, cel);
+        if (!src || (depth === 32 && src.kind !== 0)) continue;
+        kept.set(keepKey(fi, src), src.w * src.h);
+      }
+    });
+    for (const n of kept.values()) { memory += n * 4; work += n; }
+  }
   const stats = opts.stats;
   if (stats) { stats.plannedWork = work; stats.inflateWork = toInflate * INFLATE_CEL_WORK; stats.drawnPixels = 0; stats.convertedPixels = 0; }
   if (memory > L.maxDecodedBytes) return fail('too-much-data');
@@ -715,6 +807,25 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
     return { durationMs: f.durationMs, pixels };
   });
 
+  // Layers L4: every layer's cel, hidden and reference ones included.
+  let cels: (AseReadCel | null)[][] | undefined;
+  if (opts.layers) {
+    const images = new Map<string, Uint8ClampedArray>();
+    cels = frames.map((f, fi) => layers.map((l, li) => {
+      const cel = f.cels.get(li);
+      if (l.kind !== 'normal' || !cel) return null;
+      const src = resolve(fi, cel);
+      if (!src) return null;
+      const key = keepKey(fi, src);
+      let image = images.get(key);
+      if (!image) {
+        image = depth === 32 && src.kind === 0 ? Uint8ClampedArray.from(src.image as Uint8Array) : wholeRgba(src, depth, f.palette, s.transparent, (l.flags & 8) !== 0);
+        images.set(key, image);
+      }
+      return { x: cel.x, y: cel.y, w: src.w, h: src.h, image, source: id(src), opacity: cel.opacity, z: cel.z };
+    }));
+  }
+
   // Tags, and the notes.
   const tags: AseReadTag[] = [];
   const badTags: string[] = [];
@@ -740,10 +851,17 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       tags,
       layers: layers.map((l, i) => ({
         name: l.name, kind: l.kind, visible: eye[i], drawn: visible[i],
-        reference: (l.flags & 64) !== 0, background: (l.flags & 8) !== 0, blend: l.blend, opacity: layerOpacity(l), level: l.level,
+        reference: (l.flags & 64) !== 0, background: (l.flags & 8) !== 0,
+        // A group's blend and opacity count only when groups are drawn on
+        // their own (Layers L4: the editor's notice names what is not drawn).
+        blend: l.kind === 'group' && !groupsOnTheirOwn ? 0 : l.blend,
+        opacity: l.kind === 'group' && !groupsOnTheirOwn ? 255 : layerOpacity(l),
+        level: l.level, parent: l.parent, editable: editable[i],
+        ...(l.userData !== undefined ? { userData: l.userData } : {}),
       })),
       notes,
       ...(palette.length > 0 ? { palette } : {}),
+      ...(cels ? { cels } : {}),
     },
   };
 }

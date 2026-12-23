@@ -21,6 +21,18 @@
  * through, is refused rather than written (the export snaps first when the
  * person asks).
  *
+ * Layers (L4; HQ 2026-12-23-061; specs/layers-l3-l4-words.md 2.2):
+ * encodeAsepriteLayers writes every layer, bottom to top, with its name,
+ * visibility, lock (Aseprite's "editable" flag) and reference flag, and a
+ * User Data chunk with its text when it has one (SpriteBrew's marks). Each
+ * layer's cels are planned on their own, so a cel links only to an earlier
+ * frame of the same layer. A placed layer (an equipment layer) is one
+ * drawing shown on every frame at that frame's offset: its image is written
+ * once, whole, on the first frame, and every later frame links to it at its
+ * own place, so nothing that moved off the canvas is lost. Aseprite keeps a
+ * link at a new place as a copy there. encodeAseprite is the one-layer case
+ * and writes the same bytes as before.
+ *
  * zlib comes from the browser's CompressionStream('deflate'), which writes
  * exactly the zlib format a cel needs; where it is missing, a stored
  * (uncompressed) zlib stream is written instead, which every inflater
@@ -60,6 +72,36 @@ export interface AseDocument {
   layerName?: string;
   /** The project palette ('#rrggbb', at most 255): write the file indexed
    *  against it. Absent: RGBA, as before. */
+  indexed?: readonly string[];
+}
+
+/** One layer for encodeAsepriteLayers: either a cel per frame, or one
+ *  placed drawing. */
+export interface AseWriteLayer {
+  name: string;
+  /** Default true. */
+  visible?: boolean;
+  /** Aseprite's "editable" flag; false is locked. Default true. */
+  editable?: boolean;
+  /** Aseprite's reference flag. Default false. */
+  reference?: boolean;
+  /** Text for a User Data chunk right after the layer (SpriteBrew's marks). */
+  userData?: string;
+  /** Per frame: W x H RGBA, or null for no cel. */
+  cels?: readonly (Uint8ClampedArray | Uint8Array | null)[];
+  /** Or one drawing (W x H RGBA, in its own place) shown on every frame at
+   *  that frame's offset, in whole pixels. */
+  placed?: { drawing: Uint8ClampedArray | Uint8Array; offsets: readonly { x: number; y: number }[] };
+}
+
+/** A sprite with layers: a duration per frame, layers bottom to top. */
+export interface AseLayeredDocument {
+  width: number;
+  height: number;
+  durations: readonly number[];
+  layers: readonly AseWriteLayer[];
+  tags: AseTag[];
+  /** As AseDocument.indexed. */
   indexed?: readonly string[];
 }
 
@@ -249,13 +291,18 @@ export type CelPlan =
  * frames needs none), so a test can pin the work without timing it.
  */
 export function planCels(frames: readonly AseFrame[], W: number, H: number): { plans: CelPlan[]; compares: number } {
+  return planCelList(frames.map((f) => f.pixels), W, H);
+}
+
+/** planCels over one layer's cels, where null is no cel (Layers L4). */
+function planCelList(list: readonly (Uint8ClampedArray | Uint8Array | null)[], W: number, H: number): { plans: CelPlan[]; compares: number } {
   const plans: CelPlan[] = [];
   const buckets = new Map<string, number[]>();
   let compares = 0;
-  for (const [fi, f] of frames.entries()) {
-    const r = opaqueBounds(f.pixels, W, H);
-    if (!r) { plans.push({ kind: 'none' }); continue; }
-    const raw = crop(f.pixels, W, r);
+  for (const [fi, px] of list.entries()) {
+    const r = px ? opaqueBounds(px, W, H) : null;
+    if (!px || !r) { plans.push({ kind: 'none' }); continue; }
+    const raw = crop(px, W, r);
     const key = `${r.x},${r.y},${r.w},${r.h},${adler32(raw)}`;
     const same = buckets.get(key) ?? [];
     const twin = same.find((i) => {
@@ -276,44 +323,108 @@ export function planCels(frames: readonly AseFrame[], W: number, H: number): { p
 }
 
 /** Encodes a document as .aseprite bytes. Throws on a size Aseprite cannot
- *  hold or on pixel data of the wrong length. */
+ *  hold or on pixel data of the wrong length. One layer: the same bytes as
+ *  encodeAsepriteLayers with that one layer. */
 export async function encodeAseprite(doc: AseDocument, compress: ZlibCompress = zlibCompress): Promise<Uint8Array> {
   const { width: W, height: H, frames } = doc;
-  if (!Number.isInteger(W) || !Number.isInteger(H) || W < 1 || H < 1 || W > 0xffff || H > 0xffff) {
-    throw new Error(`asepriteWriter: bad size ${W}x${H}`);
-  }
-  if (frames.length < 1 || frames.length > 0xffff) throw new Error(`asepriteWriter: bad frame count ${frames.length}`);
+  checkSize(W, H, frames.length);
   for (const [i, f] of frames.entries()) {
     if (f.pixels.length !== W * H * 4) throw new Error(`asepriteWriter: frame ${i} has ${f.pixels.length} bytes, expected ${W * H * 4}`);
   }
+  return encodeAsepriteLayers({
+    width: W,
+    height: H,
+    durations: frames.map((f) => f.durationMs),
+    layers: [{ name: doc.layerName || 'Layer 1', cels: frames.map((f) => f.pixels) }],
+    tags: doc.tags,
+    indexed: doc.indexed,
+  }, compress);
+}
 
-  const { plans } = planCels(frames, W, H);
+function checkSize(W: number, H: number, frames: number): void {
+  if (!Number.isInteger(W) || !Number.isInteger(H) || W < 1 || H < 1 || W > 0xffff || H > 0xffff) {
+    throw new Error(`asepriteWriter: bad size ${W}x${H}`);
+  }
+  if (frames < 1 || frames > 0xffff) throw new Error(`asepriteWriter: bad frame count ${frames}`);
+}
+
+/** A cel's place must fit a signed 16-bit field. */
+const isShort = (v: number) => Number.isInteger(v) && v >= -0x8000 && v <= 0x7fff;
+
+/** A placed layer's plans: the drawing's opaque part, whole, on the first
+ *  frame at that frame's offset, and a link to it on every later frame at
+ *  its own offset; none anywhere when the drawing is clear. */
+function planPlaced(placed: NonNullable<AseWriteLayer['placed']>, frames: number, W: number, H: number): CelPlan[] {
+  const r = opaqueBounds(placed.drawing, W, H);
+  if (!r) return Array.from({ length: frames }, () => ({ kind: 'none' }) as CelPlan);
+  const raw = crop(placed.drawing, W, r);
+  return placed.offsets.map((o, fi): CelPlan => {
+    const x = r.x + o.x, y = r.y + o.y;
+    if (!isShort(x) || !isShort(y)) throw new Error(`asepriteWriter: offset ${o.x},${o.y} on frame ${fi} is out of range`);
+    return fi === 0 ? { kind: 'image', x, y, w: r.w, h: r.h, raw } : { kind: 'link', frame: 0, x, y };
+  });
+}
+
+/** Encodes a sprite with layers as .aseprite bytes (Layers L4). Throws on a
+ *  size Aseprite cannot hold, a layer with neither or both of cels and
+ *  placed, pixel data of the wrong length, or an offset out of range. */
+export async function encodeAsepriteLayers(doc: AseLayeredDocument, compress: ZlibCompress = zlibCompress): Promise<Uint8Array> {
+  const { width: W, height: H, durations, layers } = doc;
+  const frameCount = durations.length;
+  checkSize(W, H, frameCount);
+  if (layers.length < 1 || layers.length > 0xffff) throw new Error(`asepriteWriter: bad layer count ${layers.length}`);
+  for (const [li, l] of layers.entries()) {
+    if (!l.cels === !l.placed) throw new Error(`asepriteWriter: layer ${li} needs either cels or placed`);
+    if (l.cels) {
+      if (l.cels.length !== frameCount) throw new Error(`asepriteWriter: layer ${li} has ${l.cels.length} cels for ${frameCount} frames`);
+      for (const [fi, px] of l.cels.entries()) {
+        if (px && px.length !== W * H * 4) throw new Error(`asepriteWriter: layer ${li} frame ${fi} has ${px.length} bytes, expected ${W * H * 4}`);
+      }
+    } else if (l.placed) {
+      if (l.placed.drawing.length !== W * H * 4) throw new Error(`asepriteWriter: layer ${li} drawing has ${l.placed.drawing.length} bytes, expected ${W * H * 4}`);
+      if (l.placed.offsets.length !== frameCount) throw new Error(`asepriteWriter: layer ${li} has ${l.placed.offsets.length} offsets for ${frameCount} frames`);
+    }
+  }
+
+  // plans[layer][frame]
+  const plans: CelPlan[][] = layers.map((l) => (l.placed ? planPlaced(l.placed, frameCount, W, H) : planCelList(l.cels ?? [], W, H).plans));
   // Indexed: each cel's pixels as palette indexes, refused when one cannot
   // be (paletteIndexes throws), so nothing is written silently.
   const indexed = doc.indexed ? indexedOrder(doc.indexed) : null;
   if (doc.indexed && !indexed) throw new Error(INDEXED_TOO_MANY);
-  const celBytes = plans.map((p) => (p.kind !== 'image' ? null : indexed ? paletteIndexes(p.raw, indexed.colors).indexes : p.raw));
-  const zipped = await Promise.all(celBytes.map((b) => (b ? compress(b) : Promise.resolve(null))));
+  const zipped = await Promise.all(plans.map((row) => Promise.all(row.map((p) => {
+    if (p.kind !== 'image') return Promise.resolve(null);
+    return compress(indexed ? paletteIndexes(p.raw, indexed.colors).indexes : p.raw);
+  }))));
 
+  // The palette's colors in the order first seen: frame by frame, layer by
+  // layer (a placed layer's drawing counts once, on the first frame).
+  const seenIn: AseFrame[] = [];
+  for (let fi = 0; fi < frameCount; fi++) {
+    for (const l of layers) {
+      const px = l.placed ? (fi === 0 ? l.placed.drawing : null) : l.cels?.[fi];
+      if (px) seenIn.push({ pixels: px, durationMs: 0 });
+    }
+  }
   const palette: [number, number, number, number][] = indexed
     ? [[0, 0, 0, 0], ...indexed.colors.map((c): [number, number, number, number] => {
         const k = parseInt(c.slice(1), 16);
         return [(k >> 16) & 255, (k >> 8) & 255, k & 255, 255];
       })]
-    : collectPalette(frames);
+    : collectPalette(seenIn);
   if (palette.length === 0) palette.push([0, 0, 0, 255]);
-  const tags = doc.tags.filter((t) => t.from >= 0 && t.to >= t.from && t.to < frames.length);
+  const tags = doc.tags.filter((t) => t.from >= 0 && t.to >= t.from && t.to < frameCount);
 
   const w = new ByteWriter();
   // Header, 128 bytes.
   w.dword(0); // file size, patched at the end
   w.word(ASE_MAGIC);
-  w.word(frames.length);
+  w.word(frameCount);
   w.word(W);
   w.word(H);
   w.word(indexed ? 8 : 32); // indexed, or RGBA
   w.dword(1); // flags: layer opacity valid
-  w.word(clampWord(frames[0].durationMs, 1)); // speed (deprecated): the first frame's
+  w.word(clampWord(durations[0], 1)); // speed (deprecated): the first frame's
   w.dword(0);
   w.dword(0);
   w.byte(0); // transparent index (indexed sprites only): the see-through slot
@@ -327,13 +438,13 @@ export async function encodeAseprite(doc: AseDocument, compress: ZlibCompress = 
   w.word(16); // grid height
   w.zeros(84);
 
-  for (let fi = 0; fi < frames.length; fi++) {
+  for (let fi = 0; fi < frameCount; fi++) {
     const frameStart = w.length;
     w.dword(0); // bytes in this frame, patched
     w.word(ASE_FRAME_MAGIC);
     const oldCountAt = w.length;
     w.word(0); // old chunk count, patched
-    w.word(clampWord(frames[fi].durationMs, 1));
+    w.word(clampWord(durations[fi], 1));
     w.zeros(2);
     const newCountAt = w.length;
     w.dword(0); // chunk count, patched
@@ -364,17 +475,27 @@ export async function encodeAseprite(doc: AseDocument, compress: ZlibCompress = 
           c.byte(r); c.byte(g); c.byte(b); c.byte(a);
         }
       });
-      chunk(CHUNK_LAYER, (c) => {
-        c.word(3); // visible, editable
-        c.word(0); // normal layer
-        c.word(0); // child level
-        c.word(0); // default width (ignored)
-        c.word(0); // default height (ignored)
-        c.word(0); // blend: normal
-        c.byte(255); // opacity
-        c.zeros(3);
-        c.string(doc.layerName || 'Layer 1');
-      });
+      for (const l of layers) {
+        chunk(CHUNK_LAYER, (c) => {
+          // 1 visible, 2 editable, 64 reference.
+          c.word((l.visible === false ? 0 : 1) | (l.editable === false ? 0 : 2) | (l.reference ? 64 : 0));
+          c.word(0); // normal layer
+          c.word(0); // child level
+          c.word(0); // default width (ignored)
+          c.word(0); // default height (ignored)
+          c.word(0); // blend: normal
+          c.byte(255); // opacity
+          c.zeros(3);
+          c.string(l.name || 'Layer 1');
+        });
+        // The layer's text, in the User Data chunk that follows it.
+        if (l.userData !== undefined) {
+          chunk(CHUNK_USER_DATA, (c) => {
+            c.dword(1); // has text
+            c.string(l.userData as string);
+          });
+        }
+      }
       if (tags.length > 0) {
         chunk(CHUNK_TAGS, (c) => {
           c.word(tags.length);
@@ -405,10 +526,11 @@ export async function encodeAseprite(doc: AseDocument, compress: ZlibCompress = 
       }
     }
 
-    const plan = plans[fi];
-    if (plan.kind !== 'none') {
+    for (let li = 0; li < layers.length; li++) {
+      const plan = plans[li][fi];
+      if (plan.kind === 'none') continue;
       chunk(CHUNK_CEL, (c) => {
-        c.word(0); // layer index
+        c.word(li); // layer index
         c.short(plan.x);
         c.short(plan.y);
         c.byte(255); // opacity
@@ -418,7 +540,7 @@ export async function encodeAseprite(doc: AseDocument, compress: ZlibCompress = 
         if (plan.kind === 'image') {
           c.word(plan.w);
           c.word(plan.h);
-          c.bytes(zipped[fi]!);
+          c.bytes(zipped[li][fi]!);
         } else {
           c.word(plan.frame);
         }

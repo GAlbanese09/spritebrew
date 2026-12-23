@@ -29,6 +29,7 @@ await build({
 });
 const {
   encodeAseprite, zlibStored, zlibCompress, adler32, frameDurationFromFps, opaqueBounds, collectPalette, asepriteDocumentFrom, planCels,
+  encodeAsepriteLayers,
 } = await import(pathToFileURL(OUT).href);
 
 let failed = 0;
@@ -82,7 +83,7 @@ function readAse(bytes) {
           const t = { from: u16(), to: u16(), dir: u8(), repeat: u16() }; o += 6; t.rgb = [u8(), u8(), u8()]; o += 1; t.name = str(); ch.tags.push(t);
         }
       } else if (type === 0x2020) {
-        ch.flags = u32(); if (ch.flags & 2) ch.color = [u8(), u8(), u8(), u8()];
+        ch.flags = u32(); if (ch.flags & 1) ch.text = str(); if (ch.flags & 2) ch.color = [u8(), u8(), u8(), u8()];
       } else if (type === 0x2005) {
         ch.layer = u16(); ch.x = i16(); ch.y = i16(); ch.opacity = u8(); ch.ctype = u16(); ch.z = i16(); o += 5;
         if (ch.ctype === 2) { ch.w = u16(); ch.h = u16(); ch.zlib = bytes.subarray(o, cs + size); ch.raw = inflateSync(Buffer.from(ch.zlib)); }
@@ -329,6 +330,83 @@ check('pixels: every frame reads back byte for byte (alpha 128 kept)', inputs.ev
   check('own timing: the file reads back 100, 300, 100, 167, 167', a.frames.map((f) => f.duration).join() === '100,300,100,167,167', a.frames.map((f) => f.duration));
   const short = asepriteDocumentFrom([{ name: 'W', fps: 10, loop: true, frames: [px(), px()], durations: [300] }], 4, 4);
   check('own timing: a list shorter than the frames falls back to 1000 / fps for the rest', short.frames.map((f) => f.durationMs).join() === '300,100');
+}
+
+// 10. Layers L4 (HQ 2026-12-23-061; specs/layers-l3-l4-words.md 2.2):
+//     encodeAsepriteLayers writes every layer with its flags and text, plans
+//     each layer's cels on their own, and writes a placed layer's drawing
+//     once, linked at each frame's offset. encodeAseprite keeps its bytes.
+{
+  const { createHash } = await import('node:crypto');
+  // The one-layer writer's bytes, pinned from main before L4 (cd04c677 with
+  // #150): four documents, each with stored blocks and with the browser's
+  // zlib. The pins were made by the same code on the same documents.
+  const rnd = (() => { let x = 12345; return () => (x = (x * 1103515245 + 12345) >>> 0) / 2 ** 32; })();
+  const fr = (w, h, fill) => { const p = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { const v = fill(i % w, Math.floor(i / w)); if (v) p.set(v, i * 4); } return p; };
+  const pinDocs = [];
+  {
+    const a = fr(16, 12, (x, y) => (x > 3 && x < 9 && y > 2 && y < 8 ? [200, 10, 30, 255] : null));
+    const b = fr(16, 12, (x, y) => (x === y ? [10, 200, 30, 128] : null));
+    pinDocs.push({ width: 16, height: 12, frames: [{ pixels: a, durationMs: 100 }, { pixels: new Uint8ClampedArray(16 * 12 * 4), durationMs: 50 }, { pixels: a, durationMs: 70 }, { pixels: b, durationMs: 1 }], tags: [{ name: 'Idle', from: 0, to: 1, direction: 'pingpong', repeat: 2, color: [255, 0, 0] }, { name: 'Run', from: 2, to: 3 }], layerName: 'Body' });
+    const fs5 = [];
+    for (let k = 0; k < 5; k++) fs5.push({ pixels: fr(32, 32, () => (rnd() < 0.7 ? [Math.floor(rnd() * 256), Math.floor(rnd() * 256), Math.floor(rnd() * 256), 255] : null)), durationMs: 33 + k });
+    pinDocs.push({ width: 32, height: 32, frames: fs5, tags: [] });
+    const c = fr(8, 8, (x, y) => [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], null][(x + y) % 4]);
+    pinDocs.push({ width: 8, height: 8, frames: [{ pixels: c, durationMs: 100 }, { pixels: c, durationMs: 100 }], tags: [{ name: 'A', from: 0, to: 1, direction: 'reverse', repeat: 1 }], indexed: ['#ff0000', '#00ff00', '#0000ff'] });
+    pinDocs.push({ width: 3, height: 2, frames: [{ pixels: fr(3, 2, (x) => (x === 1 ? [1, 2, 3, 4] : null)), durationMs: 0 }], tags: [{ name: '\u00dcn\u00ef', from: 0, to: 0, direction: 'pingpong_reverse' }] });
+  }
+  const pins = ['1a6f33d7bfd1bda2', '776f9bd1636d40a2', 'ac14dc4ea58a8960', '99bfcfabb66f2715', 'b7b0b637ff6ff5a1', '5a68d5abd480efdd', '91f4d59a48af7300', '585fdde382ecab9f'];
+  const got = [];
+  for (const d of pinDocs) for (const z of [zlibStored, zlibCompress]) got.push(createHash('sha256').update(await encodeAseprite(d, async (r) => z(r))).digest('hex').slice(0, 16));
+  check('layers: encodeAseprite writes the same bytes as before L4 (8 pins)', got.join() === pins.join(), got);
+  check('layers: encodeAseprite is encodeAsepriteLayers with one layer, byte for byte', same(await encodeAseprite(pinDocs[0]), await encodeAsepriteLayers({ width: 16, height: 12, durations: pinDocs[0].frames.map((f) => f.durationMs), layers: [{ name: 'Body', cels: pinDocs[0].frames.map((f) => f.pixels) }], tags: pinDocs[0].tags })));
+
+  // Three layers over three frames: art with a repeat, a hidden locked
+  // reference, and an equipment layer placed at three offsets.
+  const L = 12;
+  const body0 = img(L, L, (x, y) => (x >= 2 && x < 6 && y >= 2 && y < 10 ? RED : null));
+  const body1 = img(L, L, (x, y) => (x >= 3 && x < 7 && y >= 2 && y < 10 ? RED : null));
+  const refImg = img(L, L, (x, y) => ((x + y) % 5 === 0 ? BLUE : null));
+  const hat = img(L, L, (x, y) => (x >= 2 && x < 6 && y >= 0 && y < 2 ? GREEN : null));
+  const ldoc = {
+    width: L, height: L, durations: [100, 120, 140],
+    layers: [
+      { name: 'Body', cels: [body0, body1, body0] },
+      { name: 'Ref', visible: false, editable: false, reference: true, cels: [refImg, refImg, null] },
+      { name: 'Hat', userData: 'spritebrew:equipment', placed: { drawing: hat, offsets: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: -3, y: 11 }] } },
+    ],
+    tags: [{ name: 'Walk', from: 0, to: 2, direction: 'pingpong', repeat: 0 }],
+  };
+  const la = readAse(await encodeAsepriteLayers(ldoc));
+  const lf0 = la.frames[0].chunks;
+  const layerChunks = lf0.filter((c) => c.type === 0x2004);
+  check('layers: three layer chunks, bottom to top, with their names', layerChunks.map((c) => c.name).join() === 'Body,Ref,Hat', layerChunks.map((c) => c.name));
+  check('layers: flags 3 for a plain layer, 64 alone for a hidden locked reference, 3 for the placed one', layerChunks.map((c) => c.flags).join() === '3,64,3', layerChunks.map((c) => c.flags));
+  const afterHat = lf0[lf0.indexOf(layerChunks[2]) + 1];
+  check('layers: the mark is a User Data chunk with text right after its layer, and only there', afterHat && afterHat.type === 0x2020 && afterHat.text === 'spritebrew:equipment' && lf0[lf0.indexOf(layerChunks[0]) + 1].type === 0x2004, afterHat);
+  check('layers: chunk order on frame 1: profile, palette, layers and the mark, tags and their user data, then cels', lf0.map((c) => c.type.toString(16)).join() === '2007,2019,2004,2004,2004,2020,2018,2020,2005,2005,2005', lf0.map((c) => c.type.toString(16)).join());
+  const celsAt = (f) => la.frames[f].chunks.filter((c) => c.type === 0x2005);
+  check('layers: each cel names its layer', [0, 1, 2].every((f) => celsAt(f).every((c, i, arr) => i === 0 || c.layer > arr[i - 1].layer)) && celsAt(2).map((c) => c.layer).join() === '0,2');
+  check('layers: links stay within a layer: Body on frame 3 links to frame 1, Ref on frame 2 to frame 1', celsAt(2)[0].ctype === 1 && celsAt(2)[0].link === 0 && celsAt(1)[1].ctype === 1 && celsAt(1)[1].link === 0 && celsAt(1)[0].ctype === 2);
+  const hats = [0, 1, 2].map((f) => celsAt(f).find((c) => c.layer === 2));
+  check('layers: the placed drawing is one image on frame 1, linked on the others at each offset', hats[0].ctype === 2 && hats[0].x === 2 && hats[0].y === 0 && hats[1].ctype === 1 && hats[1].link === 0 && hats[1].x === 3 && hats[2].x === -1 && hats[2].y === 11 && hats[2].ctype === 1, hats.map((c) => [c.ctype, c.x, c.y]));
+  check('layers: the placed image is the drawing\'s whole opaque part, nothing cut at the canvas', hats[0].w === 4 && hats[0].h === 2 && same([...hats[0].raw.subarray(0, 4)], GREEN));
+  const palL = lf0.find((c) => c.type === 0x2019).entries.map((e) => e.slice(0, 4).join());
+  check('layers: the palette holds the colors of every layer, first seen first', palL.join('|') === [RED, BLUE, GREEN].map((c) => c.join()).join('|'), palL);
+  // Clear drawing: no cel on any frame. Clear art cel: no cel.
+  const cl = readAse(await encodeAsepriteLayers({ width: 2, height: 2, durations: [1, 1], layers: [{ name: 'A', cels: [null, new Uint8ClampedArray(16)] }, { name: 'E', placed: { drawing: new Uint8ClampedArray(16), offsets: [{ x: 0, y: 0 }, { x: 1, y: 1 }] } }], tags: [] }));
+  check('layers: a clear drawing and clear or missing cels write no cel', cl.frames.every((f) => !f.chunks.some((c) => c.type === 0x2005)));
+  // Indexed with layers.
+  const ix = readAse(await encodeAsepriteLayers({ width: L, height: L, durations: [100], layers: [{ name: 'Body', cels: [body0] }, { name: 'Hat', placed: { drawing: hat, offsets: [{ x: 0, y: 0 }] } }], tags: [], indexed: ['#c81e1e', '#28a03c'] }));
+  const ixCels = ix.frames[0].chunks.filter((c) => c.type === 0x2005);
+  check('layers: indexed writes every layer\'s cels as palette indexes', ix.header.depth === 8 && ixCels.length === 2 && ixCels[0].raw.every((v) => v === 1) && ixCels[1].raw.every((v) => v === 2), ixCels.map((c) => [...c.raw.subarray(0, 4)]));
+  // Refusals.
+  const refuses = async (d) => { try { await encodeAsepriteLayers(d); return false; } catch { return true; } };
+  const base = { width: 2, height: 2, durations: [1], tags: [] };
+  check('layers: refuses a layer with neither cels nor placed, or both', await refuses({ ...base, layers: [{ name: 'A' }] }) && await refuses({ ...base, layers: [{ name: 'A', cels: [null], placed: { drawing: new Uint8ClampedArray(16), offsets: [{ x: 0, y: 0 }] } }] }));
+  check('layers: refuses no layers, a cel count off the frames, a wrong length, an offset list off the frames', await refuses({ ...base, layers: [] }) && await refuses({ ...base, layers: [{ name: 'A', cels: [null, null] }] }) && await refuses({ ...base, layers: [{ name: 'A', cels: [new Uint8ClampedArray(12)] }] }) && await refuses({ ...base, layers: [{ name: 'A', placed: { drawing: new Uint8ClampedArray(16), offsets: [] } }] }));
+  check('layers: refuses an offset that would not fit a cel\'s place', await refuses({ ...base, layers: [{ name: 'A', placed: { drawing: img(2, 2, () => RED), offsets: [{ x: 40000, y: 0 }] } }] }));
+  writeFileSync(path.join(DIR, 'sample-layers.aseprite'), await encodeAsepriteLayers(ldoc));
 }
 
 console.log(failed ? `${failed} failed` : 'all pass');

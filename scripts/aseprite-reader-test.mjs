@@ -818,6 +818,150 @@ await attempt('12z: the fixture folder holds the ten files and LICENCES.md namin
 });
 
 // ---------------------------------------------------------------------------
+// 13. Layers L4 (HQ 2026-12-23-061): a read with `layers` keeps every
+//     layer's cels; each layer gives its lock, parent and User Data text.
+function userDataChunk({ text = null, color = null, flags = null } = {}) {
+  const o = new Out().u32(flags ?? ((text !== null ? 1 : 0) | (color ? 2 : 0)));
+  if (text !== null) o.str(text);
+  if (color) o.bytes(color);
+  return chunk(0x2020, o.done());
+}
+await attempt('13a: without layers the sprite has no cels, and the flattened frames are as before', async () => {
+  const f = aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk({ name: 'A' }), celChunk({ w: 2, h: 2, px: red2 })])] });
+  const r = await read(f);
+  return { ok: r.ok && r.sprite.cels === undefined && same(Array.from(r.sprite.frames[0].pixels), Array.from(red2)), detail: r.ok ? Object.keys(r.sprite) : r };
+});
+await attempt('13b: every layer\'s cel comes back whole, at its place, hidden and reference layers included', async () => {
+  const blue1 = rgba(1, 1, () => BLUE);
+  const f = aseFile({ w: 3, h: 3, frames: [frameBytes([
+    layerChunk({ name: 'Shown', flags: 3 }), layerChunk({ name: 'Hidden', flags: 2 }), layerChunk({ name: 'Ref', flags: 1 | 2 | 64 }),
+    celChunk({ layer: 0, x: -1, y: 0, w: 2, h: 2, px: red2 }), celChunk({ layer: 1, x: 2, y: 2, w: 1, h: 1, px: blue1, kind: 0 }), celChunk({ layer: 2, x: 0, y: 0, w: 2, h: 2, px: red2, opacity: 128 }),
+  ])] });
+  const r = await read(f, { layers: true });
+  if (!r.ok) return { ok: false, detail: r };
+  const [c0, c1, c2] = r.sprite.cels[0];
+  return {
+    ok: r.sprite.cels.length === 1 && c0.x === -1 && c0.w === 2 && same(Array.from(c0.image), Array.from(red2))
+      && c1.x === 2 && c1.y === 2 && same(Array.from(c1.image), BLUE) && c2.opacity === 128 && c0.image instanceof Uint8ClampedArray
+      && r.sprite.layers[1].visible === false && r.sprite.layers[2].reference === true,
+    detail: r.sprite.cels[0].map((c) => c && [c.x, c.y, c.w, c.h, c.opacity]),
+  };
+});
+await attempt('13c: a raw cel\'s image is copied out of the file, never a view of the input bytes', async () => {
+  const f = aseFile({ w: 1, h: 1, frames: [frameBytes([layerChunk(), celChunk({ w: 1, h: 1, px: new Uint8Array(RED), kind: 0 })])] });
+  const r = await read(f, { layers: true });
+  const img = r.ok && r.sprite.cels[0][0].image;
+  return { ok: !!img && img.buffer !== f.buffer && img.byteLength === 4, detail: img && img.byteLength };
+});
+await attempt('13d: a linked cel shares its source\'s image and source id, at its own place and opacity', async () => {
+  const f = aseFile({ w: 4, h: 4, frames: [
+    frameBytes([layerChunk(), celChunk({ x: 0, y: 0, w: 2, h: 2, px: red2 })]),
+    frameBytes([celChunk({ kind: 1, link: 0, x: 2, y: 1, opacity: 200 })]),
+  ] });
+  const r = await read(f, { layers: true });
+  if (!r.ok) return { ok: false, detail: r };
+  const a = r.sprite.cels[0][0], b = r.sprite.cels[1][0];
+  return { ok: a.image === b.image && a.source === b.source && b.x === 2 && b.y === 1 && b.opacity === 200 && b.w === 2, detail: [a.source, b.source, b.x, b.y] };
+});
+await attempt('13e: a broken link, and a group, give null, even a group a cel names', async () => {
+  const f = aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk({ name: 'G', type: 1 }), layerChunk({ name: 'L', level: 1 }), celChunk({ layer: 1, kind: 1, link: 3 }), celChunk({ layer: 0, w: 2, h: 2, px: red2 })])] });
+  const r = await read(f, { layers: true });
+  return { ok: r.ok && r.sprite.cels[0][0] === null && r.sprite.cels[0][1] === null && r.sprite.layers[1].parent === 0 && r.sprite.layers[0].parent === -1, detail: r.ok ? r.sprite.cels[0] : r };
+});
+await attempt('13f: an indexed cel converts whole through its frame\'s palette; the transparent index stays clear except on a background layer', async () => {
+  const idx = new Uint8Array([0, 1, 2, 1]);
+  const f = aseFile({ w: 2, h: 2, depth: 8, transparent: 0, frames: [frameBytes([
+    paletteChunk([[9, 9, 9], [255, 0, 0], [0, 0, 255]]), layerChunk({ name: 'Bg', flags: 1 | 2 | 8 }), layerChunk({ name: 'Top' }),
+    celChunk({ layer: 0, w: 2, h: 2, px: idx }), celChunk({ layer: 1, w: 2, h: 2, px: idx }),
+  ])] });
+  const r = await read(f, { layers: true });
+  if (!r.ok) return { ok: false, detail: r };
+  const bg = Array.from(r.sprite.cels[0][0].image), top = Array.from(r.sprite.cels[0][1].image);
+  return { ok: same(bg.slice(0, 4), [9, 9, 9, 255]) && same(top.slice(0, 4), CLEAR) && same(top.slice(4, 8), RED) && same(top.slice(8, 12), BLUE), detail: [bg.slice(0, 4), top.slice(0, 12)] };
+});
+await attempt('13g: a grayscale cel converts whole', async () => {
+  const f = aseFile({ w: 1, h: 2, depth: 16, frames: [frameBytes([layerChunk(), celChunk({ w: 1, h: 2, px: new Uint8Array([200, 255, 50, 0]) })])] });
+  const r = await read(f, { layers: true });
+  return { ok: r.ok && same(Array.from(r.sprite.cels[0][0].image), [200, 200, 200, 255, 50, 50, 50, 0]), detail: r.ok ? Array.from(r.sprite.cels[0][0].image) : r };
+});
+await attempt('13h: a layer\'s User Data text comes back; one after another chunk, a tag\'s, or with no text does not', async () => {
+  const f = aseFile({ w: 2, h: 2, frames: [frameBytes([
+    layerChunk({ name: 'Eq' }), userDataChunk({ text: 'spritebrew:equipment' }),
+    layerChunk({ name: 'Plain' }), userDataChunk({ color: [1, 2, 3, 4] }),
+    layerChunk({ name: 'Late' }), celChunk({ layer: 2, w: 2, h: 2, px: red2 }), userDataChunk({ text: 'cel text' }),
+    tagsChunk([{ name: 'T', from: 0, to: 0 }]), userDataChunk({ text: 'tag text' }),
+  ])] });
+  const r = await read(f, { layers: true });
+  if (!r.ok) return { ok: false, detail: r };
+  const u = r.sprite.layers.map((l) => l.userData);
+  return { ok: same(u, ['spritebrew:equipment', undefined, undefined]) && r.sprite.tags.length === 1, detail: u };
+});
+await attempt('13i: a short or damaged User Data chunk after a layer is skipped, as before L4, never a refusal', async () => {
+  const short = chunk(0x2020, new Out().u16(1).done());
+  const lying = chunk(0x2020, new Out().u32(1).u16(500).bytes([65, 66]).done());
+  const f = aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk({ name: 'A' }), short, layerChunk({ name: 'B' }), lying, celChunk({ layer: 0, w: 2, h: 2, px: red2 })])] });
+  const r = await read(f, { layers: true });
+  return { ok: r.ok && r.sprite.layers.every((l) => l.userData === undefined) && r.sprite.layers.length === 2, detail: r.ok ? r.sprite.layers.map((l) => l.userData) : r };
+});
+await attempt('13o: as in Aseprite\'s decoder, User Data reaches the last layer across other chunks and frames until a cel or tags, and a later one replaces it', async () => {
+  const f = aseFile({ w: 2, h: 2, frames: [
+    frameBytes([layerChunk({ name: 'A' }), paletteChunk([[1, 2, 3]]), userDataChunk({ text: 'first' }), userDataChunk({ text: 'second' }), layerChunk({ name: 'B' })]),
+    frameBytes([userDataChunk({ text: 'next frame' }), celChunk({ layer: 0, w: 2, h: 2, px: red2 }), userDataChunk({ text: 'for the cel' }), layerChunk({ name: 'C' }), userDataChunk({ text: 'gone' }), userDataChunk({ color: [1, 2, 3, 4] })]),
+  ] });
+  const r = await read(f, { layers: true });
+  return { ok: r.ok && same(r.sprite.layers.map((l) => l.userData), ['second', 'next frame', undefined]), detail: r.ok ? r.sprite.layers.map((l) => l.userData) : r };
+});
+await attempt('13j: the lock is Aseprite\'s editable flag, on the layer and every group above it', async () => {
+  const f = aseFile({ w: 2, h: 2, frames: [frameBytes([
+    layerChunk({ name: 'Free', flags: 3 }), layerChunk({ name: 'Locked', flags: 1 }),
+    layerChunk({ name: 'G', type: 1, flags: 1 }), layerChunk({ name: 'InLockedGroup', flags: 3, level: 1 }),
+  ])] });
+  const r = await read(f, { layers: true });
+  return { ok: r.ok && same(r.sprite.layers.map((l) => l.editable), [true, false, false, false]), detail: r.ok ? r.sprite.layers.map((l) => l.editable) : r };
+});
+await attempt('13k: a group\'s blend and opacity read as Normal and full unless groups are drawn on their own (header flag 2)', async () => {
+  const layersOf = (flags) => aseFile({ w: 2, h: 2, flags, frames: [frameBytes([layerChunk({ name: 'G', type: 1, opacity: 0, blend: 3 }), layerChunk({ name: 'L', level: 1, opacity: 100, blend: 2 })])] });
+  const a = await read(layersOf(1), { layers: true }), b = await read(layersOf(3), { layers: true });
+  const g = (r) => r.ok && [r.sprite.layers[0].blend, r.sprite.layers[0].opacity, r.sprite.layers[1].blend, r.sprite.layers[1].opacity];
+  return { ok: same(g(a), [0, 255, 2, 100]) && same(g(b), [3, 0, 2, 100]), detail: [g(a), g(b)] };
+});
+await attempt('13l: the images kept count toward the memory cap before anything is inflated', async () => {
+  // Two layers of one 64 by 64 raw cel at 32 bpp: 16 KiB each as raw data,
+  // and 16 KiB more each once copied for layers.
+  const big = rgba(64, 64, () => RED);
+  const f = aseFile({ w: 64, h: 64, frames: [frameBytes([layerChunk({ name: 'A' }), layerChunk({ name: 'B' }), celChunk({ layer: 0, w: 64, h: 64, px: big, kind: 0 }), celChunk({ layer: 1, w: 64, h: 64, px: big, kind: 0 })])] });
+  const frame = 64 * 64 * 4, cel = 64 * 64 * 4;
+  const flatOnly = frame + 2 * cel;
+  const withLayers = flatOnly + 2 * cel;
+  const a = await read(f, { limits: { maxDecodedBytes: flatOnly } });
+  const b = await read(f, { layers: true, limits: { maxDecodedBytes: flatOnly } });
+  const c = await read(f, { layers: true, limits: { maxDecodedBytes: withLayers } });
+  return { ok: a.ok && !b.ok && b.error === 'too-much-data' && c.ok, detail: [a.ok, b.error, c.ok] };
+});
+await attempt('13m: an indexed file\'s conversions for layers count too, once per image and palette', async () => {
+  const idx = new Uint8Array(32 * 32).fill(1);
+  const mk = () => aseFile({ w: 32, h: 32, depth: 8, frames: [
+    frameBytes([paletteChunk([[0, 0, 0], [255, 0, 0]]), layerChunk({ name: 'A' }), celChunk({ w: 32, h: 32, px: idx })]),
+    frameBytes([celChunk({ kind: 1, link: 0 })]),
+  ] });
+  const s1 = { plannedWork: 0, inflateWork: 0, drawnPixels: 0, convertedPixels: 0 };
+  const s2 = { plannedWork: 0, inflateWork: 0, drawnPixels: 0, convertedPixels: 0 };
+  await read(mk(), { stats: s1 });
+  await read(mk(), { layers: true, stats: s2 });
+  return { ok: s2.plannedWork - s1.plannedWork === 32 * 32, detail: [s1.plannedWork, s2.plannedWork] };
+});
+await attempt('13n: the ten CC0 files read with layers: one cel per frame each, and the flattened frames unchanged', async () => {
+  const bad = [];
+  for (const [file, , , frames, , hash] of CC0) {
+    const r = await read(new Uint8Array(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/aseprite-cc0', file))), { layers: true });
+    if (!r.ok) { bad.push([file, r.error]); continue; }
+    const hh = createHash('sha256'); for (const fr of r.sprite.frames) { hh.update(fr.pixels); hh.update(String(fr.durationMs)); }
+    if (hh.digest('hex').slice(0, 16) !== hash || r.sprite.cels.length !== frames || r.sprite.layers.some((l) => typeof l.editable !== 'boolean')) bad.push(file);
+  }
+  return { ok: bad.length === 0, detail: bad };
+});
+
+// ---------------------------------------------------------------------------
 // 11. Hygiene.
 await attempt('11a: no em dash in the new files', () => {
   const dash = String.fromCharCode(0x2014);

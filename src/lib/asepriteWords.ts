@@ -25,3 +25,20 @@ export const ASE_ERROR_WORDS: Record<AseErrorCode, string> = {
   tilemap: 'This file uses tilemap layers, which cannot be opened yet. Convert them to normal layers in Aseprite, then try again.',
   'no-inflate': 'This browser cannot unpack Aseprite images. Try a current version of Chrome, Edge, Firefox or Safari.',
 };
+
+/** Layers L4, the editor opening and saving .aseprite with layers: DESIGN's
+ *  words (specs/layers-l3-l4-words.md part 2, draft 2, 5ab55837). */
+export const ASE_LAYERS_WORDS = {
+  opened: (name: string, layers: number) => `Opened ${name} with ${layers} ${layers === 1 ? 'layer' : 'layers'}. Your file is unchanged.`,
+  blend: (names: string) => `These layers use a blend mode SpriteBrew draws as Normal: ${names}.`,
+  opacity: (names: string) => `These layers have opacity below 100%, which SpriteBrew draws at full: ${names}.`,
+  groups: (names: string) => `Groups were opened as plain layers: ${names}.`,
+  tags: (names: string) => `These tags point past the last frame and were left out: ${names}.`,
+  equipmentChanged: (name: string) => `${name} was changed in Aseprite, so it opened as an art layer, not equipment.`,
+  equipmentAsReference: (name: string) => `${name} opened as a reference layer, because it is marked as one in Aseprite.`,
+  tooManyLayers: 'This file has too many layers to edit at this size and frame count. Merge some layers in Aseprite, or open it in Upload & Slice, which brings it in as one image.',
+  download: 'Keeps your layers, tags and frame timing.',
+  savedAsNormal: (names: string) => `These layers are saved as Normal at full opacity: ${names}.`,
+  savedFlat: (names: string) => `Groups are saved as plain layers: ${names}.`,
+  readFailed: 'This file could not be read. Try again, or re-save it in Aseprite.',
+} as const;

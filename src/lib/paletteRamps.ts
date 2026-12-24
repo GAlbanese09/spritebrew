@@ -163,6 +163,16 @@ export function shiftUndoStands(current: SavedPalette | null | undefined, after:
   return JSON.stringify(current.rows ?? null) === JSON.stringify(after.rows ?? null);
 }
 
+/** Undo of a shift: the colors and rows from before Apply, put back onto the
+ *  palette as it is now, so anything else about it (a rename) stays (AUDIT
+ *  p5 r2 L1). */
+export function undoShift(current: SavedPalette, before: SavedPalette): SavedPalette {
+  const next: SavedPalette = { ...current, colors: [...before.colors] };
+  if (before.rows) next.rows = before.rows.map((r) => [...r]);
+  else delete next.rows;
+  return next;
+}
+
 // ---- The panel's words (DESIGN 2026-12-23-087) ----
 
 export const SHOW_RAMPS_LABEL = 'Show as ramps';

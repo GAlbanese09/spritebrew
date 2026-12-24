@@ -123,6 +123,7 @@ import {
   shiftUndoStands,
   takeOut,
   takeOutLabel,
+  undoShift,
 } from '@/lib/paletteRamps';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
@@ -731,7 +732,7 @@ export default function EditorPalettes({
             {shifted && shifted.row === r && !shift && shiftUndoStands(saved, shifted.after) && (
               <div className="flex items-center gap-2">
                 <p role="status" className="text-[11px] font-mono text-accent-amber">{rampShiftedLine(shifted.row + 1)}</p>
-                <button type="button" onClick={() => { book.replacePalette(shifted.before); setShifted(null); }} className={smallButton}>Undo</button>
+                <button type="button" onClick={() => { book.replacePalette(undoShift(saved ?? shifted.after, shifted.before)); setShifted(null); }} className={smallButton}>Undo</button>
               </div>
             )}
           </div>

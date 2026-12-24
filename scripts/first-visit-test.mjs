@@ -62,6 +62,12 @@ check('2a on arrival: the first field when it is there', () => f.arrivalFocus({ 
 check('2b another tab open (the tabs show, no field): the main heading', () => f.arrivalFocus({ hasField: false, hasTabs: true, waitedMs: 100 }) === 'heading');
 check('2c the page not shown yet: wait, then give up quietly after 3 s', () => f.arrivalFocus({ hasField: false, hasTabs: false, waitedMs: 2999 }) === 'wait' && f.arrivalFocus({ hasField: false, hasTabs: false, waitedMs: 3000 }) === 'give-up' && f.FIRST_FIELD_WAIT_MS === 3000);
 check('2d Tab and Shift+Tab cycle between the two buttons', () => f.trapStep(0, 2, false) === 1 && f.trapStep(1, 2, false) === 0 && f.trapStep(0, 2, true) === 1 && f.trapStep(1, 2, true) === 0 && f.trapStep(-1, 2, false) === 0 && f.trapStep(-1, 2, true) === 1);
+check('2f (r1 L2) the queue waits only while the person is still on the page they left for /generate', () => f.queueWaits({ for: '/generate', from: '/upload' }, '/upload') === true && f.queueWaits({ for: '/generate', from: '/upload' }, '/generate') === false && f.queueWaits({ for: '/generate', from: '/upload' }, '/gallery') === false && f.queueWaits({ for: null, from: null }, '/upload') === false);
+check('2g (r1 L2) at the next page the hold ends; on /generate focus goes now; elsewhere the focus is dropped', () => {
+  const h = { for: '/generate', from: '/upload' };
+  const a = f.arrivalStep(h, '/generate', true), b2 = f.arrivalStep(h, '/gallery', true), c = f.arrivalStep(h, '/upload', true), d = f.arrivalStep({ for: null, from: null }, '/generate', false);
+  return a.release && a.focusNow && a.dropFocus && b2.release && !b2.focusNow && b2.dropFocus && !c.release && !c.focusNow && !c.dropFocus && !d.release && !d.focusNow;
+});
 check('2e where it leads', () => f.GENERATE_PATH === '/generate' && f.FIRST_FIELD_ID === 'create-prompt');
 
 // 3. The window
@@ -72,12 +78,15 @@ check('2e where it leads', () => f.GENERATE_PATH === '/generate' && f.FIRST_FIEL
   check('3c the main button "Make your first sprite" and "Maybe later", 44 px by touch', /\{FIRST_SPRITE_LABEL\}/.test(md) && /\{MAYBE_LATER_LABEL\}/.test(md) && (md.match(/pointer-coarse:min-h-11/g) || []).length >= 2);
   check('3d the main button: on /generate it closes and puts focus in the field; elsewhere it goes to /generate', /pathname === GENERATE_PATH/.test(md) && /router\.push\(GENERATE_PATH\)/.test(md) && /getElementById\(FIRST_FIELD_ID\)/.test(md));
   check('3e Escape and the backdrop do what "Maybe later" does', /e\.key === 'Escape'/.test(md) && /onClick=\{signup \? later : handleDismiss\}/.test(md));
-  check('3f focus starts on the main button, Tab stays inside, focus goes back on close', /trapStep\(/.test(md) && /mainRef\.current\?\.focus\(\)/.test(md) && /openerRef/.test(md));
+  check('3f focus starts on the main button', /mainRef\.current\?\.focus\(\);/.test(md));
+  check('3f2 Tab and Shift+Tab are held: the default move is stopped and the next button is focused by trapStep', /if \(e\.key !== 'Tab'\) return;[\s\S]{0,240}e\.preventDefault\(\);\s*const at = order\.indexOf\(document\.activeElement as HTMLButtonElement\);\s*order\[trapStep\(at, order\.length, e\.shiftKey\)\]\?\.focus\(\);/.test(md));
+  check('3f3 focus goes back: the opener is kept when the window opens, and focused again when it closes', /openerRef\.current = document\.activeElement instanceof HTMLElement \? document\.activeElement : null;/.test(md) && /const opener = openerRef\.current;\s*setCurrent\(null\);\s*requestAnimationFrame\(\(\) => \{\s*if \(opener && opener\.isConnected && opener !== document\.body\) opener\.focus\(\);\s*else focusHeading\(\);/.test(md));
   check('3g the page behind is inert while it shows (aria-hidden where inert is missing)', /setAttribute\('inert'/.test(md) && /'aria-hidden'/.test(md) && /createPortal\(/.test(md));
   check('3h the body describes the dialog', /aria-describedby=\{signup \? bodyId : undefined\}/.test(md) && /id=\{bodyId\}/.test(md));
-  check('3i the queue waits while the person is taken to /generate', /heldFor/.test(md) && /pathname !== heldFor/.test(md));
-  check('3j on arrival, focus by arrivalFocus, checked for up to 3 s', /arrivalFocus\(/.test(md) && /FIRST_FIELD_WAIT_MS|setInterval\(/.test(md));
-  check('3k the pop-in and the glow stop under prefers-reduced-motion', /prefers-reduced-motion: reduce/.test(md));
+  check('3h2 (r1 L1) the sign-up window is named by its heading, not by "+15"', /aria-labelledby=\{signup \? headingId : 'reward-modal-title'\}/.test(md) && /<h2 id=\{headingId\}[^>]*>\{WELCOME_HEADING\}<\/h2>/.test(md));
+  check('3i the queue waits while the person is taken to /generate (queueWaits, before any dequeue)', /if \(queueWaits\(held, pathname\)\) return;\s*if \(!current && pendingRewards\.length > 0\)/.test(md) && /held\.for = GENERATE_PATH;\s*held\.from = pathname;\s*focusOnArrival = true;\s*router\.push\(GENERATE_PATH\);/.test(md));
+  check('3j at the next page: the hold ends and, on /generate, focus goes to the first field by arrivalFocus, checked every 100 ms', /const step = arrivalStep\(held, pathname, focusOnArrival\);/.test(md) && /if \(step\.focusNow\) return focusFirstField\(\);/.test(md) && /arrivalFocus\(\{ hasField: !!field/.test(md) && /setInterval\(/.test(md));
+  check('3k the pop-in and the glow stop under prefers-reduced-motion: all four animations off when still', /const REDUCE_QUERY = '\(prefers-reduced-motion: reduce\)';/.test(md) && /const still = signup && reduceMotion;/.test(md) && (md.match(/animation: still \? undefined : 'reward(BackdropFadeIn|CardPopIn|CoinBounce|AmountGlow)/g) || []).length === 4);
   check('3l the other rewards keep their words and button', /case 'early_adopter':/.test(md) && /case 'email_list':/.test(md) && /Awesome, let me brew →/.test(md));
   check('3m no em dash in the window', !/\u2014/.test(md));
 }

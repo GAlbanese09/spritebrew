@@ -37,8 +37,14 @@ export function cleanRows(value: unknown, count: number): number[][] | undefined
   const rows: number[][] = [];
   for (const r of value) {
     if (!Array.isArray(r)) continue;
-    const row = r.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < count && !seen.has(i));
-    for (const i of row) seen.add(i);
+    // Each place is noted as it is kept, so a place twice in one row is kept
+    // once (AUDIT p5 r1 L1).
+    const row: number[] = [];
+    for (const i of r) {
+      if (!Number.isInteger(i) || i < 0 || i >= count || seen.has(i)) continue;
+      seen.add(i);
+      row.push(i);
+    }
     if (row.length > 0) rows.push(row);
   }
   return rows.length > 0 ? rows : undefined;
@@ -144,6 +150,17 @@ export function shiftRow(p: SavedPalette, row: number, hue: number, brightness: 
  *  and order stay. */
 export function applyShift(p: SavedPalette, row: number, hue: number, brightness: number): SavedPalette {
   return { ...p, colors: shiftRow(p, row, hue, brightness) };
+}
+
+/** Whether "Ramp {n} shifted." and its Undo still stand: the palette is as
+ *  Apply left it, the same colors in the same places and the same rows. Once
+ *  anything else changes it, Undo would take that change away too, so the
+ *  line goes (AUDIT p5 r1 M1). */
+export function shiftUndoStands(current: SavedPalette | null | undefined, after: SavedPalette): boolean {
+  if (!current || current.id !== after.id) return false;
+  const a = current.colors, b = after.colors;
+  if (a.length !== b.length || a.some((c, i) => c.toLowerCase() !== b[i].toLowerCase())) return false;
+  return JSON.stringify(current.rows ?? null) === JSON.stringify(after.rows ?? null);
 }
 
 // ---- The panel's words (DESIGN 2026-12-23-087) ----

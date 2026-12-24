@@ -310,14 +310,16 @@ export function flagStep(
  *  hidden layer) holding a solid color outside the palette in any frame. */
 export function layersWithOutside(
   frames: readonly { cels?: readonly Uint8ClampedArray[] }[],
-  layers: readonly { name: string; visible: boolean; role: string }[],
+  layers: readonly { name: string; visible: boolean; role: string; locked?: boolean }[],
   active: number,
   palette: readonly string[],
 ): string[] {
   const inPalette = new Set(palette.map(keyOfHex).filter((k): k is ColorKey => k !== null));
   const names: string[] = [];
   for (let k = 0; k < layers.length; k++) {
-    if (k === active || !layers[k].visible || layers[k].role === 'reference') continue;
+    // Remap cannot change a locked layer, so it is passed over like a hidden
+    // or reference one (AUDIT 2026-12-24-065).
+    if (k === active || !layers[k].visible || layers[k].role === 'reference' || layers[k].locked) continue;
     let found = false;
     for (const f of frames) {
       const px = f.cels?.[k];

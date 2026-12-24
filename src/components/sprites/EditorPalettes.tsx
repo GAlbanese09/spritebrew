@@ -120,6 +120,7 @@ import {
   rampShiftedLine,
   rowsOf,
   shiftRow,
+  shiftUndoStands,
   takeOut,
   takeOutLabel,
 } from '@/lib/paletteRamps';
@@ -373,7 +374,7 @@ export default function EditorPalettes({
   const isProject = !!saved && saved.id === book.project?.id;
   const rampsOn = isProject && book.ramps;
   const [shift, setShift] = useState<{ row: number; hue: number; bright: number } | null>(null);
-  const [shifted, setShifted] = useState<{ row: number; before: SavedPalette } | null>(null);
+  const [shifted, setShifted] = useState<{ row: number; before: SavedPalette; after: SavedPalette } | null>(null);
   const dragRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -579,12 +580,14 @@ export default function EditorPalettes({
     : 'grid grid-cols-2 gap-1 pointer-coarse:grid-cols-5 pointer-coarse:gap-1.5';
 
   // One swatch, as before; with ramps it can be dragged onto a row.
-  const swatch = (c: string, i: number) => (
+  // `pick` is the palette's own color at that place: during a shift's preview
+  // the swatch shows the previewed color but picks the palette's (AUDIT p5 r1 L2).
+  const swatch = (c: string, i: number, pick?: string) => (
     <button
       key={`${i}-${c}`}
       ref={(el) => { swatchRefs.current[i] = el; }}
       type="button"
-      onClick={() => onPick(c)}
+      onClick={() => onPick(pick ?? c)}
       onContextMenu={(e) => { if (!saved) return; e.preventDefault(); setRemoveAt(i); }}
       onKeyDown={(e) => { if (saved && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); setRemoveAt(i); } }}
       onPointerDown={(e) => startPress(e, i)}
@@ -666,8 +669,9 @@ export default function EditorPalettes({
   const applyRampShift = () => {
     if (!shift || !saved) return;
     const before = saved;
-    book.replacePalette(applyShift(saved, shift.row, shift.hue, shift.bright));
-    setShifted({ row: shift.row, before });
+    const after = applyShift(saved, shift.row, shift.hue, shift.bright);
+    book.replacePalette(after);
+    setShifted({ row: shift.row, before, after });
     setShift(null);
   };
   const smallButton = `min-h-7 pointer-coarse:min-h-11 px-2 rounded border border-border-subtle text-[11px] font-mono text-text-secondary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
@@ -687,7 +691,7 @@ export default function EditorPalettes({
                 {SHIFT_RAMP_LABEL}
               </button>
             </div>
-            <div className={rowClass}>{row.map((i) => swatch(shown[i], i))}</div>
+            <div className={rowClass}>{row.map((i) => swatch(shown[i], i, p.colors[i]))}</div>
             {shift && shift.row === r && (
               <div className="flex flex-col gap-2 pt-1" data-ramp-shift="">
                 <label className="flex flex-col gap-1 text-[11px] font-mono text-text-secondary">
@@ -724,7 +728,7 @@ export default function EditorPalettes({
                 </div>
               </div>
             )}
-            {shifted && shifted.row === r && !shift && (
+            {shifted && shifted.row === r && !shift && shiftUndoStands(saved, shifted.after) && (
               <div className="flex items-center gap-2">
                 <p role="status" className="text-[11px] font-mono text-accent-amber">{rampShiftedLine(shifted.row + 1)}</p>
                 <button type="button" onClick={() => { book.replacePalette(shifted.before); setShifted(null); }} className={smallButton}>Undo</button>
@@ -735,7 +739,7 @@ export default function EditorPalettes({
         <div role="group" aria-label={NOT_IN_RAMP_LABEL} onDragOver={allowDrop} onDrop={dropOut} className="flex flex-col gap-1">
           <span className="text-[11px] font-mono text-text-muted">{NOT_IN_RAMP_LABEL}</span>
           <div className={gridClass}>
-            {loose.map((i) => swatch(shown[i], i))}
+            {loose.map((i) => swatch(shown[i], i, p.colors[i]))}
             {addSwatch(p)}
           </div>
         </div>

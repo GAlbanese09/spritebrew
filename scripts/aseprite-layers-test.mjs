@@ -576,8 +576,9 @@ await attempt('9a (DESIGN 2026-12-24-027 item 2): the download\'s lines (saved a
   return {
     ok: same(a, { lines: [Wd.savedAsNormal('Mult, G / In'), Wd.savedInLayerOrder('Sword'), Wd.savedFlat('G / In')], notKept: ['the Background setting on "Back"', 'Indexed color mode (saved as full color)', 'slices'] })
       && same(b, { lines: [], notKept: [] }) && same(c, { lines: [], notKept: [] }) && same(d, { lines: [], notKept: ['slices'] })
-      && same(e, { lines: [], notKept: ['the Background setting on "Back"', 'Indexed color mode (saved as full color)', 'notes on cels and the sprite'] })
-      && same(g, { lines: [], notKept: ['Grayscale color mode (saved as full color)', 'its 2:1 pixel shape (saved as square pixels)', 'slices', 'notes on layers, cels, tags and the sprite'] }),
+      && same(e, { lines: [], notKept: ['the Background setting on "Back"', 'Indexed color mode (saved as full color)', 'notes, colors and properties on cels and the sprite'] })
+      && same(g, { lines: [], notKept: ['Grayscale color mode (saved as full color)', 'its 2:1 pixel shape (saved as square pixels)', 'slices', 'notes, colors and properties on layers, cels and the sprite', 'notes and properties on tags'] })
+      && same(AL.downloadLines([{ name: 'Plain' }], { notes: ['tags'] }).notKept, ['notes and properties on tags']),
     detail: [a, d, e, g],
   };
 });
@@ -599,7 +600,9 @@ await attempt('9b: the words are DESIGN\'s, exactly', () => {
     && Wd.notKeptHeading === 'Saving does not keep:' && Wd.notKeptBackground('"A"') === 'the Background setting on "A"'
     && Wd.notKeptIndexed === 'Indexed color mode (saved as full color)' && Wd.notKeptGrayscale === 'Grayscale color mode (saved as full color)'
     && Wd.notKeptPixelRatio(1, 2) === 'its 1:2 pixel shape (saved as square pixels)' && Wd.notKeptSlices === 'slices'
-    && Wd.notKeptNotes(['tags']) === 'notes on tags' && Wd.notKeptNotes(['layers', 'sprite']) === 'notes on layers and the sprite'
+    // DESIGN 2026-12-24-057: notes, colors and properties; tags apart, their colors being kept.
+    && Wd.notKeptNotes(['cels']) === 'notes, colors and properties on cels' && Wd.notKeptNotes(['layers', 'cels', 'sprite']) === 'notes, colors and properties on layers, cels and the sprite'
+    && Wd.notKeptTagNotes === 'notes and properties on tags'
     && Wd.tagsKept('Walk') === "This file's tags are kept and saved back with it, but this editor does not show them: Walk."
     && AL.EQUIPMENT_USER_DATA === 'spritebrew:equipment' && AL.GENERATED_USER_DATA === 'spritebrew:generated';
   return ok;

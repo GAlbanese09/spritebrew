@@ -354,7 +354,8 @@ export function downloadLines(
   if (fromFile.grayscale) notKept.push(ASE_LAYERS_WORDS.notKeptGrayscale);
   if (fromFile.pixelRatio) notKept.push(ASE_LAYERS_WORDS.notKeptPixelRatio(fromFile.pixelRatio[0], fromFile.pixelRatio[1]));
   if (fromFile.slices) notKept.push(ASE_LAYERS_WORDS.notKeptSlices);
-  const kinds = NOTE_KINDS.filter((k) => fromFile.notes?.includes(k));
+  const kinds = NOTE_KINDS.filter((k): k is Exclude<AseNoteKind, 'tags'> => k !== 'tags' && !!fromFile.notes?.includes(k));
   if (kinds.length) notKept.push(ASE_LAYERS_WORDS.notKeptNotes(kinds));
+  if (fromFile.notes?.includes('tags')) notKept.push(ASE_LAYERS_WORDS.notKeptTagNotes);
   return { lines, notKept };
 }

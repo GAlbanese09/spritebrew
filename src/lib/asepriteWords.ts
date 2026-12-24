@@ -61,7 +61,11 @@ export const ASE_LAYERS_WORDS = {
   notKeptGrayscale: 'Grayscale color mode (saved as full color)',
   notKeptPixelRatio: (w: number, h: number) => `its ${w}:${h} pixel shape (saved as square pixels)`,
   notKeptSlices: 'slices',
-  /** Only the kinds this file had, in the order layers, cels, tags, the sprite. */
-  notKeptNotes: (kinds: readonly AseNoteKind[]) => `notes on ${andList(kinds.map((k) => (k === 'sprite' ? 'the sprite' : k)))}`,
+  /** Only the kinds this file had, in the order layers, cels, the sprite
+   *  (DESIGN 2026-12-24-057). */
+  notKeptNotes: (kinds: readonly Exclude<AseNoteKind, 'tags'>[]) => `notes, colors and properties on ${andList(kinds.map((k) => (k === 'sprite' ? 'the sprite' : k)))}`,
+  /** A tag's color is kept, so only its notes and properties go (BUILD-2's
+   *  reading of -057, for DESIGN to correct). */
+  notKeptTagNotes: 'notes and properties on tags',
   readFailed: 'This file could not be read. Try again, or re-save it in Aseprite.',
 } as const;

@@ -180,7 +180,7 @@ check('4c: Hue from minus 180 to 180 degrees, Brightness from minus 30 to 30, in
   check('4g: "Shift ramp": two sliders with their readouts, a preview on the row, Apply and Cancel, then the line with Undo',
     /type="range"[\s\S]{0,240}min=\{HUE_RANGE\[0\]\}/.test(ed) && /type="range"[\s\S]{0,240}min=\{BRIGHTNESS_RANGE\[0\]\}/.test(ed) && /aria-valuetext=\{hueReadout\(shift\.hue\)\}/.test(ed)
     && /shiftRow\(saved, shift\.row, shift\.hue, shift\.bright\)/.test(ed) && /const after = applyShift\(saved, shift\.row, shift\.hue, shift\.bright\);\s*book\.replacePalette\(after\);/.test(ed)
-    && /rampShiftedLine\(shifted\.row \+ 1\)/.test(ed) && /book\.replacePalette\(shifted\.before\)/.test(ed));
+    && /rampShiftedLine\(shifted\.row \+ 1\)/.test(ed));
 }
 
 // ── 6. AUDIT's round 1 (audit/project-palette-p5-r1.md) ──
@@ -204,6 +204,16 @@ check('6d (M1): the line and Undo go once anything else changes the palette', ()
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
   return /setShifted\(\{ row: shift\.row, before, after \}\)/.test(ed) && /shifted && shifted\.row === r && !shift && shiftUndoStands\(saved, shifted\.after\)/.test(ed);
 });
+check('6f (r2 L1): Undo of a shift puts back only the colors and rows, onto the palette as it is now, so a rename stays', () => {
+  const before = P([[1, 3, 0]]);
+  const after = R.applyShift(before, 0, 30, 0);
+  const renamed = { ...after, name: 'Renamed Ramps' };
+  const undone = R.undoShift(renamed, before);
+  const flat = R.undoShift({ ...R.applyShift(P(), 0, 0, 0), name: 'X' }, P());
+  return [undone.name === 'Renamed Ramps' && eq(undone.colors, before.colors) && eq(undone.rows, before.rows) && undone.id === before.id
+    && flat.name === 'X' && !('rows' in flat), undone];
+});
+check('6g (r2 L1): the line\'s Undo uses it', () => /book\.replacePalette\(undoShift\(saved \?\? shifted\.after, shifted\.before\)\)/.test(fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8')));
 check('6e (AUDIT -065, P4): Remap\'s other-layers line passes over a locked layer, as it does hidden and reference ones', () => {
   const px = (c) => [{ cels: [new Uint8ClampedArray([0, 0, 0, 255]), new Uint8ClampedArray(c), new Uint8ClampedArray(c)] }];
   const red = [200, 10, 10, 255];

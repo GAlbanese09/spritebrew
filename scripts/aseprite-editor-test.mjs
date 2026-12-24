@@ -126,6 +126,12 @@ await attempt('1b: the layer drawn on first is the topmost shown, unlocked, non-
   const site = P.activeSite(envelope);
   return { ok: site.frame === 0 && site.layer === 2 && sameBytes(bytes, opened.sprite.frames[0].cels[2]), detail: site };
 });
+await attempt('1b2: a locked layer on top is passed over: the next shown, unlocked, non-reference layer below is drawn on', () => {
+  seq = 0;
+  const o = { ...opened.sprite, layers: opened.sprite.layers.map((l, k) => (k === 2 ? { ...l, locked: true } : l)) };
+  const { envelope } = O.openedProject(o, 'k', fixedIds(), 1000);
+  return { ok: P.activeSite(envelope).layer === 1, detail: P.activeSite(envelope) };
+});
 await attempt('1c: the equipment layer carries its drawing and the offsets that are not 0, 0; the cels follow, then the drawing', () => {
   seq = 0;
   const { envelope, frames } = O.openedProject(opened.sprite, 'k', fixedIds(), 1000);
@@ -155,6 +161,15 @@ await attempt('2a: loadProject opens every layer and frame, unchanged: roles, lo
       && s.frames.every((f, k) => f.cels.every((c, i) => sameBytes(c, opened.sprite.frames[k].cels[i]))),
     detail: { ok, layers: s.layers.length },
   };
+});
+await attempt('1f: the document check refuses a bad tag or a bad file record', () => {
+  seq = 0;
+  const { envelope } = O.openedProject(opened.sprite, 'k', fixedIds(), 1000);
+  const badTag = P.validateProject({ ...envelope, tags: [{ ...envelope.tags[0], to: 9 }] });
+  const badRec = P.validateProject({ ...envelope, asepriteFile: { ...envelope.asepriteFile, fromFile: { ...envelope.asepriteFile.fromFile, notes: 'no' } } });
+  const badPal = P.validateProject({ ...envelope, asepriteFile: { ...envelope.asepriteFile, palette: ['#FFF'] } });
+  const badMark = P.validateProject({ ...envelope, asepriteFile: { ...envelope.asepriteFile, layers: { L1: { opacity: true } } } });
+  return { ok: !badTag.ok && !badRec.ok && !badPal.ok && !badMark.ok && P.validateProject(envelope).ok, detail: [badTag.ok, badRec.ok, badPal.ok, badMark.ok] };
 });
 await attempt('2b: the store holds the tags and the file\'s record, and toProject writes them back; the document validates', () => {
   openInStore();
@@ -235,7 +250,7 @@ await attempt('3l: the tag rules alone, pure: insert, delete, move at every plac
 });
 await attempt('3m: the check refuses a tag past the frames, a bad direction, a bad color, too many tags', () => {
   const t = (o) => [{ name: 'A', from: 0, to: 0, direction: 'forward', repeat: 0, ...o }];
-  return !!T.tagsError(t({ to: 3 }), 2) && !!T.tagsError(t({ direction: 'up' }), 2) && !!T.tagsError(t({ color: [1, 2] }), 2) && !!T.tagsError(Array.from({ length: 257 }, () => t({})[0]), 2) && T.tagsError(t({}), 1) === null;
+  return !!T.tagsError(t({ to: 3 }), 2) && !!T.tagsError(t({ to: 2 }), 2) && !!T.tagsError(t({ direction: 'up' }), 2) && !!T.tagsError(t({ color: [1, 2] }), 2) && !!T.tagsError(Array.from({ length: 257 }, () => t({})[0]), 2) && T.tagsError(t({}), 1) === null;
 });
 
 // ---------------------------------------------------------------------------

@@ -257,10 +257,13 @@ attempt('4k: a re-prep opens on the character\'s source, as "Prepare at N" does'
 
 attempt('5a: the label is "Room to move"', () => rm.ROOM_TO_MOVE_LABEL === 'Room to move');
 attempt('5b: the help line', () => rm.ROOM_TO_MOVE_HELP === 'Leave room for jumps, swings and effects. The frame size and the cost stay the same.');
-attempt('5c: the slider\'s value: "{65}% of the frame", and at 100 "100%, fills the frame"', () =>
-  rm.sizeValueText(65) === '65% of the frame' && rm.sizeValueText(100) === '100%, fills the frame');
-attempt('5d: Auto-Prep\'s detail row before a fit: "{65}% of the frame, set in step 2", or "100%, fills the frame" (after a fit, scripts/pixel-fit-test.mjs 4)', () =>
-  rm.characterSizeDetail(null, 65) === '65% of the frame, set in step 2' && rm.characterSizeDetail(null, 100) === '100%, fills the frame');
+// The slider sets a ceiling, so its words say "up to" (DESIGN 2026-12-23-013,
+// section 4; HQ -015): the "Used" line says why the figure may be smaller.
+attempt('5c: the slider\'s value: "up to {65}% of the frame", and at 100 "up to 100% of the frame"', () =>
+  rm.sizeValueText(65) === 'up to 65% of the frame' && rm.sizeValueText(100) === 'up to 100% of the frame'
+  && !rm.sizeValueText(100).includes('fills'));
+attempt('5d: Auto-Prep\'s detail row before a fit: "up to {65}% of the frame, set in step 2", at 100 too (after a fit, scripts/pixel-fit-test.mjs 4)', () =>
+  rm.characterSizeDetail(null, 65) === 'up to 65% of the frame, set in step 2' && rm.characterSizeDetail(null, 100) === 'up to 100% of the frame, set in step 2');
 attempt('5e: the step 1 line under the size line', () =>
   rm.roomToMoveStepOneLine(65) === 'Room to move: 65% of the frame. Change it in step 2.');
 attempt('5f: the Suggested line and its Use', () =>

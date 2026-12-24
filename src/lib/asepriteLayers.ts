@@ -84,6 +84,13 @@ export interface OpenedSprite {
 
 export type OpenLayersResult = { ok: true; sprite: OpenedSprite } | { ok: false; reason: 'too-many-layers' | 'no-cels'; message: string };
 
+/** Up to `max` names, then "and N more" (DESIGN draft 3, for the tags). */
+function firstNames(names: string[], max: number): string {
+  const shown = names.slice(0, max).map((n) => n.trim() || 'Untitled');
+  const more = names.length - shown.length;
+  return more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ');
+}
+
 const sameImage = (a: AseReadCel, b: AseReadCel) => {
   if (a.source === b.source) return true;
   if (a.w !== b.w || a.h !== b.h || a.image.length !== b.image.length) return false;
@@ -199,6 +206,8 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
   if (orderNames.length) lines.push(ASE_LAYERS_WORDS.reordered(listNames(orderNames)));
   if (groupsSeen.length) lines.push(ASE_LAYERS_WORDS.groups(listNames(groupsSeen)));
   if (badTags.length) lines.push(ASE_LAYERS_WORDS.tags(listNames(badTags)));
+  // The tags ride along, unseen (HQ 2026-12-23-069): up to three named.
+  if (s.tags.length) lines.push(ASE_LAYERS_WORDS.tagsKept(firstNames(s.tags.map((t) => t.name), 3)));
   lines.push(...perLayerLines);
 
   return {
@@ -293,10 +302,10 @@ export function asepriteLayersDocument(save: LayeredSave): AseLayeredDocument {
 }
 
 /** The download's lines under "Keeps your layers, tags and frame timing."
- *  (draft 2; AUDIT 2026-12-23-095 M1 and L1): for layers opened at another
- *  blend mode or opacity, with cels in their own order, from a group, or as
- *  the Background, while they are still there; then for a file that was in
- *  Indexed color mode or had slices. */
+ *  (DESIGN draft 3; HQ 2026-12-23-098; AUDIT 2026-12-23-095 M1 and L1):
+ *  for layers opened at another blend mode or opacity, with cels in their
+ *  own order, or from a group, while they are still there; then one line
+ *  for what the save leaves out, naming only what this file had. */
 export function downloadLines(
   layers: readonly { name: string; asNormal?: boolean; inGroup?: boolean; reordered?: boolean; background?: boolean }[],
   fromFile: { indexed?: boolean; slices?: boolean } = {},
@@ -307,8 +316,10 @@ export function downloadLines(
   if (normal.length) lines.push(ASE_LAYERS_WORDS.savedAsNormal(listNames(normal)));
   if (order.length) lines.push(ASE_LAYERS_WORDS.savedInLayerOrder(listNames(order)));
   if (grouped.length) lines.push(ASE_LAYERS_WORDS.savedFlat(listNames(grouped)));
-  if (bg.length) lines.push(ASE_LAYERS_WORDS.savedNotBackground(listNames(bg)));
-  if (fromFile.indexed) lines.push(ASE_LAYERS_WORDS.savedRgb);
-  if (fromFile.slices) lines.push(ASE_LAYERS_WORDS.savedNoSlices);
+  const parts: string[] = [];
+  if (bg.length) parts.push(ASE_LAYERS_WORDS.notKeptBackground(listNames(bg.map((n) => `"${n}"`))));
+  if (fromFile.indexed) parts.push(ASE_LAYERS_WORDS.notKeptIndexed);
+  if (fromFile.slices) parts.push(ASE_LAYERS_WORDS.notKeptSlices);
+  if (parts.length) lines.push(ASE_LAYERS_WORDS.notKept(parts));
   return lines;
 }

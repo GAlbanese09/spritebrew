@@ -27,25 +27,26 @@ export const ASE_ERROR_WORDS: Record<AseErrorCode, string> = {
 };
 
 /** Layers L4, the editor opening and saving .aseprite with layers: DESIGN's
- *  words (specs/layers-l3-l4-words.md part 2, draft 2, 5ab55837). */
+ *  words (specs/layers-l3-l4-words.md part 2, draft 3, b9d54377). */
 export const ASE_LAYERS_WORDS = {
   opened: (name: string, layers: number) => `Opened ${name} with ${layers} ${layers === 1 ? 'layer' : 'layers'}. Your file is unchanged.`,
   blend: (names: string) => `These layers use a blend mode SpriteBrew draws as Normal: ${names}.`,
   opacity: (names: string) => `These layers have opacity below 100%, which SpriteBrew draws at full: ${names}.`,
-  // Proposed by BUILD-2 for AUDIT 2026-12-23-095 (M1, L1); DESIGN's words replace them.
-  reordered: (names: string) => `Some cels in these layers sit above or below other layers, which SpriteBrew draws in layer order: ${names}.`,
+  reordered: (names: string) => `Some cels in these layers are set to sit above or below other layers. SpriteBrew draws them in plain layer order: ${names}.`,
   groups: (names: string) => `Groups were opened as plain layers: ${names}.`,
   tags: (names: string) => `These tags point past the last frame and were left out: ${names}.`,
+  tagsKept: (names: string) => `This file's tags are kept and saved back with it, but this editor does not show them: ${names}.`,
   equipmentChanged: (name: string) => `${name} was changed in Aseprite, so it opened as an art layer, not equipment.`,
   equipmentAsReference: (name: string) => `${name} opened as a reference layer, because it is marked as one in Aseprite.`,
   tooManyLayers: 'This file has too many layers to edit at this size and frame count. Merge some layers in Aseprite, or open it in Upload & Slice, which brings it in as one image.',
   download: 'Keeps your layers, tags and frame timing.',
   savedAsNormal: (names: string) => `These layers are saved as Normal at full opacity: ${names}.`,
   savedFlat: (names: string) => `Groups are saved as plain layers: ${names}.`,
-  // Proposed by BUILD-2 for AUDIT 2026-12-23-095 (M1, L1); DESIGN's words replace them.
-  savedInLayerOrder: (names: string) => `These layers are saved in layer order, without their cels' own order: ${names}.`,
-  savedNotBackground: (names: string) => `These layers are saved as normal layers, not as the Background: ${names}.`,
-  savedRgb: 'The file was in Indexed color mode, and is saved in RGB.',
-  savedNoSlices: 'Slices are not saved.',
+  savedInLayerOrder: (names: string) => `These layers are saved in plain layer order, without their cels' own order: ${names}.`,
+  /** One line for whatever the file had that the save leaves out. */
+  notKept: (parts: string[]) => `Saving does not keep: ${parts.join(', ')}.`,
+  notKeptBackground: (names: string) => `the Background setting on ${names}`,
+  notKeptIndexed: 'Indexed color mode (saved as full color)',
+  notKeptSlices: 'slices',
   readFailed: 'This file could not be read. Try again, or re-save it in Aseprite.',
 } as const;

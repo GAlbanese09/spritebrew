@@ -139,7 +139,12 @@ await attempt('2b: a linked cel at the same place shares its source\'s buffer; a
 await attempt('2c: durations and tags come through', async () => {
   const f = aseFile({ w: 1, h: 1, frames: [frame([layer(), tagsChunk([{ name: 'Walk', from: 0, to: 1, dir: 2, repeat: 3 }])], 80), frame([], 120)] });
   const o = await open(f);
-  return { ok: o.ok && same(o.sprite.frames.map((fr) => fr.durationMs), [80, 120]) && same(o.sprite.tags, [{ name: 'Walk', from: 0, to: 1, direction: 'pingpong', repeat: 3 }]), detail: o.ok ? o.sprite.tags : o };
+  return { ok: o.ok && same(o.sprite.frames.map((fr) => fr.durationMs), [80, 120]) && same(o.sprite.tags, [{ name: 'Walk', from: 0, to: 1, direction: 'pingpong', repeat: 3 }]) && same(o.sprite.notice.lines, [Wd.tagsKept('Walk')]), detail: o.ok ? [o.sprite.tags, o.sprite.notice.lines] : o };
+});
+await attempt('2d: the tags line names up to three, then "and N more", after the left-out tags, which it does not name again', async () => {
+  const f = aseFile({ w: 1, h: 1, frames: [frame([layer(), tagsChunk([{ name: 'Walk', from: 0, to: 0 }, { name: 'Past', from: 0, to: 9 }, { name: 'Idle', from: 0, to: 0 }, { name: 'Run', from: 0, to: 0 }, { name: 'Jump', from: 0, to: 0 }, { name: 'Fall', from: 0, to: 0 }])])] });
+  const o = await open(f);
+  return { ok: o.ok && same(o.sprite.notice.lines, [Wd.tags('Past'), Wd.tagsKept('Walk, Idle, Run and 2 more')]), detail: o.ok ? o.sprite.notice.lines : o };
 });
 
 // ---------------------------------------------------------------------------
@@ -303,7 +308,7 @@ await attempt('6b: written and opened again, every layer comes back: names, flag
   const celsOk = o.sprite.frames.every((fr, k) => fr.cels.every((c, i) => sameBytes(c, save.frames[k].cels[i])));
   const eq = L[3].equipment;
   const eqOk = sameBytes(eq.drawing, hatDrawing) && same(eq.offsets, [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 9 }]);
-  return { ok: flagsOk && celsOk && eqOk && same(o.sprite.frames.map((f) => f.durationMs), [80, 100, 120]) && same(o.sprite.tags, save.tags) && o.sprite.notice.lines.length === 0, detail: { flagsOk, celsOk, eqOk } };
+  return { ok: flagsOk && celsOk && eqOk && same(o.sprite.frames.map((f) => f.durationMs), [80, 100, 120]) && same(o.sprite.tags, save.tags) && same(o.sprite.notice.lines, [Wd.tagsKept('Walk, Wave')]), detail: { flagsOk, celsOk, eqOk, lines: o.sprite.notice.lines } };
 });
 await attempt('6c: equipment nudged on frame 1 comes back showing the same on every frame, with offsets from frame 1\'s place (Reset goes there)', async () => {
   const offsets = { f1: { x: 1, y: 1 }, f2: { x: -2, y: 0 } };
@@ -332,7 +337,7 @@ await attempt('6f (HQ -098, AUDIT L2): the layered document is always full color
 
 // ---------------------------------------------------------------------------
 // 7. Files saved in Aseprite (CC0): one art layer each, its cels the flattened frames.
-await attempt('7a: the ten CC0 files open with one art layer, each cel equal to the flattened frame, no lines', async () => {
+await attempt('7a: the ten CC0 files open with one art layer, each cel equal to the flattened frame, and only the tags line', async () => {
   const dir = path.join(ROOT, 'scripts/fixtures/aseprite-cc0');
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.aseprite')) : [];
   const bad = [];
@@ -342,7 +347,8 @@ await attempt('7a: the ten CC0 files open with one art layer, each cel equal to 
     const o = await open(bytes, file);
     if (!o.ok || !flat.ok) { bad.push([file, o.reason]); continue; }
     const okCels = o.sprite.frames.every((fr, k) => sameBytes(fr.cels[0], flat.sprite.frames[k].pixels));
-    if (o.sprite.layers.length !== 1 || o.sprite.layers[0].role !== 'art' || !okCels || o.sprite.notice.lines.length) bad.push(file);
+    const tagLine = flat.sprite.tags.length ? [Wd.tagsKept(flat.sprite.tags.slice(0, 3).map((t) => t.name).join(', ') + (flat.sprite.tags.length > 3 ? ` and ${flat.sprite.tags.length - 3} more` : ''))] : [];
+    if (o.sprite.layers.length !== 1 || o.sprite.layers[0].role !== 'art' || !okCels || !same(o.sprite.notice.lines, tagLine)) bad.push(file);
   }
   return { ok: files.length === 10 && bad.length === 0, detail: bad };
 });
@@ -484,7 +490,13 @@ await attempt('9a: the download\'s lines: saved as Normal, in layer order, from 
   const a = AL.downloadLines([{ name: 'Mult', asNormal: true }, { name: 'G / In', inGroup: true, asNormal: true }, { name: 'Sword', reordered: true }, { name: 'Back', background: true }, { name: 'Plain' }], { indexed: true, slices: true });
   const b = AL.downloadLines([{ name: 'Plain' }]);
   const c = AL.downloadLines([{ name: 'Plain' }], { indexed: false, slices: false });
-  return { ok: same(a, [Wd.savedAsNormal('Mult, G / In'), Wd.savedInLayerOrder('Sword'), Wd.savedFlat('G / In'), Wd.savedNotBackground('Back'), Wd.savedRgb, Wd.savedNoSlices]) && b.length === 0 && c.length === 0, detail: a };
+  const d = AL.downloadLines([{ name: 'Plain' }], { slices: true });
+  const e = AL.downloadLines([{ name: 'Back', background: true }], { indexed: true });
+  return {
+    ok: same(a, [Wd.savedAsNormal('Mult, G / In'), Wd.savedInLayerOrder('Sword'), Wd.savedFlat('G / In'), 'Saving does not keep: the Background setting on "Back", Indexed color mode (saved as full color), slices.'])
+      && b.length === 0 && c.length === 0 && same(d, ['Saving does not keep: slices.']) && same(e, ['Saving does not keep: the Background setting on "Back", Indexed color mode (saved as full color).']),
+    detail: [a, d, e],
+  };
 });
 await attempt('9b: the words are DESIGN\'s, exactly', () => {
   const ok = Wd.blend('A') === 'These layers use a blend mode SpriteBrew draws as Normal: A.'
@@ -497,12 +509,11 @@ await attempt('9b: the words are DESIGN\'s, exactly', () => {
     && Wd.download === 'Keeps your layers, tags and frame timing.'
     && Wd.savedAsNormal('A') === 'These layers are saved as Normal at full opacity: A.'
     && Wd.savedFlat('A') === 'Groups are saved as plain layers: A.'
-    // BUILD-2's proposals for AUDIT M1 and L1, until DESIGN's words come.
-    && Wd.reordered('A') === 'Some cels in these layers sit above or below other layers, which SpriteBrew draws in layer order: A.'
-    && Wd.savedInLayerOrder('A') === 'These layers are saved in layer order, without their cels\' own order: A.'
-    && Wd.savedNotBackground('A') === 'These layers are saved as normal layers, not as the Background: A.'
-    && Wd.savedRgb === 'The file was in Indexed color mode, and is saved in RGB.'
-    && Wd.savedNoSlices === 'Slices are not saved.'
+    // Draft 3 (b9d54377): AUDIT M1 and L1, and the tags (HQ -069).
+    && Wd.reordered('A') === 'Some cels in these layers are set to sit above or below other layers. SpriteBrew draws them in plain layer order: A.'
+    && Wd.savedInLayerOrder('A') === "These layers are saved in plain layer order, without their cels' own order: A."
+    && Wd.notKept([Wd.notKeptBackground('"A"'), Wd.notKeptIndexed, Wd.notKeptSlices]) === 'Saving does not keep: the Background setting on "A", Indexed color mode (saved as full color), slices.'
+    && Wd.tagsKept('Walk') === "This file's tags are kept and saved back with it, but this editor does not show them: Walk."
     && AL.EQUIPMENT_USER_DATA === 'spritebrew:equipment' && AL.GENERATED_USER_DATA === 'spritebrew:generated';
   return ok;
 });

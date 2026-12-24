@@ -109,7 +109,7 @@ export function openedProject(
     color: { mode: 'rgba', foreground: palette[0] ?? '#000000', background: 'none', palette, recentColors: [] },
     frames,
     animation: { fps: 12, playback: 'loop' },
-    source: { kind: 'upload' },
+    source: { kind: 'aseprite' },
     layers,
     ...(opened.tags.length > 0 ? { tags: opened.tags.map((t) => ({ ...t })) } : {}),
     asepriteFile: {

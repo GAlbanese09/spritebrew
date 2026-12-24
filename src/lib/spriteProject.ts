@@ -60,7 +60,10 @@ export type SpriteProjectSource =
   | { kind: 'upload' }
   | { kind: 'generation'; generationId?: string; promptPreview?: string }
   | { kind: 'gallery'; galleryImageId?: string }
-  | { kind: 'sheet-import' };
+  | { kind: 'sheet-import' }
+  /** Layers L4: an .aseprite file opened in the editor (DESIGN
+   *  2026-12-24-027 item 5). An older site reads it as "from the editor". */
+  | { kind: 'aseprite' };
 
 // ── Frame — one cell in the animation strip ─────────────────────────────────
 
@@ -232,7 +235,7 @@ export interface SpriteProjectV2 extends Omit<SpriteProjectV1, 'schemaVersion' |
 export interface SpriteAsepriteFileV2 {
   /** The file's palette entry by entry (r, g, b, a), as read. */
   palette?: [number, number, number, number][];
-  fromFile: { indexed: boolean; grayscale: boolean; slices: boolean; pixelRatio: [number, number] | null; notes: boolean };
+  fromFile: { indexed: boolean; grayscale: boolean; slices: boolean; pixelRatio: [number, number] | null; notes: ('layers' | 'cels' | 'tags' | 'sprite')[] };
   layers: Record<string, { asNormal?: boolean; inGroup?: boolean; reordered?: boolean; background?: boolean }>;
 }
 
@@ -425,7 +428,9 @@ function asepriteFileError(input: unknown): string | null {
   const a = input as Record<string, unknown>;
   if (a.palette !== undefined && !(Array.isArray(a.palette) && a.palette.length >= 1 && a.palette.length <= 256 && a.palette.every((e) => Array.isArray(e) && e.length === 4 && e.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)))) return 'asepriteFile palette must be 1 to 256 entries of red, green, blue and alpha.';
   const f = a.fromFile as Record<string, unknown> | undefined;
-  if (!f || typeof f !== 'object' || !['indexed', 'grayscale', 'slices', 'notes'].every((k) => typeof f[k] === 'boolean')) return 'asepriteFile fromFile is invalid.';
+  if (!f || typeof f !== 'object' || !['indexed', 'grayscale', 'slices'].every((k) => typeof f[k] === 'boolean')) return 'asepriteFile fromFile is invalid.';
+  const kinds = ['layers', 'cels', 'tags', 'sprite'];
+  if (!Array.isArray(f.notes) || !f.notes.every((k, i, all) => typeof k === 'string' && kinds.includes(k) && all.indexOf(k) === i)) return 'asepriteFile fromFile is invalid.';
   const pr = f.pixelRatio;
   if (pr !== null && !(Array.isArray(pr) && pr.length === 2 && pr.every((v) => Number.isInteger(v) && v >= 1 && v <= 255))) return 'asepriteFile pixelRatio is invalid.';
   const ls = a.layers;

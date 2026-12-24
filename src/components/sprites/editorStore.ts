@@ -594,6 +594,10 @@ export interface PixelEditorState {
   replaceColor: (opts: ReplaceOptions) => { pixels: number; frames: number };
   /** ED-16: the colors in the frames in scope, most used first. */
   remapColorsIn: (scope: RemapScope) => ColorCount[];
+  /** The same for any layer: what Remap colors would list with that layer
+   *  drawn on (DESIGN 2026-12-24-028: the snap offer looks past a clean
+   *  layer drawn on). */
+  remapColorsInLayer: (scope: RemapScope, layer: number) => ColorCount[];
   /** AUDIT main sweep M1: why the list is empty, when the colors shown in
    *  scope sit on other layers ('other') or only on reference layers. */
   remapElsewhere: (scope: RemapScope) => 'other' | 'reference' | null;
@@ -2415,6 +2419,17 @@ export const useEditorStore = create<PixelEditorState>()(
       const e = eqActive(st);
       if (e) return colorsIn([e.eq.drawing]);
       return colorsIn(remapIndices(st, scope).map((i) => live[i].pixels));
+    },
+
+    remapColorsInLayer: (scope, k) => {
+      const st = get();
+      if (k === st.activeLayer) return st.remapColorsIn(scope);
+      const l = st.layers[k];
+      if (!l || !st.pixels || st.width <= 0 || st.height <= 0) return [];
+      // An equipment layer's colors are its drawing's, as for the layer drawn on.
+      if (l.role === 'equipment' && l.equipment) return colorsIn([l.equipment.drawing]);
+      const live = st.getFrames();
+      return colorsIn(remapIndices(st, scope).flatMap((i) => (live[i]?.cels?.[k] ? [live[i].cels![k]] : [])));
     },
 
     remapPlan: ({ mapping, scope }) => {

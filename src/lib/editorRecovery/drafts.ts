@@ -90,6 +90,7 @@ export function draftSourceLabel(source: SpriteProjectSource | undefined): strin
     case 'generation': return 'from a generated sheet';
     case 'sheet-import': return 'from a Slicer frame';
     case 'upload': return 'from an uploaded image';
+    case 'aseprite': return 'from an Aseprite file';
     case 'blank': return 'from a blank canvas';
     case 'gallery': return 'from your Gallery';
     default: return 'from the editor';

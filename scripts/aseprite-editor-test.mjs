@@ -143,7 +143,7 @@ await attempt('1c: the equipment layer carries its drawing and the offsets that 
 await attempt('1d: the tags, the file\'s palette and what a save drops ride on the document; the palette panel starts with the file\'s colors, each once', () => {
   seq = 0;
   const { envelope } = O.openedProject(opened.sprite, 'k', fixedIds(), 1000);
-  return { ok: same(envelope.tags, fileTags) && same(envelope.asepriteFile.palette, FILE_PAL) && same(envelope.color.palette, ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456', '#0a141e']) && envelope.asepriteFile.fromFile.notes === false, detail: [envelope.tags, envelope.asepriteFile, envelope.color.palette] };
+  return { ok: same(envelope.tags, fileTags) && same(envelope.asepriteFile.palette, FILE_PAL) && same(envelope.color.palette, ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456', '#0a141e']) && same(envelope.asepriteFile.fromFile.notes, []), detail: [envelope.tags, envelope.asepriteFile, envelope.color.palette] };
 });
 await attempt('1e: a file with no palette starts the panel with the first 16 colors of frame 1; names lose .aseprite or .ase only', () => {
   seq = 0;
@@ -295,10 +295,10 @@ await attempt('5a: the store\'s layers, frames, tags and the file\'s palette mak
   };
 });
 await attempt('5b: the download\'s lines come from the file\'s record for layers still there', () => {
-  const rec = { palette: undefined, fromFile: { indexed: true, grayscale: false, slices: false, pixelRatio: null, notes: false }, layers: { L1: { asNormal: true }, gone: { background: true } } };
+  const rec = { palette: undefined, fromFile: { indexed: true, grayscale: false, slices: false, pixelRatio: null, notes: [] }, layers: { L1: { asNormal: true }, gone: { background: true } } };
   const layers = [{ id: 'L1', name: 'Body' }, { id: 'L2', name: 'Hat' }];
-  const lines = AL.downloadLines(layers.map((l) => ({ name: l.name, ...(rec.layers[l.id] ?? {}) })), rec.fromFile);
-  return same(lines, ['These layers are saved as Normal at full opacity: Body.', 'Saving does not keep: Indexed color mode (saved as full color).']);
+  const ask = AL.downloadLines(layers.map((l) => ({ name: l.name, ...(rec.layers[l.id] ?? {}) })), rec.fromFile);
+  return same(ask, { lines: ['These layers are saved as Normal at full opacity: Body.'], notKept: ['Indexed color mode (saved as full color)'] });
 });
 
 // ---------------------------------------------------------------------------
@@ -362,6 +362,71 @@ await attempt('7f (AUDIT RACE): the landing drops a read that a later choice rep
   const h = src.slice(src.indexOf('async function handleAsepriteFile'), src.indexOf('function handleUploadLoaded'));
   return /const choice = \+\+choiceRef\.current;/.test(h)
     && /if \(!liveRef\.current \|\| choice !== choiceRef\.current\) return null;\s+const read = await readAsepriteLayersInWorker\(bytes, file\.name\);\s+if \(!liveRef\.current \|\| choice !== choiceRef\.current\) return null;\s+if \(!read\.ok\)/.test(h);
+});
+
+// ---------------------------------------------------------------------------
+// 8. DESIGN 2026-12-24-028 (AUDIT p4 R2-L1): the snap offer past a clean
+// layer drawn on; and DESIGN 2026-12-24-027: the download's words.
+const stub = (counts) => (k) => counts[k] ?? 0;
+const lay = (visible, locked, role) => ({ visible, locked, role });
+await attempt('8a (-028): the offer names the layer drawn on while it has colors outside; else the first shown, unlocked art layer, top to bottom; reference layers never', () => {
+  const ls = [lay(true, false, 'art'), lay(true, false, 'art'), lay(false, false, 'art'), lay(true, true, 'art'), lay(true, false, 'reference'), lay(true, false, 'art')];
+  const r = [
+    EL.snapOfferLayer(5, ls, stub({ 5: 2, 1: 9 })), // drawn on has some
+    EL.snapOfferLayer(5, ls, stub({ 4: 7, 3: 6, 2: 5, 1: 3, 0: 8 })), // reference, locked, hidden passed over; the higher of 1 and 0
+    EL.snapOfferLayer(5, ls, stub({ 4: 7, 3: 6, 2: 5 })), // none that counts
+    EL.snapOfferLayer(0, ls, stub({ 1: 4 })),
+  ];
+  return { ok: same(r, [{ layer: 5, n: 2 }, { layer: 1, n: 3 }, { layer: 5, n: 0 }, { layer: 1, n: 4 }]) && EL.nowDrawingOnLine('Body') === 'Now drawing on "Body".', detail: r };
+});
+await attempt('8b (-028): Remap\'s colors for any layer are what it lists with that layer drawn on, an equipment layer\'s from its drawing', () => {
+  openInStore();
+  const out = [];
+  for (const scope of ['all', 'frame']) {
+    for (const k of [0, 1, 2]) {
+      // Asked from another layer, so the equipment layer (2) is read as not drawn on.
+      st().setActiveLayer(k === 1 ? 2 : 1);
+      const other = st().remapColorsInLayer(scope, k).map((c) => `${c.key}:${c.count}`).join();
+      st().setActiveLayer(k);
+      const there = st().remapColorsIn(scope).map((c) => `${c.key}:${c.count}`).join();
+      out.push([scope, k, other === there && there.length > 0]);
+    }
+  }
+  return { ok: out.every((x) => x[2]), detail: out };
+});
+await attempt('8c (-028): opened with the layer drawn on clean (Hat, green), the offer names Body, the first shown art layer with colors outside; the locked Shadow and the reference Guide are passed over', () => {
+  openInStore();
+  const s = st();
+  const scope = PP.snapScope(s.selectedFrameIds.length, s.frames.length);
+  const count = (pal) => (j) => PP.countOutside(s.remapColorsInLayer(scope, j).map((c) => c.key), pal);
+  const a = EL.snapOfferLayer(s.activeLayer, s.layers, count(['#00ff00', '#5a5a5a']));
+  const b = EL.snapOfferLayer(s.activeLayer, s.layers, count(['#00ff00', '#ff0000']));
+  const c = EL.snapOfferLayer(s.activeLayer, s.layers, count(['#5a5a5a']));
+  return { ok: s.layers[s.activeLayer].name === 'Hat' && same(a, { layer: 1, n: 1 }) && same(b, { layer: 2, n: 0 }) && same(c, { layer: 2, n: 1 }) && PP.snapOfferLine(a.n, s.layers[a.layer].name, true).startsWith('Layer "Body" has 1 color'), detail: [s.activeLayer, a, b, c] };
+});
+await attempt('8d (-028): "Preview snap" first makes the named layer the one drawn on and says so; "Not now" leaves the layer drawn on as it was', () => {
+  const body = read7('src/components/sprites/PixelEditorBody.tsx');
+  const preview = body.slice(body.indexOf('const previewSnap = useCallback'), body.indexOf('const notNowSnap = useCallback'));
+  const notNow = body.slice(body.indexOf('const notNowSnap = useCallback'), body.indexOf('const notNowSnap = useCallback') + 400);
+  return /const o = offerCount\(\);/.test(preview) && /if \(o && o\.n > 0 && o\.layerIndex !== st\.activeLayer\) \{\s*st\.setActiveLayer\(o\.layerIndex\);/.test(preview)
+    && /say\(nowDrawingOnLine\(now\.layers\[o\.layerIndex\]\?\.name \?\? ''\), PALETTE_LINE_MS\)/.test(preview) && preview.indexOf('setActiveLayer') < preview.indexOf('openRemap(')
+    && !/setActiveLayer/.test(notNow);
+});
+await attempt('8e (-027 item 1): with nothing to say the press downloads at once; the dialog\'s Download has focus; the button carries "Keeps your layers, tags and frame timing." as its description and tooltip', () => {
+  const body = read7('src/components/sprites/PixelEditorBody.tsx');
+  const dialog = read7('src/components/sprites/EditorAsepriteDialog.tsx');
+  return /if \(!ask \|\| \(ask\.lines\.length === 0 && ask\.notKept\.length === 0\)\) \{ void doAsepriteDownload\(\); return; \}/.test(body)
+    && /autoFocus\s*onClick=\{onDownload\}/.test(dialog) && !/autoFocus\s*onClick=\{onCancel\}/.test(dialog)
+    && (body.match(/aria-describedby=\{remapOpen \? `\$\{holdLineId\} \$\{keepsLineId\}` : keepsLineId\} title=\{ASE_LAYERS_WORDS\.download\}/g) ?? []).length === 2
+    && /<span id=\{keepsLineId\} hidden>\{ASE_LAYERS_WORDS\.download\}<\/span>/.test(body)
+    && /\{ASE_LAYERS_WORDS\.notKeptHeading\}/.test(dialog) && /notKept\.map\(\(l\) => <li key=\{l\}>\{l\}<\/li>\)/.test(dialog);
+});
+await attempt('8f (-027 item 5): an opened Aseprite file\'s draft is "from an Aseprite file", and the document keeps the kinds of notes; a bad kind is refused', () => {
+  seq = 0;
+  const { envelope } = O.openedProject(opened.sprite, 'k', fixedIds(), 1000);
+  const withNotes = { ...envelope, asepriteFile: { ...envelope.asepriteFile, fromFile: { ...envelope.asepriteFile.fromFile, notes: ['cels', 'sprite'] } } };
+  const bad = [true, ['frames'], ['cels', 'cels'], undefined].map((notes) => P.validateProject({ ...envelope, asepriteFile: { ...envelope.asepriteFile, fromFile: { ...envelope.asepriteFile.fromFile, notes } } }).ok);
+  return { ok: envelope.source.kind === 'aseprite' && P.validateProject(withNotes).ok && same(bad, [false, false, false, false]), detail: [envelope.source, bad] };
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -923,8 +923,8 @@ await attempt('13q: a tag\'s color: the older one in the tag, replaced by its Us
   const c = r.ok && r.sprite.tags.map((t) => t.color ?? null);
   return { ok: same(c, [[9, 8, 7], [200, 100, 50], null]) && r.sprite.userDataNotes === undefined, detail: [c, r.ok && r.sprite.userDataNotes] };
 });
-await attempt('13r: User Data the editor does not keep is noted: on the sprite, a cel, a layer (not a mark), a layer\'s color, a tag\'s text; marks and tag colors are not', async () => {
-  const notes = async (chunks) => { const r = await read(aseFile({ w: 2, h: 2, frames: [frameBytes(chunks)] })); return r.ok ? r.sprite.userDataNotes === true : r; };
+await attempt('13r: User Data the editor does not keep is noted by where it sits: on the sprite, a cel, a layer (not a mark), a layer\'s color, a tag\'s text; marks and tag colors are not', async () => {
+  const notes = async (chunks) => { const r = await read(aseFile({ w: 2, h: 2, frames: [frameBytes(chunks)] })); return r.ok ? (r.sprite.userDataNotes ?? []).join() || false : r; };
   const cel = celChunk({ layer: 0, w: 2, h: 2, px: red2 });
   const got = [
     await notes([userDataChunk({ text: 'sprite note' }), layerChunk()]),
@@ -936,7 +936,8 @@ await attempt('13r: User Data the editor does not keep is noted: on the sprite, 
     await notes([layerChunk(), tagsChunk([{ name: 'T', from: 0, to: 0 }]), userDataChunk({ color: [1, 2, 3, 255] })]),
     await notes([layerChunk(), userDataChunk({})]),
   ];
-  return { ok: same(got, [true, true, true, true, true, false, false, false]), detail: got };
+  const both = await notes([userDataChunk({ text: 'sprite note' }), layerChunk(), cel, userDataChunk({ text: 'cel note' }), layerChunk(), userDataChunk({ text: 'layer note' })]);
+  return { ok: same(got, ['sprite', 'cels', 'layers', 'layers', 'tags', false, false, false]) && both === 'layers,cels,sprite', detail: [got, both] };
 });
 await attempt('13s: the header\'s pixel ratio, when not 1:1', async () => {
   const mk = (w, h) => { const f = aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk()])] }); f[34] = w; f[35] = h; return f; };

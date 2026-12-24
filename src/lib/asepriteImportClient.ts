@@ -13,7 +13,7 @@
  */
 
 import type { AseNote, AseReadTag } from './asepriteReader';
-import { ASE_ERROR_WORDS, ASE_LAYERS_WORDS, type AseErrorCode } from './asepriteWords';
+import { ASE_ERROR_WORDS, ASE_LAYERS_WORDS, NOTE_KINDS, type AseErrorCode, type AseNoteKind } from './asepriteWords';
 import { ASE_IMPORT_SHEET_PIXELS, ASE_IMPORT_TIMEOUT_MS, ASE_IMPORT_WORDS } from './asepriteImport';
 import type { OpenedSprite } from './asepriteLayers';
 import { cleanLayerName, layersFit } from './editorLayers';
@@ -275,7 +275,7 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
   }
 
   const ff = m.fromFile as { indexed?: unknown; grayscale?: unknown; slices?: unknown; pixelRatio?: unknown; notes?: unknown } | undefined;
-  if (!ff || typeof ff !== 'object' || typeof ff.indexed !== 'boolean' || typeof ff.grayscale !== 'boolean' || typeof ff.slices !== 'boolean' || typeof ff.notes !== 'boolean') return fail('bad-chunk');
+  if (!ff || typeof ff !== 'object' || typeof ff.indexed !== 'boolean' || typeof ff.grayscale !== 'boolean' || typeof ff.slices !== 'boolean' || !Array.isArray(ff.notes) || ff.notes.length > NOTE_KINDS.length || !ff.notes.every((k, i, a) => NOTE_KINDS.includes(k as AseNoteKind) && a.indexOf(k) === i)) return fail('bad-chunk');
   const pr = ff.pixelRatio;
   if (pr !== null && !(Array.isArray(pr) && pr.length === 2 && pr.every((v) => Number.isInteger(v) && v >= 1 && v <= 255))) return fail('bad-chunk');
   const pal = m.palette;
@@ -299,6 +299,6 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
     if (typeof x !== 'string') return fail('bad-chunk');
     lines.push(x);
   }
-  const fromFile = { indexed: ff.indexed, grayscale: ff.grayscale, slices: ff.slices, pixelRatio: pr ? [pr[0], pr[1]] as [number, number] : null, notes: ff.notes };
+  const fromFile = { indexed: ff.indexed, grayscale: ff.grayscale, slices: ff.slices, pixelRatio: pr ? [pr[0], pr[1]] as [number, number] : null, notes: NOTE_KINDS.filter((k) => (ff.notes as unknown[]).includes(k)) };
   return { ok: true, sprite: { width: W, height: H, layers, frames, tags, fromFile, ...(pal ? { palette: [...pal] } : {}), ...(ents ? { paletteEntries: (ents as number[][]).map((e) => [e[0], e[1], e[2], e[3]] as [number, number, number, number]) } : {}), notice: { title: ASE_LAYERS_WORDS.opened(fileName, count), lines } } };
 }

@@ -38,6 +38,7 @@
  */
 
 import type { AseReadCel, AseReadTag, AseSprite } from './asepriteReader';
+import { NOTE_KINDS, type AseNoteKind } from './asepriteWords';
 import type { AseLayeredDocument, AseTag, AseWriteLayer } from './asepriteWriter';
 import { listNames } from './asepriteImport';
 import { ASE_LAYERS_WORDS } from './asepriteWords';
@@ -95,8 +96,9 @@ export interface FromFile {
   slices: boolean;
   /** The pixel ratio, when not 1:1. */
   pixelRatio: [number, number] | null;
-  /** User Data other than SpriteBrew's marks and tag colors. */
-  notes: boolean;
+  /** Where the file holds User Data other than SpriteBrew's marks and tag
+   *  colors; empty when nowhere. */
+  notes: AseNoteKind[];
 }
 
 export type OpenLayersResult = { ok: true; sprite: OpenedSprite } | { ok: false; reason: 'too-many-layers' | 'no-cels'; message: string };
@@ -238,7 +240,7 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
       layers,
       frames: s.frames.map((f, fi) => ({ durationMs: f.durationMs, cels: layerCels[fi] })),
       tags,
-      fromFile: { indexed: s.colorDepth === 8, grayscale: s.colorDepth === 16, slices: (s.slices ?? 0) > 0, pixelRatio: s.pixelRatio ?? null, notes: s.userDataNotes === true },
+      fromFile: { indexed: s.colorDepth === 8, grayscale: s.colorDepth === 16, slices: (s.slices ?? 0) > 0, pixelRatio: s.pixelRatio ?? null, notes: s.userDataNotes ? [...s.userDataNotes] : [] },
       ...(s.palette && s.palette.length > 0 ? { palette: [...s.palette] } : {}),
       ...(s.paletteEntries && s.paletteEntries.length > 0 ? { paletteEntries: s.paletteEntries.map((e) => [...e] as [number, number, number, number]) } : {}),
       notice: { title: ASE_LAYERS_WORDS.opened(fileName, layers.length), lines },
@@ -337,20 +339,22 @@ export function asepriteLayersDocument(save: LayeredSave): AseLayeredDocument {
 export function downloadLines(
   layers: readonly { name: string; asNormal?: boolean; inGroup?: boolean; reordered?: boolean; background?: boolean }[],
   fromFile: Partial<FromFile> = {},
-): string[] {
+): { lines: string[]; notKept: string[] } {
   const lines: string[] = [];
   const named = (pick: (l: (typeof layers)[number]) => boolean | undefined) => layers.filter(pick).map((l) => l.name);
   const normal = named((l) => l.asNormal), order = named((l) => l.reordered), grouped = named((l) => l.inGroup), bg = named((l) => l.background);
   if (normal.length) lines.push(ASE_LAYERS_WORDS.savedAsNormal(listNames(normal)));
   if (order.length) lines.push(ASE_LAYERS_WORDS.savedInLayerOrder(listNames(order)));
   if (grouped.length) lines.push(ASE_LAYERS_WORDS.savedFlat(listNames(grouped)));
-  const parts: string[] = [];
-  if (bg.length) parts.push(ASE_LAYERS_WORDS.notKeptBackground(listNames(bg.map((n) => `"${n}"`))));
-  if (fromFile.indexed) parts.push(ASE_LAYERS_WORDS.notKeptIndexed);
-  if (fromFile.grayscale) parts.push(ASE_LAYERS_WORDS.notKeptGrayscale);
-  if (fromFile.slices) parts.push(ASE_LAYERS_WORDS.notKeptSlices);
-  if (fromFile.pixelRatio) parts.push(ASE_LAYERS_WORDS.notKeptPixelRatio(fromFile.pixelRatio[0], fromFile.pixelRatio[1]));
-  if (fromFile.notes) parts.push(ASE_LAYERS_WORDS.notKeptNotes);
-  if (parts.length) lines.push(ASE_LAYERS_WORDS.notKept(parts));
-  return lines;
+  // The short list, in DESIGN's order (2026-12-24-027 item 2). The file's
+  // own palette is written back, so it is never named (HQ 2026-12-24-032).
+  const notKept: string[] = [];
+  if (bg.length) notKept.push(ASE_LAYERS_WORDS.notKeptBackground(listNames(bg.map((n) => `"${n}"`))));
+  if (fromFile.indexed) notKept.push(ASE_LAYERS_WORDS.notKeptIndexed);
+  if (fromFile.grayscale) notKept.push(ASE_LAYERS_WORDS.notKeptGrayscale);
+  if (fromFile.pixelRatio) notKept.push(ASE_LAYERS_WORDS.notKeptPixelRatio(fromFile.pixelRatio[0], fromFile.pixelRatio[1]));
+  if (fromFile.slices) notKept.push(ASE_LAYERS_WORDS.notKeptSlices);
+  const kinds = NOTE_KINDS.filter((k) => fromFile.notes?.includes(k));
+  if (kinds.length) notKept.push(ASE_LAYERS_WORDS.notKeptNotes(kinds));
+  return { lines, notKept };
 }

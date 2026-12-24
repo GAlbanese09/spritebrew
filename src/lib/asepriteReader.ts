@@ -56,7 +56,7 @@
  * may replace; tested in node by scripts/aseprite-reader-test.mjs.
  */
 
-import { ASE_ERROR_WORDS, type AseErrorCode } from './asepriteWords';
+import { ASE_ERROR_WORDS, NOTE_KINDS, type AseErrorCode, type AseNoteKind } from './asepriteWords';
 import { clipToCanvas, drawRegion, mulUn8, type Rect } from './compositor';
 import type { AseTagDirection } from './asepriteWriter';
 
@@ -93,7 +93,7 @@ export const ASE_LIMITS = {
 } as const;
 export type AseLimits = { -readonly [K in keyof typeof ASE_LIMITS]: number };
 
-export type { AseErrorCode } from './asepriteWords';
+export type { AseErrorCode, AseNoteKind } from './asepriteWords';
 export { ASE_ERROR_WORDS } from './asepriteWords';
 
 export interface AseReadFrame {
@@ -177,10 +177,11 @@ export interface AseSprite {
   /** The header's pixel width and height, when not 1:1 (Layers L4: the
    *  download writes square pixels). */
   pixelRatio?: [number, number];
-  /** True when the file holds User Data the editor does not keep: text, a
-   *  color or properties on the sprite, a cel or a layer (other than
-   *  SpriteBrew's marks), or text or properties on a tag (AUDIT R2-L1). */
-  userDataNotes?: true;
+  /** The kinds of object holding User Data the editor does not keep: text,
+   *  a color or properties on the sprite, a cel or a layer (other than
+   *  SpriteBrew's marks), or text or properties on a tag (AUDIT R2-L1), in
+   *  DESIGN's order (2026-12-24-027 item 2). Absent when none. */
+  userDataNotes?: AseNoteKind[];
   frames: AseReadFrame[];
   tags: AseReadTag[];
   layers: AseReadLayer[];
@@ -345,7 +346,7 @@ interface Parsed {
    *  does not keep). */
   slices: number;
   pixelRatio: [number, number];
-  userDataNotes: boolean;
+  userDataNotes: Set<AseNoteKind>;
   /** Frame 1's palette size, as Aseprite reads it, and the entries its
    *  chunks set (Layers L4). */
   paletteSize: number;
@@ -471,7 +472,7 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   let lastLayer = -1;
   let owner: 'sprite' | 'layer' | 'cel' | 'tag' | 'other' = 'sprite';
   let tagCursor = -1;
-  let userDataNotes = false;
+  const userDataNotes = new Set<AseNoteKind>();
   let off = HEADER;
   for (let fi = 0; fi < frameCount; fi++) {
     if (off + FRAME_HEADER > end) throw new AseError('truncated');
@@ -543,7 +544,7 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
           if (tagCursor >= 0) {
             const t = rawTags[tagCursor];
             if (color) t.color = color;
-            if (text || (uf & 4) !== 0) userDataNotes = true;
+            if (text || (uf & 4) !== 0) userDataNotes.add('tags');
             tagCursor = tagCursor + 1 < rawTags.length ? tagCursor + 1 : -1;
             break;
           }
@@ -551,10 +552,10 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
             if (text !== undefined) layers[lastLayer].userData = text;
             else delete layers[lastLayer].userData;
             const mark = text === 'spritebrew:equipment' || text === 'spritebrew:generated';
-            if ((text && !mark) || (uf & 6) !== 0) userDataNotes = true;
+            if ((text && !mark) || (uf & 6) !== 0) userDataNotes.add('layers');
             break;
           }
-          if (owner !== 'other' && (text || (uf & 6) !== 0)) userDataNotes = true;
+          if (owner !== 'other' && (text || (uf & 6) !== 0)) userDataNotes.add(owner === 'cel' ? 'cels' : owner === 'tag' ? 'tags' : owner === 'layer' ? 'layers' : 'sprite');
           break;
         }
         case 0x2005: {
@@ -948,7 +949,7 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       colorDepth: depth,
       ...(s.slices > 0 ? { slices: s.slices } : {}),
       ...(s.pixelRatio[0] > 0 && s.pixelRatio[1] > 0 && s.pixelRatio[0] !== s.pixelRatio[1] ? { pixelRatio: s.pixelRatio } : {}),
-      ...(s.userDataNotes ? { userDataNotes: true as const } : {}),
+      ...(s.userDataNotes.size ? { userDataNotes: NOTE_KINDS.filter((k) => s.userDataNotes.has(k)) } : {}),
       ...(opts.layers && s.paletteSize > 0 && s.frames[0] ? { paletteEntries: paletteEntries(s.frames[0].palette, s.paletteSize, s.paletteSet) } : {}),
       frames: out,
       tags,

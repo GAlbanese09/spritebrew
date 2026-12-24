@@ -176,10 +176,13 @@ check('1i (AUDIT L1, DESIGN -094): with several frames, the flag says "in this f
     /data-offpalette-status="">\{offPalSay\}/.test(ed) && /if \(step\.say\) setOffPalSay\(step\.say\);/.test(ed)); // the step itself: 2i
   check('4k (DESIGN -075): a cyan dot on the phone\'s Colors button while the flag is up and the sheet closed, named in its label',
     /aria-label=\{colorsButtonLabel\(colorControlName\('Colors', colorAlpha\), !!offPal && !sheetOpen\)\}/.test(ed) && /\{offPal && !sheetOpen && <span aria-hidden="true" data-offpalette-dot=""/.test(ed));
-  check('4l (AUDIT M1): the offer counts what Remap colors will list, on the layer drawn on, from the same frames',
-    /const scope = snapScope\(st\.selectedFrameIds\.length, st\.frames\.length\);/.test(ed) && /countOutside\(st\.remapColorsIn\(scope\)\.map\(\(c\) => c\.key\), project\.colors\)/.test(ed)
+  // Layers L4 (DESIGN 2026-12-24-028): the layer it counts and names is the
+  // one drawn on, or the first shown art layer with colors outside when that
+  // one is clean; the count is still what Remap colors will list there.
+  check('4l (AUDIT M1): the offer counts what Remap colors will list, on the layer it names, from the same frames',
+    /const scope = snapScope\(st\.selectedFrameIds\.length, st\.frames\.length\);/.test(ed) && /snapOfferLayer\(st\.activeLayer, st\.layers, \(j\) => countOutside\(st\.remapColorsInLayer\(scope, j\)\.map\(\(c\) => c\.key\), project\.colors\)\)/.test(ed)
     && /useState<RemapScope>\(\(\) => \{\s*const st = useEditorStore\.getState\(\);\s*return snapScope\(st\.selectedFrameIds\.length, st\.frames\.length\);/.test(remap)
-    && /layer: art\.length > 1 \? st\.layers\[st\.activeLayer\]\?\.name \?\? null : null/.test(ed) && /const art = st\.layers\.filter\(\(l\) => l\.role !== 'reference'\);/.test(ed));
+    && /layer: art\.length > 1 \? st\.layers\[k\]\?\.name \?\? null : null/.test(ed) && /const art = st\.layers\.filter\(\(l\) => l\.role !== 'reference'\);/.test(ed));
   check('4p (DESIGN -094): the flag and its read-out say "in this frame" with several frames; the offer says "across its frames" when it counts more than one',
     /offPaletteLine\(offPal\.pixels, offPal\.colors, frameCount > 1\)/.test(ed) && /flagStep\(prevOff, next, showOffPaletteRef\.current, !!project, st\.frames\.length > 1\)/.test(ed)
     && /snapOfferLine\(snapOffer\.n, snapOffer\.layer, snapOffer\.many\)/.test(ed) && /many: scopeFrames\(scope, st\.selectedFrameIds\.length, st\.frames\.length\) > 1/.test(ed));

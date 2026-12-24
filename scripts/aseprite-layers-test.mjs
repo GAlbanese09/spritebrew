@@ -244,8 +244,8 @@ await attempt('4f (AUDIT L1): the Background flag, an Indexed file and slices ar
   const ix = await open(await W.encodeAsepriteLayers({ width: 1, height: 1, durations: [100], layers: [{ name: 'A', cels: [new Uint8ClampedArray(RED)] }], tags: [], indexed: ['#ff0000'] }));
   const plain = await open(aseFile({ w: 1, h: 1, frames: [frame([layer()])] }));
   return {
-    ok: bg.ok && ix.ok && plain.ok && same(bg.sprite.layers.map((l) => l.background), [true, false]) && same(bg.sprite.fromFile, { indexed: false, grayscale: false, slices: true, pixelRatio: null, notes: false })
-      && same(ix.sprite.fromFile, { indexed: true, grayscale: false, slices: false, pixelRatio: null, notes: false }) && same(plain.sprite.fromFile, { indexed: false, grayscale: false, slices: false, pixelRatio: null, notes: false }) && bg.sprite.notice.lines.length === 0,
+    ok: bg.ok && ix.ok && plain.ok && same(bg.sprite.layers.map((l) => l.background), [true, false]) && same(bg.sprite.fromFile, { indexed: false, grayscale: false, slices: true, pixelRatio: null, notes: [] })
+      && same(ix.sprite.fromFile, { indexed: true, grayscale: false, slices: false, pixelRatio: null, notes: [] }) && same(plain.sprite.fromFile, { indexed: false, grayscale: false, slices: false, pixelRatio: null, notes: [] }) && bg.sprite.notice.lines.length === 0,
     detail: [bg.ok && bg.sprite.fromFile, ix.ok && ix.sprite.fromFile],
   };
 });
@@ -256,7 +256,7 @@ await attempt('4g (AUDIT R2-L1): grayscale, a pixel ratio that is not 1:1 and Us
   const o = await open(ratio);
   const gray = await R.readAseprite((() => { const f = aseFile({ w: 1, h: 1, frames: [frame([layer()])] }); f[12] = 16; return f; })(), { layers: true });
   const og = AL.openAsepriteLayers(gray.sprite, 'g');
-  return { ok: o.ok && same(o.sprite.fromFile, { indexed: false, grayscale: false, slices: false, pixelRatio: [2, 1], notes: true }) && og.ok && og.sprite.fromFile.grayscale === true, detail: [o.ok && o.sprite.fromFile, og.ok && og.sprite.fromFile] };
+  return { ok: o.ok && same(o.sprite.fromFile, { indexed: false, grayscale: false, slices: false, pixelRatio: [2, 1], notes: ['layers'] }) && og.ok && og.sprite.fromFile.grayscale === true, detail: [o.ok && o.sprite.fromFile, og.ok && og.sprite.fromFile] };
 });
 await attempt('4h (HQ -009; AUDIT p2 L2): the file\'s own palette is kept as read, repeats, clear entries and alpha too, and the document writes it back in place of the collected colors', async () => {
   const ents = [[10, 20, 30, 255], [40, 50, 60, 255], [10, 20, 30, 255], [0, 0, 0, 0], [70, 80, 90, 128], [1, 2, 3, 255], [9, 9, 9, 0], [5, 5, 5, 255]];
@@ -307,7 +307,7 @@ await attempt('4i: tag colors ride along: read, opened, written back', async () 
   const o = await open(f);
   const doc = AL.asepriteLayersDocument({ width: 1, height: 1, layers: o.sprite.layers, frames: [{ id: 'a', durationMs: 100, cels: o.sprite.frames[0].cels }], tags: o.sprite.tags });
   const back = await R.readAseprite(await W.encodeAsepriteLayers(doc));
-  return { ok: o.ok && same(o.sprite.tags[0].color, [200, 100, 50]) && back.ok && same(back.sprite.tags[0].color, [200, 100, 50]) && o.sprite.fromFile.notes === false, detail: [o.sprite.tags, back.ok && back.sprite.tags] };
+  return { ok: o.ok && same(o.sprite.tags[0].color, [200, 100, 50]) && back.ok && same(back.sprite.tags[0].color, [200, 100, 50]) && same(o.sprite.fromFile.notes, []), detail: [o.sprite.tags, back.ok && back.sprite.tags] };
 });
 
 // ---------------------------------------------------------------------------
@@ -441,7 +441,7 @@ await attempt('8a: the answer hands each buffer over once, and the check gives b
   if (!r.ok) return { ok: false, detail: r };
   const s = r.sprite;
   return {
-    ok: unique && message.kind === 'layers' && same(s.fromFile, { indexed: false, grayscale: false, slices: false, pixelRatio: null, notes: false }) && s.layers.every((l) => l.reordered === false && l.background === false) && s.notice.title === Wd.opened('round.aseprite', 4) && same(s.layers.map((l) => [l.name, l.role, l.visible, l.locked]), o.layers.map((l) => [l.name, l.role, l.visible, l.locked]))
+    ok: unique && message.kind === 'layers' && same(s.fromFile, { indexed: false, grayscale: false, slices: false, pixelRatio: null, notes: [] }) && s.layers.every((l) => l.reordered === false && l.background === false) && s.notice.title === Wd.opened('round.aseprite', 4) && same(s.layers.map((l) => [l.name, l.role, l.visible, l.locked]), o.layers.map((l) => [l.name, l.role, l.visible, l.locked]))
       && s.frames.every((fr, k) => fr.cels.every((c, i) => sameBytes(c, o.cels[k][i]))) && same(s.layers[3].equipment.offsets, o.layers[3].equipment.offsets) && sameBytes(s.layers[3].equipment.drawing, o.layers[3].equipment.drawing) && same(s.tags, o.tags),
     detail: { unique, title: s.notice.title },
   };
@@ -451,7 +451,7 @@ await attempt('8h (AUDIT L1): what the file had that a save drops comes through 
   const o = await open(f, '');
   const { message, transfer } = AL.layersAnswer(o.sprite);
   const r = CL.checkLayersReply(structuredClone(message, { transfer }), 'f.aseprite');
-  return { ok: r.ok && same(r.sprite.fromFile, { indexed: false, grayscale: false, slices: true, pixelRatio: null, notes: false }) && r.sprite.layers[0].background === true, detail: r.ok ? [r.sprite.fromFile, r.sprite.layers[0]] : r };
+  return { ok: r.ok && same(r.sprite.fromFile, { indexed: false, grayscale: false, slices: true, pixelRatio: null, notes: [] }) && r.sprite.layers[0].background === true, detail: r.ok ? [r.sprite.fromFile, r.sprite.layers[0]] : r };
 });
 await attempt('8i (AUDIT p2 L2): the palette entry by entry comes through the answer and the check', async () => {
   const ents = [[10, 20, 30, 255], [10, 20, 30, 255], [0, 0, 0, 0], [70, 80, 90, 128]];
@@ -489,6 +489,9 @@ const breaks = [
   ['a fromFile flag that is not a boolean', (m) => { m.fromFile.indexed = 'no'; }],
   ['a pixel ratio of 0', (m) => { m.fromFile.pixelRatio = [0, 1]; }],
   ['no notes flag', (m) => { delete m.fromFile.notes; }],
+  ['notes as true', (m) => { m.fromFile.notes = true; }],
+  ['an unknown kind of note', (m) => { m.fromFile.notes = ['frames']; }],
+  ['a kind of note twice', (m) => { m.fromFile.notes = ['cels', 'cels']; }],
   ['a palette entry in capitals', (m) => { m.palette = ['#FF0000']; }],
   ['an empty palette', (m) => { m.palette = []; }],
   ['a palette entry of three numbers', (m) => { m.paletteEntries = [[1, 2, 3]]; }],
@@ -563,17 +566,18 @@ await attempt('8g: it times out with the import\'s words, and stops the Worker',
 
 // ---------------------------------------------------------------------------
 // 9. The download's lines, and DESIGN's words (draft 2, 5ab55837).
-await attempt('9a: the download\'s lines: saved as Normal, in layer order, from groups, not as the Background, then Indexed and slices, only when there are any', async () => {
+await attempt('9a (DESIGN 2026-12-24-027 item 2): the download\'s lines (saved as Normal, in layer order, from groups), then its short list in DESIGN\'s order, each only when the file had it', async () => {
   const a = AL.downloadLines([{ name: 'Mult', asNormal: true }, { name: 'G / In', inGroup: true, asNormal: true }, { name: 'Sword', reordered: true }, { name: 'Back', background: true }, { name: 'Plain' }], { indexed: true, slices: true });
-  const g = AL.downloadLines([{ name: 'Plain' }], { grayscale: true, pixelRatio: [2, 1], notes: true, slices: true });
+  const g = AL.downloadLines([{ name: 'Plain' }], { grayscale: true, pixelRatio: [2, 1], notes: ['layers', 'cels', 'tags', 'sprite'], slices: true });
   const b = AL.downloadLines([{ name: 'Plain' }]);
-  const c = AL.downloadLines([{ name: 'Plain' }], { indexed: false, slices: false });
+  const c = AL.downloadLines([{ name: 'Plain' }], { indexed: false, slices: false, notes: [] });
   const d = AL.downloadLines([{ name: 'Plain' }], { slices: true });
-  const e = AL.downloadLines([{ name: 'Back', background: true }], { indexed: true });
+  const e = AL.downloadLines([{ name: 'Back', background: true }], { indexed: true, notes: ['sprite', 'cels'] });
   return {
-    ok: same(a, [Wd.savedAsNormal('Mult, G / In'), Wd.savedInLayerOrder('Sword'), Wd.savedFlat('G / In'), 'Saving does not keep: the Background setting on "Back", Indexed color mode (saved as full color), slices.'])
-      && b.length === 0 && c.length === 0 && same(d, ['Saving does not keep: slices.']) && same(e, ['Saving does not keep: the Background setting on "Back", Indexed color mode (saved as full color).'])
-      && same(g, [Wd.notKept([Wd.notKeptGrayscale, Wd.notKeptSlices, Wd.notKeptPixelRatio(2, 1), Wd.notKeptNotes])]),
+    ok: same(a, { lines: [Wd.savedAsNormal('Mult, G / In'), Wd.savedInLayerOrder('Sword'), Wd.savedFlat('G / In')], notKept: ['the Background setting on "Back"', 'Indexed color mode (saved as full color)', 'slices'] })
+      && same(b, { lines: [], notKept: [] }) && same(c, { lines: [], notKept: [] }) && same(d, { lines: [], notKept: ['slices'] })
+      && same(e, { lines: [], notKept: ['the Background setting on "Back"', 'Indexed color mode (saved as full color)', 'notes on cels and the sprite'] })
+      && same(g, { lines: [], notKept: ['Grayscale color mode (saved as full color)', 'its 2:1 pixel shape (saved as square pixels)', 'slices', 'notes on layers, cels, tags and the sprite'] }),
     detail: [a, d, e, g],
   };
 });
@@ -591,7 +595,11 @@ await attempt('9b: the words are DESIGN\'s, exactly', () => {
     // Draft 3 (b9d54377): AUDIT M1 and L1, and the tags (HQ -069).
     && Wd.reordered('A') === 'Some cels in these layers are set to sit above or below other layers. SpriteBrew draws them in plain layer order: A.'
     && Wd.savedInLayerOrder('A') === "These layers are saved in plain layer order, without their cels' own order: A."
-    && Wd.notKept([Wd.notKeptBackground('"A"'), Wd.notKeptIndexed, Wd.notKeptSlices]) === 'Saving does not keep: the Background setting on "A", Indexed color mode (saved as full color), slices.'
+    // DESIGN 2026-12-24-027 item 2: the heading and the list's items.
+    && Wd.notKeptHeading === 'Saving does not keep:' && Wd.notKeptBackground('"A"') === 'the Background setting on "A"'
+    && Wd.notKeptIndexed === 'Indexed color mode (saved as full color)' && Wd.notKeptGrayscale === 'Grayscale color mode (saved as full color)'
+    && Wd.notKeptPixelRatio(1, 2) === 'its 1:2 pixel shape (saved as square pixels)' && Wd.notKeptSlices === 'slices'
+    && Wd.notKeptNotes(['tags']) === 'notes on tags' && Wd.notKeptNotes(['layers', 'sprite']) === 'notes on layers and the sprite'
     && Wd.tagsKept('Walk') === "This file's tags are kept and saved back with it, but this editor does not show them: Walk."
     && AL.EQUIPMENT_USER_DATA === 'spritebrew:equipment' && AL.GENERATED_USER_DATA === 'spritebrew:generated';
   return ok;

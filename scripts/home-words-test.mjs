@@ -70,8 +70,8 @@ check('2a the hero paragraph is DESIGN\'s one sentence, without the hidden style
 check('2b "How it works" step 2 adds "or describe your own"',
   home.includes("desc: 'Pick an action (walk, attack, idle, jump) or describe your own. AI generates the frames. Adjust with the built-in pixel editor.'"));
 const note = (home.match(/<p className="[^"]*text-text-muted[^"]*">\s*(Start free[\s\S]*?)\s*<\/p>/) || [])[1] || '';
-check('2c the hero\'s note: signup-words.md item 1, the start read from SIGNUP_BONUS_TOKENS, no daily figure',
-  flat(note) === 'Start free with {SIGNUP_BONUS_TOKENS} tokens, enough for 3 Retro Arcade sprites, and more every day you visit. No credit card required.'
+check('2c the hero\'s note: signup-words.md item 1, the start read from SIGNUP_BONUS_TOKENS and the count computed (DESIGN first-visit.md), no daily figure',
+  flat(note) === 'Start free with {SIGNUP_BONUS_TOKENS} tokens, enough for {retroSprites(retroCount(SIGNUP_BONUS_TOKENS))}, and more every day you visit. No credit card required.'
   && !/DAILY_LOGIN_TOKENS/.test(note));
 check('2d the Free box: signup-words.md item 2 right after the start line, the other lines as they were',
   /`\$\{SIGNUP_BONUS_TOKENS\} tokens to start`,\s*'Enough for 3 Retro Arcade sprites on your first visit',\s*`\$\{DAILY_LOGIN_TOKENS\} free tokens each day/.test(home));

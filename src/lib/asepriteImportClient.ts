@@ -274,8 +274,12 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
     frames.push({ durationMs: ms, cels });
   }
 
-  const ff = m.fromFile as { indexed?: unknown; slices?: unknown } | undefined;
-  if (!ff || typeof ff !== 'object' || typeof ff.indexed !== 'boolean' || typeof ff.slices !== 'boolean') return fail('bad-chunk');
+  const ff = m.fromFile as { indexed?: unknown; grayscale?: unknown; slices?: unknown; pixelRatio?: unknown; notes?: unknown } | undefined;
+  if (!ff || typeof ff !== 'object' || typeof ff.indexed !== 'boolean' || typeof ff.grayscale !== 'boolean' || typeof ff.slices !== 'boolean' || typeof ff.notes !== 'boolean') return fail('bad-chunk');
+  const pr = ff.pixelRatio;
+  if (pr !== null && !(Array.isArray(pr) && pr.length === 2 && pr.every((v) => Number.isInteger(v) && v >= 1 && v <= 255))) return fail('bad-chunk');
+  const pal = m.palette;
+  if (pal !== undefined && !(Array.isArray(pal) && pal.length >= 1 && pal.length <= 256 && pal.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c)))) return fail('bad-chunk');
   const rawTags = m.tags ?? [], rawLines = m.lines ?? [];
   if (!Array.isArray(rawTags) || rawTags.length > MAX_TAGS || !Array.isArray(rawLines) || rawLines.length > MAX_LINES) return fail('bad-chunk');
   const tags: AseReadTag[] = [];
@@ -283,7 +287,9 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
     const t = rawTags[i] as Partial<AseReadTag> | undefined;
     if (!t || typeof t.name !== 'string' || !Number.isInteger(t.from) || !Number.isInteger(t.to) || !TAG_DIRECTIONS.has(t.direction as string) || !Number.isInteger(t.repeat)) return fail('bad-chunk');
     if ((t.from as number) < 0 || (t.from as number) > (t.to as number) || (t.to as number) >= n) continue;
-    tags.push({ name: t.name, from: t.from as number, to: t.to as number, direction: t.direction as AseReadTag['direction'], repeat: t.repeat as number });
+    const col = t.color;
+    if (col !== undefined && !(Array.isArray(col) && col.length === 3 && col.every((v) => Number.isInteger(v) && v >= 0 && v <= 255))) return fail('bad-chunk');
+    tags.push({ name: t.name, from: t.from as number, to: t.to as number, direction: t.direction as AseReadTag['direction'], repeat: t.repeat as number, ...(col ? { color: [col[0], col[1], col[2]] as [number, number, number] } : {}) });
   }
   const lines: string[] = [];
   for (let i = 0; i < rawLines.length; i++) {
@@ -291,5 +297,6 @@ export function checkLayersReply(data: unknown, fileName: string): AseLayersRead
     if (typeof x !== 'string') return fail('bad-chunk');
     lines.push(x);
   }
-  return { ok: true, sprite: { width: W, height: H, layers, frames, tags, fromFile: { indexed: ff.indexed, slices: ff.slices }, notice: { title: ASE_LAYERS_WORDS.opened(fileName, count), lines } } };
+  const fromFile = { indexed: ff.indexed, grayscale: ff.grayscale, slices: ff.slices, pixelRatio: pr ? [pr[0], pr[1]] as [number, number] : null, notes: ff.notes };
+  return { ok: true, sprite: { width: W, height: H, layers, frames, tags, fromFile, ...(pal ? { palette: [...pal] } : {}), notice: { title: ASE_LAYERS_WORDS.opened(fileName, count), lines } } };
 }

@@ -48,5 +48,9 @@ export const ASE_LAYERS_WORDS = {
   notKeptBackground: (names: string) => `the Background setting on ${names}`,
   notKeptIndexed: 'Indexed color mode (saved as full color)',
   notKeptSlices: 'slices',
+  // Proposed by BUILD-2 for AUDIT R2-L1 (HQ 2026-12-24-005); DESIGN's words replace them.
+  notKeptGrayscale: 'Grayscale color mode (saved as full color)',
+  notKeptPixelRatio: (w: number, h: number) => `the ${w}:${h} pixel ratio (saved as square pixels)`,
+  notKeptNotes: 'User Data notes',
   readFailed: 'This file could not be read. Try again, or re-save it in Aseprite.',
 } as const;

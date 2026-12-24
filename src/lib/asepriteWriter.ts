@@ -103,6 +103,10 @@ export interface AseLayeredDocument {
   tags: AseTag[];
   /** As AseDocument.indexed. */
   indexed?: readonly string[];
+  /** For an RGBA file: the palette to write ('#rrggbb', at most 256), in
+   *  place of the colors collected from the cels: an opened file's own,
+   *  written back (Layers L4; HQ 2026-12-24-009). */
+  palette?: readonly string[];
 }
 
 /** Compresses bytes to a zlib stream. */
@@ -411,7 +415,12 @@ export async function encodeAsepriteLayers(doc: AseLayeredDocument, compress: Zl
         const k = parseInt(c.slice(1), 16);
         return [(k >> 16) & 255, (k >> 8) & 255, k & 255, 255];
       })]
-    : collectPalette(seenIn);
+    : doc.palette && doc.palette.length > 0
+      ? doc.palette.slice(0, MAX_PALETTE).map((c): [number, number, number, number] => {
+          const k = parseInt(c.slice(1), 16);
+          return [(k >> 16) & 255, (k >> 8) & 255, k & 255, 255];
+        })
+      : collectPalette(seenIn);
   if (palette.length === 0) palette.push([0, 0, 0, 255]);
   const tags = doc.tags.filter((t) => t.from >= 0 && t.to >= t.from && t.to < frameCount);
 

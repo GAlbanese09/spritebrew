@@ -84,7 +84,7 @@ function celChunk({ layer = 0, x = 0, y = 0, opacity = 255, kind = 2, z = 0, w =
 }
 function tagsChunk(tags) {
   const o = new Out().u16(tags.length).zeros(8);
-  for (const t of tags) o.u16(t.from).u16(t.to).u8(t.dir ?? 0).u16(t.repeat ?? 0).zeros(6).u8(0).u8(0).u8(0).u8(0).str(t.name);
+  for (const t of tags) { const [r, g, b] = t.color ?? [0, 0, 0]; o.u16(t.from).u16(t.to).u8(t.dir ?? 0).u16(t.repeat ?? 0).zeros(6).u8(r).u8(g).u8(b).u8(0).str(t.name); }
   return chunk(0x2018, o.done());
 }
 function paletteChunk(colors, first = 0) {
@@ -916,6 +916,32 @@ await attempt('13p: slices are counted (the editor\'s download names them); none
   const a = await read(aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk(), sl, sl])] }));
   const b = await read(aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk()])] }));
   return { ok: a.ok && a.sprite.slices === 2 && b.ok && b.sprite.slices === undefined && !('slices' in b.sprite), detail: [a.ok && a.sprite.slices, b.ok && b.sprite.slices] };
+});
+await attempt('13q: a tag\'s color: the older one in the tag, replaced by its User Data color; black reads as none', async () => {
+  const f = aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk(), tagsChunk([{ name: 'Old', from: 0, to: 0, color: [9, 8, 7] }, { name: 'New', from: 0, to: 0, color: [1, 1, 1] }, { name: 'None', from: 0, to: 0 }]), userDataChunk({}), userDataChunk({ color: [200, 100, 50, 255] }), userDataChunk({})])] });
+  const r = await read(f);
+  const c = r.ok && r.sprite.tags.map((t) => t.color ?? null);
+  return { ok: same(c, [[9, 8, 7], [200, 100, 50], null]) && r.sprite.userDataNotes === undefined, detail: [c, r.ok && r.sprite.userDataNotes] };
+});
+await attempt('13r: User Data the editor does not keep is noted: on the sprite, a cel, a layer (not a mark), a layer\'s color, a tag\'s text; marks and tag colors are not', async () => {
+  const notes = async (chunks) => { const r = await read(aseFile({ w: 2, h: 2, frames: [frameBytes(chunks)] })); return r.ok ? r.sprite.userDataNotes === true : r; };
+  const cel = celChunk({ layer: 0, w: 2, h: 2, px: red2 });
+  const got = [
+    await notes([userDataChunk({ text: 'sprite note' }), layerChunk()]),
+    await notes([layerChunk(), cel, userDataChunk({ text: 'cel note' })]),
+    await notes([layerChunk(), userDataChunk({ text: 'layer note' })]),
+    await notes([layerChunk(), userDataChunk({ color: [1, 2, 3, 255] })]),
+    await notes([layerChunk(), tagsChunk([{ name: 'T', from: 0, to: 0 }]), userDataChunk({ text: 'tag note' })]),
+    await notes([layerChunk(), userDataChunk({ text: 'spritebrew:equipment' })]),
+    await notes([layerChunk(), tagsChunk([{ name: 'T', from: 0, to: 0 }]), userDataChunk({ color: [1, 2, 3, 255] })]),
+    await notes([layerChunk(), userDataChunk({})]),
+  ];
+  return { ok: same(got, [true, true, true, true, true, false, false, false]), detail: got };
+});
+await attempt('13s: the header\'s pixel ratio, when not 1:1', async () => {
+  const mk = (w, h) => { const f = aseFile({ w: 2, h: 2, frames: [frameBytes([layerChunk()])] }); f[34] = w; f[35] = h; return f; };
+  const a = await read(mk(2, 1)), b = await read(mk(1, 1)), c = await read(mk(0, 0)), d = await read(mk(3, 3));
+  return { ok: same(a.sprite.pixelRatio, [2, 1]) && b.sprite.pixelRatio === undefined && c.sprite.pixelRatio === undefined && d.sprite.pixelRatio === undefined, detail: [a.sprite.pixelRatio, b.sprite.pixelRatio, c.sprite.pixelRatio] };
 });
 await attempt('13j: the lock is Aseprite\'s editable flag, on the layer and every group above it', async () => {
   const f = aseFile({ w: 2, h: 2, frames: [frameBytes([

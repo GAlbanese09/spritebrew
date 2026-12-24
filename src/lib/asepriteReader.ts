@@ -108,6 +108,9 @@ export interface AseReadTag {
   direction: AseTagDirection;
   /** 0 plays forever. */
   repeat: number;
+  /** Its color in Aseprite's timeline: its User Data color (1.3), else the
+   *  older color in the tag itself; absent when black (Layers L4). */
+  color?: [number, number, number];
 }
 export interface AseReadLayer {
   name: string;
@@ -166,6 +169,13 @@ export interface AseSprite {
   /** How many slices the file has, when it has any (Layers L4: the editor's
    *  download does not keep them). */
   slices?: number;
+  /** The header's pixel width and height, when not 1:1 (Layers L4: the
+   *  download writes square pixels). */
+  pixelRatio?: [number, number];
+  /** True when the file holds User Data the editor does not keep: text, a
+   *  color or properties on the sprite, a cel or a layer (other than
+   *  SpriteBrew's marks), or text or properties on a tag (AUDIT R2-L1). */
+  userDataNotes?: true;
   frames: AseReadFrame[];
   tags: AseReadTag[];
   layers: AseReadLayer[];
@@ -325,10 +335,12 @@ interface Parsed {
   transparent: number;
   layers: Layer[];
   frames: { durationMs: number; cels: Map<number, Cel>; palette: Palette }[];
-  rawTags: { name: string; from: number; to: number; dir: number; repeat: number }[];
+  rawTags: { name: string; from: number; to: number; dir: number; repeat: number; color: [number, number, number] }[];
   /** Slice chunks seen (Layers L4: the editor's download names what it
    *  does not keep). */
   slices: number;
+  pixelRatio: [number, number];
+  userDataNotes: boolean;
 }
 
 function readPaletteNew(c: Cursor, pal: Palette): void {
@@ -393,6 +405,8 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   const speed = h.u16();
   h.skip(8);
   const transparent = h.u8();
+  h.skip(3 + 2);
+  const pixelRatio: [number, number] = [h.u8(), h.u8()];
   if (depth !== 8 && depth !== 16 && depth !== 32) throw new AseError('bad-depth');
   if (width < 1 || height < 1 || width > L.maxSide || height > L.maxSide) throw new AseError('too-large-canvas');
   if (frameCount > L.maxFrames) throw new AseError('too-many-frames');
@@ -411,8 +425,13 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   // The layer a User Data chunk would belong to, as Aseprite's decoder keeps
   // it (aseprite_decoder.cpp, last_object_with_user_data): set by a layer,
   // cleared by a cel, tags, a slice or a tileset, kept by anything else and
-  // across frames (Layers L4).
+  // across frames (Layers L4). What the rest belongs to only matters for
+  // userDataNotes: `owner` is the kind of the last object, and after a tags
+  // chunk each User Data chunk goes to the next tag in turn.
   let lastLayer = -1;
+  let owner: 'sprite' | 'layer' | 'cel' | 'tag' | 'other' = 'sprite';
+  let tagCursor = -1;
+  let userDataNotes = false;
   let off = HEADER;
   for (let fi = 0; fi < frameCount; fi++) {
     if (off + FRAME_HEADER > end) throw new AseError('truncated');
@@ -442,6 +461,10 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
       if (size < CHUNK_HEADER || p + size > frameEnd) throw new AseError('bad-chunk');
       const c = new Cursor(bytes, p + CHUNK_HEADER, p + size);
       if (type === 0x2005 || type === 0x2018 || type === 0x2022 || type === 0x2023) lastLayer = -1;
+      if (type === 0x2004) owner = 'layer';
+      else if (type === 0x2005) owner = 'cel';
+      else if (type === 0x2022 || type === 0x2023) owner = 'other';
+      if (type !== 0x2020 && type !== 0x2018) tagCursor = -1;
       switch (type) {
         case 0x2004: {
           if (layers.length >= L.maxLayers) throw new AseError('too-many-layers');
@@ -465,15 +488,33 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
           break;
         }
         case 0x2020: {
-          // User Data: kept only for a layer, and only its text (flag 1); a
-          // later one replaces it, as in Aseprite. Colors and properties are
-          // skipped, and a short or damaged chunk is skipped as any unknown
-          // chunk is, as before L4.
-          if (lastLayer < 0 || c.left < 6) break;
+          // User Data: a layer's text is kept (flag 1), a later one
+          // replacing it, as in Aseprite; a tag's color is kept (flag 2).
+          // Anything else only sets userDataNotes. A short or damaged chunk
+          // is skipped as any unknown chunk is, as before L4.
+          if (c.left < 4) break;
           const uf = c.u32();
-          if ((uf & 1) === 0) { delete layers[lastLayer].userData; break; }
-          const n = c.u16();
-          if (n <= c.left) layers[lastLayer].userData = new TextDecoder('utf-8').decode(c.bytes(n));
+          let text: string | undefined;
+          if ((uf & 1) !== 0 && c.left >= 2) {
+            const n = c.u16();
+            if (n <= c.left) text = new TextDecoder('utf-8').decode(c.bytes(n));
+          }
+          const color = (uf & 2) !== 0 && c.left >= 4 ? [c.u8(), c.u8(), c.u8()] as [number, number, number] : null;
+          if (tagCursor >= 0) {
+            const t = rawTags[tagCursor];
+            if (color) t.color = color;
+            if (text || (uf & 4) !== 0) userDataNotes = true;
+            tagCursor = tagCursor + 1 < rawTags.length ? tagCursor + 1 : -1;
+            break;
+          }
+          if (lastLayer >= 0) {
+            if (text !== undefined) layers[lastLayer].userData = text;
+            else delete layers[lastLayer].userData;
+            const mark = text === 'spritebrew:equipment' || text === 'spritebrew:generated';
+            if ((text && !mark) || (uf & 6) !== 0) userDataNotes = true;
+            break;
+          }
+          if (owner !== 'other' && (text || (uf & 6) !== 0)) userDataNotes = true;
           break;
         }
         case 0x2005: {
@@ -513,9 +554,13 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
             const to = c.u16();
             const dir = c.u8();
             const repeat = c.u16();
-            c.skip(6 + 3 + 1);
-            rawTags.push({ name: c.str(), from, to, dir, repeat });
+            c.skip(6);
+            const color: [number, number, number] = [c.u8(), c.u8(), c.u8()];
+            c.skip(1);
+            rawTags.push({ name: c.str(), from, to, dir, repeat, color });
           }
+          tagCursor = n > 0 ? rawTags.length - n : -1;
+          owner = 'tag';
           break;
         }
         case 0x2019:
@@ -539,7 +584,7 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
     frames.push({ durationMs: duration > 0 ? duration : speed > 0 ? speed : 100, cels, palette });
     off = frameEnd;
   }
-  return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags, slices };
+  return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags, slices, pixelRatio, userDataNotes };
 }
 
 /** A whole cel image as RGBA (Layers L4): the inflated bytes themselves for
@@ -841,7 +886,7 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
   const badTags: string[] = [];
   for (const t of s.rawTags) {
     if (t.from > t.to || t.to >= frames.length) badTags.push(t.name);
-    else tags.push({ name: t.name, from: t.from, to: t.to, direction: DIRECTIONS[t.dir] ?? 'forward', repeat: t.repeat });
+    else tags.push({ name: t.name, from: t.from, to: t.to, direction: DIRECTIONS[t.dir] ?? 'forward', repeat: t.repeat, ...(t.color.some((v) => v !== 0) ? { color: t.color } : {}) });
   }
   const notes: AseNote[] = [];
   const named = (code: AseNoteCode, names: string[]) => { if (names.length) notes.push({ code, names }); };
@@ -858,6 +903,8 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       height: H,
       colorDepth: depth,
       ...(s.slices > 0 ? { slices: s.slices } : {}),
+      ...(s.pixelRatio[0] > 0 && s.pixelRatio[1] > 0 && s.pixelRatio[0] !== s.pixelRatio[1] ? { pixelRatio: s.pixelRatio } : {}),
+      ...(s.userDataNotes ? { userDataNotes: true as const } : {}),
       frames: out,
       tags,
       layers: layers.map((l, i) => ({

@@ -76,10 +76,24 @@ export interface OpenedSprite {
   /** Each frame's duration and its cels, one per layer, bottom to top. */
   frames: { durationMs: number; cels: Uint8ClampedArray[] }[];
   tags: AseReadTag[];
-  /** What the file had that the download does not keep (AUDIT L1). */
-  fromFile: { indexed: boolean; slices: boolean };
+  /** What the file had that the download does not keep (AUDIT L1, R2-L1). */
+  fromFile: FromFile;
+  /** The file's own palette ('#rrggbb', the reader's), which the download
+   *  writes back (HQ 2026-12-24-009); absent when the file had none. */
+  palette?: string[];
   /** The open notice: its title and the lines that apply. */
   notice: { title: string; lines: string[] };
+}
+
+/** What a file had that the layered download does not keep. */
+export interface FromFile {
+  indexed: boolean;
+  grayscale: boolean;
+  slices: boolean;
+  /** The pixel ratio, when not 1:1. */
+  pixelRatio: [number, number] | null;
+  /** User Data other than SpriteBrew's marks and tag colors. */
+  notes: boolean;
 }
 
 export type OpenLayersResult = { ok: true; sprite: OpenedSprite } | { ok: false; reason: 'too-many-layers' | 'no-cels'; message: string };
@@ -218,7 +232,8 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
       layers,
       frames: s.frames.map((f, fi) => ({ durationMs: f.durationMs, cels: layerCels[fi] })),
       tags: s.tags.map((t) => ({ ...t })),
-      fromFile: { indexed: s.colorDepth === 8, slices: (s.slices ?? 0) > 0 },
+      fromFile: { indexed: s.colorDepth === 8, grayscale: s.colorDepth === 16, slices: (s.slices ?? 0) > 0, pixelRatio: s.pixelRatio ?? null, notes: s.userDataNotes === true },
+      ...(s.palette && s.palette.length > 0 ? { palette: [...s.palette] } : {}),
       notice: { title: ASE_LAYERS_WORDS.opened(fileName, layers.length), lines },
     },
   };
@@ -266,6 +281,7 @@ export function layersAnswer(o: OpenedSprite): { message: Record<string, unknown
       cels: o.frames.map((f) => f.cels.map(own)),
       tags: o.tags,
       fromFile: o.fromFile,
+      ...(o.palette ? { palette: o.palette } : {}),
       lines: o.notice.lines,
     },
     transfer: [...buffers],
@@ -280,6 +296,8 @@ export interface LayeredSave {
   layers: readonly Pick<EditorLayer, 'name' | 'visible' | 'locked' | 'role' | 'equipment'>[];
   frames: readonly { id: string; durationMs: number; cels: readonly Uint8ClampedArray[] }[];
   tags?: readonly AseTag[];
+  /** The opened file's own palette, written back (HQ 2026-12-24-009). */
+  palette?: readonly string[];
 }
 
 /** The writer's document for the editor's layers (2.2), in full color. */
@@ -298,6 +316,7 @@ export function asepriteLayersDocument(save: LayeredSave): AseLayeredDocument {
     durations: save.frames.map((f) => f.durationMs),
     layers,
     tags: (save.tags ?? []).map((t) => ({ ...t })),
+    ...(save.palette && save.palette.length > 0 ? { palette: save.palette } : {}),
   };
 }
 
@@ -308,7 +327,7 @@ export function asepriteLayersDocument(save: LayeredSave): AseLayeredDocument {
  *  for what the save leaves out, naming only what this file had. */
 export function downloadLines(
   layers: readonly { name: string; asNormal?: boolean; inGroup?: boolean; reordered?: boolean; background?: boolean }[],
-  fromFile: { indexed?: boolean; slices?: boolean } = {},
+  fromFile: Partial<FromFile> = {},
 ): string[] {
   const lines: string[] = [];
   const named = (pick: (l: (typeof layers)[number]) => boolean | undefined) => layers.filter(pick).map((l) => l.name);
@@ -319,7 +338,10 @@ export function downloadLines(
   const parts: string[] = [];
   if (bg.length) parts.push(ASE_LAYERS_WORDS.notKeptBackground(listNames(bg.map((n) => `"${n}"`))));
   if (fromFile.indexed) parts.push(ASE_LAYERS_WORDS.notKeptIndexed);
+  if (fromFile.grayscale) parts.push(ASE_LAYERS_WORDS.notKeptGrayscale);
   if (fromFile.slices) parts.push(ASE_LAYERS_WORDS.notKeptSlices);
+  if (fromFile.pixelRatio) parts.push(ASE_LAYERS_WORDS.notKeptPixelRatio(fromFile.pixelRatio[0], fromFile.pixelRatio[1]));
+  if (fromFile.notes) parts.push(ASE_LAYERS_WORDS.notKeptNotes);
   if (parts.length) lines.push(ASE_LAYERS_WORDS.notKept(parts));
   return lines;
 }

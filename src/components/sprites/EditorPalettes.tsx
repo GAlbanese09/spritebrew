@@ -101,6 +101,29 @@ import {
   type ShelfPalette,
 } from '@/lib/paletteShelf';
 
+import {
+  BRIGHTNESS_LABEL,
+  BRIGHTNESS_RANGE,
+  HUE_LABEL,
+  HUE_RANGE,
+  MOVE_TO_NEW_RAMP_LABEL,
+  NEW_RAMP_LABEL,
+  NOT_IN_RAMP_LABEL,
+  SHIFT_RAMP_LABEL,
+  SHOW_RAMPS_LABEL,
+  applyShift,
+  brightnessReadout,
+  hueReadout,
+  moveToRampLabel,
+  moveToRow,
+  rampName,
+  rampShiftedLine,
+  rowsOf,
+  shiftRow,
+  takeOut,
+  takeOutLabel,
+} from '@/lib/paletteRamps';
+
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
 const LONG_PRESS_MS = 500;
 /** In the Colors sheet: room kept above the sheet's top, and the shortest
@@ -135,6 +158,12 @@ export interface PaletteBook {
   stopProject: () => void;
   /** "Snap new art to the project palette" on or off (slice P3). */
   setSnapNew: (on: boolean) => void;
+  /** "Show as ramps" (P5): for this visit only, shared by the panel and the
+   *  Colors sheet (DESIGN 2026-12-23-087). */
+  ramps: boolean;
+  setRamps: (on: boolean) => void;
+  /** A saved palette changed as a whole: its rows, or a ramp's colors. */
+  replacePalette: (p: SavedPalette) => void;
 }
 
 function browserStorage(): Storage | null {
@@ -248,6 +277,8 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   const project = useMemo(() => resolveProjectPalette(projectSetting, palettes), [projectSetting, palettes]);
   const addColor = useCallback((id: string, hex: string) => { change((list) => addColorTo(list, id, hex)); }, [change]);
   const removeColorAt = useCallback((id: string, index: number) => { change((list) => removeColorFrom(list, id, index)); }, [change]);
+  const [ramps, setRamps] = useState(false);
+  const replacePalette = useCallback((p: SavedPalette) => { change((list) => list.map((q) => (q.id === p.id ? p : q))); }, [change]);
   const noteRecent = useCallback((hex: string) => {
     const s = browserStorage();
     const now = recentKeptRef.current ? readRecent(s, recentRef.current) : recentRef.current;
@@ -258,8 +289,8 @@ export function useEditorPalettes(imageColors: string[]): PaletteBook {
   }, []);
 
   return useMemo(
-    () => ({ palettes, recent, kept, view, setView, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject, setSnapNew }),
-    [palettes, recent, kept, view, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject, setSnapNew],
+    () => ({ palettes, recent, kept, view, setView, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject, setSnapNew, ramps, setRamps, replacePalette }),
+    [palettes, recent, kept, view, save, rename, remove, addColor, removeColorAt, noteRecent, project, projectSetting, useAsProject, stopProject, setSnapNew, ramps, replacePalette],
   );
 }
 
@@ -336,6 +367,15 @@ export default function EditorPalettes({
     return () => window.removeEventListener('resize', fit);
   });
 
+  // Ramps (P5; DESIGN 2026-12-23-087): the project palette shown as rows,
+  // dark to light, with "Shift ramp" on each. The preview shows on the row's
+  // swatches; after Apply, the line has Undo.
+  const isProject = !!saved && saved.id === book.project?.id;
+  const rampsOn = isProject && book.ramps;
+  const [shift, setShift] = useState<{ row: number; hue: number; bright: number } | null>(null);
+  const [shifted, setShifted] = useState<{ row: number; before: SavedPalette } | null>(null);
+  const dragRef = useRef<number | null>(null);
+
   useEffect(() => {
     onOpenChange(menuOpen || dialog !== null || removeAt !== null);
   }, [menuOpen, dialog, removeAt, onOpenChange]);
@@ -393,15 +433,28 @@ export default function EditorPalettes({
     };
   }, [menuOpen, closeMenu]);
 
-  // The remove menu: its one item takes the focus; Escape or a press
-  // elsewhere closes it and gives the focus back to the swatch.
+  // The swatch's menu: its first item takes the focus; the arrows, Home and
+  // End move (with ramps it has several items); Escape or a press elsewhere
+  // closes it and gives the focus back to the swatch.
   useEffect(() => {
     if (removeAt === null) return;
     removeRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     const back = () => { swatchRefs.current[removeAt]?.focus(); setRemoveAt(null); };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); back(); }
-      else if (e.key === 'Tab') setRemoveAt(null);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); back(); return; }
+      if (e.key === 'Tab') { setRemoveAt(null); return; }
+      const list = Array.from(removeRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      if (i < 0) return;
+      let to = -1;
+      if (e.key === 'ArrowDown') to = (i + 1) % list.length;
+      else if (e.key === 'ArrowUp') to = (i - 1 + list.length) % list.length;
+      else if (e.key === 'Home') to = 0;
+      else if (e.key === 'End') to = list.length - 1;
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+      list[to]?.focus();
     };
     const onDown = (e: PointerEvent) => {
       if (!removeRef.current?.contains(e.target as Node)) setRemoveAt(null);
@@ -525,6 +578,174 @@ export default function EditorPalettes({
     ? 'grid grid-cols-6 gap-2'
     : 'grid grid-cols-2 gap-1 pointer-coarse:grid-cols-5 pointer-coarse:gap-1.5';
 
+  // One swatch, as before; with ramps it can be dragged onto a row.
+  const swatch = (c: string, i: number) => (
+    <button
+      key={`${i}-${c}`}
+      ref={(el) => { swatchRefs.current[i] = el; }}
+      type="button"
+      onClick={() => onPick(c)}
+      onContextMenu={(e) => { if (!saved) return; e.preventDefault(); setRemoveAt(i); }}
+      onKeyDown={(e) => { if (saved && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); setRemoveAt(i); } }}
+      onPointerDown={(e) => startPress(e, i)}
+      onPointerMove={movePress}
+      onPointerUp={endPress}
+      onPointerCancel={endPress}
+      draggable={rampsOn}
+      onDragStart={(e) => { dragRef.current = i; e.dataTransfer.setData('text/plain', String(i)); e.dataTransfer.effectAllowed = 'move'; }}
+      onDragEnd={() => { dragRef.current = null; }}
+      aria-label={swatchName(c, color === c)}
+      aria-haspopup={saved ? 'menu' : undefined}
+      className={`${swatchClass} ${FOCUS_RING} ${color === c ? 'border-accent-amber ring-1 ring-accent-amber' : 'border-border-subtle'} ${removeAt === i ? 'outline outline-2 outline-accent-amber' : ''}`}
+      style={{ backgroundColor: c, WebkitTouchCallout: 'none' }}
+      title={c}
+    />
+  );
+  const addSwatch = (p: SavedPalette) => (
+    <button
+      type="button"
+      onClick={() => book.addColor(p.id, color)}
+      aria-label={ADD_CURRENT_LABEL}
+      aria-disabled={p.colors.length >= PALETTE_MAX || undefined}
+      title={ADD_CURRENT_LABEL}
+      className={`${swatchClass} ${FOCUS_RING} flex items-center justify-center border-dashed border-border-default text-text-muted text-[10px] pointer-coarse:text-sm leading-none`}
+    >
+      +
+    </button>
+  );
+
+  // A drop on a row, on "New ramp", or back among the colors in no row.
+  const allowDrop = (e: React.DragEvent) => { if (dragRef.current !== null) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } };
+  const dropOnRow = (e: React.DragEvent, r: number) => {
+    const from = dragRef.current;
+    if (from === null || !saved) return;
+    e.preventDefault();
+    dragRef.current = null;
+    book.replacePalette(moveToRow(saved, from, r));
+  };
+  const dropOnNew = (e: React.DragEvent) => {
+    const from = dragRef.current;
+    if (from === null || !saved) return;
+    e.preventDefault();
+    dragRef.current = null;
+    book.replacePalette(moveToRow(saved, from, 'new'));
+  };
+  const dropOut = (e: React.DragEvent) => {
+    const from = dragRef.current;
+    if (from === null || !saved) return;
+    e.preventDefault();
+    dragRef.current = null;
+    book.replacePalette(takeOut(saved, from));
+  };
+  // After a move from the menu, the focus stays with the swatch, now in its
+  // new place.
+  const afterMove = (i: number) => { setRemoveAt(null); requestAnimationFrame(() => swatchRefs.current[i]?.focus()); };
+  const menuItemClass = `w-full text-left px-2 py-1 pointer-coarse:min-h-11 rounded text-[11px] font-mono text-text-secondary hover:bg-bg-hover focus:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
+  const rampMenuItems = (p: SavedPalette, i: number) => {
+    const { rows } = rowsOf(p);
+    const inRow = rows.findIndex((row) => row.includes(i));
+    return (
+      <>
+        {rows.map((_, k) => (k === inRow ? null : (
+          <button key={k} type="button" role="menuitem" onClick={() => { book.replacePalette(moveToRow(p, i, k)); afterMove(i); }} className={menuItemClass}>
+            {moveToRampLabel(k + 1)}
+          </button>
+        )))}
+        <button type="button" role="menuitem" onClick={() => { book.replacePalette(moveToRow(p, i, 'new')); afterMove(i); }} className={menuItemClass}>
+          {MOVE_TO_NEW_RAMP_LABEL}
+        </button>
+        {inRow >= 0 && (
+          <button type="button" role="menuitem" onClick={() => { book.replacePalette(takeOut(p, i)); afterMove(i); }} className={menuItemClass}>
+            {takeOutLabel(inRow + 1)}
+          </button>
+        )}
+      </>
+    );
+  };
+
+  const applyRampShift = () => {
+    if (!shift || !saved) return;
+    const before = saved;
+    book.replacePalette(applyShift(saved, shift.row, shift.hue, shift.bright));
+    setShifted({ row: shift.row, before });
+    setShift(null);
+  };
+  const smallButton = `min-h-7 pointer-coarse:min-h-11 px-2 rounded border border-border-subtle text-[11px] font-mono text-text-secondary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
+  // A ramp reads as one row, dark to light: in the panel the small swatches
+  // sit side by side (the flat grid there is two columns).
+  const rowClass = where === 'sheet' ? gridClass : 'flex flex-wrap gap-1 pointer-coarse:gap-1.5';
+  const rampsView = (p: SavedPalette) => {
+    const { rows, loose } = rowsOf(p);
+    const shown = shift && saved ? shiftRow(saved, shift.row, shift.hue, shift.bright) : p.colors;
+    return (
+      <div className="flex flex-col gap-2" data-ramps="">
+        {rows.map((row, r) => (
+          <div key={r} role="group" aria-label={rampName(r + 1)} data-ramp={r} onDragOver={allowDrop} onDrop={(e) => dropOnRow(e, r)} className="flex flex-col gap-1 rounded border border-border-subtle p-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono text-text-secondary">{rampName(r + 1)}</span>
+              <button type="button" aria-expanded={shift?.row === r} onClick={() => { setShifted(null); setShift(shift?.row === r ? null : { row: r, hue: 0, bright: 0 }); }} className={smallButton}>
+                {SHIFT_RAMP_LABEL}
+              </button>
+            </div>
+            <div className={rowClass}>{row.map((i) => swatch(shown[i], i))}</div>
+            {shift && shift.row === r && (
+              <div className="flex flex-col gap-2 pt-1" data-ramp-shift="">
+                <label className="flex flex-col gap-1 text-[11px] font-mono text-text-secondary">
+                  <span aria-hidden="true">{hueReadout(shift.hue)}</span>
+                  <input
+                    type="range"
+                    min={HUE_RANGE[0]}
+                    max={HUE_RANGE[1]}
+                    step={1}
+                    value={shift.hue}
+                    aria-label={HUE_LABEL}
+                    aria-valuetext={hueReadout(shift.hue)}
+                    onChange={(e) => setShift({ ...shift, hue: Number(e.target.value) })}
+                    className={`w-full h-5 pointer-coarse:h-11 accent-[var(--accent-amber)] cursor-pointer ${FOCUS_RING}`}
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[11px] font-mono text-text-secondary">
+                  <span aria-hidden="true">{brightnessReadout(shift.bright)}</span>
+                  <input
+                    type="range"
+                    min={BRIGHTNESS_RANGE[0]}
+                    max={BRIGHTNESS_RANGE[1]}
+                    step={1}
+                    value={shift.bright}
+                    aria-label={BRIGHTNESS_LABEL}
+                    aria-valuetext={brightnessReadout(shift.bright)}
+                    onChange={(e) => setShift({ ...shift, bright: Number(e.target.value) })}
+                    className={`w-full h-5 pointer-coarse:h-11 accent-[var(--accent-amber)] cursor-pointer ${FOCUS_RING}`}
+                  />
+                </label>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setShift(null)} className={smallButton}>Cancel</button>
+                  <button type="button" onClick={applyRampShift} className={`min-h-7 pointer-coarse:min-h-11 px-2 rounded text-[11px] font-mono bg-accent-amber text-bg-primary hover:bg-accent-amber-strong cursor-pointer ${FOCUS_RING}`}>Apply</button>
+                </div>
+              </div>
+            )}
+            {shifted && shifted.row === r && !shift && (
+              <div className="flex items-center gap-2">
+                <p role="status" className="text-[11px] font-mono text-accent-amber">{rampShiftedLine(shifted.row + 1)}</p>
+                <button type="button" onClick={() => { book.replacePalette(shifted.before); setShifted(null); }} className={smallButton}>Undo</button>
+              </div>
+            )}
+          </div>
+        ))}
+        <div role="group" aria-label={NOT_IN_RAMP_LABEL} onDragOver={allowDrop} onDrop={dropOut} className="flex flex-col gap-1">
+          <span className="text-[11px] font-mono text-text-muted">{NOT_IN_RAMP_LABEL}</span>
+          <div className={gridClass}>
+            {loose.map((i) => swatch(shown[i], i))}
+            {addSwatch(p)}
+          </div>
+        </div>
+        <div data-new-ramp="" onDragOver={allowDrop} onDrop={dropOnNew} className="flex items-center justify-center min-h-7 pointer-coarse:min-h-11 rounded border border-dashed border-border-default text-[11px] font-mono text-text-muted">
+          {NEW_RAMP_LABEL}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-2">
       <p className="text-[11px] font-mono text-text-muted leading-snug break-words">{projectHeading(book.project)}</p>
@@ -538,6 +759,16 @@ export default function EditorPalettes({
           />
           <span className="break-words">{SNAP_SETTING_LABEL}</span>
         </label>
+      )}
+      {isProject && (
+        <button
+          type="button"
+          aria-pressed={book.ramps}
+          onClick={() => { book.setRamps(!book.ramps); setShift(null); setShifted(null); }}
+          className={`self-start min-h-7 pointer-coarse:min-h-11 px-2 rounded border text-[11px] font-mono cursor-pointer ${FOCUS_RING} ${book.ramps ? 'border-accent-amber bg-accent-amber/15 text-accent-amber' : 'border-border-subtle text-text-secondary hover:bg-bg-hover'}`}
+        >
+          {SHOW_RAMPS_LABEL}
+        </button>
       )}
       <button
         ref={buttonRef}
@@ -583,44 +814,18 @@ export default function EditorPalettes({
 
       {colors.length === 0 && !saved ? (
         <p className="text-[11px] font-mono text-text-muted italic leading-relaxed">{emptyText}</p>
+      ) : rampsOn && saved ? (
+        rampsView(saved)
       ) : (
         <div className={gridClass}>
-          {colors.map((c, i) => (
-            <button
-              key={`${i}-${c}`}
-              ref={(el) => { swatchRefs.current[i] = el; }}
-              type="button"
-              onClick={() => onPick(c)}
-              onContextMenu={(e) => { if (!saved) return; e.preventDefault(); setRemoveAt(i); }}
-              onKeyDown={(e) => { if (saved && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); setRemoveAt(i); } }}
-              onPointerDown={(e) => startPress(e, i)}
-              onPointerMove={movePress}
-              onPointerUp={endPress}
-              onPointerCancel={endPress}
-              aria-label={swatchName(c, color === c)}
-              aria-haspopup={saved ? 'menu' : undefined}
-              className={`${swatchClass} ${FOCUS_RING} ${color === c ? 'border-accent-amber ring-1 ring-accent-amber' : 'border-border-subtle'} ${removeAt === i ? 'outline outline-2 outline-accent-amber' : ''}`}
-              style={{ backgroundColor: c, WebkitTouchCallout: 'none' }}
-              title={c}
-            />
-          ))}
-          {saved && (
-            <button
-              type="button"
-              onClick={() => book.addColor(saved.id, color)}
-              aria-label={ADD_CURRENT_LABEL}
-              aria-disabled={saved.colors.length >= PALETTE_MAX || undefined}
-              title={ADD_CURRENT_LABEL}
-              className={`${swatchClass} ${FOCUS_RING} flex items-center justify-center border-dashed border-border-default text-text-muted text-[10px] pointer-coarse:text-sm leading-none`}
-            >
-              +
-            </button>
-          )}
+          {colors.map((c, i) => swatch(c, i))}
+          {saved && addSwatch(saved)}
         </div>
       )}
 
       {saved && removeAt !== null && saved.colors[removeAt] !== undefined && (
         <div ref={removeRef} role="menu" aria-label={saved.colors[removeAt]} className="rounded border border-border-default bg-bg-secondary p-1">
+          {rampsOn && rampMenuItems(saved, removeAt)}
           <button
             type="button"
             role="menuitem"

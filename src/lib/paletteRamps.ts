@@ -145,3 +145,29 @@ export function shiftRow(p: SavedPalette, row: number, hue: number, brightness: 
 export function applyShift(p: SavedPalette, row: number, hue: number, brightness: number): SavedPalette {
   return { ...p, colors: shiftRow(p, row, hue, brightness) };
 }
+
+// ---- The panel's words (DESIGN 2026-12-23-087) ----
+
+export const SHOW_RAMPS_LABEL = 'Show as ramps';
+export const NOT_IN_RAMP_LABEL = 'Not in a ramp';
+export const NEW_RAMP_LABEL = 'New ramp';
+export const MOVE_TO_NEW_RAMP_LABEL = 'Move to a new ramp';
+export const SHIFT_RAMP_LABEL = 'Shift ramp';
+export const HUE_LABEL = 'Hue';
+export const BRIGHTNESS_LABEL = 'Brightness';
+/** Hue in degrees, Brightness in hundredths of OKLCH lightness, steps of 1.
+ *  Brightness stops at 30 either way: past that a ramp flattens into white
+ *  or black (DESIGN -087). */
+export const HUE_RANGE: readonly [number, number] = [-180, 180];
+export const BRIGHTNESS_RANGE: readonly [number, number] = [-30, 30];
+
+export const rampName = (n: number): string => `Ramp ${n}`;
+export const moveToRampLabel = (n: number): string => `Move to Ramp ${n}`;
+export const takeOutLabel = (n: number): string => `Take out of Ramp ${n}`;
+export const rampShiftedLine = (n: number): string => `Ramp ${n} shifted.`;
+
+const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+/** "Hue: +12°", "Hue: 0°". */
+export const hueReadout = (v: number): string => `${HUE_LABEL}: ${signed(v)}°`;
+/** "Brightness: -5", "Brightness: 0". */
+export const brightnessReadout = (v: number): string => `${BRIGHTNESS_LABEL}: ${signed(v)}`;

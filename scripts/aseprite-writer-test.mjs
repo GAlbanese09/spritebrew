@@ -407,9 +407,9 @@ check('pixels: every frame reads back byte for byte (alpha 128 kept)', inputs.ev
   check('layers: refuses no layers, a cel count off the frames, a wrong length, an offset list off the frames', await refuses({ ...base, layers: [] }) && await refuses({ ...base, layers: [{ name: 'A', cels: [null, null] }] }) && await refuses({ ...base, layers: [{ name: 'A', cels: [new Uint8ClampedArray(12)] }] }) && await refuses({ ...base, layers: [{ name: 'A', placed: { drawing: new Uint8ClampedArray(16), offsets: [] } }] }));
   check('layers: refuses an offset that would not fit a cel\'s place', await refuses({ ...base, layers: [{ name: 'A', placed: { drawing: img(2, 2, () => RED), offsets: [{ x: 40000, y: 0 }] } }] }));
   // An opened file's own palette, written in place of the collected colors.
-  const pw = readAse(await encodeAsepriteLayers({ ...ldoc, palette: ['#010203', '#0a0b0c'] }));
+  const pw = readAse(await encodeAsepriteLayers({ ...ldoc, palette: [[1, 2, 3, 255], [10, 11, 12, 128], [0, 0, 0, 0], [1, 2, 3, 255]] }));
   const pwPal = pw.frames[0].chunks.find((c) => c.type === 0x2019).entries.map((e) => e.slice(0, 4).join());
-  check('layers: a given palette is written as it is, in place of the collected colors', pwPal.join("|") === "1,2,3,255|10,11,12,255" && pw.header.colors === 2, pwPal);
+  check('layers: a given palette is written as it is, entry by entry with alpha, repeats and clear entries, in place of the collected colors', pwPal.join("|") === "1,2,3,255|10,11,12,128|0,0,0,0|1,2,3,255" && pw.header.colors === 4, pwPal);
   writeFileSync(path.join(DIR, 'sample-layers.aseprite'), await encodeAsepriteLayers(ldoc));
 }
 

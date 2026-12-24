@@ -246,7 +246,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { blockedReason, celsOf, compositePixel, cutName, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, countOutside, flagStep, offPalette, offPaletteLine, offPaletteOverlay, projectColorsFirst, scopeFrames, shouldOffer, snapOfferLine, snapScope } from '@/lib/projectPalette';
@@ -3371,7 +3371,7 @@ export default function PixelEditorBody({
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(s.projectName || 'sprite').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80)}.aseprite`;
+    a.download = `${cutName((s.projectName || 'sprite').replace(/[\\/:*?"<>|]+/g, '-'), 80)}.aseprite`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -4353,7 +4353,8 @@ export default function PixelEditorBody({
         )}
         <span id={holdLineId} hidden>{REMAP_HOLD_LINE}</span>
       </header>
-      {openedNotice && noticeOpen && (
+      {/* Only once the file has opened (AUDIT p2 L1). */}
+      {openedNotice && noticeOpen && !loadError && (
         <div role="status" data-opened-notice="" className="flex items-start gap-3 px-4 py-2 border-b border-accent-amber/40 bg-bg-surface max-h-40 overflow-auto">
           <div className="flex-1 min-w-0 text-xs font-mono">
             <p className="font-semibold text-text-primary">{openedNotice.title}</p>

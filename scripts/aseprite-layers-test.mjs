@@ -75,7 +75,7 @@ const cel = ({ layer: li = 0, x = 0, y = 0, opacity = 255, w = 1, h = 1, px = nu
 };
 const tagsChunk = (tags) => { const o = new Out().u16(tags.length).zeros(8); for (const t of tags) o.u16(t.from).u16(t.to).u8(t.dir ?? 0).u16(t.repeat ?? 0).zeros(6).zeros(4).str(t.name); return chunk(0x2018, o.done()); };
 const frame = (chunks, duration = 100) => { const n = chunks.reduce((a, c) => a + c.length, 0); const o = new Out().u32(16 + n).u16(0xf1fa).u16(chunks.length).u16(duration).zeros(2).u32(chunks.length); for (const c of chunks) o.bytes(c); return o.done(); };
-const aseFile = ({ w, h, flags = 1, frames }) => { const n = frames.reduce((a, f) => a + f.length, 0); const o = new Out().u32(128 + n).u16(0xa5e0).u16(frames.length).u16(w).u16(h).u16(32).u32(flags).u16(100).u32(0).u32(0).u8(0).zeros(3).u16(0).u8(1).u8(1).i16(0).i16(0).u16(16).u16(16).zeros(84); for (const f of frames) o.bytes(f); return o.done(); };
+const aseFile = ({ w, h, flags = 1, frames, colors = 0 }) => { const n = frames.reduce((a, f) => a + f.length, 0); const o = new Out().u32(128 + n).u16(0xa5e0).u16(frames.length).u16(w).u16(h).u16(32).u32(flags).u16(100).u32(0).u32(0).u8(0).zeros(3).u16(colors).u8(1).u8(1).i16(0).i16(0).u16(16).u16(16).zeros(84); for (const f of frames) o.bytes(f); return o.done(); };
 const rgba = (w, h, fill) => { const a = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) { const c = fill(i % w, Math.floor(i / w)); if (c) a.set(c, i * 4); } return a; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -258,15 +258,47 @@ await attempt('4g (AUDIT R2-L1): grayscale, a pixel ratio that is not 1:1 and Us
   const og = AL.openAsepriteLayers(gray.sprite, 'g');
   return { ok: o.ok && same(o.sprite.fromFile, { indexed: false, grayscale: false, slices: false, pixelRatio: [2, 1], notes: true }) && og.ok && og.sprite.fromFile.grayscale === true, detail: [o.ok && o.sprite.fromFile, og.ok && og.sprite.fromFile] };
 });
-await attempt('4h (HQ -009): the file\'s own palette is kept, and the document writes it back in place of the collected colors', async () => {
-  const pal = chunk(0x2019, new Out().u32(4).u32(0).u32(3).zeros(8).u16(0).bytes([10, 20, 30, 255]).u16(0).bytes([40, 50, 60, 255]).u16(0).bytes([70, 80, 90, 255]).u16(0).bytes([1, 2, 3, 255]).done());
+await attempt('4h (HQ -009; AUDIT p2 L2): the file\'s own palette is kept as read, repeats, clear entries and alpha too, and the document writes it back in place of the collected colors', async () => {
+  const ents = [[10, 20, 30, 255], [40, 50, 60, 255], [10, 20, 30, 255], [0, 0, 0, 0], [70, 80, 90, 128], [1, 2, 3, 255], [9, 9, 9, 0], [5, 5, 5, 255]];
+  const po = new Out().u32(8).u32(0).u32(7).zeros(8);
+  for (const e of ents) po.u16(0).bytes(e);
+  const pal = chunk(0x2019, po.done());
   const f = aseFile({ w: 1, h: 1, frames: [frame([pal, layer({ name: 'A' }), cel({ w: 1, h: 1, px: new Uint8Array(RED) })])] });
   const o = await open(f);
   if (!o.ok) return { ok: false, detail: o };
-  const doc = AL.asepriteLayersDocument({ width: 1, height: 1, layers: o.sprite.layers, frames: o.sprite.frames.map((fr, i) => ({ id: `f${i}`, durationMs: fr.durationMs, cels: fr.cels })), palette: o.sprite.palette });
-  const back = await R.readAseprite(await W.encodeAsepriteLayers(doc));
+  const doc = AL.asepriteLayersDocument({ width: 1, height: 1, layers: o.sprite.layers, frames: o.sprite.frames.map((fr, i) => ({ id: `f${i}`, durationMs: fr.durationMs, cels: fr.cels })), palette: o.sprite.paletteEntries });
+  const back = await R.readAseprite(await W.encodeAsepriteLayers(doc), { layers: true });
   const none = await R.readAseprite(await W.encodeAsepriteLayers(AL.asepriteLayersDocument({ width: 1, height: 1, layers: o.sprite.layers, frames: [{ id: 'a', durationMs: 100, cels: o.sprite.frames[0].cels }] })));
-  return { ok: same(o.sprite.palette, ['#0a141e', '#28323c', '#46505a', '#010203']) && back.ok && same(back.sprite.palette, o.sprite.palette) && none.ok && same(none.sprite.palette, ['#ff0000']), detail: [o.sprite.palette, back.ok && back.sprite.palette, none.ok && none.sprite.palette] };
+  return { ok: same(o.sprite.palette, ['#0a141e', '#28323c', '#46505a', '#010203', '#050505']) && same(o.sprite.paletteEntries, ents) && back.ok && same(back.sprite.paletteEntries, ents) && same(back.sprite.palette, o.sprite.palette) && none.ok && same(none.sprite.palette, ['#ff0000']), detail: [o.sprite.palette, o.sprite.paletteEntries, back.ok && back.sprite.paletteEntries, none.ok && none.sprite.palette] };
+});
+// AUDIT p2 L2: the palette's size and the entries no chunk set, as
+// Aseprite's decoder has them (aseprite_decoder.cpp, readPaletteChunk and
+// readColorChunk; doc/palette.cpp: new entries black and opaque).
+const palNew = (size, first, ents) => { const o = new Out().u32(size).u32(first).u32(first + ents.length - 1).zeros(8); for (const e of ents) o.u16(0).bytes(e); return chunk(0x2019, o.done()); };
+const entriesOf = async (frames, colors = 0) => { const o = await open(aseFile({ w: 1, h: 1, colors, frames })); return o.ok ? o.sprite.paletteEntries : o; };
+const BLACK = [0, 0, 0, 255];
+await attempt('4h2 (AUDIT p2 L2): a palette chunk that lists only some entries keeps its size; the rest are black and opaque', async () => {
+  const e = await entriesOf([frame([palNew(4, 0, [[1, 2, 3, 0], [4, 5, 6, 7]]), layer()])]);
+  return { ok: same(e, [[1, 2, 3, 0], [4, 5, 6, 7], BLACK, BLACK]), detail: e };
+});
+await attempt('4h3 (AUDIT p2 L2): a palette chunk with no size keeps the header\'s color count (0 means 256)', async () => {
+  const e3 = await entriesOf([frame([palNew(0, 1, [[9, 9, 9, 9]]), layer()])], 3);
+  const e256 = await entriesOf([frame([palNew(0, 0, [[9, 9, 9, 9]]), layer()])], 0);
+  return { ok: same(e3, [BLACK, [9, 9, 9, 9], BLACK]) && e256.length === 256 && same(e256[0], [9, 9, 9, 9]) && same(e256[255], BLACK), detail: [e3, e256.length] };
+});
+await attempt('4h4 (AUDIT p2 L2): entries listed past the chunk\'s size are not part of the palette', async () => {
+  const e = await entriesOf([frame([palNew(2, 0, [[1, 1, 1, 255], [2, 2, 2, 255], [3, 3, 3, 255]]), layer()])]);
+  return { ok: same(e, [[1, 1, 1, 255], [2, 2, 2, 255]]), detail: e };
+});
+await attempt('4h5 (AUDIT p2 L2): an old palette chunk alone grows the header\'s count to what it reaches, every entry opaque', async () => {
+  const old = chunk(0x0004, new Out().u16(1).u8(0).u8(3).bytes([10, 20, 30, 40, 50, 60, 70, 80, 90]).done());
+  const e = await entriesOf([frame([old, layer()])], 2);
+  const e4 = await entriesOf([frame([old, layer()])], 4);
+  return { ok: same(e, [[10, 20, 30, 255], [40, 50, 60, 255], [70, 80, 90, 255]]) && same(e4, [[10, 20, 30, 255], [40, 50, 60, 255], [70, 80, 90, 255], BLACK]), detail: [e, e4] };
+});
+await attempt('4h6 (AUDIT p2 L2): a later frame\'s palette is not frame 1\'s', async () => {
+  const e = await entriesOf([frame([palNew(2, 0, [[1, 1, 1, 255], [2, 2, 2, 255]]), layer()]), frame([palNew(4, 0, [[5, 5, 5, 255], [6, 6, 6, 255], [7, 7, 7, 255], [8, 8, 8, 255]])])]);
+  return { ok: same(e, [[1, 1, 1, 255], [2, 2, 2, 255]]), detail: e };
 });
 await attempt('4i: tag colors ride along: read, opened, written back', async () => {
   const f = aseFile({ w: 1, h: 1, frames: [frame([layer(), tagsChunk([{ name: 'Walk', from: 0, to: 0 }]), chunk(0x2020, new Out().u32(2).bytes([200, 100, 50, 255]).done())])] });
@@ -419,6 +451,13 @@ await attempt('8h (AUDIT L1): what the file had that a save drops comes through 
   const r = CL.checkLayersReply(structuredClone(message, { transfer }), 'f.aseprite');
   return { ok: r.ok && same(r.sprite.fromFile, { indexed: false, grayscale: false, slices: true, pixelRatio: null, notes: false }) && r.sprite.layers[0].background === true, detail: r.ok ? [r.sprite.fromFile, r.sprite.layers[0]] : r };
 });
+await attempt('8i (AUDIT p2 L2): the palette entry by entry comes through the answer and the check', async () => {
+  const ents = [[10, 20, 30, 255], [10, 20, 30, 255], [0, 0, 0, 0], [70, 80, 90, 128]];
+  const o = await open(aseFile({ w: 1, h: 1, frames: [frame([palNew(4, 0, ents), layer()])] }), '');
+  const { message, transfer } = AL.layersAnswer(o.sprite);
+  const r = CL.checkLayersReply(structuredClone(message, { transfer }), 'f.aseprite');
+  return { ok: r.ok && same(r.sprite.paletteEntries, ents) && same(r.sprite.palette, ['#0a141e', '#46505a']), detail: r.ok ? [r.sprite.paletteEntries, r.sprite.palette] : r };
+});
 await attempt('8b: shared cels stay shared through the transfer', async () => {
   const { cloned } = await roundTrip();
   return cloned.cels[0][1] === cloned.cels[2][1] && cloned.cels[0][0] === cloned.cels[1][0];
@@ -450,6 +489,11 @@ const breaks = [
   ['no notes flag', (m) => { delete m.fromFile.notes; }],
   ['a palette entry in capitals', (m) => { m.palette = ['#FF0000']; }],
   ['an empty palette', (m) => { m.palette = []; }],
+  ['a palette entry of three numbers', (m) => { m.paletteEntries = [[1, 2, 3]]; }],
+  ['a palette entry of 256', (m) => { m.paletteEntries = [[1, 2, 3, 256]]; }],
+  ['a palette entry as #rrggbb', (m) => { m.paletteEntries = ['#010203']; }],
+  ['an empty list of palette entries', (m) => { m.paletteEntries = []; }],
+  ['257 palette entries', (m) => { m.paletteEntries = Array.from({ length: 257 }, () => [0, 0, 0, 255]); }],
   ['a tag color of 300', (m) => { m.tags[0].color = [300, 0, 0]; }],
   ['too many layers (257)', (m) => { m.layers = Array.from({ length: 257 }, () => m.layers[1]); }],
 ];

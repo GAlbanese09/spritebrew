@@ -16,7 +16,7 @@
  */
 
 import type { OpenedSprite } from './asepriteLayers';
-import { compositeCels, newLayerId } from './editorLayers';
+import { compositeCels, cutName, newLayerId } from './editorLayers';
 import { newFrameId } from './editorFrames';
 import {
   ACTIVE_FRAME_MEMORY_KEY,
@@ -50,7 +50,8 @@ function firstColors(px: Uint8ClampedArray, max: number): string[] {
 /** The name for the project: the file's, without ".aseprite" or ".ase". */
 export function projectNameFor(fileName: string): string {
   const base = fileName.replace(/\.(aseprite|ase)$/i, '').trim();
-  return (base || 'Aseprite file').slice(0, 100);
+  // Cut by whole characters, never through an emoji (AUDIT p2 L4).
+  return cutName(base || 'Aseprite file', 100);
 }
 
 /**
@@ -112,7 +113,7 @@ export function openedProject(
     layers,
     ...(opened.tags.length > 0 ? { tags: opened.tags.map((t) => ({ ...t })) } : {}),
     asepriteFile: {
-      ...(opened.palette && opened.palette.length > 0 ? { palette: opened.palette.slice(0, 256) } : {}),
+      ...(opened.paletteEntries && opened.paletteEntries.length > 0 ? { palette: opened.paletteEntries.slice(0, 256).map((e) => [...e] as [number, number, number, number]) } : {}),
       fromFile: { ...opened.fromFile },
       layers: marks,
     },

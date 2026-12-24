@@ -11,7 +11,7 @@
 // Run from the repo root: `node scripts/aseprite-editor-test.mjs`.
 
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -71,6 +71,7 @@ const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i
 // ---------------------------------------------------------------------------
 // A sprite of four frames and four layers, made by our writer from the
 // editor's shape: Shadow (locked), Body, Hat (equipment), Guide (reference),
+const FILE_PAL = [[255, 0, 0, 255], [0, 255, 0, 255], [90, 90, 90, 255], [0, 0, 255, 255], [18, 52, 86, 255], [255, 0, 0, 255], [0, 0, 0, 0], [10, 20, 30, 128]];
 // with overlapping tags and the file's own palette.
 const S0 = 8;
 const fill = (fn) => { const a = new Uint8ClampedArray(S0 * S0 * 4); for (let i = 0; i < S0 * S0; i++) { const c = fn(i % S0, Math.floor(i / S0)); if (c) a.set(c, i * 4); } return a; };
@@ -97,7 +98,8 @@ const fileBytes = await W.encodeAsepriteLayers({
     ],
     frames: ids.map((id, k) => ({ id, durationMs: 100 + k * 10, cels: [shadow, bodies[k], EL.shiftDrawing(hat, S0, S0, offsets[id] ?? { x: 0, y: 0 }), guide] })),
     tags: fileTags,
-    palette: ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456'],
+    // A repeat, a clear entry and alpha: all kept for the download (AUDIT p2 L2).
+    palette: FILE_PAL,
   }),
 });
 const read = await R.readAseprite(fileBytes, { layers: true });
@@ -138,14 +140,14 @@ await attempt('1c: the equipment layer carries its drawing and the offsets that 
   const offs = envelope.frames.map((f) => f.cels[2].offset ?? null);
   return { ok: same(offs, [null, { x: 1, y: 0 }, null, { x: 1, y: 1 }]) && frames.length === 4 * 4 + 1 && sameBytes(frames[16], hat) && envelope.layers[2].drawing.key === 'drawing:L2', detail: offs };
 });
-await attempt('1d: the tags, the file\'s palette and what a save drops ride on the document; the palette panel starts with the file\'s palette', () => {
+await attempt('1d: the tags, the file\'s palette and what a save drops ride on the document; the palette panel starts with the file\'s colors, each once', () => {
   seq = 0;
   const { envelope } = O.openedProject(opened.sprite, 'k', fixedIds(), 1000);
-  return { ok: same(envelope.tags, fileTags) && same(envelope.asepriteFile.palette, ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456']) && same(envelope.color.palette, envelope.asepriteFile.palette) && envelope.asepriteFile.fromFile.notes === false, detail: [envelope.tags, envelope.asepriteFile] };
+  return { ok: same(envelope.tags, fileTags) && same(envelope.asepriteFile.palette, FILE_PAL) && same(envelope.color.palette, ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456', '#0a141e']) && envelope.asepriteFile.fromFile.notes === false, detail: [envelope.tags, envelope.asepriteFile, envelope.color.palette] };
 });
 await attempt('1e: a file with no palette starts the panel with the first 16 colors of frame 1; names lose .aseprite or .ase only', () => {
   seq = 0;
-  const { envelope } = O.openedProject({ ...opened.sprite, palette: undefined }, 'a.b.ase', fixedIds(), 1000);
+  const { envelope } = O.openedProject({ ...opened.sprite, palette: undefined, paletteEntries: undefined }, 'a.b.ase', fixedIds(), 1000);
   return { ok: same(envelope.color.palette, ['#00ff00', '#ff0000', '#5a5a5a']) && envelope.asepriteFile.palette === undefined && envelope.name === 'a.b' && O.projectNameFor('.aseprite') === 'Aseprite file', detail: envelope.color.palette };
 });
 
@@ -167,7 +169,7 @@ await attempt('1f: the document check refuses a bad tag or a bad file record', (
   const { envelope } = O.openedProject(opened.sprite, 'k', fixedIds(), 1000);
   const badTag = P.validateProject({ ...envelope, tags: [{ ...envelope.tags[0], to: 9 }] });
   const badRec = P.validateProject({ ...envelope, asepriteFile: { ...envelope.asepriteFile, fromFile: { ...envelope.asepriteFile.fromFile, notes: 'no' } } });
-  const badPal = P.validateProject({ ...envelope, asepriteFile: { ...envelope.asepriteFile, palette: ['#FFF'] } });
+  const badPal = [['#ff0000'], [[1, 2, 3]], [[1, 2, 3, 256]], [[1, 2, 3, 1.5]], []].map((palette) => P.validateProject({ ...envelope, asepriteFile: { ...envelope.asepriteFile, palette } })).some((v) => v.ok) ? { ok: true } : { ok: false };
   const badMark = P.validateProject({ ...envelope, asepriteFile: { ...envelope.asepriteFile, layers: { L1: { opacity: true } } } });
   return { ok: !badTag.ok && !badRec.ok && !badPal.ok && !badMark.ok && P.validateProject(envelope).ok, detail: [badTag.ok, badRec.ok, badPal.ok, badMark.ok] };
 });
@@ -175,7 +177,7 @@ await attempt('2b: the store holds the tags and the file\'s record, and toProjec
   openInStore();
   const p = st().toProject();
   const v = P.validateProject(p);
-  return { ok: same(st().tags, fileTags) && st().asepriteFile !== null && v.ok && same(p.tags, fileTags) && same(p.asepriteFile.palette, ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456']), detail: v.ok ? [p.tags, p.asepriteFile] : v.error };
+  return { ok: same(st().tags, fileTags) && st().asepriteFile !== null && v.ok && same(p.tags, fileTags) && same(p.asepriteFile.palette, FILE_PAL), detail: v.ok ? [p.tags, p.asepriteFile] : v.error };
 });
 await attempt('2c: one art layer with tags still writes v2, so the tags are not lost', () => {
   const one = AL.openAsepriteLayers(read.sprite, 'k');
@@ -255,9 +257,16 @@ await attempt('3m: the check refuses a tag past the frames, a bad direction, a b
 
 // ---------------------------------------------------------------------------
 // 4. An older version of the site (HQ -069): main before L4 part 2.
-await attempt('4a: the document with tags and the file\'s record still validates on main as it was before L4 (cd04c677)', async () => {
-  let src;
-  try { src = execFileSync('git', ['show', 'cd04c677:src/lib/spriteProject.ts'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return { ok: false, detail: 'git show cd04c677:src/lib/spriteProject.ts failed: this test needs the repository history' }; }
+// A frozen copy of src/lib/spriteProject.ts as main had it before L4
+// (cd04c677, sha256 ca5454c5...6239), the em dashes in its comments written
+// as hyphens and nothing else changed, so this test needs no git history
+// (AUDIT p2 L3). Pinned by its own sha256.
+const PRE_L4_PROJECT = path.join(ROOT, 'scripts/fixtures/pre-l4/spriteProject.ts.txt');
+const PRE_L4_SHA256 = 'f8967cb472abef56f2ed78bd16d7b057725e68c1d9b2be57bc0e21306655fd0d';
+await attempt('4a: the document with tags and the file\'s record still validates on main as it was before L4 (cd04c677, frozen copy)', async () => {
+  const src = fs.readFileSync(PRE_L4_PROJECT, 'utf8');
+  const sha = createHash('sha256').update(src).digest('hex');
+  if (sha !== PRE_L4_SHA256) return { ok: false, detail: `the frozen copy changed: ${sha}` };
   const oldPath = path.join(ROOT, 'src/lib', '.old-spriteProject-l4test.ts');
   fs.writeFileSync(oldPath, src);
   try {
@@ -281,7 +290,7 @@ await attempt('5a: the store\'s layers, frames, tags and the file\'s palette mak
   const o = AL.openAsepriteLayers(back.sprite, 'k');
   return {
     ok: back.ok && o.ok && back.sprite.frames.length === 5 && same(back.sprite.tags.map((t) => [t.name, t.from, t.to, t.color ?? null]), [['Walk', 0, 4, [10, 200, 30]], ['Step', 2, 3, null], ['Pose', 4, 4, null]])
-      && same(back.sprite.palette, ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456']) && same(o.sprite.layers.map((l) => l.role), ['art', 'art', 'equipment', 'reference']),
+      && same(back.sprite.paletteEntries, FILE_PAL) && same(back.sprite.palette, ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456', '#0a141e']) && same(o.sprite.layers.map((l) => l.role), ['art', 'art', 'equipment', 'reference']),
     detail: back.ok ? back.sprite.tags : back,
   };
 });
@@ -303,6 +312,56 @@ await attempt('6a: on opening, the offer counts the colors outside the project p
   const art = s.layers.filter((l) => l.role !== 'reference');
   const layer = art.length > 1 ? s.layers[s.activeLayer].name : null;
   return { ok: n === 1 && layer === 'Body' && PP.snapOfferLine(n, layer, false).includes('Body'), detail: { n, layer, line: PP.snapOfferLine(n, layer, false) } };
+});
+
+// ---------------------------------------------------------------------------
+// 7. AUDIT part 2 round 1 (2026-12-24-015): its four Lows and its three
+// missed mutants.
+const read7 = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const oneLayerFile = async (tags) => {
+  const px = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+  return R.readAseprite(await W.encodeAsepriteLayers(AL.asepriteLayersDocument({
+    width: 4, height: 4,
+    layers: [{ name: 'Layer 1', visible: true, locked: false, role: 'art' }],
+    frames: [{ id: 'a', durationMs: 100, cels: [px] }],
+    tags,
+  })), { layers: true });
+};
+await attempt('7a (L1): a tag name past 256 characters still opens, cut by whole characters, never through an emoji; the store takes it and the document validates', async () => {
+  // Characters 0 to 254 are a, then an emoji whose first half is at 255.
+  const long = 'a'.repeat(255) + '\u{1F600}' + 'b'.repeat(60);
+  const r = await oneLayerFile([{ name: long, from: 0, to: 0, direction: 'forward', repeat: 0 }]);
+  if (!r.ok) return { ok: false, detail: r };
+  const o = AL.openAsepriteLayers(r.sprite, 'long.aseprite');
+  if (!o.ok) return { ok: false, detail: o };
+  const name = o.sprite.tags[0].name;
+  const line = o.sprite.notice.lines.find((l) => l.includes('aaaa'));
+  openInStore(o.sprite);
+  const p = st().toProject();
+  const v = P.validateProject(p);
+  return { ok: r.sprite.tags[0].name === long && name === 'a'.repeat(255) && !!line && !line.includes('\u{1F600}') && !line.includes('ab') && v.ok && p.tags[0].name === name && T.tagsError(p.tags, 1) === null, detail: [name.length, v.ok ? 'valid' : v.error] };
+});
+await attempt('7b (L1): the opened file\'s notice shows only once the file has opened, not over the refusal', () =>
+  /\{openedNotice && noticeOpen && !loadError && \(/.test(read7('src/components/sprites/PixelEditorBody.tsx')));
+await attempt('7c (L4): the project name (100) and the download\'s name (80) are cut by whole characters, never through an emoji', () => {
+  const name = O.projectNameFor('a'.repeat(99) + '\u{1F600}' + 'z.aseprite');
+  const body = read7('src/components/sprites/PixelEditorBody.tsx');
+  return { ok: name === 'a'.repeat(99) && O.projectNameFor('a'.repeat(98) + '\u{1F600}' + 'z.ase') === 'a'.repeat(98) + '\u{1F600}' && /a\.download = `\$\{cutName\(\(s\.projectName \|\| 'sprite'\)\.replace\([^`]*\), 80\)\}\.aseprite`;/.test(body), detail: name.length };
+});
+await attempt('7d (AUDIT ONE): a file of one frame and one layer with a tag keeps the tag through toProject', async () => {
+  const r = await oneLayerFile([{ name: 'Idle', from: 0, to: 0, direction: 'forward', repeat: 0 }]);
+  const o = AL.openAsepriteLayers(r.sprite, 'one.aseprite');
+  openInStore(o.sprite);
+  const p = st().toProject();
+  return { ok: p.schemaVersion === 2 && same(p.tags.map((t) => [t.name, t.from, t.to]), [['Idle', 0, 0]]) && P.validateProject(p).ok, detail: [p.schemaVersion, p.tags] };
+});
+await attempt('7e (AUDIT DLPAL): the body\'s download passes the tags and the file\'s palette to the writer\'s document', () =>
+  /asepriteLayersDocument\(\{ width: s\.width, height: s\.height, layers: s\.layers, frames, tags: s\.tags, palette: s\.asepriteFile\?\.palette \}\)/.test(read7('src/components/sprites/PixelEditorBody.tsx')));
+await attempt('7f (AUDIT RACE): the landing drops a read that a later choice replaced, before and after the Worker', () => {
+  const src = read7('src/components/sprites/EditorLanding.tsx');
+  const h = src.slice(src.indexOf('async function handleAsepriteFile'), src.indexOf('function handleUploadLoaded'));
+  return /const choice = \+\+choiceRef\.current;/.test(h)
+    && /if \(!liveRef\.current \|\| choice !== choiceRef\.current\) return null;\s+const read = await readAsepriteLayersInWorker\(bytes, file\.name\);\s+if \(!liveRef\.current \|\| choice !== choiceRef\.current\) return null;\s+if \(!read\.ok\)/.test(h);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

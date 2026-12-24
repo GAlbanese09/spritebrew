@@ -169,6 +169,11 @@ export interface AseSprite {
   /** How many slices the file has, when it has any (Layers L4: the editor's
    *  download does not keep them). */
   slices?: number;
+  /** The first frame's palette as the file holds it, entry by entry, with
+   *  repeats, clear entries and alpha (Layers L4: written back by the
+   *  editor's download). Only on a layered read; absent when the file has
+   *  none. */
+  paletteEntries?: [number, number, number, number][];
   /** The header's pixel width and height, when not 1:1 (Layers L4: the
    *  download writes square pixels). */
   pixelRatio?: [number, number];
@@ -341,21 +346,40 @@ interface Parsed {
   slices: number;
   pixelRatio: [number, number];
   userDataNotes: boolean;
+  /** Frame 1's palette size, as Aseprite reads it, and the entries its
+   *  chunks set (Layers L4). */
+  paletteSize: number;
+  paletteSet: Uint8Array;
 }
 
-function readPaletteNew(c: Cursor, pal: Palette): void {
-  c.u32();
+/** Reads a new palette chunk into `pal`, marking each entry it sets in
+ *  `set` when given; returns the chunk's size field (0: unchanged). */
+function readPaletteNew(c: Cursor, pal: Palette, set?: Uint8Array): number {
+  const size = c.u32();
   const first = c.u32();
   const last = c.u32();
   c.skip(8);
-  if (last < first) return;
+  if (last < first) return size;
   if ((last - first + 1) * 6 > c.left) throw new AseError('bad-chunk');
   for (let i = first; i <= last; i++) {
     const flags = c.u16();
     const r = c.u8(), g = c.u8(), b = c.u8(), a = c.u8();
     if (flags & 1) c.str();
-    if (i < 256) pal.set([r, g, b, a], i * 4);
+    if (i < 256) {
+      pal.set([r, g, b, a], i * 4);
+      if (set) set[i] = 1;
+    }
   }
+  return size;
+}
+
+/** The first `n` palette entries as read, repeats, clear entries and alpha
+ *  kept: what the editor's download writes back (Layers L4, AUDIT p2 L2).
+ *  An entry no chunk set is black and opaque, as Aseprite has it. */
+function paletteEntries(pal: Palette, n: number, set: Uint8Array): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [];
+  for (let i = 0; i < n; i++) out.push(set[i] ? [pal[i * 4], pal[i * 4 + 1], pal[i * 4 + 2], pal[i * 4 + 3]] : [0, 0, 0, 255]);
+  return out;
 }
 
 /** The palette's colors as '#rrggbb', in order: see-through entries and an
@@ -374,7 +398,9 @@ function paletteColors(pal: Palette | undefined, depth: 8 | 16 | 32, transparent
   return out;
 }
 
-function readPaletteOld(c: Cursor, pal: Palette, sixBits: boolean): void {
+/** Reads an old palette chunk into `pal`, marking each entry it sets in
+ *  `set` when given; returns how far it reached. */
+function readPaletteOld(c: Cursor, pal: Palette, sixBits: boolean, set?: Uint8Array): number {
   const packets = c.u16();
   let index = 0;
   const scale = (v: number) => (sixBits ? ((v & 63) << 2) | ((v & 63) >> 4) : v);
@@ -384,9 +410,13 @@ function readPaletteOld(c: Cursor, pal: Palette, sixBits: boolean): void {
     if (n === 0) n = 256;
     for (let i = 0; i < n; i++, index++) {
       const r = c.u8(), g = c.u8(), b = c.u8();
-      if (index < 256) pal.set([scale(r), scale(g), scale(b), 255], index * 4);
+      if (index < 256) {
+        pal.set([scale(r), scale(g), scale(b), 255], index * 4);
+        if (set) set[index] = 1;
+      }
     }
   }
+  return Math.min(index, 256);
 }
 
 function parse(bytes: Uint8Array, L: AseLimits): Parsed {
@@ -405,7 +435,8 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   const speed = h.u16();
   h.skip(8);
   const transparent = h.u8();
-  h.skip(3 + 2);
+  h.skip(3);
+  const headerColors = h.u16() || 256;
   const pixelRatio: [number, number] = [h.u8(), h.u8()];
   if (depth !== 8 && depth !== 16 && depth !== 32) throw new AseError('bad-depth');
   if (width < 1 || height < 1 || width > L.maxSide || height > L.maxSide) throw new AseError('too-large-canvas');
@@ -420,6 +451,13 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   const frames: Parsed['frames'] = [];
   const rawTags: Parsed['rawTags'] = [];
   let slices = 0;
+  // Frame 1's palette size and the entries its chunks set, as Aseprite's
+  // decoder keeps them (aseprite_decoder.cpp): it starts at the header's
+  // color count (0 means 256), black and opaque; a new palette chunk with a
+  // size sets the size, an old one grows it to what it reaches. 0 here: no
+  // palette chunk in frame 1 (Layers L4, AUDIT p2 L2).
+  let paletteSize = 0;
+  const paletteSet = new Uint8Array(256);
   let palette: Palette = new Uint8Array(256 * 4);
   let chunks = 0;
   // The layer a User Data chunk would belong to, as Aseprite's decoder keeps
@@ -566,7 +604,8 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
         case 0x2019:
           if (!newPalette) palette = palette.slice();
           newPalette = true;
-          readPaletteNew(c, palette);
+          const n = readPaletteNew(c, palette, fi === 0 ? paletteSet : undefined);
+          if (fi === 0) paletteSize = n > 0 ? Math.min(n, 256) : paletteSize || headerColors;
           break;
         case 0x0004:
         case 0x0011:
@@ -579,12 +618,15 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
     }
     if (!newPalette && oldPalettes.length > 0) {
       palette = palette.slice();
-      for (const op of oldPalettes) readPaletteOld(op.c, palette, op.six);
+      for (const op of oldPalettes) {
+        const n = readPaletteOld(op.c, palette, op.six, fi === 0 ? paletteSet : undefined);
+        if (fi === 0) paletteSize = Math.min(Math.max(paletteSize || headerColors, n), 256);
+      }
     }
     frames.push({ durationMs: duration > 0 ? duration : speed > 0 ? speed : 100, cels, palette });
     off = frameEnd;
   }
-  return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags, slices, pixelRatio, userDataNotes };
+  return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags, slices, pixelRatio, userDataNotes, paletteSize, paletteSet };
 }
 
 /** A whole cel image as RGBA (Layers L4): the inflated bytes themselves for
@@ -905,6 +947,7 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       ...(s.slices > 0 ? { slices: s.slices } : {}),
       ...(s.pixelRatio[0] > 0 && s.pixelRatio[1] > 0 && s.pixelRatio[0] !== s.pixelRatio[1] ? { pixelRatio: s.pixelRatio } : {}),
       ...(s.userDataNotes ? { userDataNotes: true as const } : {}),
+      ...(opts.layers && s.paletteSize > 0 && s.frames[0] ? { paletteEntries: paletteEntries(s.frames[0].palette, s.paletteSize, s.paletteSet) } : {}),
       frames: out,
       tags,
       layers: layers.map((l, i) => ({

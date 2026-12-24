@@ -230,7 +230,8 @@ export interface SpriteProjectV2 extends Omit<SpriteProjectV1, 'schemaVersion' |
 
 /** See SpriteProjectV2.asepriteFile. */
 export interface SpriteAsepriteFileV2 {
-  palette?: string[];
+  /** The file's palette entry by entry (r, g, b, a), as read. */
+  palette?: [number, number, number, number][];
   fromFile: { indexed: boolean; grayscale: boolean; slices: boolean; pixelRatio: [number, number] | null; notes: boolean };
   layers: Record<string, { asNormal?: boolean; inGroup?: boolean; reordered?: boolean; background?: boolean }>;
 }
@@ -422,7 +423,7 @@ const isOffset = (o: unknown): boolean => {
 function asepriteFileError(input: unknown): string | null {
   if (!input || typeof input !== 'object') return 'asepriteFile must be an object.';
   const a = input as Record<string, unknown>;
-  if (a.palette !== undefined && !(Array.isArray(a.palette) && a.palette.length >= 1 && a.palette.length <= 256 && a.palette.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c)))) return 'asepriteFile palette must be 1 to 256 colors as #rrggbb.';
+  if (a.palette !== undefined && !(Array.isArray(a.palette) && a.palette.length >= 1 && a.palette.length <= 256 && a.palette.every((e) => Array.isArray(e) && e.length === 4 && e.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)))) return 'asepriteFile palette must be 1 to 256 entries of red, green, blue and alpha.';
   const f = a.fromFile as Record<string, unknown> | undefined;
   if (!f || typeof f !== 'object' || !['indexed', 'grayscale', 'slices', 'notes'].every((k) => typeof f[k] === 'boolean')) return 'asepriteFile fromFile is invalid.';
   const pr = f.pixelRatio;

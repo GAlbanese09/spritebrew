@@ -78,9 +78,12 @@ export interface OpenedSprite {
   tags: AseReadTag[];
   /** What the file had that the download does not keep (AUDIT L1, R2-L1). */
   fromFile: FromFile;
-  /** The file's own palette ('#rrggbb', the reader's), which the download
-   *  writes back (HQ 2026-12-24-009); absent when the file had none. */
+  /** The file's own palette's colors ('#rrggbb', each once), for the
+   *  editor's palette panel; absent when the file had none. */
   palette?: string[];
+  /** The file's palette entry by entry as read, which the download writes
+   *  back (HQ 2026-12-24-009; AUDIT p2 L2). */
+  paletteEntries?: [number, number, number, number][];
   /** The open notice: its title and the lines that apply. */
   notice: { title: string; lines: string[] };
 }
@@ -214,6 +217,9 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
   }
 
   const badTags = s.notes.find((n) => n.code === 'tags-left-out')?.names ?? [];
+  // A tag name past the document's 256 is cut, as layer names are, so the
+  // file still opens (AUDIT p2 L1).
+  const tags = s.tags.map((t) => ({ ...t, name: cutName(t.name, 256) }));
   const lines: string[] = [];
   if (blendNames.length) lines.push(ASE_LAYERS_WORDS.blend(listNames(blendNames)));
   if (opacityNames.length) lines.push(ASE_LAYERS_WORDS.opacity(listNames(opacityNames)));
@@ -221,7 +227,7 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
   if (groupsSeen.length) lines.push(ASE_LAYERS_WORDS.groups(listNames(groupsSeen)));
   if (badTags.length) lines.push(ASE_LAYERS_WORDS.tags(listNames(badTags)));
   // The tags ride along, unseen (HQ 2026-12-23-069): up to three named.
-  if (s.tags.length) lines.push(ASE_LAYERS_WORDS.tagsKept(firstNames(s.tags.map((t) => t.name), 3)));
+  if (tags.length) lines.push(ASE_LAYERS_WORDS.tagsKept(firstNames(tags.map((t) => t.name), 3)));
   lines.push(...perLayerLines);
 
   return {
@@ -231,9 +237,10 @@ export function openAsepriteLayers(s: AseSprite, fileName: string): OpenLayersRe
       height: H,
       layers,
       frames: s.frames.map((f, fi) => ({ durationMs: f.durationMs, cels: layerCels[fi] })),
-      tags: s.tags.map((t) => ({ ...t })),
+      tags,
       fromFile: { indexed: s.colorDepth === 8, grayscale: s.colorDepth === 16, slices: (s.slices ?? 0) > 0, pixelRatio: s.pixelRatio ?? null, notes: s.userDataNotes === true },
       ...(s.palette && s.palette.length > 0 ? { palette: [...s.palette] } : {}),
+      ...(s.paletteEntries && s.paletteEntries.length > 0 ? { paletteEntries: s.paletteEntries.map((e) => [...e] as [number, number, number, number]) } : {}),
       notice: { title: ASE_LAYERS_WORDS.opened(fileName, layers.length), lines },
     },
   };
@@ -282,6 +289,7 @@ export function layersAnswer(o: OpenedSprite): { message: Record<string, unknown
       tags: o.tags,
       fromFile: o.fromFile,
       ...(o.palette ? { palette: o.palette } : {}),
+      ...(o.paletteEntries ? { paletteEntries: o.paletteEntries } : {}),
       lines: o.notice.lines,
     },
     transfer: [...buffers],
@@ -296,8 +304,9 @@ export interface LayeredSave {
   layers: readonly Pick<EditorLayer, 'name' | 'visible' | 'locked' | 'role' | 'equipment'>[];
   frames: readonly { id: string; durationMs: number; cels: readonly Uint8ClampedArray[] }[];
   tags?: readonly AseTag[];
-  /** The opened file's own palette, written back (HQ 2026-12-24-009). */
-  palette?: readonly string[];
+  /** The opened file's own palette, entry by entry, written back (HQ
+   *  2026-12-24-009). */
+  palette?: readonly (readonly [number, number, number, number])[];
 }
 
 /** The writer's document for the editor's layers (2.2), in full color. */

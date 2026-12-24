@@ -23,13 +23,14 @@ import { pathToFileURL } from 'node:url';
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, 'local', '.project-palette-5-test');
 await build({
-  entryPoints: { pal: path.join(ROOT, 'src/lib/palettes.ts'), ramps: path.join(ROOT, 'src/lib/paletteRamps.ts') },
+  entryPoints: { pal: path.join(ROOT, 'src/lib/palettes.ts'), ramps: path.join(ROOT, 'src/lib/paletteRamps.ts'), pp: path.join(ROOT, 'src/lib/projectPalette.ts') },
   bundle: true, platform: 'node', format: 'esm', outdir: OUT, logLevel: 'silent',
   tsconfig: path.join(ROOT, 'tsconfig.json'), outExtension: { '.js': '.mjs' },
 }).catch(() => {});
 const load = async (n) => { try { return await import(pathToFileURL(path.join(OUT, `${n}.mjs`)).href); } catch { return {}; } };
 const pal = await load('pal');
 const R = await load('ramps');
+const PP = await load('pp');
 
 let failed = 0;
 // A case is a value or a function; one that throws (a piece not built yet)
@@ -178,9 +179,37 @@ check('4c: Hue from minus 180 to 180 degrees, Brightness from minus 30 to 30, in
   check('4f: the swatch\'s menu moves it, starts a new ramp, takes it out, or removes it', /moveToRampLabel\(k \+ 1\)/.test(ed) && /\{MOVE_TO_NEW_RAMP_LABEL\}/.test(ed) && /takeOutLabel\(inRow \+ 1\)/.test(ed) && /\{REMOVE_LABEL\}/.test(ed));
   check('4g: "Shift ramp": two sliders with their readouts, a preview on the row, Apply and Cancel, then the line with Undo',
     /type="range"[\s\S]{0,240}min=\{HUE_RANGE\[0\]\}/.test(ed) && /type="range"[\s\S]{0,240}min=\{BRIGHTNESS_RANGE\[0\]\}/.test(ed) && /aria-valuetext=\{hueReadout\(shift\.hue\)\}/.test(ed)
-    && /shiftRow\(saved, shift\.row, shift\.hue, shift\.bright\)/.test(ed) && /book\.replacePalette\(applyShift\(saved, shift\.row, shift\.hue, shift\.bright\)\)/.test(ed)
+    && /shiftRow\(saved, shift\.row, shift\.hue, shift\.bright\)/.test(ed) && /const after = applyShift\(saved, shift\.row, shift\.hue, shift\.bright\);\s*book\.replacePalette\(after\);/.test(ed)
     && /rampShiftedLine\(shifted\.row \+ 1\)/.test(ed) && /book\.replacePalette\(shifted\.before\)/.test(ed));
 }
+
+// ── 6. AUDIT's round 1 (audit/project-palette-p5-r1.md) ──
+
+check('6a (L1): a place twice in one row from storage is kept once', () => [eq(R.cleanRows([[0, 0, 1]], 3), [[0, 1]]) && eq(R.cleanRows([[2, 0, 2], [0, 1]], 3), [[2, 0], [1]]), R.cleanRows([[0, 0, 1]], 3)]);
+check('6b (M1): the shift\'s Undo stands only while the palette is as Apply left it', () => {
+  const after = R.applyShift(P([[1, 3, 0]]), 0, 30, 0);
+  const added = { ...after, colors: [...after.colors, '#123456'] };
+  const out = R.takeOut(after, 3);
+  const moved = R.moveToRow(after, 4, 'new');
+  return [R.shiftUndoStands(after, after) && R.shiftUndoStands({ ...after }, after)
+    && !R.shiftUndoStands(added, after) && !R.shiftUndoStands(out, after) && !R.shiftUndoStands(moved, after) && !R.shiftUndoStands(null, after),
+    [R.shiftUndoStands?.(after, after), R.shiftUndoStands?.(added, after)]];
+});
+check('6c (L2): during a shift\'s preview, a row\'s swatch picks the palette\'s own color, not the previewed one', () => {
+  const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
+  return /const swatch = \(c: string, i: number, pick\?: string\) =>/.test(ed) && /onClick=\{\(\) => onPick\(pick \?\? c\)\}/.test(ed)
+    && /row\.map\(\(i\) => swatch\(shown\[i\], i, p\.colors\[i\]\)\)/.test(ed) && /loose\.map\(\(i\) => swatch\(shown\[i\], i, p\.colors\[i\]\)\)/.test(ed);
+});
+check('6d (M1): the line and Undo go once anything else changes the palette', () => {
+  const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
+  return /setShifted\(\{ row: shift\.row, before, after \}\)/.test(ed) && /shifted && shifted\.row === r && !shift && shiftUndoStands\(saved, shifted\.after\)/.test(ed);
+});
+check('6e (AUDIT -065, P4): Remap\'s other-layers line passes over a locked layer, as it does hidden and reference ones', () => {
+  const px = (c) => [{ cels: [new Uint8ClampedArray([0, 0, 0, 255]), new Uint8ClampedArray(c), new Uint8ClampedArray(c)] }];
+  const red = [200, 10, 10, 255];
+  const layers = [{ name: 'Art', visible: true, role: 'art', locked: false }, { name: 'Ink', visible: true, role: 'art', locked: true }, { name: 'Shade', visible: true, role: 'art', locked: false }];
+  return [eq(PP.layersWithOutside(px(red), layers, 0, ['#000000']), ['Shade']), PP.layersWithOutside?.(px(red), layers, 0, ['#000000'])];
+});
 
 // ── 5. Hygiene ──
 

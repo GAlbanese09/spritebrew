@@ -436,7 +436,9 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   h.skip(8);
   const transparent = h.u8();
   h.skip(3);
-  const headerColors = h.u16() || 256;
+  // The header's color count (0 means 256), capped where it is read, as
+  // a palette here holds 256 (AUDIT p2 r2 R2-L1).
+  const headerColors = Math.min(h.u16() || 256, 256);
   const pixelRatio: [number, number] = [h.u8(), h.u8()];
   if (depth !== 8 && depth !== 16 && depth !== 32) throw new AseError('bad-depth');
   if (width < 1 || height < 1 || width > L.maxSide || height > L.maxSide) throw new AseError('too-large-canvas');

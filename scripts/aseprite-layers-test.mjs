@@ -281,10 +281,12 @@ await attempt('4h2 (AUDIT p2 L2): a palette chunk that lists only some entries k
   const e = await entriesOf([frame([palNew(4, 0, [[1, 2, 3, 0], [4, 5, 6, 7]]), layer()])]);
   return { ok: same(e, [[1, 2, 3, 0], [4, 5, 6, 7], BLACK, BLACK]), detail: e };
 });
-await attempt('4h3 (AUDIT p2 L2): a palette chunk with no size keeps the header\'s color count (0 means 256)', async () => {
+await attempt('4h3 (AUDIT p2 L2, p2 r2 R2-L1): a palette chunk with no size keeps the header\'s color count (0 means 256, more than 256 is 256), and the file opens through the check', async () => {
   const e3 = await entriesOf([frame([palNew(0, 1, [[9, 9, 9, 9]]), layer()])], 3);
   const e256 = await entriesOf([frame([palNew(0, 0, [[9, 9, 9, 9]]), layer()])], 0);
-  return { ok: same(e3, [BLACK, [9, 9, 9, 9], BLACK]) && e256.length === 256 && same(e256[0], [9, 9, 9, 9]) && same(e256[255], BLACK), detail: [e3, e256.length] };
+  const o300 = await open(aseFile({ w: 1, h: 1, colors: 300, frames: [frame([palNew(0, 0, [[9, 9, 9, 9]]), layer()])] }), '');
+  const r300 = o300.ok && CL.checkLayersReply(structuredClone(AL.layersAnswer(o300.sprite).message), 'h.aseprite');
+  return { ok: same(e3, [BLACK, [9, 9, 9, 9], BLACK]) && e256.length === 256 && same(e256[0], [9, 9, 9, 9]) && same(e256[255], BLACK) && o300.ok && o300.sprite.paletteEntries.length === 256 && r300.ok && r300.sprite.paletteEntries.length === 256, detail: [e3, e256.length, o300.ok && o300.sprite.paletteEntries.length, r300 && (r300.ok || r300.error)] };
 });
 await attempt('4h4 (AUDIT p2 L2): entries listed past the chunk\'s size are not part of the palette', async () => {
   const e = await entriesOf([frame([palNew(2, 0, [[1, 1, 1, 255], [2, 2, 2, 255], [3, 3, 3, 255]]), layer()])]);

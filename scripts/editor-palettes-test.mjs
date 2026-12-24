@@ -223,7 +223,8 @@ attempt('ED-09 e3: the menu is a menu: a button that says what it opens, radio i
   && /\{book\.kept \? SAVED_NOTE : NOT_SAVING_NOTE\}/.test(comp));
 attempt('ED-09 e4: Rename and Delete only for a saved palette; Add current color only on one', () =>
   /\{saved && \(\s*<>\s*<MenuItem label=\{RENAME_LABEL\}[^\n]*\/>\s*<MenuItem label=\{DELETE_LABEL\}/.test(comp)
-  && /\{saved && \(\s*<button[^>]*?\s*type="button"\s*onClick=\{\(\) => book\.addColor\(saved\.id, color\)\}\s*aria-label=\{ADD_CURRENT_LABEL\}/.test(comp));
+  // P5: the add swatch is one renderer, used by the grid and the ramps view.
+  && /\{saved && addSwatch\(saved\)\}/.test(comp) && /const addSwatch = \(p: SavedPalette\) => \(\s*<button\s*type="button"\s*onClick=\{\(\) => book\.addColor\(p\.id, color\)\}\s*aria-label=\{ADD_CURRENT_LABEL\}/.test(comp));
 attempt('ED-09 e5: an import that fails says why inside its dialog and changes nothing', () =>
   /role="alert"/.test(comp) && /if \(!r\.ok\) \{\s*setError\(r\.message\);\s*return;/.test(comp));
 

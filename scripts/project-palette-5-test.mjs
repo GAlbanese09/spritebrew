@@ -81,6 +81,10 @@ check('1f: removing a color keeps every row right; a row left empty goes', () =>
   const out2 = pal.removeColorAt([out], 'p', 2)[0];
   return [eq(out.rows, [[1, 0], [2]]) && eq(out.colors, ['#7fb2ff', '#10204a', '#c84040', '#f4f4f4']) && eq(out2.rows, [[1, 0]]), [out.rows, out2.rows]];
 });
+check('1f2: removing a color before a row\'s colors moves their places down one', () => {
+  const out = pal.removeColorAt([P([[1, 3], [4]])], 'p', 0)[0];
+  return [JSON.stringify(out.rows) === JSON.stringify([[0, 2], [3]]), out.rows];
+});
 check('1g: adding a color leaves the rows, the new one in no row', () => {
   const out = pal.addColor([P([[1, 3]])], 'p', '#000000')[0];
   return eq(out.rows, [[1, 3]]) && out.colors.length === 6;
@@ -124,6 +128,31 @@ check('3f: every result is a color in sRGB, over many turns and moves', () => {
   for (const c of COLORS) for (let h = -180; h <= 180; h += 30) for (let l = -50; l <= 50; l += 10) if (!isHex(R.shiftColor(c, h, l))) return [false, [c, h, l, R.shiftColor(c, h, l)]];
   return true;
 });
+// OKLab here, to check the hue the library gives.
+const okHue = (hex) => {
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16)));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const q = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * q, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * q;
+  return (Math.atan2(B, A) * 180) / Math.PI;
+};
+const angle = (a, b) => { const d = ((a - b) % 360 + 540) % 360 - 180; return Math.abs(d); };
+check('3c2: the hue turns the way the slider says: red forward toward green, back toward blue', () => {
+  const fwd = R.shiftColor('#c84040', 120, 0), back = R.shiftColor('#c84040', -120, 0);
+  const g = (h, i) => parseInt(h.slice(i, i + 2), 16);
+  return [g(fwd, 3) > g(fwd, 5) && g(back, 5) > g(back, 3), [fwd, back]];
+});
+check('3f2: past the edge of sRGB, chroma is lowered and the hue kept (not clipped into another hue)', () => {
+  const bad = [];
+  for (const c of ['#41a6f6', '#73eff7', '#b13e53', '#3b5dc9']) for (const h of [60, 120, 180, -90]) {
+    const out = R.shiftColor(c, h, 0);
+    const want = okHue(c) + h;
+    if (angle(okHue(out), want) > 4) bad.push([c, h, out, Math.round(okHue(out)), Math.round(((want % 360) + 540) % 360 - 180)]);
+  }
+  return [bad.length === 0, bad];
+});
 check('3g: the shift changes only the row\'s colors and keeps every place', () => {
   const p = P([[1, 3, 0]]);
   const prev = R.shiftRow(p, 0, 40, 5);
@@ -132,9 +161,30 @@ check('3g: the shift changes only the row\'s colors and keeps every place', () =
 });
 check('3h: a row that does not exist changes nothing', () => eq(R.shiftRow(P([[1]]), 4, 40, 5), COLORS));
 
-// ── 4. Hygiene ──
+// ── 4. The panel (DESIGN 2026-12-23-087) ──
 
-check('4a: no em dash in the new code', () => !fs.readFileSync(path.join(ROOT, 'src/lib/paletteRamps.ts'), 'utf8').includes('\u2014'));
+check('4a: the words, as DESIGN set them', () => [R.SHOW_RAMPS_LABEL === 'Show as ramps' && R.rampName(2) === 'Ramp 2' && R.NOT_IN_RAMP_LABEL === 'Not in a ramp' && R.NEW_RAMP_LABEL === 'New ramp'
+  && R.moveToRampLabel(3) === 'Move to Ramp 3' && R.MOVE_TO_NEW_RAMP_LABEL === 'Move to a new ramp' && R.takeOutLabel(1) === 'Take out of Ramp 1'
+  && R.SHIFT_RAMP_LABEL === 'Shift ramp' && R.HUE_LABEL === 'Hue' && R.BRIGHTNESS_LABEL === 'Brightness' && R.rampShiftedLine(2) === 'Ramp 2 shifted.', R.takeOutLabel?.(1)]);
+check('4b: the readouts carry their units, with a sign away from 0', () => [R.hueReadout(12) === 'Hue: +12°' && R.hueReadout(0) === 'Hue: 0°' && R.hueReadout(-5) === 'Hue: -5°'
+  && R.brightnessReadout(-5) === 'Brightness: -5' && R.brightnessReadout(0) === 'Brightness: 0' && R.brightnessReadout(7) === 'Brightness: +7', [R.hueReadout?.(12), R.brightnessReadout?.(7)]]);
+check('4c: Hue from minus 180 to 180 degrees, Brightness from minus 30 to 30, in steps of 1', () => eq(R.HUE_RANGE, [-180, 180]) && eq(R.BRIGHTNESS_RANGE, [-30, 30]));
+{
+  const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
+  check('4d: "Show as ramps" is a pressed toggle, shown for the project palette, kept for the visit only (the book, not storage)',
+    /aria-pressed=\{book\.ramps\}/.test(ed) && /\{SHOW_RAMPS_LABEL\}/.test(ed) && /const isProject = !!saved && saved\.id === book\.project\?\.id;/.test(ed) && /const rampsOn = isProject && book\.ramps;/.test(ed) && /const \[ramps, setRamps\] = useState\(false\);/.test(ed));
+  check('4e: the rows, the colors in no row and the new-ramp target; a swatch dragged onto a row joins it', /data-ramp=\{r\}/.test(ed) && /\{NOT_IN_RAMP_LABEL\}/.test(ed) && /data-new-ramp=""/.test(ed)
+    && /book\.replacePalette\(moveToRow\(saved, from, r\)\)/.test(ed) && /book\.replacePalette\(moveToRow\(saved, from, 'new'\)\)/.test(ed) && /draggable=\{rampsOn\}/.test(ed));
+  check('4f: the swatch\'s menu moves it, starts a new ramp, takes it out, or removes it', /moveToRampLabel\(k \+ 1\)/.test(ed) && /\{MOVE_TO_NEW_RAMP_LABEL\}/.test(ed) && /takeOutLabel\(inRow \+ 1\)/.test(ed) && /\{REMOVE_LABEL\}/.test(ed));
+  check('4g: "Shift ramp": two sliders with their readouts, a preview on the row, Apply and Cancel, then the line with Undo',
+    /type="range"[\s\S]{0,240}min=\{HUE_RANGE\[0\]\}/.test(ed) && /type="range"[\s\S]{0,240}min=\{BRIGHTNESS_RANGE\[0\]\}/.test(ed) && /aria-valuetext=\{hueReadout\(shift\.hue\)\}/.test(ed)
+    && /shiftRow\(saved, shift\.row, shift\.hue, shift\.bright\)/.test(ed) && /book\.replacePalette\(applyShift\(saved, shift\.row, shift\.hue, shift\.bright\)\)/.test(ed)
+    && /rampShiftedLine\(shifted\.row \+ 1\)/.test(ed) && /book\.replacePalette\(shifted\.before\)/.test(ed));
+}
+
+// ── 5. Hygiene ──
+
+check('5a: no em dash in the new code', () => !fs.readFileSync(path.join(ROOT, 'src/lib/paletteRamps.ts'), 'utf8').includes('\u2014') && !fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8').includes('\u2014'));
 
 if (failed) {
   console.log(`\n${failed} failed`);

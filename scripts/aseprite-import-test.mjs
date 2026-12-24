@@ -465,8 +465,10 @@ await attempt('4e2: a drop of several files carries its note to the loaded sheet
   /handOffAseprite\(onAsepriteFile, file, note\)/.test(zone) && /\(file: File, dropNote: string \| null\): Promise<string \| null> =>\s+runAsepriteImport\(file, dropNote,/.test(handler));
 await attempt('4e3: after a failed read focus goes back to Browse files, not the page (L6)', () =>
   /if \(message\) refocusRef\.current = true;/.test(zone) && /if \(!active \|\| active === document\.body\) zoneRef\.current\?\.querySelector<HTMLButtonElement>\('button'\)\?\.focus\(\);/.test(zone) && /<div ref=\{zoneRef\}>/.test(zone));
-await attempt('4f: other UploadZones (the editor landing) are unchanged: they pass no onAsepriteFile', () =>
-  !/onAsepriteFile/.test(read('src/components/sprites/EditorLanding.tsx')));
+await attempt('4f: the editor landing passes onAsepriteFile only when its page opens Aseprite files with layers (Layers L4, S3), and reads them with readAsepriteLayersInWorker, not the sheet import', () => {
+  const src = read('src/components/sprites/EditorLanding.tsx');
+  return /onAsepriteFile=\{onAsepriteReady \? handleAsepriteFile : undefined\}/.test(src) && /readAsepriteLayersInWorker\(bytes, file\.name\)/.test(src) && !/runAsepriteImport|readAsepriteInWorker\(/.test(src);
+});
 await attempt('4h: the pages load the words, not the reader: nothing outside the Worker imports a value from asepriteReader (L4)', () => {
   const files = ['src/components/sprites/UploadZone.tsx', 'src/app/upload/page.tsx', 'src/lib/asepriteImport.ts', 'src/lib/asepriteImportClient.ts', 'src/lib/asepriteImportFlow.ts', 'src/lib/asepriteImportSession.ts', 'src/lib/asepriteImportEncode.ts'];
   const bad = files.filter((f) => /^import (?!type )[^;]*from '(?:@\/lib\/|\.\/)asepriteReader';/m.test(read(f)));

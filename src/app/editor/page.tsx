@@ -1,5 +1,6 @@
 'use client';
 
+import { openedProject } from '@/lib/asepriteEditorOpen';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@clerk/react';
 import { HotkeysProvider } from 'react-hotkeys-hook';
@@ -57,7 +58,10 @@ import { discardEditorDraft, editorWritesSettled, isEditorSessionOpen, visibleDr
 // saving into the draft it came from.
 type EditorPending =
   | { kind: 'image'; draftKey: string; dataUrl: string; width: number; height: number; source?: SpriteProjectSource }
-  | { kind: 'restore'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] };
+  | { kind: 'restore'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] }
+  // Layers L4 (S3): an .aseprite file opened with its layers, loaded as a
+  // layered draft is, with its notice.
+  | { kind: 'aseprite'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames: Uint8ClampedArray[]; notice: { title: string; lines: string[] } };
 
 const NO_DRAFTS: RecoveryManifestV1[] = [];
 
@@ -335,6 +339,14 @@ export default function EditorPage() {
             show({ kind: 'image', draftKey: newDraftKey('page'), dataUrl, width, height, source });
           }}
           onChoose={() => { intentRef.current++; }}
+          onAsepriteReady={(sprite, fileName, dropNote) => {
+            intentRef.current++;
+            const opened = openedProject(sprite, fileName);
+            show({
+              kind: 'aseprite', draftKey: newDraftKey('page'), envelope: opened.envelope, bytes: opened.bytes, frames: opened.frames,
+              notice: { title: sprite.notice.title, lines: dropNote ? [dropNote, ...sprite.notice.lines] : sprite.notice.lines },
+            });
+          }}
           drafts={drafts}
           onRestoreDraft={(draftId) => void handleRestoreDraft(draftId)}
           onDiscardDraft={(draftId) => void handleDiscardDraft(draftId)}
@@ -387,10 +399,14 @@ export default function EditorPage() {
             source={pending.envelope.source}
             restore={{ envelope: pending.envelope, bytes: pending.bytes, frames: pending.frames }}
             draftKey={pending.draftKey}
-            onDiscardDraft={async () => {
-              await handleDiscardDraft(pending.draftKey);
-              dismissDraft(pending.draftKey);
-            }}
+            {...(pending.kind === 'aseprite'
+              ? { openedNotice: pending.notice }
+              : {
+                  onDiscardDraft: async () => {
+                    await handleDiscardDraft(pending.draftKey);
+                    dismissDraft(pending.draftKey);
+                  },
+                })}
           />
         )}
       </div>

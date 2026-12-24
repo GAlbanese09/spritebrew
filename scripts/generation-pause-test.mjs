@@ -55,8 +55,11 @@ function stubFetch() {
   return calls;
 }
 
-const DRAFT =
-  "Sprite generation is paused while our AI provider is down for maintenance. New generations can't be started until it's back, so no tokens are spent on them. We'll turn it back on as soon as it's back.";
+// DESIGN's words (room 2026-12-23-005, accepted by HQ 2026-12-23-006): true for
+// an outage or a low prepaid balance, so they give no reason. George approves
+// them before the pause is turned on.
+const MESSAGE =
+  'Sprite generation is paused for now, so new generations cannot start and no tokens are spent. The editor, Upload & Slice and exports still work. We will turn generation back on as soon as we can.';
 
 // The upstream-failure copy on main before this change, word for word.
 const BEFORE = {
@@ -91,7 +94,9 @@ const fallbackKind = (kind) => (kind === 'animation' ? 'animation' : 'generation
   const off = [undefined, '', '0', 'false', 'yes', 'on', '2', ' ', 'paused'];
   check(`on for ${on.map((v) => JSON.stringify(v)).join(', ')}`, on.every((v) => pause.generationPausedFrom(v) === true));
   check(`off for ${off.map((v) => (v === undefined ? 'unset' : JSON.stringify(v))).join(', ')}`, off.every((v) => pause.generationPausedFrom(v) === false));
-  check('the message is the text George approved, character for character', pause.GENERATION_PAUSED_MESSAGE === DRAFT);
+  check("the message is DESIGN's text (2026-12-23-005), character for character", pause.GENERATION_PAUSED_MESSAGE === MESSAGE);
+  check('the message gives no reason, supplier, date or figure, and has no em dash or contraction',
+    !/provider|maintenance|balance|supplier|\d|\u2014|'|\u2019/i.test(pause.GENERATION_PAUSED_MESSAGE));
 }
 
 // ── Off (unset, 0, false): nothing changes ──
@@ -130,7 +135,7 @@ for (const [tag, value] of [['one', '1'], ['true', 'true']]) {
     err = e;
   }
   check(`${tag}: fetchGeneration throws GenerationPausedError with the message`,
-    err !== null && err.name === 'GenerationPausedError' && err.message === DRAFT);
+    err !== null && err.name === 'GenerationPausedError' && err.message === MESSAGE);
   check(`${tag}: no request was made`, calls.length === 0);
   for (const kind of ['generation', 'animation']) {
     const m = pause.upstreamFailureMessage(kind, NOTE);

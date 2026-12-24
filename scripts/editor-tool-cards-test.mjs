@@ -73,10 +73,12 @@ const APPROVED = {
   remap: ["Matches the image's colors to a palette you choose.", 'Available once the image has pixels.'],
   cleanleftover: ['Removes stray background pixels left around the sprite.', 'Available once the image has pixels.'],
   cleanoutline: ['Removes a white outline from around the art.', 'No white outline found, so there is nothing to clean.'],
+  // Project palette P4 (DESIGN's spec, section 3).
+  showoffpalette: ['Marks pixels whose colors are not in your project palette.'],
 };
-attempt('1a: 21 buttons have words, and only those', () => {
+attempt('1a: 22 buttons have words, and only those', () => {
   const ids = Object.keys(lib.CARD_WORDS ?? {}).sort();
-  return { ok: ids.length === 21 && JSON.stringify(ids) === JSON.stringify(Object.keys(APPROVED).sort()), detail: ids };
+  return { ok: ids.length === 22 && JSON.stringify(ids) === JSON.stringify(Object.keys(APPROVED).sort()), detail: ids };
 });
 for (const [id, [line, greyed]] of Object.entries(APPROVED)) {
   attempt(`1b ${id}: the line${greyed ? ' and its greyed sentence' : ''} as approved`, () => {

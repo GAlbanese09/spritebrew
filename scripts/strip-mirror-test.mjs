@@ -173,8 +173,8 @@ check('5b: the sheet, the Playing view and the frame walk draw the mirrored shee
 check('5c: Download PNG of the played sheet and Download GIF cut their frames from the picture shown', /const handleDownloadPlayed = useCallback\(async \(\) => \{[\s\S]*?const src = actionUrl;[\s\S]*?\}, \[actionUrl,/.test(card)
   && /const handleDownloadGif = useCallback\(async \(\) => \{[\s\S]*?const src = actionUrl;[\s\S]*?\}, \[actionUrl,/.test(card));
 check('5d: Download as delivered stays as delivered', /const handleDownloadOriginal = useCallback\(\(\) => \{\s*const delivered = deliveredOf\(card\);\s*if \(!delivered\) return;\s*saveDataUrl\(delivered, /.test(card));
-check('5e: the Original and Animated pair turns with the sheet', /const mirroredOriginal = useMirrored\(originalCharacterDataUrl, framesMirror && mirrorWanted\);/.test(card)
-  && /src=\{\(framesMirror && mirrorWanted \? mirroredOriginal : null\) \?\? originalCharacterDataUrl\}/.test(card));
+check('5e: the Original and Animated pair turns with the sheet (Original: the start kept with the result, HQ 2026-12-23-060)', /const mirroredOriginal = useMirrored\(cardStartDataUrl, framesMirror && mirrorWanted\);/.test(card)
+  && /src=\{\(framesMirror && mirrorWanted \? mirroredOriginal : null\) \?\? cardStartDataUrl\}/.test(card));
 check('5f: REV-L1: Animate this and the open-mirrored rule read the facing and subject kept with the result in the store, so a later job or a card mounted again cannot change them',
   card.includes('const resultFacing = useSpriteStore((s) => s.resultFacing);') && card.includes('const resultSubject = useSpriteStore((s) => s.resultSubject);')
   && /setHandoff\(facingAsShown\(resultFacing, mirrored\), resultSubject\);/.test(card)

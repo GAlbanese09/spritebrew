@@ -247,6 +247,23 @@ attempt('o2 a snapped image has no off-palette pixels except locked ones', () =>
 });
 
 // ---------------------------------------------------------------------
+// "Use this file's palette as the project palette" (slice P3)
+// ---------------------------------------------------------------------
+attempt('f1 a file\'s palette is saved as a palette named for the file and made the project palette; the snap setting is kept', () => {
+  const st = storage(); P.writePalettes(st, [{ id: 'old', name: 'Old', colors: ['#000000'] }]); PP.writeProjectPalette(st, { id: 'old', snapNew: false });
+  const r = PP.adoptAsProjectPalette(st, 'knight', ['#1a1c2c', '#5d275d']);
+  const list = P.readPalettes(st); const setting = PP.readProjectPalette(st);
+  return { ok: !!r && r.name === 'knight' && JSON.stringify(r.colors) === JSON.stringify(['#1a1c2c', '#5d275d']) && list.length === 2 && setting.id === r.id && setting.snapNew === false, detail: { r, list, setting } };
+});
+attempt('f2 no colors, or a browser that does not keep it, gives null and changes nothing it can', () => {
+  const st = storage();
+  const a = PP.adoptAsProjectPalette(st, 'knight', []);
+  const refusing = { getItem: () => null, setItem: () => { throw new Error('full'); } };
+  const b = PP.adoptAsProjectPalette(refusing, 'knight', ['#1a1c2c']);
+  return { ok: a === null && b === null && P.readPalettes(st).length === 0, detail: { a, b } };
+});
+
+// ---------------------------------------------------------------------
 // The Palette panel (EditorPalettes.tsx), pinned on its source; driven in
 // the browser by the look (build/harness/project-palette-1/)
 // ---------------------------------------------------------------------
@@ -270,7 +287,9 @@ attempt('e4 the import takes .gpl: the file chooser accepts it, a .gpl file is r
 attempt('e5 deleting the project palette stops using it; another tab\'s change to the project palette shows here', () =>
   /if \(projectRef\.current\.id === id\) setProjectSetting\(stopProjectPalette\(projectRef\.current\)\);/.test(comp)
   && /e\.key === PROJECT_PALETTE_KEY/.test(comp));
-attempt('e6 the snap setting waits for P3, where new art is snapped: not in the panel yet', () => !comp.includes('SNAP_SETTING_LABEL'));
+attempt('e6 the snap setting (P3): a checkbox under the heading, only with a project palette, showing and changing snapNew', () =>
+  /\{projectHeading\(book\.project\)\}<\/p>\s*\{book\.project && \(\s*<label[\s\S]{0,400}<input\s+type="checkbox"\s+checked=\{book\.projectSetting\.snapNew\}\s+onChange=\{\(e\) => book\.setSnapNew\(e\.target\.checked\)\}[\s\S]{0,300}\{SNAP_SETTING_LABEL\}/.test(comp)
+  && /const setSnapNew = useCallback\(\(on: boolean\) => \{ setProjectSetting\(\{ \.\.\.projectRef\.current, snapNew: on \}\); \}, \[setProjectSetting\]\);/.test(comp));
 
 // ---------------------------------------------------------------------
 // No em dash in what P1 adds

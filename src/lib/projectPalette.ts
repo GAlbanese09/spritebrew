@@ -16,7 +16,7 @@
  */
 
 import { applyMapping, keyOf, nearestMapping, type ColorKey } from './paletteRemap';
-import { readPalettes, type SavedPalette, type StorageLike } from './palettes';
+import { addPalette, newPaletteId, readPalettes, writePalettes, type SavedPalette, type StorageLike } from './palettes';
 
 // ---- Words (DESIGN's spec, section 1) ----
 export const USE_AS_PROJECT_LABEL = 'Use as project palette';
@@ -97,6 +97,25 @@ export function projectPaletteIn(storage: StorageLike | null): SavedPalette | nu
 /** "Stop using as project palette": no project palette, the setting kept. */
 export function stopProjectPalette(s: ProjectPaletteSetting): ProjectPaletteSetting {
   return { ...s, id: null };
+}
+
+/** "Use this file's palette as the project palette" (slice P3): keep the
+ *  colors as a saved palette named for the file, and make it the project
+ *  palette, the snap setting kept. The palette, or null when there are no
+ *  colors or this browser did not keep it. Never throws. */
+export function adoptAsProjectPalette(storage: StorageLike | null, name: string, colors: readonly string[]): SavedPalette | null {
+  if (colors.length === 0) return null;
+  try {
+    const now = readPalettes(storage);
+    const id = newPaletteId();
+    const next = addPalette(now, name, [...colors], id);
+    if (next === now) return null;
+    if (!writePalettes(storage, next)) return null;
+    if (!writeProjectPalette(storage, { ...readProjectPalette(storage), id })) return null;
+    return next.find((p) => p.id === id) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // ---- Snapping and the off-palette count ----

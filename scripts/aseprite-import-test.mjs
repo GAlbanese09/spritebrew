@@ -448,7 +448,8 @@ await attempt('4b: UploadZone shows the reading line while the page reads, hands
 await attempt('4c: the Upload page runs runAsepriteImport with the Worker\'s client (stoppable), the session builder, and its confirm counting a saved sheet', () =>
   /onAsepriteFile=\{handleAsepriteFile\}/.test(page) && /runAsepriteImport\(file, dropNote, \{/.test(handler)
   && /read: \(bytes, signal\) => readAsepriteInWorker\(bytes, \{ signal \}\)/.test(handler)
-  && /build: \(sprite, plan, fileName\) => buildImportSession\(sprite, plan, importSheetName\(fileName\)\)/.test(handler)
+  // Project palette P3: build also keeps the file's palette for "Use this file's palette".
+  && /build: \(sprite, plan, fileName\) => \{\s*importPaletteRef\.current = sprite\.palette;\s*return buildImportSession\(sprite, plan, importSheetName\(fileName\)\);\s*\}/.test(handler)
   && /confirm: \(run, cancel\) => askBeforeDiscard\(run, cancel, \{ alsoSaved: true \}\)/.test(handler)
   && /begin: \(\) => \{\s+ownership\.bump\(\);\s+return ownership\.capture\(\);/.test(handler) && /apply: \(session, notice\) => \{[\s\S]*?restoreSheetSession\(session\);/.test(handler));
 await attempt('4d: the confirm asks while a saved sheet is offered for Restore (AUDIT -010 L3)', () =>

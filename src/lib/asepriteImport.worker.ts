@@ -52,6 +52,7 @@ scope.onmessage = async (event: MessageEvent<ReadAsk>) => {
       flattened: input.flattened,
       sheet: encoded.sheet,
       frames: encoded.frameUrls,
+      palette: s.palette ?? [],
     });
   } catch {
     scope.postMessage({ id, ok: false, error: 'read-failed' });

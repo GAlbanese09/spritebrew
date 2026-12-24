@@ -52,6 +52,29 @@ export function arrivalFocus(s: { hasField: boolean; hasTabs: boolean; waitedMs:
   return s.waitedMs >= FIRST_FIELD_WAIT_MS ? 'give-up' : 'wait';
 }
 
+/** While "Make your first sprite" takes the person to /generate: where they
+ *  are going, and the page they left. */
+export interface Held {
+  for: string | null;
+  from: string | null;
+}
+
+/** The queue waits while the person is still on the page they left, and
+ *  goes on at the next page, whichever it is. */
+export function queueWaits(h: Held, pathname: string): boolean {
+  return h.for !== null && pathname !== h.for && pathname === h.from;
+}
+
+/** At a page change after the main button: whether the hold ends, whether
+ *  focus goes to the first field now (on /generate), and whether the pending
+ *  focus is dropped (the person went somewhere else). */
+export function arrivalStep(h: Held, pathname: string, focusPending: boolean): { release: boolean; focusNow: boolean; dropFocus: boolean } {
+  const release = h.from !== null && pathname !== h.from;
+  if (!focusPending) return { release, focusNow: false, dropFocus: false };
+  if (pathname === GENERATE_PATH) return { release, focusNow: true, dropFocus: true };
+  return { release, focusNow: false, dropFocus: release };
+}
+
 /** Tab and Shift+Tab inside the window: the next control, wrapping round. */
 export function trapStep(index: number, count: number, back: boolean): number {
   if (count < 1) return -1;

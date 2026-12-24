@@ -14,8 +14,11 @@ import {
   MAYBE_LATER_LABEL,
   WELCOME_HEADING,
   arrivalFocus,
+  arrivalStep,
+  queueWaits,
   trapStep,
   welcomeBody,
+  type Held,
 } from '@/lib/firstVisit';
 import FlameIcon from './FlameIcon';
 
@@ -24,9 +27,8 @@ import FlameIcon from './FlameIcon';
 // this window can unmount on the way to /generate: what is left to do there
 // lives at module level, for the window that mounts next.
 /** While the main button takes the person to /generate, the queue waits
- *  on the page they left (heldFrom) and goes on at the next page. */
-let heldFor: string | null = null;
-let heldFrom: string | null = null;
+ *  on the page they left and goes on at the next page (queueWaits). */
+const held: Held = { for: null, from: null };
 /** Put focus in /generate's first field on arrival. */
 let focusOnArrival = false;
 
@@ -98,6 +100,7 @@ export default function RewardModal() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const bodyId = useId();
+  const headingId = useId();
   const mainRef = useRef<HTMLButtonElement>(null);
   const laterRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -106,23 +109,18 @@ export default function RewardModal() {
   // At the next page after the main button: the queue goes on (a daily
   // receipt waits for it), and on /generate focus goes to its first field.
   useEffect(() => {
-    const arrived = heldFrom !== null && pathname !== heldFrom;
-    if (arrived) {
-      heldFor = null;
-      heldFrom = null;
+    const step = arrivalStep(held, pathname, focusOnArrival);
+    if (step.release) {
+      held.for = null;
+      held.from = null;
     }
-    if (!focusOnArrival) return;
-    if (pathname !== GENERATE_PATH) {
-      if (arrived) focusOnArrival = false;
-      return;
-    }
-    focusOnArrival = false;
-    return focusFirstField();
+    if (step.dropFocus) focusOnArrival = false;
+    if (step.focusNow) return focusFirstField();
   }, [pathname]);
 
   // When the queue has work and nothing is showing, pull the next reward.
   useEffect(() => {
-    if (heldFor !== null && pathname !== heldFor && pathname === heldFrom) return;
+    if (queueWaits(held, pathname)) return;
     if (!current && pendingRewards.length > 0) {
       const next = dequeueReward();
       if (next) setCurrent(next);
@@ -189,8 +187,8 @@ export default function RewardModal() {
       });
       return;
     }
-    heldFor = GENERATE_PATH;
-    heldFrom = pathname;
+    held.for = GENERATE_PATH;
+    held.from = pathname;
     focusOnArrival = true;
     router.push(GENERATE_PATH);
   }, [pathname, router]);
@@ -231,7 +229,7 @@ export default function RewardModal() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="reward-modal-title"
+      aria-labelledby={signup ? headingId : 'reward-modal-title'}
       aria-describedby={signup ? bodyId : undefined}
       className="fixed inset-0 z-[100] flex items-center justify-center"
       style={{
@@ -270,7 +268,7 @@ export default function RewardModal() {
 
         {signup ? (
           <>
-            <h2 className="text-sm font-mono font-semibold text-text-primary mb-2">{WELCOME_HEADING}</h2>
+            <h2 id={headingId} className="text-sm font-mono font-semibold text-text-primary mb-2">{WELCOME_HEADING}</h2>
             <p id={bodyId} className="text-xs font-mono text-text-secondary leading-relaxed mb-5">
               {welcomeBody(current.amount)}
             </p>

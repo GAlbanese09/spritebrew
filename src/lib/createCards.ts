@@ -277,6 +277,11 @@ const SIDE_LINES: Readonly<Record<string, StyleLine>> = {
     text: 'Character (Pro) faces right, usually in a three-quarter fighting stance. Platformer draws the calmest side view.',
     offers: ['pro-platformer'],
   },
+  // DESIGN 2026-12-23-086 and -087 item 3, approved by HQ -089.
+  'plus-low-res': {
+    text: 'Low Resolution often draws a front or near-front view, even with Side picked. For a side view, Retro Arcade or Platformer keep it better.',
+    offers: ['fast-retro', 'pro-platformer'],
+  },
 };
 
 export function sideViewLine(style: Pick<GenerationStyle, 'id' | 'category' | 'isAnimation'>, choice: CreateChoice): StyleLine | null {

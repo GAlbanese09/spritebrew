@@ -231,8 +231,12 @@ const fakeCrypto = { randomUUID: () => 'key-1' };
     same(lineOf('fast-retro'), { text: 'Retro Arcade faces right about 3 times in 4.', offers: [] })
     && same(lineOf('plus-classic'), { text: 'Classic Pixel Art faces right about half the time, often on a patch of ground. For a side view, Retro Arcade or Platformer keep it better.', offers: ['fast-retro', 'pro-platformer'] })
     && same(lineOf('pro-default'), { text: 'Character (Pro) faces right, usually in a three-quarter fighting stance. Platformer draws the calmest side view.', offers: ['pro-platformer'] }));
+  check('6a2: Low Resolution\'s line, word for word, with Classic\'s two offers (DESIGN -087 item 3; HQ -089)',
+    same(lineOf('plus-low-res'), { text: 'Low Resolution often draws a front or near-front view, even with Side picked. For a side view, Retro Arcade or Platformer keep it better.', offers: ['fast-retro', 'pro-platformer'] })
+    && lineOf('plus-low-res', C.cardChoice('portrait')) === null && lineOf('plus-low-res', C.cardChoice('raw')) === null
+    && lineOf('plus-low-res', C.pickView(C.cardChoice('topdown'), 'side')) !== null);
   check('6b: the line shows only while the card or the View row is Side: not for Platformer or an untested style, not for another view, not for "Just a sprite"',
-    lineOf('pro-platformer') === null && lineOf('plus-low-res') === null && lineOf('fast-no-style') === null
+    lineOf('pro-platformer') === null && lineOf('fast-no-style') === null
     && lineOf('plus-classic', C.cardChoice('portrait')) === null && lineOf('plus-classic', C.cardChoice('raw')) === null
     && lineOf('plus-classic', C.pickView(C.cardChoice('topdown'), 'side')) !== null && lineOf('plus-skill-icon') === null);
   check('6c: the offers name offered styles whose costs are 5 and 40', S('fast-retro').tokenCost === 5 && S('pro-platformer').tokenCost === 40

@@ -283,22 +283,29 @@ check('8e: the art\'s Undo stands only while its step is the newest (same place,
   const lifted = !R.artUndoStands({ index: 4, entry, floating: true }, step);
   return [ok && moved && replaced && lifted, { ok, moved, replaced, lifted }];
 });
+check('8m: none of the shifted colors on the layer drawn on: the line says so (DESIGN 2026-12-26-045)', () => [
+  R.rampNothingRecoloredLine(1, null) === 'Ramp 1 shifted. None of its colors are in the art.'
+  && R.rampNothingRecoloredLine(2, 'Ink') === 'Ramp 2 shifted. None of its colors are on layer "Ink".',
+  [R.rampNothingRecoloredLine?.(1, null), R.rampNothingRecoloredLine?.(2, 'Ink')]]);
+check('8n: a refused shift: the layer\'s own line, then "Nothing was shifted." (DESIGN -045)', () => [
+  R.refusedShiftLine('This layer is locked. Unlock it to draw.') === 'This layer is locked. Unlock it to draw. Nothing was shifted.', R.refusedShiftLine?.('This layer is locked. Unlock it to draw.')]);
 {
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
   const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
   check('8f: Apply asks the art to recolor first; a refusal changes nothing, palette included, and says why',
     /const done = art \? art\.recolor\(rampRecolorMapping\(before, after, shift\.row\)\) : null;/.test(ed)
-    && /if \(done && done\.refused\) \{ sayLine\(done\.refused\); return; \}/.test(ed)
-    && /book\.replacePalette\(after\);\s*setShifted\(\{ row: shift\.row, before, after, art: done\?\.step \?\? null \}\);/.test(ed));
-  check('8g: the line names what was recolored when the art changed, and is the palette\'s own line otherwise',
-    /shifted\.art \? rampShiftedEditorLine\(shifted\.row \+ 1, shifted\.art\.pixels, shifted\.art\.frames, shifted\.art\.layer\) : rampShiftedLine\(shifted\.row \+ 1\)/.test(ed));
+    && /if \(done && done\.refused\) \{ sayLine\(refusedShiftLine\(done\.refused\)\); return; \}/.test(ed)
+    && /book\.replacePalette\(after\);\s*setShifted\(\{ row: shift\.row, before, after, art: done\?\.step \?\? null, nothing: done\?\.nothing \?\? null \}\);/.test(ed));
+  check('8g: the line names what was recolored when the art changed, says why when none of the colors are there (DESIGN -045), and is the palette\'s own line outside the editor',
+    /shifted\.art \? rampShiftedEditorLine\(shifted\.row \+ 1, shifted\.art\.pixels, shifted\.art\.frames, shifted\.art\.layer\) : shifted\.nothing \? rampNothingRecoloredLine\(shifted\.row \+ 1, shifted\.nothing\.layer\) : rampShiftedLine\(shifted\.row \+ 1\)/.test(ed));
   check('8h: Undo shows only while the palette and the art both stand, and puts back the art, then the palette',
     /shiftUndoStands\(saved, shifted\.after\) && \(!shifted\.art \|\| !!art\?\.stands\(shifted\.art\)\)/.test(ed)
     && /if \(shifted\.art && !art\?\.undo\(shifted\.art\)\) \{ setShifted\(null\); return; \}\s*book\.replacePalette\(undoShift\(saved \?\? shifted\.after, shifted\.before\)\);/.test(ed));
   check('8i: the editor gives both palettes (the panel and the Colors sheet) the art', (body.match(/<EditorPalettes[\s\S]{0,600}?art=\{rampArt\}/g) || []).length === 2);
   check('8j: the editor\'s recolor: refused on a blocked layer before anything changes; the layer drawn on, every frame, one step; the step recorded as it stands',
-    /const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) return \{ step: null, refused: why \};/.test(body)
+    /const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) return \{ step: null, refused: why, nothing: null \};/.test(body)
     && /useEditorStore\.getState\(\)\.remapColors\(\{ mapping, scope: 'all' \}\)/.test(body)
+    && /if \(r\.pixels === 0\) return \{ step: null, refused: null, nothing: \{ layer \} \};/.test(body)
     && /index: after\.historyIndex, entry: after\.historyDocs\[after\.historyIndex\]/.test(body));
   check('8k: the editor\'s Undo: only while artUndoStands, then the store\'s undo() once', /if \(!artUndoStands\(rampNow\(\), step\)\) return false;\s*useEditorStore\.getState\(\)\.undo\(\);\s*return true;/.test(body));
   check('8l: the editor renders again when the history moves or a piece is lifted, so the palette re-reads the art\'s state', /\n  useEditorStore\(\(s\) => `\$\{s\.historyIndex\}:\$\{s\.floating \? 1 : 0\}`\);/.test(body)

@@ -11,6 +11,10 @@
 //    new row, out of a row.
 // 3. "Shift ramp": the math in OKLCH (hue turns, lightness moves, chroma kept
 //    and lowered only as far as sRGB needs), and the palette keeps its order.
+// 8. The editor half (HQ 2026-12-26-042): Apply recolors the layer drawn on
+//    in every frame as one undo step, the editor's line, and an Undo that
+//    takes the art back only while that step is still the newest and
+//    nothing is lifted (BUILD-2 2026-12-24-013).
 //
 // The harness writes only its esbuild bundle, to local/.project-palette-5-test
 // (gitignored), and prints only case names and pass or fail.
@@ -179,7 +183,7 @@ check('4c: Hue from minus 180 to 180 degrees, Brightness from minus 30 to 30, in
   check('4f: the swatch\'s menu moves it, starts a new ramp, takes it out, or removes it', /moveToRampLabel\(k \+ 1\)/.test(ed) && /\{MOVE_TO_NEW_RAMP_LABEL\}/.test(ed) && /takeOutLabel\(inRow \+ 1\)/.test(ed) && /\{REMOVE_LABEL\}/.test(ed));
   check('4g: "Shift ramp": two sliders with their readouts, a preview on the row, Apply and Cancel, then the line with Undo',
     /type="range"[\s\S]{0,240}min=\{HUE_RANGE\[0\]\}/.test(ed) && /type="range"[\s\S]{0,240}min=\{BRIGHTNESS_RANGE\[0\]\}/.test(ed) && /aria-valuetext=\{hueReadout\(shift\.hue\)\}/.test(ed)
-    && /shiftRow\(saved, shift\.row, shift\.hue, shift\.bright\)/.test(ed) && /const after = applyShift\(saved, shift\.row, shift\.hue, shift\.bright\);\s*book\.replacePalette\(after\);/.test(ed)
+    && /shiftRow\(saved, shift\.row, shift\.hue, shift\.bright\)/.test(ed) && /const after = applyShift\(saved, shift\.row, shift\.hue, shift\.bright\);[\s\S]{0,400}?book\.replacePalette\(after\);/.test(ed)
     && /rampShiftedLine\(shifted\.row \+ 1\)/.test(ed));
 }
 
@@ -202,7 +206,7 @@ check('6c (L2): during a shift\'s preview, a row\'s swatch picks the palette\'s 
 });
 check('6d (M1): the line and Undo go once anything else changes the palette', () => {
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
-  return /setShifted\(\{ row: shift\.row, before, after \}\)/.test(ed) && /shifted && shifted\.row === r && !shift && shiftUndoStands\(saved, shifted\.after\)/.test(ed);
+  return /setShifted\(\{ row: shift\.row, before, after(, art: [^}]+)? \}\)/.test(ed) && /shifted && shifted\.row === r && !shift && shiftUndoStands\(saved, shifted\.after\)/.test(ed);
 });
 check('6f (r2 L1): Undo of a shift puts back only the colors and rows, onto the palette as it is now, so a rename stays', () => {
   const before = P([[1, 3, 0]]);
@@ -249,6 +253,57 @@ check('7e (REV-L2): Apply keeps every place even when the hue turn changes which
   const flipped = R.lightness(p.colors[0]) < R.lightness(p.colors[1]) && R.lightness(out.colors[0]) > R.lightness(out.colors[1]);
   return [flipped && eq(out.rows, [[0, 1]]) && out.colors[2] === '#f4f4f4' && out.colors[0] === R.shiftColor('#0066ff', 90, 0), out];
 });
+
+// ── 8. The editor half (HQ 2026-12-26-042) ──
+
+const keyHex = (h) => parseInt(h.slice(1), 16);
+check('8a: the recolor maps each of the row\'s colors that changed to its shifted color, and nothing else', () => {
+  const before = P([[1, 3]]);
+  const after = R.applyShift(before, 0, 40, 5);
+  const m = R.rampRecolorMapping(before, after, 0);
+  const want = [[keyHex(COLORS[1]), keyHex(after.colors[1])], [keyHex(COLORS[3]), keyHex(after.colors[3])]];
+  return [m instanceof Map && m.size === 2 && want.every(([a, b]) => m.get(a) === b), m && [...m]];
+});
+check('8b: no turn and no move maps nothing; a row that does not exist maps nothing', () => {
+  const p = P([[1, 3]]);
+  return R.rampRecolorMapping(p, R.applyShift(p, 0, 0, 0), 0).size === 0 && R.rampRecolorMapping(p, R.applyShift(p, 4, 40, 5), 4).size === 0;
+});
+check('8c: the editor\'s line, as DESIGN set it (-087), with "1 pixel" and "1 frame"', () => [
+  R.rampShiftedEditorLine(1, 58, 4, null) === 'Ramp 1 shifted: 58 pixels recolored in 4 frames.'
+  && R.rampShiftedEditorLine(2, 1, 1, null) === 'Ramp 2 shifted: 1 pixel recolored in 1 frame.',
+  [R.rampShiftedEditorLine?.(1, 58, 4, null), R.rampShiftedEditorLine?.(2, 1, 1, null)]]);
+check('8d: with several art layers the line names the layer drawn on, in quotes (DESIGN -028\'s rule)', () => [
+  R.rampShiftedEditorLine(1, 58, 4, 'Ink') === 'Ramp 1 shifted: 58 pixels recolored on layer "Ink" in 4 frames.', R.rampShiftedEditorLine?.(1, 58, 4, 'Ink')]);
+check('8e: the art\'s Undo stands only while its step is the newest (same place, same entry) and nothing is lifted', () => {
+  const entry = { frames: [] }, other = { frames: [] };
+  const step = { index: 4, entry };
+  const ok = R.artUndoStands({ index: 4, entry, floating: false }, step);
+  const moved = !R.artUndoStands({ index: 5, entry: other, floating: false }, step) && !R.artUndoStands({ index: 3, entry: other, floating: false }, step);
+  const replaced = !R.artUndoStands({ index: 4, entry: other, floating: false }, step);
+  const lifted = !R.artUndoStands({ index: 4, entry, floating: true }, step);
+  return [ok && moved && replaced && lifted, { ok, moved, replaced, lifted }];
+});
+{
+  const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
+  const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
+  check('8f: Apply asks the art to recolor first; a refusal changes nothing, palette included, and says why',
+    /const done = art \? art\.recolor\(rampRecolorMapping\(before, after, shift\.row\)\) : null;/.test(ed)
+    && /if \(done && done\.refused\) \{ sayLine\(done\.refused\); return; \}/.test(ed)
+    && /book\.replacePalette\(after\);\s*setShifted\(\{ row: shift\.row, before, after, art: done\?\.step \?\? null \}\);/.test(ed));
+  check('8g: the line names what was recolored when the art changed, and is the palette\'s own line otherwise',
+    /shifted\.art \? rampShiftedEditorLine\(shifted\.row \+ 1, shifted\.art\.pixels, shifted\.art\.frames, shifted\.art\.layer\) : rampShiftedLine\(shifted\.row \+ 1\)/.test(ed));
+  check('8h: Undo shows only while the palette and the art both stand, and puts back the art, then the palette',
+    /shiftUndoStands\(saved, shifted\.after\) && \(!shifted\.art \|\| !!art\?\.stands\(shifted\.art\)\)/.test(ed)
+    && /if \(shifted\.art && !art\?\.undo\(shifted\.art\)\) \{ setShifted\(null\); return; \}\s*book\.replacePalette\(undoShift\(saved \?\? shifted\.after, shifted\.before\)\);/.test(ed));
+  check('8i: the editor gives both palettes (the panel and the Colors sheet) the art', (body.match(/<EditorPalettes[\s\S]{0,600}?art=\{rampArt\}/g) || []).length === 2);
+  check('8j: the editor\'s recolor: refused on a blocked layer before anything changes; the layer drawn on, every frame, one step; the step recorded as it stands',
+    /const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) return \{ step: null, refused: why \};/.test(body)
+    && /useEditorStore\.getState\(\)\.remapColors\(\{ mapping, scope: 'all' \}\)/.test(body)
+    && /index: after\.historyIndex, entry: after\.historyDocs\[after\.historyIndex\]/.test(body));
+  check('8k: the editor\'s Undo: only while artUndoStands, then the store\'s undo() once', /if \(!artUndoStands\(rampNow\(\), step\)\) return false;\s*useEditorStore\.getState\(\)\.undo\(\);\s*return true;/.test(body));
+  check('8l: the editor renders again when the history moves or a piece is lifted, so the palette re-reads the art\'s state', /\n  useEditorStore\(\(s\) => `\$\{s\.historyIndex\}:\$\{s\.floating \? 1 : 0\}`\);/.test(body)
+    && /const rampArt = useMemo<RampArt>\(\(\) => \(\{[\s\S]{0,1600}?\}\), \[rampNow\]\);/.test(body));
+}
 
 // ── 5. Hygiene ──
 

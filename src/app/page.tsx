@@ -35,6 +35,7 @@ import {
   STREAK_WEEKLY_BONUS_TOKENS,
 } from '@/lib/constants';
 import { ENGINE_PRESETS } from '@/lib/exportPresets';
+import { retroCount, retroSprites } from '@/lib/firstVisit';
 import { GENERATION_STYLES } from '@/lib/styleRegistry';
 import { HOME_JSON_LD, SITE_JSON_LD } from '@/lib/seo';
 
@@ -174,7 +175,7 @@ export default function LandingPage() {
         <div className="flex items-center gap-3">
           <Show when="signed-in">
             <Link
-              href="/upload"
+              href="/generate"
               className="px-4 py-2 rounded text-xs font-mono font-semibold pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11
                 bg-[#d4871c] text-[#0a0a0a] hover:bg-[#e8991f] transition-colors"
             >
@@ -256,7 +257,7 @@ export default function LandingPage() {
           </a>
         </div>
         <p className="mt-4 text-xs font-mono text-text-muted">
-          Start free with {SIGNUP_BONUS_TOKENS} tokens, enough for 3 Retro Arcade sprites, and more every day you visit. No credit card required.
+          Start free with {SIGNUP_BONUS_TOKENS} tokens, enough for {retroSprites(retroCount(SIGNUP_BONUS_TOKENS))}, and more every day you visit. No credit card required.
         </p>
       </section>
 

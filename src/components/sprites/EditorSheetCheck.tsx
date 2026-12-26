@@ -15,6 +15,7 @@ import {
   editorRows,
   editorRowSignature,
   editorTypeOf,
+  editorUnknownLine,
   hashBytes,
   heightBoxShown,
   heightBoxText,
@@ -193,7 +194,7 @@ export function useEditorSheetCheck({ onGoToFrame, onPreviewSnap, group = null }
         fps: snap.fps,
         marks: v.marks,
         unknown: v.unknown,
-        unknownLine: r.tag ? W.editor.unknownTag : W.editor.unknownAll,
+        unknownLine: editorUnknownLine(r),
         // A row typed by its own name or group has no menu; a pick stays shown.
         checkedAs: editorOwnType(r) === null ? checkAs.get(r.id) : undefined,
         lines: v.lines,

@@ -37,6 +37,9 @@ export const SHEET_CHECK_WORDS = {
   editor: {
     unknownTag: 'This tag\'s name is not an action, so its motion was not checked.',
     unknownAll: 'These frames have no tag, so their motion was not checked.',
+    /** A group opened from Upload & Slice and left at the default Idle
+     *  (DESIGN 2026-12-26-069, a draft until HQ approves it). */
+    unknownGroup: 'This group\'s type was not given, so its motion was not checked.',
     allFrames: 'All frames',
     checkAs: 'Check as',
     /** Each item says the whole thing (HQ 2026-12-26-043). */

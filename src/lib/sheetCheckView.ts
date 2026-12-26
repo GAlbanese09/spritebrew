@@ -221,6 +221,8 @@ export interface EditorRow {
   /** The row's own type: a group's from Upload & Slice, when it is set and
    *  is not the default Idle (HQ 2026-12-26-064). */
   type?: string | null;
+  /** The row is a group opened from Upload & Slice. */
+  group?: boolean;
 }
 
 /** An animation group opened in the editor from Upload & Slice. */
@@ -236,7 +238,14 @@ export function editorRows(tags: readonly { name: string; from: number; to: numb
   if (frameCount < 1) return [];
   const inRange = tags.filter((t) => t.from >= 0 && t.from <= t.to && t.to < frameCount);
   if (inRange.length) return inRange.map((t, k) => ({ id: `tag:${k}:${t.from}-${t.to}:${t.name}`, name: t.name, tag: true, from: t.from, to: t.to }));
-  return [{ id: 'all-frames', name: group?.name || allFramesName, tag: false, from: 0, to: frameCount - 1, type: group ? checkTypeFor(group.type, false, false) : null }];
+  return [{ id: 'all-frames', name: group?.name || allFramesName, tag: false, from: 0, to: frameCount - 1, type: group ? checkTypeFor(group.type, false, false) : null, group: !!group }];
+}
+
+/** The unknown line for an editor row: a tag's, a group's (DESIGN -069), or
+ *  the one row of all frames. */
+export function editorUnknownLine(row: EditorRow): string {
+  if (row.tag) return W.editor.unknownTag;
+  return row.group ? W.editor.unknownGroup : W.editor.unknownAll;
 }
 
 /** The row's type from its own name or group, before any "Check as". */

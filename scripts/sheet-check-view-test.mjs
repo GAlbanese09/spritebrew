@@ -284,6 +284,10 @@ check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is n
   check('13l: a group\'s frames: its name; its type counts when set and not the default Idle', same(gWalk.map((r) => [r.name, r.type, r.from, r.to, r.tag]), [['Hero walk', 'walk', 0, 5, false]]) && V.editorTypeOf(gWalk[0], new Map()) === 'walk' && V.editorOwnType(gWalk[0]) === 'walk'
     && gIdle[0].name === 'Hero idle' && V.editorTypeOf(gIdle[0], new Map()) === null && V.editorTypeOf(gIdle[0], new Map([['all-frames', 'idle']])) === 'idle');
   check('13m: no group, no tags: "All frames", unknown; tags win over a group', V.editorRows([], 3, 'All frames')[0].name === 'All frames' && V.editorTypeOf(V.editorRows([], 3, 'All frames')[0], new Map()) === null && V.editorRows([{ name: 'Run', from: 0, to: 2 }], 3, 'All frames', { name: 'G', type: 'walk' })[0].name === 'Run' && V.editorRows([], 0, 'All frames').length === 0);
+  check('13r: DESIGN -069: a group left at Idle has its own line; tags and "All frames" keep theirs',
+    V.editorUnknownLine(gIdle[0]) === 'This group\'s type was not given, so its motion was not checked.' && W.editor.unknownGroup === V.editorUnknownLine(gIdle[0])
+    && V.editorUnknownLine(V.editorRows([], 3, 'All frames')[0]) === W.editor.unknownAll && V.editorUnknownLine(er[1]) === W.editor.unknownTag
+    && gIdle[0].group === true && er[1].group === undefined && V.editorRows([], 3, 'All frames')[0].group === false);
   // The components' wiring, as written.
   const grid = fs.readFileSync(path.join(ROOT, 'src/components/sprites/CheckGrid.tsx'), 'utf8');
   const edSrc = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorSheetCheck.tsx'), 'utf8');
@@ -292,7 +296,7 @@ check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is n
     && (grid.match(/W\.tile\(place \+ offset, /g) ?? []).length === 3 && grid.includes("value={cell.checkedAs ?? ''}") && grid.includes('(cell.unknown || (p.onCheckAs && cell.checkedAs))'));
   check('13o: S4 L2: the editor\'s fixes and tiles close without sending focus back, and go through the pure functions',
     (edSrc.match(/close\(false\);/g) ?? []).length === 2 && edSrc.includes('const fix = editorFix(line, rowOf(line.key));') && edSrc.includes('onGoToFrame(editorFrameOf(r, place));') && edSrc.includes('const next = checkAsChange(checkAs, dismissed, id, type);')
-    && edSrc.includes('checkedAs: editorOwnType(r) === null ? checkAs.get(r.id) : undefined,') && edSrc.includes('const rows = editorRows(st.tags, frames.length, W.editor.allFrames, group);'));
+    && edSrc.includes('checkedAs: editorOwnType(r) === null ? checkAs.get(r.id) : undefined,') && edSrc.includes('unknownLine: editorUnknownLine(r),') && edSrc.includes('const rows = editorRows(st.tags, frames.length, W.editor.allFrames, group);'));
   const ge = fs.readFileSync(path.join(ROOT, 'src/components/sprites/useGroupEditor.tsx'), 'utf8');
   const pe = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditor.tsx'), 'utf8');
   const pb2 = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');

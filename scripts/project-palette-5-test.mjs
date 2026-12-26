@@ -274,14 +274,12 @@ check('8c: the editor\'s line, as DESIGN set it (-087), with "1 pixel" and "1 fr
   [R.rampShiftedEditorLine?.(1, 58, 4, null), R.rampShiftedEditorLine?.(2, 1, 1, null)]]);
 check('8d: with several art layers the line names the layer drawn on, in quotes (DESIGN -028\'s rule)', () => [
   R.rampShiftedEditorLine(1, 58, 4, 'Ink') === 'Ramp 1 shifted: 58 pixels recolored on layer "Ink" in 4 frames.', R.rampShiftedEditorLine?.(1, 58, 4, 'Ink')]);
-check('8e: the art\'s Undo stands only while its step is the newest (same place, same entry) and nothing is lifted', () => {
-  const entry = { frames: [] }, other = { frames: [] };
-  const step = { index: 4, entry };
-  const ok = R.artUndoStands({ index: 4, entry, floating: false }, step);
-  const moved = !R.artUndoStands({ index: 5, entry: other, floating: false }, step) && !R.artUndoStands({ index: 3, entry: other, floating: false }, step);
-  const replaced = !R.artUndoStands({ index: 4, entry: other, floating: false }, step);
-  const lifted = !R.artUndoStands({ index: 4, entry, floating: true }, step);
-  return [ok && moved && replaced && lifted, { ok, moved, replaced, lifted }];
+check('8e: the art\'s Undo stands only while its marked entry is the newest and nothing is lifted (AUDIT p5 r5)', () => {
+  const ok = R.artUndoStands({ index: 4, floating: false }, 4);
+  const moved = !R.artUndoStands({ index: 5, floating: false }, 4) && !R.artUndoStands({ index: 3, floating: false }, 4);
+  const gone = !R.artUndoStands({ index: 4, floating: false }, -1);
+  const lifted = !R.artUndoStands({ index: 4, floating: true }, 4);
+  return [ok && moved && gone && lifted, { ok, moved, gone, lifted }];
 });
 check('8m: none of the shifted colors on the layer drawn on: the line says so (DESIGN 2026-12-26-045)', () => [
   R.rampNothingRecoloredLine(1, null) === 'Ramp 1 shifted. None of its colors are in the art.'
@@ -306,11 +304,11 @@ check('8n: a refused shift: the layer\'s own line, then "Nothing was shifted." (
     /const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) return \{ step: null, refused: why, nothing: null \};/.test(body)
     && /useEditorStore\.getState\(\)\.remapColors\(\{ mapping, scope: 'all' \}\)/.test(body)
     && /if \(r\.pixels === 0\) return \{ step: null, refused: null, nothing: \{ layer \} \};/.test(body)
-    && /index: after\.historyIndex, entry: after\.historyDocs\[after\.historyIndex\]/.test(body)
+    && /const step: RampArtStep = \{ pixels: r\.pixels, frames: r\.frames, layer, index: i, entry: token \};/.test(body)
     && /const layer = rampLayerName\(st\.layers, st\.activeLayer\);/.test(body));
-  check('8k: the editor\'s Undo: only while artUndoStands, then the store\'s undo() once', /if \(!artUndoStands\(rampNow\(\), \{ index: step\.index, entry: entryOf\(step\) \}\)\) return false;\s*useEditorStore\.getState\(\)\.undo\(\);\s*return true;/.test(body));
+  check('8k: the editor\'s Undo: only while artUndoStands, then the store\'s undo() once', /if \(!artUndoStands\(rampNow\(\), markAt\(useEditorStore\.getState\(\), step\.entry\)\)\) return false;\s*useEditorStore\.getState\(\)\.undo\(\);\s*return true;/.test(body));
   check('8l: the editor renders again when the history moves or a piece is lifted, so the palette re-reads the art\'s state', /\n  useEditorStore\(\(s\) => `\$\{s\.historyIndex\}:\$\{s\.floating \? 1 : 0\}`\);/.test(body)
-    && /const rampArt = useMemo<RampArt>\(\(\) => \(\{[\s\S]{0,1600}?\}\), \[rampNow\]\);/.test(body));
+    && /const rampArt = useMemo<RampArt>\(\(\) => \(\{[\s\S]{0,4000}?\}\), \[rampNow\]\);/.test(body));
 }
 
 // AUDIT's round 4 (audit/project-palette-p5-r4.md)
@@ -321,40 +319,49 @@ check('8o (r4 L1): the line names the layer drawn on only with more than one art
   const two = R.rampLayerName([L('Layer 1'), L('Ink')], 1) === 'Ink' && R.rampLayerName([L('Layer 1'), L('Trace', 'reference'), L('Ink')], 0) === 'Layer 1';
   return [one && withRef && two, { one, withRef, two }];
 });
-check('8p (r4 M1): how the editor\'s history moved against the recolor: undo, redo, a rewrite in place, or a new step (gone)', () => {
-  const e = { k: 'recolor' }, b = { k: 'before' }, b2 = { k: 'before, restored' }, e2 = { k: 'recolor, restored' }, x = { k: 'other' };
-  const px = new Uint8ClampedArray([1, 2, 3, 4]), same = new Uint8ClampedArray([1, 2, 3, 4]), other = new Uint8ClampedArray([9, 9, 9, 9]);
-  const done = { index: 5, entry: e, pixels: px, undone: false }, undone = { ...done, undone: true };
-  const H = (index, entryAt, beforeAt, pixelsAt = px) => ({ index, entryAt, beforeAt, pixelsAt });
+check('8p (r5 M1, M2): a recolor\'s history entry carries a mark that a copy keeps (an undo, a redo, a layer switch and a lean entry copy it), and is found wherever the entries shift', () => {
+  const token = {};
+  const doc = { frames: [1] };
+  R.markEntry(doc, token);
+  const copied = { ...doc, frames: [2], lean: true };
+  const found = R.markedIndex([{}, {}, copied, {}], token) === 2 && R.markedIndex([copied, {}], token) === 0;
+  const gone = R.markedIndex([{}, { frames: [1] }], token) === -1 && R.markedIndex([undefined, null], token) === -1;
+  const own = R.markedIndex([{ ...doc }], {}) === -1;
+  return [found && gone && own, { found, gone, own }];
+});
+check('8s (r5 M1, M2): which recolors change side as the history moves: back over later ones first, forward over earlier ones first; an entry no longer in the history lets go', () => {
   const r = {
-    keep: R.rampHistoryStep(H(5, e, b), H(5, e, b), done),
-    undo: R.rampHistoryStep(H(5, e, b), H(4, e, b2), done),
-    // a layer switch rewrites the step's entry in place: kept as the step
-    adopt: R.rampHistoryStep(H(5, e, b), H(5, x, b, other), done),
-    // a new step at the history's cap shifts the entries: not a rewrite
-    capPush: R.rampHistoryStep(H(5, e, b), H(5, x, { k: 'shifted' }, other), done),
-    stroke: R.rampHistoryStep(H(5, e, b), H(6, x, e), done),
-    // a load sets the history anew: not an undo
-    load: R.rampHistoryStep(H(5, e, b), H(4, undefined, undefined), done),
-    stillUndone: R.rampHistoryStep(H(4, e, b2), H(4, e, b2), undone),
-    redo: R.rampHistoryStep(H(4, e, b2), H(5, e2, b2, same), undone),
-    pushAfterUndo: R.rampHistoryStep(H(4, e, b2), H(5, x, b2, other), undone),
+    // a stroke between: the recolor at 5, the history back at 4 after two undos
+    strokeBetween: R.rampFollow([{ at: 5, side: 'after' }], 4),
+    // two shifts, at 5 and 6, then Ctrl+Z twice in one move
+    twoShifts: R.rampFollow([{ at: 5, side: 'after' }, { at: 6, side: 'after' }], 4),
+    // and forward again
+    twoRedos: R.rampFollow([{ at: 5, side: 'before' }, { at: 6, side: 'before' }], 6),
+    // a lock after an undo: the new step drops the recolor's entry from the history
+    lockAfterUndo: R.rampFollow([{ at: -1, side: 'before' }], 5),
+    stays: R.rampFollow([{ at: 5, side: 'after' }], 7),
   };
-  const want = { keep: 'keep', undo: 'undo', adopt: 'adopt', capPush: 'gone', stroke: 'gone', load: 'gone', stillUndone: 'keep', redo: 'redo', pushAfterUndo: 'gone' };
+  const want = {
+    strokeBetween: { flips: [{ i: 0, to: 'before' }], gone: [] },
+    twoShifts: { flips: [{ i: 1, to: 'before' }, { i: 0, to: 'before' }], gone: [] },
+    twoRedos: { flips: [{ i: 0, to: 'after' }, { i: 1, to: 'after' }], gone: [] },
+    lockAfterUndo: { flips: [], gone: [0] },
+    stays: { flips: [], gone: [] },
+  };
   return [eq(r, want), r];
 });
 {
   const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
-  check('8q (r4 M1): the editor\'s own Undo and Redo carry the palette with the recolor, and only while the palette is as the shift left it',
-    /rampWatchRef\.current = \{ step, entry: step\.entry, pixels: new Uint8ClampedArray\(after\.historyStack\[after\.historyIndex\]\), before: palettes\.before, after: palettes\.after, undone: false \};/.test(body)
-    && /useEffect\(\(\) => useEditorStore\.subscribe\(\(st, prev\) => \{/.test(body)
-    && /const move = rampHistoryStep\(/.test(body)
-    && /if \(move === 'undo'\) \{\s*if \(current && shiftUndoStands\(current, w\.after\)\) \{ book\.replacePalette\(undoShift\(current, w\.before\)\); w\.undone = true; \} else rampWatchRef\.current = null;/.test(body)
-    && /\} else if \(move === 'redo'\) \{\s*if \(current && shiftUndoStands\(current, w\.before\)\) \{ book\.replacePalette\(undoShift\(current, w\.after\)\); w\.undone = false; w\.entry = entryAt\(st, i\); \} else rampWatchRef\.current = null;/.test(body)
-    && /\} else if \(move === 'adopt'\) w\.entry = entryAt\(st, i\);\s*else if \(move === 'gone'\) rampWatchRef\.current = null;/.test(body));
-  check('8r (r4 M1): the line\'s Undo and whether it stands read the step\'s entry as the watch keeps it, through a redo or a rewrite', /const entryOf = \(step: RampArtStep\) => \(rampWatchRef\.current\?\.step === step \? rampWatchRef\.current\.entry : step\.entry\);/.test(body)
-    && /stands: \(step\) => artUndoStands\(rampNow\(\), \{ index: step\.index, entry: entryOf\(step\) \}\)/.test(body)
-    && /if \(!artUndoStands\(rampNow\(\), \{ index: step\.index, entry: entryOf\(step\) \}\)\) return false;/.test(body));
+  check('8q (r5 M1, M2): the palette follows each recolor\'s own entry, whichever side the history stands on, however many steps lie between, and only while it is as the other side left it',
+    /useEffect\(\(\) => useEditorStore\.subscribe\(\(st, prev\) => \{/.test(body)
+    && /const \{ flips, gone \} = rampFollow\(ws\.map\(\(w\) => \(\{ at: markAt\(st, w\.token\), side: w\.side \}\)\), st\.historyIndex\);/.test(body)
+    && /if \(f\.to === 'before'\) \{\s*if \(current && shiftUndoStands\(current, w\.after\)\) \{ const next = undoShift\(current, w\.before\); book\.replacePalette\(next\); now\.set\(w\.after\.id, next\); w\.side = 'before'; \} else drop\.add\(f\.i\);/.test(body)
+    && /\} else if \(current && shiftUndoStands\(current, w\.before\)\) \{ const next = undoShift\(current, w\.after\); book\.replacePalette\(next\); now\.set\(w\.after\.id, next\); w\.side = 'after'; \} else drop\.add\(f\.i\);/.test(body)
+    && /rampWatchesRef\.current = ws\.filter\(\(_, k\) => !drop\.has\(k\)\);/.test(body));
+  check('8r (r5 M1, M2): the recolor marks its own entry (its document; the picture only when there is none, since a frame left as it was shares its pixels with other entries), and its Undo stands by that mark', /const doc = after\.historyDocs\[i\];\s*if \(doc\) markEntry\(doc, token\);\s*else markEntry\(after\.historyStack\[i\], token\);/.test(body)
+    && /if \(k >= 0 \|\| st\.historyDocs\.length === st\.historyStack\.length\) return k;\s*return markedIndex\(st\.historyStack, token\);/.test(body)
+    && /rampWatchesRef\.current = \[\.\.\.rampWatchesRef\.current, \{ token, before: palettes\.before, after: palettes\.after, side: 'after' \}\];/.test(body)
+    && /stands: \(step\) => artUndoStands\(rampNow\(\), markAt\(useEditorStore\.getState\(\), step\.entry\)\)/.test(body));
 }
 
 // ── 5. Hygiene ──

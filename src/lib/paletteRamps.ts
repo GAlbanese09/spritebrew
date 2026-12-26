@@ -152,6 +152,13 @@ export function applyShift(p: SavedPalette, row: number, hue: number, brightness
   return { ...p, colors: shiftRow(p, row, hue, brightness) };
 }
 
+/** The rows a "Shift ramp" was opened on: the palette and its rows. Once
+ *  they change, the open shift closes, so it never moves to the row that
+ *  next takes its number (REV p5 REV-L1). A shift or a rename keeps them. */
+export function rowsKey(p: SavedPalette): string {
+  return JSON.stringify([p.id, p.rows ?? null]);
+}
+
 /** Whether "Ramp {n} shifted." and its Undo still stand: the palette is as
  *  Apply left it, the same colors in the same places and the same rows. Once
  *  anything else changes it, Undo would take that change away too, so the

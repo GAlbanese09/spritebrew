@@ -124,6 +124,7 @@ import {
   takeOut,
   takeOutLabel,
   undoShift,
+  rowsKey,
 } from '@/lib/paletteRamps';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
@@ -374,7 +375,10 @@ export default function EditorPalettes({
   // swatches; after Apply, the line has Undo.
   const isProject = !!saved && saved.id === book.project?.id;
   const rampsOn = isProject && book.ramps;
-  const [shift, setShift] = useState<{ row: number; hue: number; bright: number } | null>(null);
+  const [shiftState, setShift] = useState<{ row: number; hue: number; bright: number; key: string } | null>(null);
+  // An open "Shift ramp" holds the rows it was opened on: once they change,
+  // it is closed, not handed to the row that takes its number (REV p5 REV-L1).
+  const shift = shiftState && saved && shiftState.key === rowsKey(saved) ? shiftState : null;
   const [shifted, setShifted] = useState<{ row: number; before: SavedPalette; after: SavedPalette } | null>(null);
   const dragRef = useRef<number | null>(null);
 
@@ -688,7 +692,7 @@ export default function EditorPalettes({
           <div key={r} role="group" aria-label={rampName(r + 1)} data-ramp={r} onDragOver={allowDrop} onDrop={(e) => dropOnRow(e, r)} className="flex flex-col gap-1 rounded border border-border-subtle p-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-mono text-text-secondary">{rampName(r + 1)}</span>
-              <button type="button" aria-expanded={shift?.row === r} onClick={() => { setShifted(null); setShift(shift?.row === r ? null : { row: r, hue: 0, bright: 0 }); }} className={smallButton}>
+              <button type="button" aria-expanded={shift?.row === r} onClick={() => { if (!saved) return; setShifted(null); setShift(shift?.row === r ? null : { row: r, hue: 0, bright: 0, key: rowsKey(saved) }); }} className={smallButton}>
                 {SHIFT_RAMP_LABEL}
               </button>
             </div>

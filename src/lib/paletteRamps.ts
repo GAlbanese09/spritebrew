@@ -199,12 +199,13 @@ export interface RampArt {
   undo: (step: RampArtStep) => boolean;
 }
 
-/** The art's Undo stands only while its step is still the newest (the same
- *  place in the history and the same entry there) and nothing is lifted,
- *  since the store's undo() would otherwise undo a later stroke, or only put
- *  the lifted piece back (BUILD-2 2026-12-24-013). */
-export function artUndoStands(now: { index: number; entry: unknown; floating: boolean }, step: Pick<RampArtStep, 'index' | 'entry'>): boolean {
-  return !now.floating && now.index === step.index && now.entry === step.entry;
+/** The art's Undo stands only while the recolor's marked entry is the
+ *  newest in the history and nothing is lifted, since the store's undo()
+ *  would otherwise undo a later step, or only put the lifted piece back
+ *  (BUILD-2 2026-12-24-013; AUDIT p5 r5). `at`: where the mark is, -1 when
+ *  the entry has left the history. */
+export function artUndoStands(now: { index: number; floating: boolean }, at: number): boolean {
+  return at >= 0 && !now.floating && now.index === at;
 }
 
 /** The layer drawn on, named in the line only when there are more than one
@@ -214,39 +215,46 @@ export function rampLayerName(layers: readonly { name: string; role: string }[],
   return art.length > 1 ? layers[active]?.name ?? null : null;
 }
 
-/** How the editor's history moved against the latest recolor, from one
- *  store state to the next (AUDIT p5 r4 M1), so its own Undo and Redo can
- *  carry the palette with the art. `entryAt` is the history entry at the
- *  recolor's place, `beforeAt` the one just before it, `pixelsAt` the
- *  picture kept at the recolor's place.
- *  - 'undo': the history stepped back over the recolor, which is still kept
- *    beyond it (an undo leaves later entries as they are);
- *  - 'redo': it stepped forward onto it again, the same picture as the
- *    recolor's (a new step after an undo would put another there);
- *  - 'adopt': the recolor's entry was rewritten in place (a layer switch),
- *    the entry before it untouched (a new step at the history's cap would
- *    shift them all);
- *  - 'keep': nothing that matters moved; 'gone': anything else. */
-export function rampHistoryStep(
-  prev: { index: number; entryAt: unknown; beforeAt: unknown },
-  now: { index: number; entryAt: unknown; beforeAt: unknown; pixelsAt: ArrayLike<number> | undefined },
-  w: { index: number; entry: unknown; pixels: ArrayLike<number>; undone: boolean },
-): 'keep' | 'undo' | 'redo' | 'adopt' | 'gone' {
-  const i = w.index;
-  if (!w.undone) {
-    if (now.index === i && now.entryAt === w.entry) return 'keep';
-    if (prev.index === i && prev.entryAt === w.entry && now.index === i - 1 && now.entryAt === w.entry) return 'undo';
-    if (prev.index === i && now.index === i && prev.entryAt === w.entry && now.beforeAt === prev.beforeAt) return 'adopt';
-    return 'gone';
-  }
-  if (now.index === i - 1 && now.entryAt === w.entry) return 'keep';
-  if (prev.index === i - 1 && now.index === i && prev.entryAt === w.entry && samePicture(now.pixelsAt, w.pixels)) return 'redo';
-  return 'gone';
+// ---- The editor's own Undo and Redo (AUDIT p5 r4 M1, r5 M1 and M2) ----
+
+/** The mark a recolor puts on its own history entry: the document and the
+ *  picture kept for it. The store copies an entry with a spread when it
+ *  undoes, redoes, switches layer or keeps an older entry lean, and a spread
+ *  copies a symbol, so the mark stays with the entry wherever it moves, and
+ *  goes when the entry leaves the history. The store reads no such key. */
+export const RAMP_MARK: unique symbol = Symbol('spritebrew ramp shift');
+
+/** Puts `token` on an entry, if it is one. */
+export function markEntry(entry: unknown, token: object): void {
+  if (entry && typeof entry === 'object') (entry as { [RAMP_MARK]?: object })[RAMP_MARK] = token;
 }
-function samePicture(a: ArrayLike<number> | undefined, b: ArrayLike<number>): boolean {
-  if (!a || a.length !== b.length) return false;
-  for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return false;
-  return true;
+
+/** Where the entry marked with `token` is, or -1. */
+export function markedIndex(entries: readonly unknown[], token: object): number {
+  for (let k = entries.length - 1; k >= 0; k--) {
+    const e = entries[k];
+    if (e && typeof e === 'object' && (e as { [RAMP_MARK]?: object })[RAMP_MARK] === token) return k;
+  }
+  return -1;
+}
+
+/** Which recolors change side as the history moves to `index`. A recolor
+ *  whose entry is at `at` is 'after' while the history stands on it or
+ *  beyond, 'before' while before it, however many steps lie between; one
+ *  whose entry left the history (-1) lets go. Flips back come later
+ *  recolors first, flips forward earlier ones first, so each palette is put
+ *  back or shifted again from the state the next one left. */
+export function rampFollow(watches: readonly { at: number; side: 'before' | 'after' }[], index: number): { flips: { i: number; to: 'before' | 'after' }[]; gone: number[] } {
+  const back: { i: number; at: number }[] = [], fwd: { i: number; at: number }[] = [], gone: number[] = [];
+  watches.forEach((w, i) => {
+    if (w.at < 0) { gone.push(i); return; }
+    const side = index >= w.at ? 'after' : 'before';
+    if (side === w.side) return;
+    (side === 'before' ? back : fwd).push({ i, at: w.at });
+  });
+  back.sort((a, b) => b.at - a.at);
+  fwd.sort((a, b) => a.at - b.at);
+  return { flips: [...back.map(({ i }) => ({ i, to: 'before' as const })), ...fwd.map(({ i }) => ({ i, to: 'after' as const }))], gone };
 }
 
 /** The rows a "Shift ramp" was opened on: the palette and its rows. Once

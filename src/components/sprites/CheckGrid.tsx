@@ -40,6 +40,8 @@ export interface CheckGridCell {
   unknown: boolean;
   /** The unknown line, where it differs (the editor's); else Upload & Slice's. */
   unknownLine?: string;
+  /** The editor's "Check as" pick for this row, which the menu keeps showing. */
+  checkedAs?: string;
   lines: readonly ViewLine[];
   /** A tile at place p is frame p + offset + 1 (the editor's timeline). */
   offset?: number;
@@ -175,17 +177,19 @@ function Cell({ cell, ...p }: { cell: CheckGridCell } & Omit<CheckGridProps, 'he
           })}
         </ul>
       </div>
-      {cell.unknown && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-check-unknown>
-          <p id={unknownId} className={`${MUTED} basis-full sm:basis-auto`}>{cell.unknownLine ?? W.unknownRow}</p>
+      {(cell.unknown || (p.onCheckAs && cell.checkedAs)) && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1" {...(cell.unknown ? { 'data-check-unknown': '' } : {})}>
+          {cell.unknown && <p id={unknownId} className={`${MUTED} basis-full sm:basis-auto`}>{cell.unknownLine ?? W.unknownRow}</p>}
           {p.onCheckAs ? (
             // A native menu: the phone's own picker. Each item says the whole
-            // thing, "Check as walk" (HQ 2026-12-26-043).
+            // thing, "Check as walk" (HQ 2026-12-26-043). It stays once a type
+            // is picked, showing it, so a wrong pick can be changed (AUDIT
+            // 2026-12-26-061, step 4 L1).
             <select
-              value=""
+              value={cell.checkedAs ?? ''}
               onChange={(e) => e.target.value && p.onCheckAs?.(cell.id, e.target.value)}
               aria-label={W.editor.checkAs}
-              aria-describedby={unknownId}
+              aria-describedby={cell.unknown ? unknownId : undefined}
               className={`${BUTTON} pr-6`}
               data-check-as
             >

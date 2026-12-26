@@ -165,17 +165,14 @@ export function feetDrift(bs: readonly (BodyMeasure | null)[]): { px: number; fr
   return { px, frames: rows.filter(([, r]) => r !== usual).map(([i]) => i) };
 }
 
-/** One animation's flags, in FLAG_ORDER. */
-export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {}): RowFlag[] {
-  const flags: RowFlag[] = [];
-  if (anim.frames.length === 0) return flags;
-  const type = motionTypeOf(anim.type);
-  const bg = opts.background ?? null;
-
-  // Leftover background first: the rows Clean would take by default (no art
-  // reason, with the page's known keys). Their pixels are taken out of the
-  // frames the other flags read, so one bit of old background is one flag,
-  // not also "something added".
+/**
+ * The frames as the flags read them: the rows Clean would take by default (no
+ * art reason, with the page's known keys) taken out, so one bit of old
+ * background is one flag, not also "something added" or a taller frame. And
+ * the strip places that had any.
+ */
+export function withoutLeftover(anim: CheckAnimation, opts: SheetCheckOptions = {}): { frames: RgbaImage[]; leftover: number[] } {
+  if (anim.frames.length === 0) return { frames: [], leftover: [] };
   const map = new Map(anim.frames.map((f, i) => [String(i), { data: f.data, width: f.width, height: f.height }]));
   const scans = scanKeySheet(map);
   const known = opts.knownKeys && opts.knownKeys.length ? new Set(opts.knownKeys) : undefined;
@@ -189,6 +186,19 @@ export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {
     for (let p = 0; p < scan.marks.length; p++) if (scan.marks[p] && taken.includes(scan.marks[p] - 1)) d[p * 4 + 3] = 0;
     return { width: f.width, height: f.height, data: d };
   });
+  return { frames, leftover };
+}
+
+/** One animation's flags, in FLAG_ORDER. `cleaned` is withoutLeftover's,
+ *  when the caller has it already. */
+export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {}, cleaned?: { frames: RgbaImage[]; leftover: number[] }): RowFlag[] {
+  const flags: RowFlag[] = [];
+  if (anim.frames.length === 0) return flags;
+  const type = motionTypeOf(anim.type);
+  const bg = opts.background ?? null;
+
+  // Leftover background first; the other flags read the frames without it.
+  const { frames, leftover } = cleaned ?? withoutLeftover(anim, opts);
 
   // The character changed, something added: the result check as it is,
   // frame 1 standing in for the start.
@@ -224,7 +234,10 @@ export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {
 /** The set rules, across the sheet's animations. */
 export function checkSet(anims: readonly CheckAnimation[], opts: SheetCheckOptions = {}, measured?: ReadonlyMap<string, (BodyMeasure | null)[]>): SetFlag[] {
   const out: SetFlag[] = [];
-  const bsOf = (a: CheckAnimation) => measured?.get(a.id) ?? bodies(a.frames, opts.background);
+  // Measured without the leftover background, as the row flags read them
+  // (AUDIT 2026-12-26-061 L1: a bit of old background above the head made a
+  // frame "taller").
+  const bsOf = (a: CheckAnimation) => measured?.get(a.id) ?? bodies(withoutLeftover(a, opts).frames, opts.background);
   const all = anims.map((a) => ({ a, bs: bsOf(a) }));
 
   // Feet row: each animation's usual feet row against the sheet's.
@@ -252,9 +265,10 @@ export function checkSet(anims: readonly CheckAnimation[], opts: SheetCheckOptio
 
 /** The whole sheet: set flags, then each row's. */
 export function checkSheet(anims: readonly CheckAnimation[], opts: SheetCheckOptions = {}): SheetCheckResult {
-  const measured = new Map(anims.map((a) => [a.id, bodies(a.frames, opts.background)]));
+  const cleaned = new Map(anims.map((a) => [a.id, withoutLeftover(a, opts)]));
+  const measured = new Map(anims.map((a) => [a.id, bodies(cleaned.get(a.id)!.frames, opts.background)]));
   return {
-    rows: anims.map((a) => ({ id: a.id, flags: checkAnimation(a, opts) })),
+    rows: anims.map((a) => ({ id: a.id, flags: checkAnimation(a, opts, cleaned.get(a.id)) })),
     set: checkSet(anims, opts, measured),
   };
 }

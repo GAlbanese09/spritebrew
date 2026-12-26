@@ -223,6 +223,50 @@ check('6a: a walk on an opaque background named as background has no flag; its s
 const holed = (f) => { const g = onBg(f, BG); g.data[3] = 0; return g; };
 check('6b: with one see-through pixel on an opaque background, the named background still gives the size jump', same(ids(S.checkAnimation(row('w', 'walk', tallRow.map(holed)), { background: BG })), ['size-jump']));
 
+// ── 8. AUDIT 2026-12-26-061, round 1: L1 and the boundaries L4 named ──
+{
+  const walk = (frames) => ({ id: 'w', name: 'Walk', type: 'walk', frames });
+  const over = (frames, limit, opts = {}) => S.checkSet([walk(frames)], { ...opts, heightLimit: limit }).some((f) => f.id === 'height');
+  let L0 = 1;
+  while (L0 < 64 && over(hero, L0)) L0++;
+  // Bits of the old magenta above the head, touching it, on four frames.
+  const dirty = hero.map((f, i) => {
+    if (i > 3) return f;
+    const g = residue(f);
+    for (let y = 0; y < f.height; y++) {
+      const x = [...Array(f.width).keys()].find((xx) => f.data[(y * f.width + xx) * 4 + 3] >= 128);
+      if (x !== undefined) { put(g, x, y - 1, [255, 0, 255], 255); put(g, x, y - 2, [255, 0, 255], 255); break; }
+    }
+    return g;
+  });
+  const opts = { knownKeys: ['magenta'], heightLimit: L0 };
+  const res = S.checkSheet([walk(dirty)], opts);
+  check('8a: (why) the clean strip fits a limit of its own height; the bits make frames taller when they count', !over(hero, L0) && over(dirty, L0), L0);
+  check('8b: L1: with magenta known, the bits are leftover background, not a taller frame (checkSheet)', res.rows[0].flags.some((f) => f.id === 'leftover') && !res.set.some((f) => f.id === 'height'), res);
+  check('8c: L1: checkSet on its own reads the frames the same way', !S.checkSet([walk(dirty)], opts).some((f) => f.id === 'height'));
+  check('8d: the bits taken out are the ones Clean takes, and only from the frames that had them', same(S.withoutLeftover(walk(dirty), opts).leftover, res.rows[0].flags.find((f) => f.id === 'leftover').frames) && S.withoutLeftover(walk(dirty), opts).frames[8] === dirty[8]);
+  // A frame whose only bit of old background is inside the figure still has leftover.
+  const pocketOnly = (f) => {
+    const g = clone(f), A = (x, y) => f.data[(y * f.width + x) * 4 + 3] >= 128;
+    for (let y = 2; y < f.height - 2; y++) for (let x = 2; x < f.width - 2; x++) {
+      let inside = true;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!A(x + dx, y + dy)) inside = false;
+      if (inside) { put(g, x, y, [255, 0, 255], 255); return g; }
+    }
+    return g;
+  };
+  const withPocket = dirty.map((f, i) => (i === 6 ? pocketOnly(hero[6]) : f));
+  const lp = S.checkSheet([walk(withPocket)], { knownKeys: ['magenta'] }).rows[0].flags.find((f) => f.id === 'leftover');
+  check('8g: a bit of old background inside the figure alone is leftover too (frame 7)', same(lp?.frames, [0, 1, 2, 3, 6]), lp);
+  const idleOf = (dy) => ({ id: 'i', name: 'Idle', type: 'idle', frames: Array.from({ length: 8 }, (_, i) => (i === 3 || i === 4 ? down(hero[2], dy) : clone(hero[2]))) });
+  const driftOf = (dy) => S.checkAnimation(idleOf(dy)).find((f) => f.id === 'feet-drift');
+  check('8e: L4: feet drift at exactly 1 px is quiet; at 2 px it flags, 2 px', !driftOf(1) && driftOf(2)?.px === 2, [driftOf(1), driftOf(2)]);
+  const rest = { id: 'a', name: 'Idle', type: 'idle', frames: Array.from({ length: 4 }, () => clone(hero[2])) };
+  const lowBy = (dy) => ({ id: 'b', name: 'Idle 2', type: 'idle', frames: Array.from({ length: 4 }, () => down(hero[2], dy)) });
+  const rowOf = (dy) => S.checkSet([rest, lowBy(dy)]).find((f) => f.id === 'feet-row');
+  check('8f: L4: a feet row exactly 2 px off flags (2 px, lower); 1 px is quiet', !rowOf(1) && same(rowOf(2)?.rows, [{ id: 'b', px: 2, lower: true }]), [rowOf(1), rowOf(2)]);
+}
+
 // ── 7. Speed and hygiene ──
 const t0 = performance.now();
 S.checkSheet([row('a', 'walk', hero), row('b', 'walk', side), row('c', 'attack', sword), row('d', 'walk', turning)], { projectPalette: first, heightLimit: 40 });

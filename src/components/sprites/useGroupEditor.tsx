@@ -7,7 +7,7 @@
  * frame and its duration back to the group (src/lib/groupEditing.ts).
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSpriteStore } from '@/stores/spriteStore';
 import PixelEditor from './PixelEditor';
 import { copyGroup, openGroup, recolorName, saveGroup, type OpenedGroup } from '@/lib/groupEditing';
@@ -73,6 +73,11 @@ export function useGroupEditor() {
   }, [session]);
 
   const active = session?.frames.find((f) => f.id === session.activeFrameId);
+  // The sheet check reads the group's name and type (HQ 2026-12-26-064).
+  const openedId = session?.opened.animId ?? null;
+  const groupName = useSpriteStore((s) => s.animations.find((a) => a.id === openedId)?.name ?? null);
+  const groupType = useSpriteStore((s) => s.animations.find((a) => a.id === openedId)?.type ?? null);
+  const checkGroup = useMemo(() => (groupName !== null && groupType !== null ? { name: groupName, type: groupType } : null), [groupName, groupType]);
   const element = session && active ? (
     <PixelEditor
       frameDataUrl={active.dataUrl}
@@ -86,6 +91,7 @@ export function useGroupEditor() {
       activeFrameId={session.activeFrameId}
       onSaveFrames={save}
       onSaveCopy={saveCopy}
+      checkGroup={checkGroup}
     />
   ) : null;
 

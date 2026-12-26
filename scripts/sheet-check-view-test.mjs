@@ -192,7 +192,7 @@ check('7h: the feet row marks no tile; the height flag marks the frames it names
 const vh = V.buildView([{ id: 'a', name: 'Attack', frames: 4, unknown: false }], fakeResult([{ id: 'a', flags: [{ id: 'off-palette', frames: [1], colors: 1 }] }], [{ id: 'height', limit: 48, rows: [{ id: 'a', frames: [1, 3] }], frames: 2 }]), new Set());
 check('7h2: after the row\'s own short names; a dismissed height line takes its marks with it',
   same(vh.rows[0].marks[1], ['off palette', 'over height limit']) && same(vh.rows[0].marks[3], ['over height limit'])
-  && V.buildView([{ id: 'a', name: 'Attack', frames: 4, unknown: false }], fakeResult([], [{ id: 'height', limit: 48, rows: [{ id: 'a', frames: [1] }], frames: 1 }]), new Set(['set:height'])).rows[0].marks.every((m) => m.length === 0));
+  && V.buildView([{ id: 'a', name: 'Attack', frames: 4, unknown: false }], fakeResult([], [{ id: 'height', limit: 48, rows: [{ id: 'a', frames: [1] }], frames: 1 }]), new Set(['set:height:48'])).rows[0].marks.every((m) => m.length === 0));
 check('7j: one frame "has", more "have" (DESIGN\'s "{Frames} have", read for one frame)', W.leftover([3]) === 'Frame 4 still has bits of the old background.' && W.leftover([3, 4]) === 'Frames 4 and 5 still have bits of the old background.' && W.offPalette([0, 0], 2) === 'Frame 1 has 2 colors outside the project palette.');
 check('7i: the heading words', W.heading(0) === 'Nothing flagged' && W.heading(1) === '1 to look at' && W.heading(3, 1) === '3 to look at · 1 row not checked for motion' && W.heading(0, 2) === 'Nothing flagged · 2 rows not checked for motion');
 
@@ -244,9 +244,66 @@ const b1 = new Uint8ClampedArray([1, 2, 3, 4]), b2 = new Uint8ClampedArray([1, 2
 check('12g: the pixel hash moves with one byte, and with the length', V.hashBytes(b1) !== V.hashBytes(b2) && V.hashBytes(b1) === V.hashBytes(new Uint8ClampedArray([1, 2, 3, 4])) && V.hashBytes(new Uint8ClampedArray([0])) !== V.hashBytes(new Uint8ClampedArray([0, 0])));
 check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is not an action, so its motion was not checked.' && W.editor.unknownAll === 'These frames have no tag, so their motion was not checked.' && W.editor.checkAs === 'Check as' && W.editor.checkAsItem('walk') === 'Check as walk' && W.editor.goToFrame(6) === 'Go to frame 6' && W.editor.allFrames === 'All frames');
 
+// ── 13. AUDIT 2026-12-26-061 and HQ -064: the six Lows, and the group's type ──
+{
+  const one = [{ id: 'w', name: 'Walk', frames: 16, unknown: false }];
+  const at = (limit, frames) => fakeResult([], [{ id: 'height', limit, rows: [{ id: 'w', frames }], frames: frames.length }]);
+  const v12 = V.buildView(one, at(12, [1, 2]), new Set());
+  const gone = V.buildView(one, at(12, [1, 2]), new Set([v12.set[0].key]));
+  const back = V.buildView(one, at(11, [0, 1, 2, 3, 4, 5, 6, 7]), new Set([v12.set[0].key]));
+  check('13a: R1 L2: a height line dismissed at 12 comes back at 11, with its count', gone.set.length === 0 && back.set.length === 1 && back.set[0].text.startsWith('8 frames are taller than 11 px') && back.count === 1 && v12.set[0].key === 'set:height:12', { gone: gone.set, back: back.set });
+  check('13b: R1 L3: the box takes digits only, four at most; "64px" is 64', V.heightBoxText('64px') === '64' && V.heightBoxText('12345') === '1234' && V.heightBoxText(' 4 8 ') === '48' && V.heightBoxText('abc') === '');
+  check('13c: R1 L3: on leaving the box or Enter: empty is no limit; a number it cannot take keeps the limit in use; the box then shows that limit',
+    V.settleHeightLimit('', 48) === null && V.settleHeightLimit('0', 48) === 48 && V.settleHeightLimit('5000', 48) === 48 && V.settleHeightLimit('32', 48) === 32 && V.settleHeightLimit('0', null) === null
+    && V.heightBoxShown(48) === '48' && V.heightBoxShown(null) === '' && V.heightBoxShown(V.settleHeightLimit('0', 48)) === '48');
+  check('13d: R1 L4: the row signature moves with the type, not only the frames', V.rowSignature('idle', ['a', 'b']) !== V.rowSignature('walk', ['a', 'b']) && V.rowSignature('walk', ['a', 'b']) === V.rowSignature('walk', ['a', 'b']) && V.rowSignature('walk', ['a', 'b']) !== V.rowSignature('walk', ['a', 'c']));
+  const small = { width: 2, height: 2, data: new Uint8ClampedArray([1, 1, 1, 255, 2, 2, 2, 255, 3, 3, 3, 255, 4, 4, 4, 255]) };
+  const big = { width: 4, height: 3, data: new Uint8ClampedArray(48) };
+  const [pb, ps] = V.oneSize([big, small]);
+  const px = (f, x, y) => f.data[(y * f.width + x) * 4];
+  check('13e: R1 L4: a smaller frame sits bottom center on the largest; the largest is kept as it is', pb === big && ps.width === 4 && ps.height === 3 && px(ps, 1, 1) === 1 && px(ps, 2, 1) === 2 && px(ps, 1, 2) === 3 && px(ps, 2, 2) === 4 && px(ps, 0, 2) === 0 && px(ps, 1, 0) === 0 && V.oneSize([]).length === 0);
+  // Step 4 L2: the editor's wiring, as pure functions.
+  const tags = [{ name: 'Walk', from: 4, to: 7 }, { name: 'stand', from: 8, to: 9 }, { name: 'gone', from: 9, to: 12 }];
+  const er = V.editorRows(tags, 10, 'All frames');
+  check('13f: S4 L2: each tag in range is a row from its first frame; a tag past the end is left out', same(er.map((r) => [r.name, r.from, r.to, r.tag]), [['Walk', 4, 7, true], ['stand', 8, 9, true]]));
+  check('13g: S4 L2: a tile and "Go to frame" add the tag\'s start: frame 6 of the timeline is place 1 of a tag from frame 5', V.editorFrameOf(er[0], 1) === 5
+    && same(V.editorFix({ key: `${er[0].id}:changed`, flag: 'changed', text: '', fix: 'editor', at: 2 }, er[0]), { kind: 'frame', index: 6, label: 'Go to frame 7' }));
+  check('13h: S4 L2: off palette keeps Snap; align, clean and none have no fix in the editor',
+    same(V.editorFix({ key: 'x:off-palette', flag: 'off-palette', text: '', fix: 'snap' }, er[0]), { kind: 'snap', label: 'Snap to project palette' })
+    && V.editorFix({ key: 'x:feet-drift', flag: 'feet-drift', text: '', fix: 'align' }, er[0]) === null && V.editorFix({ key: 'x:leftover', flag: 'leftover', text: '', fix: 'clean' }, er[0]) === null
+    && V.editorFix({ key: 'x:barely-moves', flag: 'barely-moves', text: '', fix: null }, er[0]) === null && V.editorFix({ key: 'x:changed', flag: 'changed', text: '', fix: 'editor', at: 0 }, null) === null);
+  const ca = V.checkAsChange(new Map([['q', 'run']]), new Set([`${er[1].id}:feet-drift`, `${er[1].id}:off-palette`, `${er[0].id}:changed`, 'set:feet-row']), er[1].id, 'idle');
+  check('13i: S4 L2: "Check as" sets the row\'s type and drops only that row\'s answers', ca.checkAs.get(er[1].id) === 'idle' && ca.checkAs.get('q') === 'run' && same([...ca.dismissed].sort(), [`${er[0].id}:changed`, 'set:feet-row'].sort()));
+  const keys = Array.from({ length: 10 }, (_, i) => `f${i}:h`);
+  const renamed = V.editorRows([{ name: 'Walking', from: 4, to: 7 }], 10, 'All frames');
+  check('13j: S4 L2: a renamed tag is a change to its row; its frames unchanged otherwise read the same', V.editorRowSignature(er[0], keys) !== V.editorRowSignature({ ...er[0], name: 'Walking' }, keys) && V.editorRowSignature(er[0], keys) === V.editorRowSignature({ ...er[0] }, keys) && V.editorRowSignature(er[0], keys) !== V.editorRowSignature(er[0], keys.map((k, i) => (i === 5 ? 'f5:x' : k))) && renamed[0].name === 'Walking');
+  check('13k: S4 L1: the menu keeps the pick: own types first, then "Check as"', V.editorTypeOf(er[1], new Map([[er[1].id, 'idle']])) === 'idle' && V.editorOwnType(er[1]) === null && V.editorTypeOf(er[0], new Map([[er[0].id, 'idle']])) === 'walk' && V.editorOwnType(er[0]) === 'walk');
+  // HQ -064: a group opened from Upload & Slice, by the same rule as a row.
+  const gWalk = V.editorRows([], 6, 'All frames', { name: 'Hero walk', type: 'walk' });
+  const gIdle = V.editorRows([], 6, 'All frames', { name: 'Hero idle', type: 'idle' });
+  check('13l: a group\'s frames: its name; its type counts when set and not the default Idle', same(gWalk.map((r) => [r.name, r.type, r.from, r.to, r.tag]), [['Hero walk', 'walk', 0, 5, false]]) && V.editorTypeOf(gWalk[0], new Map()) === 'walk' && V.editorOwnType(gWalk[0]) === 'walk'
+    && gIdle[0].name === 'Hero idle' && V.editorTypeOf(gIdle[0], new Map()) === null && V.editorTypeOf(gIdle[0], new Map([['all-frames', 'idle']])) === 'idle');
+  check('13m: no group, no tags: "All frames", unknown; tags win over a group', V.editorRows([], 3, 'All frames')[0].name === 'All frames' && V.editorTypeOf(V.editorRows([], 3, 'All frames')[0], new Map()) === null && V.editorRows([{ name: 'Run', from: 0, to: 2 }], 3, 'All frames', { name: 'G', type: 'walk' })[0].name === 'Run' && V.editorRows([], 0, 'All frames').length === 0);
+  // The components' wiring, as written.
+  const grid = fs.readFileSync(path.join(ROOT, 'src/components/sprites/CheckGrid.tsx'), 'utf8');
+  const edSrc = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorSheetCheck.tsx'), 'utf8');
+  check('13n: R1 L4 / S4 L2: "Not a problem" sends focus to the heading; tiles are named with the offset; the menu shows the pick',
+    /const dismiss = \(key: string\) => \{\n    p\.onDismiss\(key\);\n    requestAnimationFrame\(\(\) => headingRef\.current\?\.focus\(\)\);/.test(grid)
+    && (grid.match(/W\.tile\(place \+ offset, /g) ?? []).length === 3 && grid.includes("value={cell.checkedAs ?? ''}") && grid.includes('(cell.unknown || (p.onCheckAs && cell.checkedAs))'));
+  check('13o: S4 L2: the editor\'s fixes and tiles close without sending focus back, and go through the pure functions',
+    (edSrc.match(/close\(false\);/g) ?? []).length === 2 && edSrc.includes('const fix = editorFix(line, rowOf(line.key));') && edSrc.includes('onGoToFrame(editorFrameOf(r, place));') && edSrc.includes('const next = checkAsChange(checkAs, dismissed, id, type);')
+    && edSrc.includes('checkedAs: editorOwnType(r) === null ? checkAs.get(r.id) : undefined,') && edSrc.includes('const rows = editorRows(st.tags, frames.length, W.editor.allFrames, group);'));
+  const ge = fs.readFileSync(path.join(ROOT, 'src/components/sprites/useGroupEditor.tsx'), 'utf8');
+  const pe = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditor.tsx'), 'utf8');
+  const pb2 = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
+  check('13p: the group reaches the check: group editor, editor, body', ge.includes('checkGroup={checkGroup}') && pe.includes('checkGroup={checkGroup}') && pb2.includes('useEditorSheetCheck({ onGoToFrame: goToFrame, onPreviewSnap: previewSnap, group: checkGroup })'));
+  const both = [fs.readFileSync(path.join(ROOT, 'src/components/sprites/SheetCheckPanel.tsx'), 'utf8'), edSrc];
+  check('13q: R1 L3: both height boxes settle on leaving or Enter through settleHeightLimit, and show the limit in use', both.every((src) => src.includes('const next = settleHeightLimit(heightText, heightLimit);') && src.includes('onBlur={settleHeight}') && src.includes("if (e.key === 'Enter') {") && src.includes('setHeightText(heightBoxShown(next));') && src.includes('onChange={(e) => setHeightText(heightBoxText(e.target.value))}')));
+}
+
 // ── 11. Hygiene ──
 const dash = String.fromCharCode(0x2014);
-check('11a: no em dash in the new files', ['src/lib/sheetCheckView.ts', 'src/lib/sheetCheckWords.ts', 'src/components/sprites/CheckGrid.tsx', 'src/components/sprites/SheetCheckPanel.tsx', 'scripts/sheet-check-view-test.mjs'].every((f) => !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash)));
+check('11a: no em dash in the new files', ['src/lib/sheetCheckView.ts', 'src/lib/sheetCheckWords.ts', 'src/components/sprites/CheckGrid.tsx', 'src/components/sprites/SheetCheckPanel.tsx', 'src/components/sprites/EditorSheetCheck.tsx', 'scripts/sheet-check-view-test.mjs'].every((f) => !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash)));
 void side;
 
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);

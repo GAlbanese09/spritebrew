@@ -12,11 +12,15 @@ import { useNewArtSetting } from '@/lib/snapPicture';
 import {
   buildView,
   checkTypeFor,
+  heightBoxShown,
+  heightBoxText,
   idleFromHints,
   keepDismissed,
+  oneSize,
   parseHeightLimit,
   readHeightLimit,
-  signature,
+  rowSignature,
+  settleHeightLimit,
   writeHeightLimit,
   type ViewLine,
 } from '@/lib/sheetCheckView';
@@ -75,20 +79,6 @@ function decode(url: string): Promise<RgbaImage | null> {
   });
 }
 
-/** Frames of one row at one size: smaller ones sit bottom center on the
- *  largest, where a sprite's feet are. */
-function oneSize(frames: RgbaImage[]): RgbaImage[] {
-  const w = Math.max(...frames.map((f) => f.width));
-  const h = Math.max(...frames.map((f) => f.height));
-  return frames.map((f) => {
-    if (f.width === w && f.height === h) return f;
-    const d = new Uint8ClampedArray(w * h * 4);
-    const ox = (w - f.width) >> 1, oy = h - f.height;
-    for (let y = 0; y < f.height; y++) d.set(f.data.subarray(y * f.width * 4, (y + 1) * f.width * 4), ((oy + y) * w + ox) * 4);
-    return { width: w, height: h, data: d };
-  });
-}
-
 const typeLabel = (type: string) => ANIMATION_TYPES.find((t) => t.id === type)?.label ?? type;
 const rowOf = (key: string) => key.slice(0, key.lastIndexOf(':'));
 
@@ -121,7 +111,7 @@ export default function SheetCheckPanel({ sheetId, animations, frameDataUrls, kn
   useEffect(() => {
     const kept = readHeightLimit(browserStorage());
     setHeightLimit(kept);
-    setHeightText(kept === null ? '' : String(kept));
+    setHeightText(heightBoxShown(kept));
   }, []);
 
   // A new sheet: nothing of the last one's check is kept.
@@ -167,7 +157,7 @@ export default function SheetCheckPanel({ sheetId, animations, frameDataUrls, kn
         const type = checkTypeFor(a.type, idleHinted, asIdle.has(a.id));
         if (type === null) unknown.add(a.id);
         anims.push({ id: a.id, name: a.name, type, frames: oneSize(frames as RgbaImage[]) });
-        sigs.set(a.id, signature([a.type, ...urls]));
+        sigs.set(a.id, rowSignature(a.type, urls));
       }
       const firstFrame = anims[0]?.frames[0];
       const result = checkSheet(anims, {
@@ -200,13 +190,16 @@ export default function SheetCheckPanel({ sheetId, animations, frameDataUrls, kn
     else setOpen(true);
   }, [open, run]);
 
-  const changeHeight = useCallback((text: string) => {
-    setHeightText(text);
-    const limit = parseHeightLimit(text);
-    if (limit === null && text.trim() !== '') return;
-    setHeightLimit(limit);
-    writeHeightLimit(browserStorage(), limit);
-  }, []);
+  // The height box settles on leaving it or Enter, and then shows the limit
+  // in use (HQ 2026-12-26-064, AUDIT -061 L3).
+  const settleHeight = useCallback(() => {
+    const next = settleHeightLimit(heightText, heightLimit);
+    if (next !== heightLimit) {
+      setHeightLimit(next);
+      writeHeightLimit(browserStorage(), next);
+    }
+    setHeightText(heightBoxShown(next));
+  }, [heightText, heightLimit]);
 
   const view = useMemo(() => {
     if (!checked || checked.sheetId !== sheetId) return null;
@@ -252,9 +245,18 @@ export default function SheetCheckPanel({ sheetId, animations, frameDataUrls, kn
                 type="text"
                 inputMode="numeric"
                 value={heightText}
-                onChange={(e) => changeHeight(e.target.value)}
+                maxLength={4}
+                onChange={(e) => setHeightText(heightBoxText(e.target.value))}
+                onBlur={settleHeight}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    settleHeight();
+                  }
+                }}
+                aria-invalid={heightText !== '' && parseHeightLimit(heightText) === null ? true : undefined}
                 aria-describedby={hintId}
-                className={`${TAP} w-20 rounded bg-bg-elevated border border-border-default px-2 py-1 text-sm font-mono text-text-primary focus:outline-none focus:border-accent-amber`}
+                className={`${TAP} w-20 rounded bg-bg-elevated border border-border-default px-2 py-1 text-sm font-mono text-text-primary focus:outline-none focus:border-accent-amber aria-invalid:border-red-400`}
               />
               <span className="text-xs font-mono text-text-muted">{W.heightUnit}</span>
             </div>

@@ -124,7 +124,9 @@ function setLine(f: SetFlag, nameOf: (id: string) => string, offsetOf: (id: stri
     const rows = f.rows.map((r) => ({ name: nameOf(r.id), px: r.px, lower: r.lower }));
     return { key: 'set:feet-row', flag: 'feet-row', text: W.feetRow(rows), fix: 'align', ...(f.rows.length === 1 ? { scope: f.rows[0].id } : {}) };
   }
-  return { key: 'set:height', flag: 'height', text: W.height(f.limit, f.rows.map((r) => ({ name: nameOf(r.id), places: r.frames.map((p) => p + offsetOf(r.id)) }))), fix: null };
+  // The limit is in the key: a line dismissed at one limit comes back at
+  // another (AUDIT 2026-12-26-061 L2).
+  return { key: `set:height:${f.limit}`, flag: 'height', text: W.height(f.limit, f.rows.map((r) => ({ name: nameOf(r.id), places: r.frames.map((p) => p + offsetOf(r.id)) }))), fix: null };
 }
 
 /** The panel's view: dismissed lines, their marks and their counts left out. */
@@ -184,9 +186,120 @@ export function keepDismissed(dismissed: ReadonlySet<string>, before: ReadonlyMa
   return new Set([...dismissed].filter((k) => !k.startsWith('set:') && !moved.has(k.slice(0, k.lastIndexOf(':')))));
 }
 
+/** A row's frames and type, to tell when they change ("Not a problem" lasts
+ *  until then; a new type checks the row again). */
+export function rowSignature(type: string, urls: readonly string[]): string {
+  return signature([type, ...urls]);
+}
+
+/** Frames of one row at one size: smaller ones sit bottom center on the
+ *  largest, where a sprite's feet are. */
+type Picture = { width: number; height: number; data: Uint8ClampedArray | Uint8Array };
+export function oneSize(frames: readonly Picture[]): Picture[] {
+  if (frames.length === 0) return [];
+  const w = Math.max(...frames.map((f) => f.width));
+  const h = Math.max(...frames.map((f) => f.height));
+  return frames.map((f) => {
+    if (f.width === w && f.height === h) return f;
+    const d = new Uint8ClampedArray(w * h * 4);
+    const ox = (w - f.width) >> 1, oy = h - f.height;
+    for (let y = 0; y < f.height; y++) d.set(f.data.subarray(y * f.width * 4, (y + 1) * f.width * 4), ((oy + y) * w + ox) * 4);
+    return { width: w, height: h, data: d };
+  });
+}
+
+// ── The editor's rows (DESIGN 2026-12-26-034, HQ -043) ──
+
+export interface EditorRow {
+  id: string;
+  name: string;
+  /** The row is a tag (else the one row of all frames). */
+  tag: boolean;
+  /** Timeline frames, from 0. */
+  from: number;
+  to: number;
+  /** The row's own type: a group's from Upload & Slice, when it is set and
+   *  is not the default Idle (HQ 2026-12-26-064). */
+  type?: string | null;
+}
+
+/** An animation group opened in the editor from Upload & Slice. */
+export interface EditorGroup {
+  name: string;
+  type: string;
+}
+
+/** Each tag in range is a row; with none, one row of all frames, which is
+ *  the group's when the editor was opened on one: its name, and its type by
+ *  the same rule as a row's. */
+export function editorRows(tags: readonly { name: string; from: number; to: number }[], frameCount: number, allFramesName: string, group: EditorGroup | null = null): EditorRow[] {
+  if (frameCount < 1) return [];
+  const inRange = tags.filter((t) => t.from >= 0 && t.from <= t.to && t.to < frameCount);
+  if (inRange.length) return inRange.map((t, k) => ({ id: `tag:${k}:${t.from}-${t.to}:${t.name}`, name: t.name, tag: true, from: t.from, to: t.to }));
+  return [{ id: 'all-frames', name: group?.name || allFramesName, tag: false, from: 0, to: frameCount - 1, type: group ? checkTypeFor(group.type, false, false) : null }];
+}
+
+/** The row's type from its own name or group, before any "Check as". */
+export function editorOwnType(row: EditorRow): string | null {
+  return (row.tag ? tagType(row.name) : row.type) ?? null;
+}
+
+/** The type the editor checks a row as: its own, else "Check as". */
+export function editorTypeOf(row: EditorRow, checkAs: ReadonlyMap<string, string>): string | null {
+  return editorOwnType(row) ?? checkAs.get(row.id) ?? null;
+}
+
+/** A row's frames by name and pixels: a renamed tag, or changed pixels, is a change. */
+export function editorRowSignature(row: EditorRow, frameKeys: readonly string[]): string {
+  return signature([row.name, ...frameKeys.slice(row.from, row.to + 1)]);
+}
+
+/** The timeline frame of a strip place. */
+export const editorFrameOf = (row: EditorRow, place: number) => row.from + place;
+
+export type EditorFix = { kind: 'frame'; index: number; label: string } | { kind: 'snap'; label: string } | null;
+
+/** The fixes the editor has: go to the frame, and Preview snap. */
+export function editorFix(line: ViewLine, row: EditorRow | null): EditorFix {
+  if (line.fix === 'editor' && row) {
+    const index = editorFrameOf(row, line.at ?? 0);
+    return { kind: 'frame', index, label: W.editor.goToFrame(index + 1) };
+  }
+  if (line.fix === 'snap') return { kind: 'snap', label: W.fix.snap };
+  return null;
+}
+
+/** "Check as" on a row: the row checks again, and its "Not a problem"
+ *  answers go with its old type. */
+export function checkAsChange(checkAs: ReadonlyMap<string, string>, dismissed: ReadonlySet<string>, id: string, type: string): { checkAs: Map<string, string>; dismissed: Set<string> } {
+  return {
+    checkAs: new Map(checkAs).set(id, type),
+    dismissed: new Set([...dismissed].filter((k) => !k.startsWith(`${id}:`))),
+  };
+}
+
 /** "Height limit", kept in this browser like the project palette (DESIGN). */
 export const HEIGHT_LIMIT_KEY = 'spritebrew_sheet_check_height_limit';
 const HEIGHT_MAX = 4096;
+
+/** What the box may hold: digits only, at most four (AUDIT -061 L3: "64px"
+ *  showed a number the check was not using). */
+export function heightBoxText(raw: string): string {
+  return raw.replace(/\D+/g, '').slice(0, 4);
+}
+
+/** The limit when the person leaves the box or presses Enter (HQ -064, as
+ *  DESIGN's size ticket settles sizes): empty is no limit; a number the box
+ *  cannot take keeps the limit in use. */
+export function settleHeightLimit(text: string, current: number | null): number | null {
+  if (text.trim() === '') return null;
+  return parseHeightLimit(text) ?? current;
+}
+
+/** What the box shows when the person leaves it: the limit in use. */
+export function heightBoxShown(limit: number | null): string {
+  return limit === null ? '' : String(limit);
+}
 
 /** What the box holds, as a limit: a whole number of px from 1, or none. */
 export function parseHeightLimit(text: string): number | null {

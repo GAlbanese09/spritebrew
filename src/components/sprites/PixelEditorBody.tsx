@@ -265,6 +265,7 @@ import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import EditorAsepriteDialog, { ASEPRITE_DOWNLOAD_LABEL, ASEPRITE_DOWNLOAD_SHORT } from './EditorAsepriteDialog';
 import { useEditorSheetCheck } from './EditorSheetCheck';
 import { SHEET_CHECK_WORDS } from '@/lib/sheetCheckWords';
+import type { EditorGroup } from '@/lib/sheetCheckView';
 import { asepriteLayersDocument, downloadLines } from '@/lib/asepriteLayers';
 import { encodeAsepriteLayers } from '@/lib/asepriteWriter';
 import { ASE_LAYERS_WORDS } from '@/lib/asepriteWords';
@@ -375,6 +376,9 @@ interface PixelEditorBodyProps {
    * lines that apply, shown under the header until closed.
    */
   openedNotice?: { title: string; lines: string[] };
+  /** The sheet check: the group these frames are, from Upload & Slice. Its
+   *  type counts when set and not the default Idle (HQ 2026-12-26-064). */
+  checkGroup?: EditorGroup | null;
 }
 
 export default function PixelEditorBody({
@@ -397,6 +401,7 @@ export default function PixelEditorBody({
   onSaveCopy,
   leaving,
   openedNotice,
+  checkGroup = null,
 }: PixelEditorBodyProps) {
   // ED-11: opened on an animation's frames (mount-stable, as the image is).
   // ED-11: an animation's frames, or a draft of several restored (spec
@@ -3673,7 +3678,7 @@ export default function PixelEditorBody({
     setPlaying(false);
     useEditorStore.getState().selectFrame(index, 'only');
   }, []);
-  const sheetCheck = useEditorSheetCheck({ onGoToFrame: goToFrame, onPreviewSnap: previewSnap });
+  const sheetCheck = useEditorSheetCheck({ onGoToFrame: goToFrame, onPreviewSnap: previewSnap, group: checkGroup });
   const moveActiveFrame = useCallback((by: number) => {
     const st = useEditorStore.getState();
     const to = st.activeFrame + by;

@@ -16,6 +16,7 @@ import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import { newDraftKey } from '@/lib/editorRecovery';
 import { unsavedEditsText } from '@/lib/editorCopy';
 import { SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import type { EditorGroup } from '@/lib/sheetCheckView';
 
 /**
  * Modal-mode wrapper around <PixelEditorBody>. Preserves the existing
@@ -48,6 +49,8 @@ interface PixelEditorProps {
   /** ED-16: with `frames`, "Apply to a copy" writes a new animation with
    *  these images and durations and gives its name (null when it cannot). */
   onSaveCopy?: (copies: { dataUrl: string; durationMs: number }[]) => string | null;
+  /** The sheet check: the group these frames are, from Upload & Slice. */
+  checkGroup?: EditorGroup | null;
 }
 
 export default function PixelEditor({
@@ -63,6 +66,7 @@ export default function PixelEditor({
   activeFrameId,
   onSaveFrames,
   onSaveCopy,
+  checkGroup,
 }: PixelEditorProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   // Layers L1: the question's refusal line, and whether a layer is hidden.
@@ -180,6 +184,7 @@ export default function PixelEditor({
               activeFrameId={activeFrameId}
               onSaveFrames={onSaveFrames}
               onSaveCopy={onSaveCopy}
+              checkGroup={checkGroup}
               leaving={confirmOpen}
             />
           </Dialog.Panel>

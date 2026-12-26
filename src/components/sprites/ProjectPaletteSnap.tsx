@@ -105,7 +105,7 @@ export default function ProjectPaletteSnap({ sheet, frameDataUrls, onCommit, rea
           </Button>
         </div>
       ) : (
-        <Button variant="secondary" size="sm" onClick={handleSnap} disabled={busy} className={`md:h-8 pointer-coarse:min-h-11 ${FOCUS}`}>
+        <Button variant="secondary" size="sm" onClick={handleSnap} disabled={busy} data-fix="snap" className={`md:h-8 pointer-coarse:min-h-11 ${FOCUS}`}>
           {SNAP_BUTTON}
         </Button>
       )}

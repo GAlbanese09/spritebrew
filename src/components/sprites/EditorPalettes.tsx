@@ -117,6 +117,8 @@ import {
   moveToRampLabel,
   moveToRow,
   rampName,
+  rampRecolorMapping,
+  rampShiftedEditorLine,
   rampShiftedLine,
   rowsOf,
   shiftRow,
@@ -125,6 +127,8 @@ import {
   takeOutLabel,
   undoShift,
   rowsKey,
+  type RampArt,
+  type RampArtStep,
 } from '@/lib/paletteRamps';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
@@ -310,6 +314,7 @@ export default function EditorPalettes({
   emptyText,
   where,
   dialogHost,
+  art,
 }: {
   book: PaletteBook;
   imageColors: string[];
@@ -326,6 +331,9 @@ export default function EditorPalettes({
   /** Where the dialogs open: outside the Colors sheet, whose slide would
    *  otherwise hold them (AUDIT ED-09 r1 M2). */
   dialogHost: HTMLElement | null;
+  /** The editor's art (P5's editor half, HQ 2026-12-26-042): "Shift ramp"
+   *  recolors it with the palette, one act with one Undo. */
+  art?: RampArt;
 }) {
   const { palettes, recent, view } = book;
   const saved = palettes.find((p) => p.id === view) ?? null;
@@ -379,7 +387,7 @@ export default function EditorPalettes({
   // An open "Shift ramp" holds the rows it was opened on: once they change,
   // it is closed, not handed to the row that takes its number (REV p5 REV-L1).
   const shift = shiftState && saved && shiftState.key === rowsKey(saved) ? shiftState : null;
-  const [shifted, setShifted] = useState<{ row: number; before: SavedPalette; after: SavedPalette } | null>(null);
+  const [shifted, setShifted] = useState<{ row: number; before: SavedPalette; after: SavedPalette; art: RampArtStep | null } | null>(null);
   const dragRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -675,8 +683,12 @@ export default function EditorPalettes({
     if (!shift || !saved) return;
     const before = saved;
     const after = applyShift(saved, shift.row, shift.hue, shift.bright);
+    // In the editor the art is recolored first: on a layer that refuses
+    // drawing, nothing changes, palette included, so the two never part.
+    const done = art ? art.recolor(rampRecolorMapping(before, after, shift.row)) : null;
+    if (done && done.refused) { sayLine(done.refused); return; }
     book.replacePalette(after);
-    setShifted({ row: shift.row, before, after });
+    setShifted({ row: shift.row, before, after, art: done?.step ?? null });
     setShift(null);
   };
   const smallButton = `min-h-7 pointer-coarse:min-h-11 px-2 rounded border border-border-subtle text-[11px] font-mono text-text-secondary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
@@ -733,10 +745,21 @@ export default function EditorPalettes({
                 </div>
               </div>
             )}
-            {shifted && shifted.row === r && !shift && shiftUndoStands(saved, shifted.after) && (
+            {shifted && shifted.row === r && !shift && shiftUndoStands(saved, shifted.after) && (!shifted.art || !!art?.stands(shifted.art)) && (
               <div className="flex items-center gap-2">
-                <p role="status" className="text-[11px] font-mono text-accent-amber">{rampShiftedLine(shifted.row + 1)}</p>
-                <button type="button" onClick={() => { book.replacePalette(undoShift(saved ?? shifted.after, shifted.before)); setShifted(null); }} className={smallButton}>Undo</button>
+                <p role="status" className="text-[11px] font-mono text-accent-amber">{shifted.art ? rampShiftedEditorLine(shifted.row + 1, shifted.art.pixels, shifted.art.frames, shifted.art.layer) : rampShiftedLine(shifted.row + 1)}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    // The art first, while its step is still the newest; then the palette.
+                    if (shifted.art && !art?.undo(shifted.art)) { setShifted(null); return; }
+                    book.replacePalette(undoShift(saved ?? shifted.after, shifted.before));
+                    setShifted(null);
+                  }}
+                  className={smallButton}
+                >
+                  Undo
+                </button>
               </div>
             )}
           </div>

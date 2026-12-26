@@ -249,6 +249,7 @@ import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, ty
 import { blockedReason, celsOf, compositePixel, cutName, nowDrawingOnLine, snapOfferLayer, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
+import { artUndoStands, type RampArt } from '@/lib/paletteRamps';
 import { NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, countOutside, flagStep, offPalette, offPaletteLine, offPaletteOverlay, projectColorsFirst, scopeFrames, shouldOffer, snapOfferLine, snapScope } from '@/lib/projectPalette';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
@@ -543,6 +544,36 @@ export default function PixelEditorBody({
   // ED-09: saved palettes and recent colors over the image's own colors,
   // one state for the side panel and the Colors sheet.
   const palettes = useEditorPalettes(palette);
+  // P5's editor half (HQ 2026-12-26-042): "Shift ramp" recolors the layer
+  // drawn on in every frame, as one undo step, and its Undo takes that step
+  // back only while it is still the newest and nothing is lifted (BUILD-2
+  // 2026-12-24-013). The editor renders again when the history moves or a
+  // piece is lifted, so the palette asks again whether its Undo stands.
+  useEditorStore((s) => `${s.historyIndex}:${s.floating ? 1 : 0}`);
+  const rampNow = useCallback(() => {
+    const st = useEditorStore.getState();
+    return { index: st.historyIndex, entry: st.historyDocs[st.historyIndex] ?? st.historyStack[st.historyIndex], floating: !!st.floating };
+  }, []);
+  const rampArt = useMemo<RampArt>(() => ({
+    recolor: (mapping) => {
+      const st = useEditorStore.getState();
+      const why = blockedReason(st.layers[st.activeLayer]);
+      if (why) return { step: null, refused: why };
+      if (mapping.size === 0) return { step: null, refused: null };
+      const r = useEditorStore.getState().remapColors({ mapping, scope: 'all' });
+      if (r.pixels === 0) return { step: null, refused: null };
+      const after = useEditorStore.getState();
+      const artLayers = after.layers.filter((l) => l.role !== 'reference');
+      const layer = artLayers.length > 1 ? after.layers[after.activeLayer]?.name ?? null : null;
+      return { step: { pixels: r.pixels, frames: r.frames, layer, index: after.historyIndex, entry: after.historyDocs[after.historyIndex] ?? after.historyStack[after.historyIndex] }, refused: null };
+    },
+    stands: (step) => artUndoStands(rampNow(), step),
+    undo: (step) => {
+      if (!artUndoStands(rampNow(), step)) return false;
+      useEditorStore.getState().undo();
+      return true;
+    },
+  }), [rampNow]);
   const [paletteUiOpen, setPaletteUiOpen] = useState(false);
   // The palette dialogs open here, beside the keys list, outside the Colors
   // sheet whose slide would hold them (AUDIT ED-09 r1 M2).
@@ -5373,6 +5404,7 @@ export default function PixelEditorBody({
             onOpenChange={setPaletteUiOpen}
             dialogHost={paletteDialogHost}
             emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
+            art={rampArt}
           />
         </div>
 
@@ -5650,6 +5682,7 @@ export default function PixelEditorBody({
           onOpenChange={setPaletteUiOpen}
           dialogHost={paletteDialogHost}
           emptyText="Colors from your source image appear here when you upload one."
+          art={rampArt}
         />
       </div>
     </div>

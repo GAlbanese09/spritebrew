@@ -11,7 +11,7 @@
  * (scripts/project-palette-5-test.mjs).
  */
 
-import { oklab } from './paletteRemap';
+import { keyOf, oklab, type ColorKey } from './paletteRemap';
 import { hexFromRgb, rgbFromHex, type Rgb } from './replaceColor';
 import type { SavedPalette } from './palettes';
 
@@ -152,6 +152,53 @@ export function applyShift(p: SavedPalette, row: number, hue: number, brightness
   return { ...p, colors: shiftRow(p, row, hue, brightness) };
 }
 
+// ---- The editor half (HQ 2026-12-26-042) ----
+
+/** What Apply asks of the art: each of the row's colors that changed, to its
+ *  shifted color, for the editor's remap (the layer drawn on, every frame,
+ *  exact color, alpha kept). */
+export function rampRecolorMapping(before: SavedPalette, after: SavedPalette, row: number): Map<ColorKey, ColorKey> {
+  const m = new Map<ColorKey, ColorKey>();
+  const places = before.rows?.[row] ?? [];
+  for (const i of places) {
+    const a = rgbFromHex(before.colors[i] ?? ''), b = rgbFromHex(after.colors[i] ?? '');
+    if (!a || !b) continue;
+    const ka = keyOf(a[0], a[1], a[2]), kb = keyOf(b[0], b[1], b[2]);
+    if (ka !== kb && !m.has(ka)) m.set(ka, kb);
+  }
+  return m;
+}
+
+/** The art's side of a ramp shift: the recolor's undo step, as it stood
+ *  right after it was made, and what it changed. */
+export interface RampArtStep {
+  pixels: number;
+  frames: number;
+  /** The layer drawn on, named when there are several art layers. */
+  layer: string | null;
+  index: number;
+  entry: unknown;
+}
+
+/** The editor's art, given to the palette for "Shift ramp". */
+export interface RampArt {
+  /** Recolors the layer drawn on in every frame, one undo step. A refusal
+   *  (a locked, hidden or reference layer) says why and changes nothing. */
+  recolor: (mapping: ReadonlyMap<ColorKey, ColorKey>) => { step: RampArtStep | null; refused: string | null };
+  /** Whether the step can still be undone: see artUndoStands. */
+  stands: (step: RampArtStep) => boolean;
+  /** Undoes the step if it still stands; whether it did. */
+  undo: (step: RampArtStep) => boolean;
+}
+
+/** The art's Undo stands only while its step is still the newest (the same
+ *  place in the history and the same entry there) and nothing is lifted,
+ *  since the store's undo() would otherwise undo a later stroke, or only put
+ *  the lifted piece back (BUILD-2 2026-12-24-013). */
+export function artUndoStands(now: { index: number; entry: unknown; floating: boolean }, step: Pick<RampArtStep, 'index' | 'entry'>): boolean {
+  return !now.floating && now.index === step.index && now.entry === step.entry;
+}
+
 /** The rows a "Shift ramp" was opened on: the palette and its rows. Once
  *  they change, the open shift closes, so it never moves to the row that
  *  next takes its number (REV p5 REV-L1). A shift or a rename keeps them. */
@@ -199,6 +246,15 @@ export const rampName = (n: number): string => `Ramp ${n}`;
 export const moveToRampLabel = (n: number): string => `Move to Ramp ${n}`;
 export const takeOutLabel = (n: number): string => `Take out of Ramp ${n}`;
 export const rampShiftedLine = (n: number): string => `Ramp ${n} shifted.`;
+/** In the editor, when Apply recolored the art (DESIGN -087): "Ramp 1
+ *  shifted: 58 pixels recolored in 4 frames." With several art layers it
+ *  names the layer drawn on, in quotes, as P4's offer does (DESIGN
+ *  2026-12-24-028): "... recolored on layer "Ink" in 4 frames." */
+export function rampShiftedEditorLine(n: number, pixels: number, frames: number, layer: string | null): string {
+  const px = `${pixels} ${pixels === 1 ? 'pixel' : 'pixels'}`;
+  const fr = `${frames} ${frames === 1 ? 'frame' : 'frames'}`;
+  return `Ramp ${n} shifted: ${px} recolored${layer === null ? '' : ` on layer "${layer}"`} in ${fr}.`;
+}
 
 const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
 /** "Hue: +12°", "Hue: 0°". */

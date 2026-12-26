@@ -8,6 +8,7 @@
 // leftover background, off palette and the set rules run on it, and it shows
 // the unknown line, which is not a flag and is not counted.
 
+import { ANIMATION_TYPES } from '@/lib/constants';
 import { FLAG_ORDER, type RowFlag, type SetFlag, type SheetCheckResult } from '@/lib/sheetCheck';
 import { SHEET_CHECK_WORDS as W, type SheetFlagId } from '@/lib/sheetCheckWords';
 
@@ -35,6 +36,21 @@ export function checkTypeFor(type: string, idleHinted: boolean, checkedAsIdle: b
   return idleHinted || checkedAsIdle ? type : null;
 }
 
+/** The editor's rows: a tag named exactly a type word (any case, spaces
+ *  trimmed) is typed, in the editor only (DESIGN 2026-12-26-034, HQ
+ *  2026-12-26-043). "Walk Cycle",
+ *  "walk_left" and "Walk 2" stay unknown. */
+const TAG_TYPES: ReadonlyMap<string, string> = new Map(
+  ANIMATION_TYPES.flatMap((t) => [[t.id.toLowerCase(), t.id], [t.label.toLowerCase(), t.id]] as [string, string][])
+);
+export function tagType(name: string): string | null {
+  return TAG_TYPES.get(name.trim().toLowerCase()) ?? null;
+}
+
+/** The editor's "Check as" menu: the types with motion checks, in lower case
+ *  as the flag lines spell them (DESIGN 2026-12-26-034). */
+export const CHECK_AS_TYPES: readonly string[] = ['walk', 'run', 'idle', 'attack', 'jump', 'destroy', 'death'];
+
 export type FixKind = 'editor' | 'align' | 'clean' | 'snap';
 
 export interface ViewLine {
@@ -57,6 +73,8 @@ export interface ViewRow {
   lines: ViewLine[];
   /** Per strip place: the short names of its visible flags, in order. */
   marks: string[][];
+  /** As given (ViewInputRow.offset): a tile at place p is frame p + offset + 1. */
+  offset: number;
 }
 
 export interface SheetCheckView {
@@ -74,47 +92,59 @@ export interface ViewInputRow {
   /** Frames in the strip. */
   frames: number;
   unknown: boolean;
+  /** Where the strip starts in the person's own numbering: 0 on Upload &
+   *  Slice (each row counts from its frame 1); a tag's first frame in the
+   *  editor, so lines and tiles name the timeline's frames. */
+  offset?: number;
 }
 
-function rowLine(rowId: string, f: RowFlag): ViewLine {
+function rowLine(rowId: string, f: RowFlag, offset: number): ViewLine {
   const key = `${rowId}:${f.id}`;
+  const shown = f.frames.map((p) => p + offset);
   switch (f.id) {
     case 'changed':
-      return { key, flag: f.id, text: W.changed(f.frames), fix: 'editor', at: f.frames[0] };
+      return { key, flag: f.id, text: W.changed(shown), fix: 'editor', at: f.frames[0] };
     case 'added':
-      return { key, flag: f.id, text: W.added(f.frames), fix: 'editor', at: f.frames[0] };
+      return { key, flag: f.id, text: W.added(shown), fix: 'editor', at: f.frames[0] };
     case 'barely-moves':
       return { key, flag: f.id, text: W.barelyMoves(f.type), fix: null };
     case 'size-jump':
-      return { key, flag: f.id, text: W.sizeJump(f.frames[0], f.px, f.taller), fix: 'editor', at: f.frames[0] };
+      return { key, flag: f.id, text: W.sizeJump(f.frames[0] + offset, f.px, f.taller), fix: 'editor', at: f.frames[0] };
     case 'feet-drift':
       return { key, flag: f.id, text: W.feetDrift(f.px), fix: 'align', scope: rowId };
     case 'leftover':
-      return { key, flag: f.id, text: W.leftover(f.frames), fix: 'clean' };
+      return { key, flag: f.id, text: W.leftover(shown), fix: 'clean' };
     case 'off-palette':
-      return { key, flag: f.id, text: W.offPalette(f.frames, f.colors), fix: 'snap' };
+      return { key, flag: f.id, text: W.offPalette(shown, f.colors), fix: 'snap' };
   }
 }
 
-function setLine(f: SetFlag, nameOf: (id: string) => string): ViewLine {
+function setLine(f: SetFlag, nameOf: (id: string) => string, offsetOf: (id: string) => number): ViewLine {
   if (f.id === 'feet-row') {
     const rows = f.rows.map((r) => ({ name: nameOf(r.id), px: r.px, lower: r.lower }));
     return { key: 'set:feet-row', flag: 'feet-row', text: W.feetRow(rows), fix: 'align', ...(f.rows.length === 1 ? { scope: f.rows[0].id } : {}) };
   }
-  return { key: 'set:height', flag: 'height', text: W.height(f.limit, f.rows.map((r) => ({ name: nameOf(r.id), places: r.frames }))), fix: null };
+  return { key: 'set:height', flag: 'height', text: W.height(f.limit, f.rows.map((r) => ({ name: nameOf(r.id), places: r.frames.map((p) => p + offsetOf(r.id)) }))), fix: null };
 }
 
 /** The panel's view: dismissed lines, their marks and their counts left out. */
 export function buildView(rows: readonly ViewInputRow[], result: SheetCheckResult, dismissed: ReadonlySet<string>): SheetCheckView {
   const nameOf = (id: string) => rows.find((r) => r.id === id)?.name ?? id;
-  const set = result.set.map((f) => setLine(f, nameOf)).filter((l) => !dismissed.has(l.key));
+  const offsetOf = (id: string) => rows.find((r) => r.id === id)?.offset ?? 0;
+  const set = result.set.map((f) => setLine(f, nameOf, offsetOf)).filter((l) => !dismissed.has(l.key));
+  const heightShown = set.some((l) => l.flag === 'height');
   const out: ViewRow[] = rows.map((r) => {
     const flags = [...(result.rows.find((x) => x.id === r.id)?.flags ?? [])]
       .sort((a, b) => FLAG_ORDER.indexOf(a.id) - FLAG_ORDER.indexOf(b.id))
       .filter((f) => !dismissed.has(`${r.id}:${f.id}`));
     const marks: string[][] = Array.from({ length: r.frames }, () => []);
-    for (const f of flags) for (const p of f.frames) if (p >= 0 && p < r.frames && !marks[p].includes(W.short[f.id])) marks[p].push(W.short[f.id]);
-    return { id: r.id, name: r.name, unknown: r.unknown, lines: flags.map((f) => rowLine(r.id, f)), marks };
+    const mark = (p: number, name: string) => {
+      if (p >= 0 && p < r.frames && !marks[p].includes(name)) marks[p].push(name);
+    };
+    for (const f of flags) for (const p of f.frames) mark(p, W.short[f.id]);
+    // The height flag names its frames, so it marks them, after the row's own.
+    if (heightShown) for (const p of result.set.find((f) => f.id === 'height')?.rows.find((x) => x.id === r.id)?.frames ?? []) mark(p, W.heightShort);
+    return { id: r.id, name: r.name, unknown: r.unknown, offset: r.offset ?? 0, lines: flags.map((f) => rowLine(r.id, f, r.offset ?? 0)), marks };
   });
   const count = set.length + out.reduce((n, r) => n + r.lines.length, 0);
   const unknownRows = rows.filter((r) => r.unknown).length;
@@ -133,6 +163,16 @@ export function signature(parts: readonly string[]): string {
     h = Math.imul(h, 0x01000193);
   }
   return (h >>> 0).toString(16).padStart(8, '0') + ':' + parts.length;
+}
+
+/** FNV-1a over pixels, as hex: the editor's frames, for signature(). */
+export function hashBytes(bytes: Uint8Array | Uint8ClampedArray): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0') + ':' + bytes.length;
 }
 
 /** "Not a problem" lasts until the row's frames change: the keys of rows whose

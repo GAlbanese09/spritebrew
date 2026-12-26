@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso, ListChecks } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
 import EditorSheet from './EditorSheet';
@@ -263,6 +263,8 @@ import { isDevHost } from '@/lib/isDevHost';
 import { devRecoverySelfTest } from '@/lib/editorRecovery';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import EditorAsepriteDialog, { ASEPRITE_DOWNLOAD_LABEL, ASEPRITE_DOWNLOAD_SHORT } from './EditorAsepriteDialog';
+import { useEditorSheetCheck } from './EditorSheetCheck';
+import { SHEET_CHECK_WORDS } from '@/lib/sheetCheckWords';
 import { asepriteLayersDocument, downloadLines } from '@/lib/asepriteLayers';
 import { encodeAsepriteLayers } from '@/lib/asepriteWriter';
 import { ASE_LAYERS_WORDS } from '@/lib/asepriteWords';
@@ -3664,6 +3666,14 @@ export default function PixelEditorBody({
     setPlaying(false);
     st.selectFrame(next, 'only');
   }, []);
+  // The sheet check (DESIGN 2026-12-26-034): "Go to frame {n}" selects the
+  // frame, which the frame strip scrolls into view; off palette opens
+  // Preview snap.
+  const goToFrame = useCallback((index: number) => {
+    setPlaying(false);
+    useEditorStore.getState().selectFrame(index, 'only');
+  }, []);
+  const sheetCheck = useEditorSheetCheck({ onGoToFrame: goToFrame, onPreviewSnap: previewSnap });
   const moveActiveFrame = useCallback((by: number) => {
     const st = useEditorStore.getState();
     const to = st.activeFrame + by;
@@ -5547,6 +5557,16 @@ export default function PixelEditorBody({
           </span>
           {imageLine('cleanoutline', !cleanOutlineOn)}
           <span id={noOutlineId} hidden>{NO_OUTLINE_TITLE}</span>
+          {/* The sheet check (DESIGN 2026-12-26-034). */}
+          <button
+            type="button"
+            onClick={(e) => { const el = e.currentTarget; sheetCheck.open(() => el); }}
+            disabled={!hasPixels}
+            className={PANEL_BUTTON}
+            data-sheet-check-open=""
+          >
+            <ListChecks size={14} /> {SHEET_CHECK_WORDS.button}
+          </button>
         </div>
 
         {/* Onion skin settings (desktop; phones use the defaults). */}
@@ -5821,6 +5841,9 @@ export default function PixelEditorBody({
         <button type="button" onClick={fromMore(handleRevert)} disabled={!isDirty || noOriginal} aria-label="Revert to original" className={SHEET_BUTTON}>
           <History size={18} /><span>Revert</span>
         </button>
+        <button type="button" onClick={fromMore(() => sheetCheck.open(() => moreTriggerRef.current))} disabled={!hasPixels} className={SHEET_BUTTON} data-sheet-check-sheet-button="">
+          <ListChecks size={18} /><span>{SHEET_CHECK_WORDS.button}</span>
+        </button>
         {/* Layers L4: the Aseprite download, on phones (2.2). */}
         {layout === 'page' && (
           <button type="button" onClick={fromMore(heldWhileRemap(askAseprite))} disabled={!hasPixels} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? `${holdLineId} ${keepsLineId}` : keepsLineId} title={ASE_LAYERS_WORDS.download} aria-label={ASEPRITE_DOWNLOAD_LABEL} className={`${SHEET_BUTTON} ${remapOpen ? HELD : ''}`} data-aseprite-sheet-button="">
@@ -5897,6 +5920,7 @@ export default function PixelEditorBody({
     {layout === 'page' && (
       <EditorLeaveDialog open={leaveAsk !== null} saveState={leaveSaveState} onStay={stayInEditor} onLeave={leaveEditor} onDownload={doSaveAsDownload} />
     )}
+    {sheetCheck.element}
     {layout === 'page' && (
       <EditorAsepriteDialog open={asepriteAsk !== null} lines={asepriteAsk?.lines ?? []} notKept={asepriteAsk?.notKept ?? []} onCancel={() => setAsepriteAsk(null)} onDownload={() => void doAsepriteDownload()} />
     )}

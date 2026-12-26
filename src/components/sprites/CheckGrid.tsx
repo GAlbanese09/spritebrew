@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import type { ViewLine } from '@/lib/sheetCheckView';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ElementType, type RefObject } from 'react';
+import { CHECK_AS_TYPES, type ViewLine } from '@/lib/sheetCheckView';
 import { SHEET_CHECK_WORDS as W } from '@/lib/sheetCheckWords';
 
 // The review grid (build/sheet-check-plan.md section 6): rows of cells, each
@@ -38,7 +38,11 @@ export interface CheckGridCell {
   marks: readonly (readonly string[])[];
   /** Its motion was not checked: shows the unknown line and "Check as idle". */
   unknown: boolean;
+  /** The unknown line, where it differs (the editor's); else Upload & Slice's. */
+  unknownLine?: string;
   lines: readonly ViewLine[];
+  /** A tile at place p is frame p + offset + 1 (the editor's timeline). */
+  offset?: number;
 }
 
 interface CheckGridProps {
@@ -52,6 +56,11 @@ interface CheckGridProps {
   /** A press on a flagged frame. */
   onTile: (cellId: string, place: number) => void;
   onCheckAsIdle?: (cellId: string) => void;
+  /** The editor's "Check as" menu in place of "Check as idle". */
+  onCheckAs?: (cellId: string, type: string) => void;
+  /** The heading's element (the editor's dialog title), and a ref to it. */
+  headingAs?: ElementType;
+  headingRef?: RefObject<HTMLElement | null>;
 }
 
 /** The result check's mark: a 10 px red badge with a dark "!". */
@@ -121,8 +130,9 @@ function Lines({ lines, fixLabel, onFix, onDismiss }: Pick<CheckGridProps, 'fixL
   );
 }
 
-function Cell({ cell, ...p }: { cell: CheckGridCell } & Omit<CheckGridProps, 'heading' | 'setLines' | 'rows'>) {
+function Cell({ cell, ...p }: { cell: CheckGridCell } & Omit<CheckGridProps, 'heading' | 'setLines' | 'rows' | 'headingAs' | 'headingRef'>) {
   const unknownId = useId();
+  const offset = cell.offset ?? 0;
   return (
     <div className="min-w-0 space-y-2" data-check-cell={cell.id}>
       <div className="flex items-center gap-3 min-w-0">
@@ -147,8 +157,8 @@ function Cell({ cell, ...p }: { cell: CheckGridCell } & Omit<CheckGridProps, 'he
                   <button
                     type="button"
                     onClick={() => p.onTile(cell.id, place)}
-                    aria-label={W.tile(place, marks)}
-                    title={W.tile(place, marks)}
+                    aria-label={W.tile(place + offset, marks)}
+                    title={W.tile(place + offset, marks)}
                     data-flagged
                     className={`${TAP} relative inline-flex items-center justify-center p-0.5 rounded border border-red-400/60 hover:border-accent-amber cursor-pointer`}
                   >
@@ -156,7 +166,7 @@ function Cell({ cell, ...p }: { cell: CheckGridCell } & Omit<CheckGridProps, 'he
                     <Mark />
                   </button>
                 ) : (
-                  <span className="inline-flex p-0.5 rounded border border-border-subtle" aria-label={W.tile(place, [])} role="img">
+                  <span className="inline-flex p-0.5 rounded border border-border-subtle" aria-label={W.tile(place + offset, [])} role="img">
                     {tile}
                   </span>
                 )}
@@ -167,8 +177,22 @@ function Cell({ cell, ...p }: { cell: CheckGridCell } & Omit<CheckGridProps, 'he
       </div>
       {cell.unknown && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-check-unknown>
-          <p id={unknownId} className={`${MUTED} basis-full sm:basis-auto`}>{W.unknownRow}</p>
-          {p.onCheckAsIdle && (
+          <p id={unknownId} className={`${MUTED} basis-full sm:basis-auto`}>{cell.unknownLine ?? W.unknownRow}</p>
+          {p.onCheckAs ? (
+            // A native menu: the phone's own picker. Each item says the whole
+            // thing, "Check as walk" (HQ 2026-12-26-043).
+            <select
+              value=""
+              onChange={(e) => e.target.value && p.onCheckAs?.(cell.id, e.target.value)}
+              aria-label={W.editor.checkAs}
+              aria-describedby={unknownId}
+              className={`${BUTTON} pr-6`}
+              data-check-as
+            >
+              <option value="" disabled>{W.editor.checkAs}</option>
+              {CHECK_AS_TYPES.map((t) => <option key={t} value={t}>{W.editor.checkAsItem(t)}</option>)}
+            </select>
+          ) : p.onCheckAsIdle && (
             <button type="button" onClick={() => p.onCheckAsIdle?.(cell.id)} aria-describedby={unknownId} className={BUTTON} data-check-as-idle>
               {W.checkAsIdle}
             </button>
@@ -180,9 +204,10 @@ function Cell({ cell, ...p }: { cell: CheckGridCell } & Omit<CheckGridProps, 'he
   );
 }
 
-export default function CheckGrid({ heading, setLines, rows, ...p }: CheckGridProps) {
+export default function CheckGrid({ heading, setLines, rows, headingAs: Heading = 'h3', headingRef: givenRef, ...p }: CheckGridProps) {
   const [flaggedOnly, setFlaggedOnly] = useState(false);
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const ownRef = useRef<HTMLElement>(null);
+  const headingRef = givenRef ?? ownRef;
   const toggleId = useId();
   const shown = flaggedOnly ? rows.filter((cells) => cells.some((c) => c.lines.length > 0)) : rows;
   // "Not a problem" takes its line away: focus goes to the heading, which
@@ -194,9 +219,9 @@ export default function CheckGrid({ heading, setLines, rows, ...p }: CheckGridPr
   return (
     <div className="space-y-3 min-w-0" data-check-grid>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 ref={headingRef} tabIndex={-1} aria-live="polite" className="text-sm font-mono text-text-primary focus:outline-none" data-check-heading>
+        <Heading ref={headingRef} tabIndex={-1} aria-live="polite" className="text-sm font-mono text-text-primary focus:outline-none" data-check-heading>
           {heading}
-        </h3>
+        </Heading>
         <button
           id={toggleId}
           type="button"

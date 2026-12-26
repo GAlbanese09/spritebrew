@@ -32,6 +32,18 @@ export const SHEET_CHECK_WORDS = {
   /** Under a row whose type was only the default Idle: not a flag. */
   unknownRow: 'This row\'s type was not given, so its motion was not checked. Set its type to check it, or check it as idle.',
   checkAsIdle: 'Check as idle',
+  /** The editor (DESIGN 2026-12-26-034, approved by HQ 2026-12-26-043): it keeps
+   *  tags but does not show them, so its lines point at nothing to rename. */
+  editor: {
+    unknownTag: 'This tag\'s name is not an action, so its motion was not checked.',
+    unknownAll: 'These frames have no tag, so their motion was not checked.',
+    allFrames: 'All frames',
+    checkAs: 'Check as',
+    /** Each item says the whole thing (HQ 2026-12-26-043). */
+    checkAsItem: (type: string) => `Check as ${type}`,
+    goToFrame: (n: number) => `Go to frame ${n}`,
+    close: 'Close',
+  },
   /** The tile's label: "Frame 5" or "Frame 5, size jump and off palette". */
   tile: (place: number, shortNames: readonly string[]) => (shortNames.length ? `Frame ${place + 1}, ${andList(shortNames)}` : `Frame ${place + 1}`),
   short: {
@@ -43,6 +55,9 @@ export const SHEET_CHECK_WORDS = {
     leftover: 'leftover background',
     'off-palette': 'off palette',
   } as Record<SheetFlagId, string>,
+  /** The height flag's tile label (DESIGN 2026-12-26-034, HQ -043): it names
+   *  its frames, so it marks them. The feet row marks none. */
+  heightShort: 'over height limit',
   /** Barely moves: {type} is the row's type in lower case (walk, run,
    *  attack, jump, destroy, death), or the card's action name. */
   barelyMovesShort: 'barely moves',

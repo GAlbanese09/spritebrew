@@ -186,7 +186,13 @@ const vs2 = V.buildView([{ id: 'a', name: 'Attack', frames: 4, unknown: false },
 check('7g: two animations off the row, and one tall frame: DESIGN\'s other wordings, Align frames on all frames',
   vs2.set[0].text === 'The feet in Attack and Death sit on a different row from the other animations.' && vs2.set[0].scope === undefined
   && vs2.set[1].text === '1 frame is taller than 40 px: Death (frame 3).');
-check('7h: set flags mark no tile', vs.rows.every((r) => r.marks.every((m) => m.length === 0)));
+check('7h: the feet row marks no tile; the height flag marks the frames it names, "over height limit" (DESIGN -034)',
+  same(vs.rows[0].marks.map((m) => m.length), [0, 1, 1, 1]) && same(vs.rows[0].marks[1], ['over height limit']) && vs.rows[1].marks.every((m) => m.length === 0)
+  && W.tile(2, vs.rows[0].marks[2]) === 'Frame 3, over height limit');
+const vh = V.buildView([{ id: 'a', name: 'Attack', frames: 4, unknown: false }], fakeResult([{ id: 'a', flags: [{ id: 'off-palette', frames: [1], colors: 1 }] }], [{ id: 'height', limit: 48, rows: [{ id: 'a', frames: [1, 3] }], frames: 2 }]), new Set());
+check('7h2: after the row\'s own short names; a dismissed height line takes its marks with it',
+  same(vh.rows[0].marks[1], ['off palette', 'over height limit']) && same(vh.rows[0].marks[3], ['over height limit'])
+  && V.buildView([{ id: 'a', name: 'Attack', frames: 4, unknown: false }], fakeResult([], [{ id: 'height', limit: 48, rows: [{ id: 'a', frames: [1] }], frames: 1 }]), new Set(['set:height'])).rows[0].marks.every((m) => m.length === 0));
 check('7j: one frame "has", more "have" (DESIGN\'s "{Frames} have", read for one frame)', W.leftover([3]) === 'Frame 4 still has bits of the old background.' && W.leftover([3, 4]) === 'Frames 4 and 5 still have bits of the old background.' && W.offPalette([0, 0], 2) === 'Frame 1 has 2 colors outside the project palette.');
 check('7i: the heading words', W.heading(0) === 'Nothing flagged' && W.heading(1) === '1 to look at' && W.heading(3, 1) === '3 to look at · 1 row not checked for motion' && W.heading(0, 2) === 'Nothing flagged · 2 rows not checked for motion');
 
@@ -219,6 +225,24 @@ check('10b: the panel reads each row through the typed rule, with the hints and 
 check('10c: the panel runs on the press, then again on what it reads; a new sheet starts closed and forgets the last check', panelSrc.includes('if (open) void run();') && /useEffect\(\(\) => \{\n    decodedRef\.current = new Map\(\);\n    lastRef\.current = null;\n    setChecked\(null\);\n    setAsIdle\(new Set\(\)\);\n    setDismissed\(new Set\(\)\);\n    setOpen\(false\);\n  \}, \[sheetId\]\);/.test(panelSrc));
 const alignSrc = fs.readFileSync(path.join(ROOT, 'src/components/sprites/AlignFramesPanel.tsx'), 'utf8');
 check('10d: Align frames takes the asked scope, a gone or empty group falling back to all frames, and the person still presses Align', alignSrc.includes('changeScope(id && animations.some((a) => a.id === id && a.frames.length > 0) ? id : ALL_FRAMES);') && alignSrc.includes('selectRef.current?.focus();'));
+
+// ── 12. The editor's rows (DESIGN 2026-12-26-034, approved by HQ 2026-12-26-043) ──
+check('12a: a tag named exactly a type word is typed, in any case, spaces trimmed', V.tagType('Walk') === 'walk' && V.tagType(' walk ') === 'walk' && V.tagType('WALK') === 'walk' && V.tagType('Idle') === 'idle' && V.tagType('attack') === 'attack' && V.tagType('Death') === 'death' && V.tagType('Subtle Motion') === 'subtle');
+check('12b: a near miss stays unknown: "Walk Cycle", "walk_left", "Walk 2", "", "Walking"', [ 'Walk Cycle', 'walk_left', 'Walk 2', '', 'Walking', 'Idle!' ].every((n) => V.tagType(n) === null));
+check('12c: "Check as" offers the types with motion checks, in lower case', same([...V.CHECK_AS_TYPES], ['walk', 'run', 'idle', 'attack', 'jump', 'destroy', 'death']));
+const ve = V.buildView([{ id: 't1', name: 'Walk', frames: 4, unknown: false, offset: 4 }, { id: 't2', name: 'Bob', frames: 4, unknown: true, offset: 8 }], fakeResult([
+  { id: 't1', flags: [{ id: 'changed', frames: [1, 2, 3] }, { id: 'size-jump', frames: [2], px: 3, taller: true }] },
+  { id: 't2', flags: [{ id: 'off-palette', frames: [0], colors: 2 }] },
+], [{ id: 'height', limit: 40, rows: [{ id: 't1', frames: [0] }, { id: 't2', frames: [1, 2] }], frames: 3 }]), new Set());
+check('12d: with an offset, the lines name the timeline\'s frames; the fix still opens the strip place',
+  ve.rows[0].lines[0].text === 'Frames 6 to 8 may show a different character.' && ve.rows[0].lines[0].at === 1
+  && ve.rows[0].lines[1].text === 'Frame 7 is 3 px taller than the frames beside it.' && ve.rows[0].lines[1].at === 2
+  && ve.rows[1].lines[0].text === 'Frame 9 has 2 colors outside the project palette.', ve.rows.map((r) => r.lines.map((l) => l.text)));
+check('12e: the height line too, and each row keeps its offset for its tiles', ve.set[0].text === '3 frames are taller than 40 px: Walk (frame 5) and Bob (frames 10 and 11).' && ve.rows[0].offset === 4 && ve.rows[1].offset === 8 && W.tile(1 + ve.rows[0].offset, ve.rows[0].marks[1]) === 'Frame 6, different character', ve.set);
+check('12f: no offset is 0, as on Upload & Slice', V.buildView([{ id: 'r', name: 'R', frames: 2, unknown: false }], fakeResult([{ id: 'r', flags: [{ id: 'changed', frames: [1] }] }]), new Set()).rows[0].offset === 0);
+const b1 = new Uint8ClampedArray([1, 2, 3, 4]), b2 = new Uint8ClampedArray([1, 2, 3, 5]);
+check('12g: the pixel hash moves with one byte, and with the length', V.hashBytes(b1) !== V.hashBytes(b2) && V.hashBytes(b1) === V.hashBytes(new Uint8ClampedArray([1, 2, 3, 4])) && V.hashBytes(new Uint8ClampedArray([0])) !== V.hashBytes(new Uint8ClampedArray([0, 0])));
+check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is not an action, so its motion was not checked.' && W.editor.unknownAll === 'These frames have no tag, so their motion was not checked.' && W.editor.checkAs === 'Check as' && W.editor.checkAsItem('walk') === 'Check as walk' && W.editor.goToFrame(6) === 'Go to frame 6' && W.editor.allFrames === 'All frames');
 
 // ── 11. Hygiene ──
 const dash = String.fromCharCode(0x2014);

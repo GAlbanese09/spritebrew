@@ -73,8 +73,8 @@ const note = (home.match(/<p className="[^"]*text-text-muted[^"]*">\s*(Start fre
 check('2c the hero\'s note: signup-words.md item 1, the start read from SIGNUP_BONUS_TOKENS and the count computed (DESIGN first-visit.md), no daily figure',
   flat(note) === 'Start free with {SIGNUP_BONUS_TOKENS} tokens, enough for {retroSprites(retroCount(SIGNUP_BONUS_TOKENS))}, and more every day you visit. No credit card required.'
   && !/DAILY_LOGIN_TOKENS/.test(note));
-check('2d the Free box: signup-words.md item 2 right after the start line, the other lines as they were',
-  /`\$\{SIGNUP_BONUS_TOKENS\} tokens to start`,\s*'Enough for 3 Retro Arcade sprites on your first visit',\s*`\$\{DAILY_LOGIN_TOKENS\} free tokens each day/.test(home));
+check('2d the Free box: signup-words.md item 2 right after the start line, the count computed (HQ 2026-12-26-004), the other lines as they were',
+  /`\$\{SIGNUP_BONUS_TOKENS\} tokens to start`,\s*`Enough for \$\{retroSprites\(retroCount\(SIGNUP_BONUS_TOKENS\)\)\} on your first visit`,\s*`\$\{DAILY_LOGIN_TOKENS\} free tokens each day/.test(home));
 const exportPage = read('src/app/export/page.tsx');
 const lead = (exportPage.match(/<h1[^>]*>Export<\/h1>\s*<p className="text-sm font-mono text-text-secondary">\s*([\s\S]*?)\s*<\/p>/) || [])[1] || '';
 check('2e the export page opens with editor-export-words.md item 2, in the same paragraph and style',

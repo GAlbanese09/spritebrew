@@ -285,10 +285,24 @@ attempt('4r: smaller than the setting never names a frame, whatever the plan car
   const l = words.usedLine({ ...plan(25, 54, 128, 65), betterFrame: 256 }, 65, 128);
   return l !== null && l.text === 'Used: 42%, the largest size that keeps every pixel whole.';
 });
-attempt('4t: larger than the setting at 2x or more (within one step of it) keeps today\'s words until DESIGN gives this case its own', () => {
+// At 2x or more the fit is the largest whole scale within one slider step
+// over the setting, so a smaller whole size exists (DESIGN 2026-12-26-031).
+attempt('4t: larger than the setting at 25x in 256: the 2x-and-more line, nothing after it with no larger frame', () => {
+  const f = plan(8, 8, 256, 75); // 25x, 200 px, 78%
+  const l = words.usedLine(f, 75, 256);
+  return f.k === 25 && f.usedPct === 78 && f.betterFrame === null && l.amber === false
+    && l.text === 'Used: 78%. At 25x this picture fills 78% of the frame, the largest whole-pixel size within one slider step of your 75%.';
+});
+attempt('4t2: the same pattern at 34x, 80%', () => {
   const f = plan(6, 6, 256, 75); // 34x, 204 px, 80%
   const l = words.usedLine(f, 75, 256);
-  return f.k === 34 && f.usedPct === 80 && l.amber === false && l.text === 'Used: 80%, the largest size that keeps every pixel whole.';
+  return f.k === 34 && f.usedPct === 80 && l.text === 'Used: 80%. At 34x this picture fills 80% of the frame, the largest whole-pixel size within one slider step of your 75%.';
+});
+attempt('4t3: at 2x or more with a larger frame: the line, then the frame sentence', () => {
+  const f = plan(9, 9, 64, 65); // 5x, 45 px, 70%; 128 reaches 65 with no shrink
+  const l = words.usedLine(f, 65, 64);
+  return f.k === 5 && f.usedPct === 70 && f.betterFrame === 128
+    && l.text === 'Used: 70%. At 5x this picture fills 70% of the frame, the largest whole-pixel size within one slider step of your 65%. For more room, pick 128 under More settings.';
 });
 check('4o: shrink words for 2 to 5', ['by half', 'to a third', 'to a quarter', 'to a fifth'].every((w, i) => pf.shrinkWords(i + 2) === w));
 

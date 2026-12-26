@@ -221,6 +221,35 @@ check('6e (AUDIT -065, P4): Remap\'s other-layers line passes over a locked laye
   return [eq(PP.layersWithOutside(px(red), layers, 0, ['#000000']), ['Shade']), PP.layersWithOutside?.(px(red), layers, 0, ['#000000'])];
 });
 
+// ── 7. REV's review (build/project-palette-5-rev.md) ──
+
+check('7a (REV-L1): rowsKey names the palette and its rows: kept through a shift and a rename, changed when the rows or the palette change', () => {
+  const p = P([[1, 3], [2]]);
+  const k = R.rowsKey(p);
+  const same = R.rowsKey(R.applyShift(p, 0, 40, 5)) === k && R.rowsKey({ ...p, name: 'Renamed' }) === k;
+  const moved = R.rowsKey(R.takeOut(p, 1)) !== k && R.rowsKey(R.moveToRow(p, 0, 1)) !== k && R.rowsKey(R.moveToRow(p, 4, 'new')) !== k
+    && R.rowsKey(pal.removeColorAt([p], 'p', 0)[0]) !== k && R.rowsKey({ ...p, id: 'q' }) !== k;
+  return [same && moved, { same, moved }];
+});
+{
+  const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
+  check('7b (REV-L1): an open "Shift ramp" holds the rows it was opened on and closes once they change', /const shift = shiftState && saved && shiftState\.key === rowsKey\(saved\) \? shiftState : null;/.test(ed)
+    && /setShift\(shift\?\.row === r \? null : \{ row: r, hue: 0, bright: 0, key: rowsKey\(saved\) \}\)/.test(ed));
+  const menu = (ed.split("// The swatch's menu:")[1] ?? '').split("window.addEventListener('keydown', onKey, true);")[0];
+  check('7c (REV-L2): the swatch\'s menu: Down and Up wrap, Home goes to the first item, End to the last, each focusing it',
+    /if \(e\.key === 'ArrowDown'\) to = \(i \+ 1\) % list\.length;/.test(menu) && /else if \(e\.key === 'ArrowUp'\) to = \(i - 1 \+ list\.length\) % list\.length;/.test(menu)
+    && /else if \(e\.key === 'Home'\) to = 0;/.test(menu) && /else if \(e\.key === 'End'\) to = list\.length - 1;/.test(menu) && /list\[to\]\?\.focus\(\);/.test(menu));
+  check('7d (REV-L2): a swatch dropped among the colors in no ramp is taken out of its row',
+    /const dropOut = \(e: React\.DragEvent\) => \{[\s\S]{0,160}book\.replacePalette\(takeOut\(saved, from\)\);/.test(ed)
+    && /aria-label=\{NOT_IN_RAMP_LABEL\} onDragOver=\{allowDrop\} onDrop=\{dropOut\}/.test(ed));
+}
+check('7e (REV-L2): Apply keeps every place even when the hue turn changes which color is darker', () => {
+  const p = { id: 'p', name: 'Pair', colors: ['#0066ff', '#996666', '#f4f4f4'], rows: [[0, 1]] };
+  const out = R.applyShift(p, 0, 90, 0);
+  const flipped = R.lightness(p.colors[0]) < R.lightness(p.colors[1]) && R.lightness(out.colors[0]) > R.lightness(out.colors[1]);
+  return [flipped && eq(out.rows, [[0, 1]]) && out.colors[2] === '#f4f4f4' && out.colors[0] === R.shiftColor('#0066ff', 90, 0), out];
+});
+
 // ── 5. Hygiene ──
 
 check('5a: no em dash in the new code', () => !fs.readFileSync(path.join(ROOT, 'src/lib/paletteRamps.ts'), 'utf8').includes('\u2014') && !fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8').includes('\u2014'));

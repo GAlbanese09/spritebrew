@@ -293,23 +293,68 @@ check('8n: a refused shift: the layer\'s own line, then "Nothing was shifted." (
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
   const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
   check('8f: Apply asks the art to recolor first; a refusal changes nothing, palette included, and says why',
-    /const done = art \? art\.recolor\(rampRecolorMapping\(before, after, shift\.row\)\) : null;/.test(ed)
+    /const done = art \? art\.recolor\(rampRecolorMapping\(before, after, shift\.row\), \{ before, after \}\) : null;/.test(ed)
     && /if \(done && done\.refused\) \{ sayLine\(refusedShiftLine\(done\.refused\)\); return; \}/.test(ed)
     && /book\.replacePalette\(after\);\s*setShifted\(\{ row: shift\.row, before, after, art: done\?\.step \?\? null, nothing: done\?\.nothing \?\? null \}\);/.test(ed));
   check('8g: the line names what was recolored when the art changed, says why when none of the colors are there (DESIGN -045), and is the palette\'s own line outside the editor',
     /shifted\.art \? rampShiftedEditorLine\(shifted\.row \+ 1, shifted\.art\.pixels, shifted\.art\.frames, shifted\.art\.layer\) : shifted\.nothing \? rampNothingRecoloredLine\(shifted\.row \+ 1, shifted\.nothing\.layer\) : rampShiftedLine\(shifted\.row \+ 1\)/.test(ed));
-  check('8h: Undo shows only while the palette and the art both stand, and puts back the art, then the palette',
+  check('8h: Undo shows only while the palette and the art both stand; with the art, it undoes the art\'s step, which puts the palette back with it (AUDIT p5 r4 M1); without, it puts the palette back',
     /shiftUndoStands\(saved, shifted\.after\) && \(!shifted\.art \|\| !!art\?\.stands\(shifted\.art\)\)/.test(ed)
-    && /if \(shifted\.art && !art\?\.undo\(shifted\.art\)\) \{ setShifted\(null\); return; \}\s*book\.replacePalette\(undoShift\(saved \?\? shifted\.after, shifted\.before\)\);/.test(ed));
+    && /if \(shifted\.art\) \{ art\?\.undo\(shifted\.art\); setShifted\(null\); return; \}\s*book\.replacePalette\(undoShift\(saved \?\? shifted\.after, shifted\.before\)\);/.test(ed));
   check('8i: the editor gives both palettes (the panel and the Colors sheet) the art', (body.match(/<EditorPalettes[\s\S]{0,600}?art=\{rampArt\}/g) || []).length === 2);
   check('8j: the editor\'s recolor: refused on a blocked layer before anything changes; the layer drawn on, every frame, one step; the step recorded as it stands',
     /const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) return \{ step: null, refused: why, nothing: null \};/.test(body)
     && /useEditorStore\.getState\(\)\.remapColors\(\{ mapping, scope: 'all' \}\)/.test(body)
     && /if \(r\.pixels === 0\) return \{ step: null, refused: null, nothing: \{ layer \} \};/.test(body)
-    && /index: after\.historyIndex, entry: after\.historyDocs\[after\.historyIndex\]/.test(body));
-  check('8k: the editor\'s Undo: only while artUndoStands, then the store\'s undo() once', /if \(!artUndoStands\(rampNow\(\), step\)\) return false;\s*useEditorStore\.getState\(\)\.undo\(\);\s*return true;/.test(body));
+    && /index: after\.historyIndex, entry: after\.historyDocs\[after\.historyIndex\]/.test(body)
+    && /const layer = rampLayerName\(st\.layers, st\.activeLayer\);/.test(body));
+  check('8k: the editor\'s Undo: only while artUndoStands, then the store\'s undo() once', /if \(!artUndoStands\(rampNow\(\), \{ index: step\.index, entry: entryOf\(step\) \}\)\) return false;\s*useEditorStore\.getState\(\)\.undo\(\);\s*return true;/.test(body));
   check('8l: the editor renders again when the history moves or a piece is lifted, so the palette re-reads the art\'s state', /\n  useEditorStore\(\(s\) => `\$\{s\.historyIndex\}:\$\{s\.floating \? 1 : 0\}`\);/.test(body)
     && /const rampArt = useMemo<RampArt>\(\(\) => \(\{[\s\S]{0,1600}?\}\), \[rampNow\]\);/.test(body));
+}
+
+// AUDIT's round 4 (audit/project-palette-p5-r4.md)
+check('8o (r4 L1): the line names the layer drawn on only with more than one art layer; a reference layer does not count', () => {
+  const L = (name, role = 'art') => ({ name, role, visible: true, locked: false, id: name });
+  const one = R.rampLayerName([L('Layer 1')], 0) === null;
+  const withRef = R.rampLayerName([L('Layer 1'), L('Trace', 'reference')], 0) === null;
+  const two = R.rampLayerName([L('Layer 1'), L('Ink')], 1) === 'Ink' && R.rampLayerName([L('Layer 1'), L('Trace', 'reference'), L('Ink')], 0) === 'Layer 1';
+  return [one && withRef && two, { one, withRef, two }];
+});
+check('8p (r4 M1): how the editor\'s history moved against the recolor: undo, redo, a rewrite in place, or a new step (gone)', () => {
+  const e = { k: 'recolor' }, b = { k: 'before' }, b2 = { k: 'before, restored' }, e2 = { k: 'recolor, restored' }, x = { k: 'other' };
+  const px = new Uint8ClampedArray([1, 2, 3, 4]), same = new Uint8ClampedArray([1, 2, 3, 4]), other = new Uint8ClampedArray([9, 9, 9, 9]);
+  const done = { index: 5, entry: e, pixels: px, undone: false }, undone = { ...done, undone: true };
+  const H = (index, entryAt, beforeAt, pixelsAt = px) => ({ index, entryAt, beforeAt, pixelsAt });
+  const r = {
+    keep: R.rampHistoryStep(H(5, e, b), H(5, e, b), done),
+    undo: R.rampHistoryStep(H(5, e, b), H(4, e, b2), done),
+    // a layer switch rewrites the step's entry in place: kept as the step
+    adopt: R.rampHistoryStep(H(5, e, b), H(5, x, b, other), done),
+    // a new step at the history's cap shifts the entries: not a rewrite
+    capPush: R.rampHistoryStep(H(5, e, b), H(5, x, { k: 'shifted' }, other), done),
+    stroke: R.rampHistoryStep(H(5, e, b), H(6, x, e), done),
+    // a load sets the history anew: not an undo
+    load: R.rampHistoryStep(H(5, e, b), H(4, undefined, undefined), done),
+    stillUndone: R.rampHistoryStep(H(4, e, b2), H(4, e, b2), undone),
+    redo: R.rampHistoryStep(H(4, e, b2), H(5, e2, b2, same), undone),
+    pushAfterUndo: R.rampHistoryStep(H(4, e, b2), H(5, x, b2, other), undone),
+  };
+  const want = { keep: 'keep', undo: 'undo', adopt: 'adopt', capPush: 'gone', stroke: 'gone', load: 'gone', stillUndone: 'keep', redo: 'redo', pushAfterUndo: 'gone' };
+  return [eq(r, want), r];
+});
+{
+  const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
+  check('8q (r4 M1): the editor\'s own Undo and Redo carry the palette with the recolor, and only while the palette is as the shift left it',
+    /rampWatchRef\.current = \{ step, entry: step\.entry, pixels: new Uint8ClampedArray\(after\.historyStack\[after\.historyIndex\]\), before: palettes\.before, after: palettes\.after, undone: false \};/.test(body)
+    && /useEffect\(\(\) => useEditorStore\.subscribe\(\(st, prev\) => \{/.test(body)
+    && /const move = rampHistoryStep\(/.test(body)
+    && /if \(move === 'undo'\) \{\s*if \(current && shiftUndoStands\(current, w\.after\)\) \{ book\.replacePalette\(undoShift\(current, w\.before\)\); w\.undone = true; \} else rampWatchRef\.current = null;/.test(body)
+    && /\} else if \(move === 'redo'\) \{\s*if \(current && shiftUndoStands\(current, w\.before\)\) \{ book\.replacePalette\(undoShift\(current, w\.after\)\); w\.undone = false; w\.entry = entryAt\(st, i\); \} else rampWatchRef\.current = null;/.test(body)
+    && /\} else if \(move === 'adopt'\) w\.entry = entryAt\(st, i\);\s*else if \(move === 'gone'\) rampWatchRef\.current = null;/.test(body));
+  check('8r (r4 M1): the line\'s Undo and whether it stands read the step\'s entry as the watch keeps it, through a redo or a rewrite', /const entryOf = \(step: RampArtStep\) => \(rampWatchRef\.current\?\.step === step \? rampWatchRef\.current\.entry : step\.entry\);/.test(body)
+    && /stands: \(step\) => artUndoStands\(rampNow\(\), \{ index: step\.index, entry: entryOf\(step\) \}\)/.test(body)
+    && /if \(!artUndoStands\(rampNow\(\), \{ index: step\.index, entry: entryOf\(step\) \}\)\) return false;/.test(body));
 }
 
 // ── 5. Hygiene ──

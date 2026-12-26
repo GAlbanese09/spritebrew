@@ -56,6 +56,7 @@ import {
 import { CANCEL_LABEL } from '@/lib/editorFrames';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
 import type { SavedPalette } from '@/lib/palettes';
+import { layersWithOutside, otherLayersLine, snapScope } from '@/lib/projectPalette';
 
 interface Props {
   layout: 'panel' | 'sheet';
@@ -75,6 +76,9 @@ interface Props {
   onClose: (line: string | null) => void;
   /** Opens the palette menu under Color. */
   onGoToPalettes: () => void;
+  /** Project palette, slice P4 ("Preview snap"): open on this saved
+   *  palette with its targets already matched, as "Match to" would. */
+  matchOnOpen?: string;
 }
 
 const hexOf = (c: ColorKey) => hexFromRgb(rgbOfKey(c));
@@ -85,7 +89,7 @@ const keyOfHex = (hex: string): ColorKey | null => {
 // "Remove it on Upload & Slice" is said with the first copy of a visit.
 let copyHintSaid = false;
 
-export default function EditorRemapColors({ layout, palettes, imageColors, currentColor, onApplyCopy, onPreview, onClose, onGoToPalettes }: Props) {
+export default function EditorRemapColors({ layout, palettes, imageColors, currentColor, onApplyCopy, onPreview, onClose, onGoToPalettes, matchOnOpen }: Props) {
   const frameCount = useEditorStore((s) => s.frames.length);
   const selectedCount = useEditorStore((s) => s.selectedFrameIds.length);
   const selectedKey = useEditorStore((s) => s.selectedFrameIds.join('|'));
@@ -99,17 +103,32 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
   // every frame, since the job is a whole animation (DESIGN's section 2).
   const [scope, setScope] = useState<RemapScope>(() => {
     const st = useEditorStore.getState();
-    if (st.selectedFrameIds.length > 1) return 'selected';
-    return st.frames.length > 1 ? 'all' : 'frame';
+    return snapScope(st.selectedFrameIds.length, st.frames.length);
   });
   const effectiveScope: RemapScope =
     scope === 'selected' && selectedCount < 2 ? (frameCount > 1 ? 'all' : 'frame') : scope === 'all' && frameCount < 2 ? 'frame' : scope;
 
-  const [targets, setTargets] = useState<ReadonlyMap<ColorKey, ColorKey>>(new Map());
+  // Opened by "Preview snap" (P4): the targets start matched to that
+  // palette, so the preview shows the snap at once; one read at opening.
+  const [opening] = useState(() => {
+    const pal = matchOnOpen ? palettes.find((p) => p.id === matchOnOpen) ?? null : null;
+    if (!pal) return null;
+    const st = useEditorStore.getState();
+    const keys = st.remapColorsIn(effectiveScope).map((c) => c.key);
+    const cols = pal.colors.map((h) => rgbFromHex(h)).filter((c): c is Rgb => c !== null);
+    // The other shown art layers still holding colors outside it, in these
+    // frames: this snap leaves them, so the line names them (AUDIT p4 r1 M1).
+    const live = st.getFrames();
+    const ids = new Set(st.selectedFrameIds);
+    const frames = effectiveScope === 'all' ? live : effectiveScope === 'selected' ? live.filter((f) => ids.has(f.id)) : live.slice(st.activeFrame, st.activeFrame + 1);
+    const others = layersWithOutside(frames, st.layers, st.activeLayer, pal.colors);
+    return { targets: nearestMapping(keys, cols, new Set()), line: matchedLine(keys.length, pal.name), others };
+  });
+  const [targets, setTargets] = useState<ReadonlyMap<ColorKey, ColorKey>>(() => opening?.targets ?? new Map());
   const [locked, setLocked] = useState<ReadonlySet<ColorKey>>(new Set());
-  const [paletteId, setPaletteId] = useState<string | null>(palettes[0]?.id ?? null);
+  const [paletteId, setPaletteId] = useState<string | null>(matchOnOpen ?? palettes[0]?.id ?? null);
   const palette = palettes.find((p) => p.id === paletteId) ?? palettes[0] ?? null;
-  const [matchLine, setMatchLine] = useState('');
+  const [matchLine, setMatchLine] = useState(opening?.line ?? '');
   // Layers L2: a copy is a picture Save would write; with nothing that
   // saves showing it refuses with Save's line (AUDIT layers-l2 r1 H1, L8).
   const [copyLine, setCopyLine] = useState<string | null>(null);
@@ -363,6 +382,9 @@ export default function EditorRemapColors({ layout, palettes, imageColors, curre
             </button>
           </div>
           <p role="status" aria-live="polite" className="text-xs font-mono text-text-muted min-h-4">{matchLine}</p>
+          {opening && opening.others.length > 0 && paletteId === matchOnOpen && (
+            <p role="status" data-remap-other-layers="" className="text-xs font-mono text-text-primary leading-relaxed">{otherLayersLine(opening.others)}</p>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-1">

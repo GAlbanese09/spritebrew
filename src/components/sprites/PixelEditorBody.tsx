@@ -129,6 +129,14 @@ import {
  *  a new image) rescans at once, so old marks never sit on moved pixels. */
 const RESIDUE_RESCAN_MS = 150;
 
+/** The project palette's flag (P4; DESIGN's spec, section 3) counts again
+ *  once the edits pause, as the residue marks do. */
+const OFF_PALETTE_RESCAN_MS = 150;
+
+/** The snap offer comes once per art (DESIGN's spec, section 2): the arts it
+ *  was offered for while this page is open, by their draft key. */
+const offeredArt = new Set<string>();
+
 /** Onion skin sources: data URLs of the frames before and after the edited
  *  one, nearest first; null where a frame has no image (W2). */
 export type OnionSources = OnionNeighbours<string | null>;
@@ -241,6 +249,7 @@ import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, ty
 import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
+import { NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, countOutside, flagStep, offPalette, offPaletteLine, offPaletteOverlay, projectColorsFirst, scopeFrames, shouldOffer, snapOfferLine, snapScope } from '@/lib/projectPalette';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
 import DraftDiscardDialog from './DraftDiscardDialog';
@@ -554,6 +563,29 @@ export default function PixelEditorBody({
   const showResidueRef = useRef(false);
   const residueCanvasRef = useRef<HTMLCanvasElement>(null);
   const residueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Project palette P4 (DESIGN's spec, sections 2 and 3): the count of the
+  // picture's pixels outside the project palette, "Show them" (its marks on
+  // their own layer, as "Show residue"), and the snap offer on opening.
+  const [offPal, setOffPal] = useState<{ pixels: number; colors: number } | null>(null);
+  const offPalRef = useRef<{ pixels: number; colors: number } | null>(null);
+  // Said politely only when the flag comes or clears (DESIGN -075).
+  const [offPalSay, setOffPalSay] = useState('');
+  const [showOffPalette, setShowOffPalette] = useState(false);
+  const showOffPaletteRef = useRef(false);
+  const offPaletteCanvasRef = useRef<HTMLCanvasElement>(null);
+  const offPaletteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const palettesRef = useRef(palettes);
+  const openCheckedRef = useRef(false);
+  // How many colors the offer names, and the layer it names when there
+  // are several art layers (AUDIT p4 r1 M1).
+  const [snapOffer, setSnapOffer] = useState<{ n: number; layer: string | null; many: boolean } | null>(null);
+  // With several frames the flag says "in this frame" (DESIGN -094).
+  const frameCount = useEditorStore((s) => s.frames.length);
+  const offerUpRef = useRef(false);
+  const snapOfferRef = useRef<HTMLDivElement>(null);
+  // "Preview snap" opens Remap colors matched to this palette.
+  const [remapMatch, setRemapMatch] = useState<string | undefined>(undefined);
 
   // The white outline (DESIGN's outline ticket, 3): "Show outline" marks
   // what "Clean outline" would take, on its own layer, rescanned after
@@ -1048,7 +1080,7 @@ export default function PixelEditorBody({
     }
     // The outline marks, the "Erase area" preview, the selection's tint,
     // Replace color's marks and Magic fix's sit there too.
-    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current, selTintRef.current, replaceCanvasRef.current, magicCanvasRef.current]) {
+    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current, selTintRef.current, replaceCanvasRef.current, magicCanvasRef.current, offPaletteCanvasRef.current]) {
       if (!layer) continue;
       layer.style.width = `${width * zoom}px`;
       layer.style.height = `${height * zoom}px`;
@@ -1188,6 +1220,123 @@ export default function PixelEditorBody({
     if (next) drawResidueOverlay();
     setShowResidue(next);
   }, [drawResidueOverlay]);
+
+  // The off-palette flag counts the picture as Save writes it: the frame
+  // drawn on, its visible layers laid down, reference layers never (BUILD-2
+  // 2026-12-21-016). Read at call time, so a count after more edits is of
+  // the newest pixels. "Show them" marks the same pixels.
+  const refreshOffPalette = useCallback(() => {
+    const st = useEditorStore.getState();
+    const project = palettesRef.current.project?.colors ?? null;
+    const shown = project ? useEditorStore.getState().getShownPixels() : null;
+    const o = shown && project ? offPalette(shown, project) : null;
+    const next = o && o.pixels > 0 ? { pixels: o.pixels, colors: o.colors } : null;
+    const prevOff = offPalRef.current;
+    offPalRef.current = next;
+    setOffPal((prev) => (prev?.pixels === next?.pixels && prev?.colors === next?.colors ? prev : next));
+    // Between none and some, the read-out says so; a count that changes
+    // while the flag stays up is not said. Nothing outside: the flag goes,
+    // and "Show them" with it.
+    const step = flagStep(prevOff, next, showOffPaletteRef.current, !!project, st.frames.length > 1);
+    if (step.say) setOffPalSay(step.say);
+    if (step.show !== showOffPaletteRef.current) {
+      showOffPaletteRef.current = step.show;
+      setShowOffPalette(step.show);
+    }
+    const c = offPaletteCanvasRef.current;
+    if (!c) return;
+    if (o && next && showOffPaletteRef.current) {
+      const { width, height } = useEditorStore.getState();
+      if (c.width !== width || c.height !== height) {
+        c.width = width;
+        c.height = height;
+      }
+      c.getContext('2d')?.putImageData(new ImageData(offPaletteOverlay(o.mask), width, height), 0, 0);
+    } else {
+      c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+    }
+  }, []);
+
+  // What the offer counts: the colors Remap colors will list on the layer
+  // drawn on, from the frames it starts on, that are outside the project
+  // palette, so "Preview snap" covers all it names (AUDIT p4 r1 M1). With
+  // several art layers it names that layer.
+  const offerCount = useCallback((): { n: number; layer: string | null; many: boolean } | null => {
+    const project = palettesRef.current.project;
+    const st = useEditorStore.getState();
+    if (!project || !st.pixels) return null;
+    const scope = snapScope(st.selectedFrameIds.length, st.frames.length);
+    const n = countOutside(st.remapColorsIn(scope).map((c) => c.key), project.colors);
+    const art = st.layers.filter((l) => l.role !== 'reference');
+    return { n, layer: art.length > 1 ? st.layers[st.activeLayer]?.name ?? null : null, many: scopeFrames(scope, st.selectedFrameIds.length, st.frames.length) > 1 };
+  }, []);
+
+  // The snap offer, on opening art: once per art, only while "Snap new art
+  // to the project palette" is on. Checked once, when the art's pixels are
+  // first there.
+  const offerSnapOnOpen = useCallback(() => {
+    if (openCheckedRef.current || !useEditorStore.getState().pixels) return;
+    openCheckedRef.current = true;
+    const { project, projectSetting } = palettesRef.current;
+    const o = offerCount();
+    if (!o || !shouldOffer(o.n, true, projectSetting.snapNew, offeredArt.has(draftKey)) || !project) return;
+    offeredArt.add(draftKey);
+    offerUpRef.current = true;
+    setSnapOffer(o);
+  }, [draftKey, offerCount]);
+
+  // While it is up, the offer recounts as the art, the layer or the frames
+  // change, and goes when nothing is left.
+  const recountOffer = useCallback(() => {
+    const o = offerCount();
+    if (!o || o.n === 0) {
+      setSnapOffer(null);
+      offerUpRef.current = false;
+      return;
+    }
+    setSnapOffer((prev) => (prev && prev.n === o.n && prev.layer === o.layer && prev.many === o.many ? prev : o));
+  }, [offerCount]);
+
+  const scheduleOffPalette = useCallback(() => {
+    if (offPaletteTimerRef.current !== null) clearTimeout(offPaletteTimerRef.current);
+    offPaletteTimerRef.current = setTimeout(() => {
+      offPaletteTimerRef.current = null;
+      refreshOffPalette();
+      if (offerUpRef.current) recountOffer();
+      offerSnapOnOpen();
+    }, OFF_PALETTE_RESCAN_MS);
+  }, [refreshOffPalette, offerSnapOnOpen, recountOffer]);
+
+  // A pixel change, a layer shown or hidden, another frame: count again
+  // once the edits pause. So does a change of project palette.
+  useEffect(() => {
+    const unsubs = [
+      useEditorStore.subscribe((s) => s.pixels, scheduleOffPalette),
+      useEditorStore.subscribe((s) => s.layers, scheduleOffPalette),
+      useEditorStore.subscribe((s) => s.activeFrame, scheduleOffPalette),
+      // The offer counts the layer drawn on, from the frames Remap starts on.
+      useEditorStore.subscribe((s) => s.activeLayer, scheduleOffPalette),
+      useEditorStore.subscribe((s) => s.selectedFrameIds, scheduleOffPalette),
+    ];
+    return () => {
+      for (const u of unsubs) u();
+      if (offPaletteTimerRef.current !== null) {
+        clearTimeout(offPaletteTimerRef.current);
+        offPaletteTimerRef.current = null;
+      }
+    };
+  }, [scheduleOffPalette]);
+  useEffect(() => {
+    palettesRef.current = palettes;
+    scheduleOffPalette();
+  }, [palettes, scheduleOffPalette]);
+
+  const toggleShowOffPalette = useCallback(() => {
+    const next = !showOffPaletteRef.current;
+    showOffPaletteRef.current = next;
+    setShowOffPalette(next);
+    refreshOffPalette();
+  }, [refreshOffPalette]);
 
   // A scan waiting to run is dropped.
   const cancelOutlineScan = useCallback(() => {
@@ -2302,6 +2451,8 @@ export default function PixelEditorBody({
       setReplaceUi(null);
     }
     remapReturnRef.current = opts.returnTo;
+    setSnapOffer(null);
+    offerUpRef.current = false;
     setMoreOpen(false);
     setOptionsOpen(false);
     setSheetOpen(false);
@@ -2314,6 +2465,7 @@ export default function PixelEditorBody({
   const closeRemap = useCallback((line: string | null) => {
     remapOpenRef.current = false;
     setRemapOpen(false);
+    setRemapMatch(undefined);
     if (line) say(line, PALETTE_LINE_MS);
     const back = remapReturnRef.current;
     remapReturnRef.current = () => null;
@@ -2329,6 +2481,27 @@ export default function PixelEditorBody({
     remapReturnRef.current = () => null;
     closeRemap(null);
   }, [closeRemap]);
+
+  // The snap offer's "Preview snap" (DESIGN's spec, section 2): Remap colors
+  // opens on the project palette with every color matched, so the picture
+  // shows the snap and nothing is kept until Apply. The focus comes back to
+  // the canvas.
+  const previewSnap = useCallback(() => {
+    const project = palettesRef.current.project;
+    setSnapOffer(null);
+    offerUpRef.current = false;
+    if (!project) return;
+    setRemapMatch(project.id);
+    openRemap({ returnTo: () => containerRef.current });
+  }, [openRemap]);
+  // "Not now" closes the offer and changes nothing; a keyboard's focus,
+  // which would fall to the page with the button, goes to the canvas.
+  const notNowSnap = useCallback(() => {
+    const had = !!snapOfferRef.current?.contains(document.activeElement);
+    setSnapOffer(null);
+    offerUpRef.current = false;
+    if (had) containerRef.current?.focus();
+  }, []);
 
   // While Remap colors shows the result, Save, Download PNG and Send to
   // Animator wait: they would write the frames as they are, not what shows
@@ -3959,6 +4132,7 @@ export default function PixelEditorBody({
       case 'remap': return info('remap', REMAP_COLORS_LABEL, REMAP_COLORS_LABEL, null, !hasPixels, 'left');
       case 'cleanleftover': return info('cleanleftover', CLEAN_LEFTOVER_LABEL, CLEAN_LEFTOVER_LABEL, null, !hasPixels, 'left');
       case 'cleanoutline': return info('cleanoutline', cleanOutlineOn ? 'Clean outline' : NO_OUTLINE_TITLE, 'Clean outline', null, !cleanOutlineOn, 'left');
+      case 'showoffpalette': return info('showoffpalette', SHOW_OFF_PALETTE_LABEL, SHOW_OFF_PALETTE_LABEL, null, false, 'left');
       default: return null;
     }
   };
@@ -3974,6 +4148,38 @@ export default function PixelEditorBody({
   // The IMAGE group's lines, under "What do these do?".
   const imageLine = (id: CardId, greyed: boolean) =>
     imageLinesOpen ? <p className="px-2 pb-1 text-[11px] font-mono leading-snug text-text-muted">{cardLine(id, greyed)}</p> : null;
+
+  // Project palette P4: the swatches put its colors first; the off-palette
+  // flag and "Show them" sit above the palette, in the panel and the Colors
+  // sheet (the card shows in the panel, where a pointer hovers).
+  const swatchColors = useMemo(() => projectColorsFirst(palette, palettes.project?.colors ?? null), [palette, palettes.project]);
+  const offPaletteFlag = (where: 'panel' | 'sheet') => offPal && (
+    <div data-offpalette="" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <p className={`${where === 'panel' ? 'text-[11px]' : 'text-xs'} font-mono leading-snug text-text-secondary`}>{offPaletteLine(offPal.pixels, offPal.colors, frameCount > 1)}</p>
+      {where === 'panel' ? (
+        <span {...cards.anchorProps('showoffpalette', true)} className="flex">
+          <button
+            type="button"
+            onClick={toggleShowOffPalette}
+            aria-pressed={showOffPalette}
+            aria-describedby={cards.describedBy('showoffpalette')}
+            className={`text-[11px] font-mono text-accent-amber hover:text-accent-amber-strong cursor-pointer px-1.5 py-0.5 pointer-coarse:min-h-11 rounded hover:bg-bg-hover ${showOffPalette ? 'bg-accent-amber/15' : ''} ${FOCUS_RING}`}
+          >
+            {SHOW_OFF_PALETTE_LABEL}
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={toggleShowOffPalette}
+          aria-pressed={showOffPalette}
+          className={`min-h-11 px-3 rounded text-xs font-mono text-accent-amber hover:text-accent-amber-strong hover:bg-bg-hover border border-border-subtle cursor-pointer ${showOffPalette ? 'bg-accent-amber/15' : ''}`}
+        >
+          {SHOW_OFF_PALETTE_LABEL}
+        </button>
+      )}
+    </div>
+  );
 
   // The Tolerance control: "Erase area" and the Select tool's Same color
   // share one value.
@@ -4253,13 +4459,16 @@ export default function PixelEditorBody({
           ref={colorsTriggerRef}
           type="button"
           onClick={() => setSheetOpen(true)}
-          aria-label={colorControlName('Colors', colorAlpha)}
+          aria-label={colorsButtonLabel(colorControlName('Colors', colorAlpha), !!offPal && !sheetOpen)}
           title="Colors"
-          className="w-11 h-11 shrink-0 rounded border border-border-default cursor-pointer p-1"
+          className="relative w-11 h-11 shrink-0 rounded border border-border-default cursor-pointer p-1"
         >
           <span className="block w-full h-full rounded-sm" style={seeThrough ? CHECKERBOARD_STYLE : undefined}>
             <span className="block w-full h-full rounded-sm" style={{ backgroundColor: color }} />
           </span>
+          {/* Project palette P4 (DESIGN -075): the flag is out of sight
+              while the sheet is closed, so a small cyan dot says it is up. */}
+          {offPal && !sheetOpen && <span aria-hidden="true" data-offpalette-dot="" className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-cyan-400 border-2 border-bg-secondary" />}
         </button>
         <button
           type="button"
@@ -4456,6 +4665,44 @@ export default function PixelEditorBody({
           >
             {mirrorNote}
           </p>
+        )}
+        {/* Project palette P4 (DESIGN's spec, section 2): on opening art
+            with colors outside the project palette, the offer to snap,
+            once per art and never forced. At the top of the canvas, under
+            the Select tool's bars when they show; outside the pointer-
+            capturing container, as Magic fix's bar is, so its presses
+            reach it. Its line is said politely as it appears. */}
+        <span className="sr-only" aria-live="polite" aria-atomic="true" data-offpalette-status="">{offPalSay}</span>
+        <span className="sr-only" aria-live="polite" aria-atomic="true" data-snap-offer-status="">
+          {snapOffer !== null && !remapOpen ? snapOfferLine(snapOffer.n, snapOffer.layer, snapOffer.many) : ''}
+        </span>
+        {snapOffer !== null && !remapOpen && (
+          <div
+            ref={snapOfferRef}
+            data-snap-offer=""
+            role="group"
+            aria-label="Project palette"
+            className="absolute left-1/2 -translate-x-1/2 z-20 w-max max-w-[calc(100%-1rem)] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-2 rounded-lg bg-bg-primary/95 border border-accent-amber/40 shadow-lg shadow-black/40"
+            style={{ top: tool === 'select' && selInset > 0 ? selInset : 8 }}
+          >
+            <p className="text-xs font-mono text-text-primary text-center">{snapOfferLine(snapOffer.n, snapOffer.layer, snapOffer.many)}</p>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={previewSnap}
+                className={`min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-lg text-xs font-mono bg-accent-amber text-bg-primary hover:bg-accent-amber-strong cursor-pointer ${FOCUS_RING}`}
+              >
+                {PREVIEW_SNAP_LABEL}
+              </button>
+              <button
+                type="button"
+                onClick={notNowSnap}
+                className={`min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-lg text-xs font-mono text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`}
+              >
+                {NOT_NOW_LABEL}
+              </button>
+            </div>
+          </div>
         )}
         {/* Magic fix's bar (DESIGN ticket editor-magic-fix, Part 2; DESIGN
             -069, -075): the count; the hole tick when the loop holds a hole,
@@ -4709,6 +4956,14 @@ export default function PixelEditorBody({
               className="absolute top-0 left-0 pointer-events-none"
               style={{ imageRendering: layerRendering, display: showResidue ? 'block' : 'none' }}
             />
+            {/* The project palette's "Show them" marks (P4), the same way. */}
+            <canvas
+              ref={offPaletteCanvasRef}
+              aria-hidden="true"
+              data-offpalette-overlay=""
+              className="absolute top-0 left-0 pointer-events-none"
+              style={{ imageRendering: layerRendering, display: showOffPalette ? 'block' : 'none' }}
+            />
             {/* "Show outline" marks and the "Erase area" preview, the same way. */}
             <canvas
               ref={outlineCanvasRef}
@@ -4920,6 +5175,7 @@ export default function PixelEditorBody({
             onPreview={showRemapPreview}
             onClose={closeRemap}
             onGoToPalettes={goToPalettes}
+            matchOnOpen={remapMatch}
           />
         ) : (
         <div role="group" aria-label="Tool" className="flex flex-col gap-2">
@@ -5012,10 +5268,11 @@ export default function PixelEditorBody({
             </div>
           )}
 
+          {offPaletteFlag('panel')}
           <EditorPalettes
             where="panel"
             book={palettes}
-            imageColors={palette}
+            imageColors={swatchColors}
             color={color}
             onPick={(c) => pickColor(c)}
             onStatus={sayPalette}
@@ -5232,18 +5489,21 @@ export default function PixelEditorBody({
     />
     <div
       ref={colorsSheetRef}
+      data-colors-sheet=""
       role="dialog"
       aria-label="Colors"
       aria-hidden={!sheetOpen}
       inert={!sheetOpen}
       tabIndex={-1}
-      style={{ touchAction: 'none' }}
-      className={`fixed inset-x-0 bottom-0 z-[106] md:hidden outline-none flex flex-col gap-4 bg-bg-secondary border-t border-border-default rounded-t-2xl shadow-2xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] transition-transform duration-200 ease-out ${
+      // It scrolls in itself, so a long palette never pushes Done off the
+      // screen (HQ 2026-12-23-060).
+      style={{ touchAction: 'pan-y' }}
+      className={`fixed inset-x-0 bottom-0 z-[106] md:hidden outline-none flex flex-col gap-4 max-h-[90dvh] overflow-y-auto overscroll-contain bg-bg-secondary border-t border-border-default rounded-t-2xl shadow-2xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] transition-transform duration-200 ease-out ${
         sheetOpen ? 'translate-y-0' : 'translate-y-full pointer-events-none'
       }`}
     >
       {/* drag handle */}
-      <div className="mx-auto h-1 w-10 rounded-full bg-border-default" />
+      <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border-default" />
 
       <div className="flex items-center justify-between">
         <span className="text-sm font-mono font-semibold text-text-primary">Colors</span>
@@ -5286,10 +5546,11 @@ export default function PixelEditorBody({
       {/* Palette (ED-09) */}
       <div className="flex flex-col gap-2">
         <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">Palette</div>
+        {offPaletteFlag('sheet')}
         <EditorPalettes
           where="sheet"
           book={palettes}
-          imageColors={palette}
+          imageColors={swatchColors}
           color={color}
           onPick={(c) => { pickColor(c); setSheetOpen(false); }}
           onOpenChange={setPaletteUiOpen}
@@ -5443,6 +5704,7 @@ export default function PixelEditorBody({
           onPreview={showRemapPreview}
           onClose={closeRemap}
           onGoToPalettes={goToPalettes}
+          matchOnOpen={remapMatch}
         />
       </div>
     )}

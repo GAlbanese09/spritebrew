@@ -86,6 +86,15 @@ export function usedLine(fit: PixelFit | null, pct: number, frame: number): { te
     };
   }
   if (fit.pct !== pct || fit.usedPct === pct) return null;
+  // Larger than the setting at its own pixel size: the picture's own size
+  // stops it, since any smaller would drop pixels (design/forms-after-jan30.md
+  // item B; HQ 2026-12-26-021). At 2x or more the fit is at most one step
+  // over the setting, and a smaller whole size exists, so that case keeps
+  // today's words until DESIGN gives it its own.
+  if (fit.usedPct > pct && fit.k === 1) {
+    const room = fit.betterFrame ? ` For more room, pick ${fit.betterFrame} under More settings.` : ' For more room, start from a smaller picture.';
+    return { text: `Used: ${fit.usedPct}%. At its own pixel size this picture fills ${fit.usedPct}% of the frame, and any smaller would drop pixels.${room}`, amber: false };
+  }
   const room = fit.usedPct > pct && fit.betterFrame ? ` For more room, pick ${fit.betterFrame} under More settings.` : '';
   return { text: `Used: ${fit.usedPct}%, the largest size that keeps every pixel whole.${room}`, amber: false };
 }

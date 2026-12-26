@@ -117,6 +117,7 @@ import {
   moveToRampLabel,
   moveToRow,
   rampName,
+  rampNothingRecoloredLine,
   rampRecolorMapping,
   rampShiftedEditorLine,
   rampShiftedLine,
@@ -126,6 +127,7 @@ import {
   takeOut,
   takeOutLabel,
   undoShift,
+  refusedShiftLine,
   rowsKey,
   type RampArt,
   type RampArtStep,
@@ -387,7 +389,7 @@ export default function EditorPalettes({
   // An open "Shift ramp" holds the rows it was opened on: once they change,
   // it is closed, not handed to the row that takes its number (REV p5 REV-L1).
   const shift = shiftState && saved && shiftState.key === rowsKey(saved) ? shiftState : null;
-  const [shifted, setShifted] = useState<{ row: number; before: SavedPalette; after: SavedPalette; art: RampArtStep | null } | null>(null);
+  const [shifted, setShifted] = useState<{ row: number; before: SavedPalette; after: SavedPalette; art: RampArtStep | null; nothing: { layer: string | null } | null } | null>(null);
   const dragRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -686,9 +688,9 @@ export default function EditorPalettes({
     // In the editor the art is recolored first: on a layer that refuses
     // drawing, nothing changes, palette included, so the two never part.
     const done = art ? art.recolor(rampRecolorMapping(before, after, shift.row)) : null;
-    if (done && done.refused) { sayLine(done.refused); return; }
+    if (done && done.refused) { sayLine(refusedShiftLine(done.refused)); return; }
     book.replacePalette(after);
-    setShifted({ row: shift.row, before, after, art: done?.step ?? null });
+    setShifted({ row: shift.row, before, after, art: done?.step ?? null, nothing: done?.nothing ?? null });
     setShift(null);
   };
   const smallButton = `min-h-7 pointer-coarse:min-h-11 px-2 rounded border border-border-subtle text-[11px] font-mono text-text-secondary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
@@ -747,7 +749,7 @@ export default function EditorPalettes({
             )}
             {shifted && shifted.row === r && !shift && shiftUndoStands(saved, shifted.after) && (!shifted.art || !!art?.stands(shifted.art)) && (
               <div className="flex items-center gap-2">
-                <p role="status" className="text-[11px] font-mono text-accent-amber">{shifted.art ? rampShiftedEditorLine(shifted.row + 1, shifted.art.pixels, shifted.art.frames, shifted.art.layer) : rampShiftedLine(shifted.row + 1)}</p>
+                <p role="status" className="text-[11px] font-mono text-accent-amber">{shifted.art ? rampShiftedEditorLine(shifted.row + 1, shifted.art.pixels, shifted.art.frames, shifted.art.layer) : shifted.nothing ? rampNothingRecoloredLine(shifted.row + 1, shifted.nothing.layer) : rampShiftedLine(shifted.row + 1)}</p>
                 <button
                   type="button"
                   onClick={() => {

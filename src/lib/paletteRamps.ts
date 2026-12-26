@@ -184,7 +184,13 @@ export interface RampArtStep {
 export interface RampArt {
   /** Recolors the layer drawn on in every frame, one undo step. A refusal
    *  (a locked, hidden or reference layer) says why and changes nothing. */
-  recolor: (mapping: ReadonlyMap<ColorKey, ColorKey>) => { step: RampArtStep | null; refused: string | null };
+  recolor: (mapping: ReadonlyMap<ColorKey, ColorKey>) => {
+    step: RampArtStep | null;
+    refused: string | null;
+    /** Set when colors changed but none of them are on the layer drawn on
+     *  (its name with several art layers). */
+    nothing: { layer: string | null } | null;
+  };
   /** Whether the step can still be undone: see artUndoStands. */
   stands: (step: RampArtStep) => boolean;
   /** Undoes the step if it still stands; whether it did. */
@@ -254,6 +260,17 @@ export function rampShiftedEditorLine(n: number, pixels: number, frames: number,
   const px = `${pixels} ${pixels === 1 ? 'pixel' : 'pixels'}`;
   const fr = `${frames} ${frames === 1 ? 'frame' : 'frames'}`;
   return `Ramp ${n} shifted: ${px} recolored${layer === null ? '' : ` on layer "${layer}"`} in ${fr}.`;
+}
+/** In the editor, when none of the shifted colors are on the layer drawn
+ *  on, so the person knows why the art did not change (DESIGN
+ *  2026-12-26-045). */
+export function rampNothingRecoloredLine(n: number, layer: string | null): string {
+  return `Ramp ${n} shifted. None of its colors are ${layer === null ? 'in the art' : `on layer "${layer}"`}.`;
+}
+/** A shift refused by the layer drawn on: its own line, then that the shift
+ *  itself did not happen (DESIGN -045). */
+export function refusedShiftLine(reason: string): string {
+  return `${reason} Nothing was shifted.`;
 }
 
 const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);

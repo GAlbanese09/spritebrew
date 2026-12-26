@@ -558,14 +558,15 @@ export default function PixelEditorBody({
     recolor: (mapping) => {
       const st = useEditorStore.getState();
       const why = blockedReason(st.layers[st.activeLayer]);
-      if (why) return { step: null, refused: why };
-      if (mapping.size === 0) return { step: null, refused: null };
+      if (why) return { step: null, refused: why, nothing: null };
+      if (mapping.size === 0) return { step: null, refused: null, nothing: null };
+      // The layer drawn on, named when there are several art layers.
+      const artLayers = st.layers.filter((l) => l.role !== 'reference');
+      const layer = artLayers.length > 1 ? st.layers[st.activeLayer]?.name ?? null : null;
       const r = useEditorStore.getState().remapColors({ mapping, scope: 'all' });
-      if (r.pixels === 0) return { step: null, refused: null };
+      if (r.pixels === 0) return { step: null, refused: null, nothing: { layer } };
       const after = useEditorStore.getState();
-      const artLayers = after.layers.filter((l) => l.role !== 'reference');
-      const layer = artLayers.length > 1 ? after.layers[after.activeLayer]?.name ?? null : null;
-      return { step: { pixels: r.pixels, frames: r.frames, layer, index: after.historyIndex, entry: after.historyDocs[after.historyIndex] ?? after.historyStack[after.historyIndex] }, refused: null };
+      return { step: { pixels: r.pixels, frames: r.frames, layer, index: after.historyIndex, entry: after.historyDocs[after.historyIndex] ?? after.historyStack[after.historyIndex] }, refused: null, nothing: null };
     },
     stands: (step) => artUndoStands(rampNow(), step),
     undo: (step) => {

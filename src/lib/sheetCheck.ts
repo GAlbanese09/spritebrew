@@ -1,0 +1,260 @@
+// The sheet check's flags, wave 1 (build/sheet-check-plan.md sections 2 to
+// 5; HQ 2026-12-24-059; DESIGN design/sheet-check-words.md). Pure functions
+// over each animation's frames, run on the page when "Check this sheet" is
+// pressed; the grid (CheckGrid) shows them, and the 8-direction set's grid
+// will use the same ones later, with S as the set rules' reference.
+//
+// Each flag uses a tool the page already has, with that tool's own rule:
+//   - the character changed and something added: BUILD's checkResult, as it
+//     is (tree da9c64cd, thresholds frozen), frame 1 as the start, check 1
+//     off on Attack and Cast;
+//   - barely moves: motionCheck;
+//   - leftover background: keyResidue, the rows Clean would take;
+//   - off palette: projectPalette's own count;
+//   - size jump, feet drift and the set rules: Align frames' body measure.
+// SHEET_CHECK holds this file's own first guesses (the 8-direction spec's,
+// section 1A); each flag ships only once it is quiet on every good strip we
+// own (BUILD-2's private harness, build/harness/sheet-check/).
+
+import { measureFrame, type BodyMeasure } from '@/lib/alignFrames';
+import { keyFindings, ROW_IDS, scanKeySheet, type KeyName } from '@/lib/keyResidue';
+import { barelyMoves, motionTypeOf } from '@/lib/motionCheck';
+import { offPalette, offPaletteColorsIn } from '@/lib/projectPalette';
+import { checkResult, type RgbaImage } from '@/lib/resultCheck';
+
+export type { RgbaImage } from '@/lib/resultCheck';
+type Rgb = readonly [number, number, number];
+
+export const SHEET_CHECK = {
+  /** Size jump: one frame's body height differs from both neighbours by at
+   *  least this many px... */
+  sizeJumpPx: 2,
+  /** ...and this share of their height... */
+  sizeJumpShare: 0.08,
+  /** ...while the neighbours agree within this many px. */
+  neighboursAgreePx: 1,
+  /** Feet drift: the feet row moves more than this across the loop. */
+  feetDriftPx: 1,
+  /** Feet row (set): an animation's usual feet row this far or more from the
+   *  sheet's usual row is flagged. */
+  feetRowPx: 2,
+  /** Within this RGB distance of the background color, a pixel is
+   *  background for the body measure (the result check's 24). */
+  backgroundNear: 24,
+} as const;
+
+/** The order of a row's flags on screen (DESIGN). */
+export const FLAG_ORDER = ['changed', 'added', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'off-palette'] as const;
+export type RowFlagId = (typeof FLAG_ORDER)[number];
+
+/** Check 1 is off on these, as the card passes it off on Attack. */
+export const NO_ADDED_TYPES: readonly string[] = ['attack', 'cast'];
+/** The result check does not run on these at all: a hit flashes and a death
+ *  falls or fades, and the CC0 characters' Hit and Dead Hit both read as
+ *  another character (the private harness, Dec 26). */
+export const NO_RESULT_CHECK_TYPES: readonly string[] = ['hurt', 'death'];
+/** Feet drift runs only on Idle: a standing figure's feet stay put. Walks
+ *  and runs lift their feet and bob (our spartan walk 4 px, the CC0 runs 5
+ *  to 6 px), so they wait for a planted-foot measure (wave 2). */
+export const FEET_DRIFT_TYPES: readonly string[] = ['idle'];
+/** Size jump runs only where the size is meant to stay: an attack raises a
+ *  weapon (our slash attack, 10 px in one frame) and a jump lands. */
+export const SIZE_JUMP_TYPES: readonly string[] = ['walk', 'run', 'idle'];
+/** Left out of the set's feet row, as Align frames leaves them out. */
+export const FEET_ROW_LEFT_OUT: readonly string[] = ['jump', 'death', 'destroy'];
+
+export interface CheckAnimation {
+  id: string;
+  /** The row's own name, as the person sees it. */
+  name: string;
+  /** The sheet's type id (walk, idle...), or an Animate action; null when
+   *  not known. */
+  type: string | null;
+  /** In strip order, all one size. */
+  frames: readonly RgbaImage[];
+}
+
+export interface SheetCheckOptions {
+  /** An opaque background color left in the frames; see-through pixels are
+   *  background anyway. */
+  background?: Rgb | null;
+  /** The project palette ('#rrggbb'), when one is set. */
+  projectPalette?: readonly string[] | null;
+  /** "Height limit" in px, when the person set one. */
+  heightLimit?: number | null;
+  /** The key colors the page knows were the background (Send to Slicer's
+   *  #FF00FF, or what Remove background took this visit), as the page's
+   *  Leftover background strip is given them. Without one, no row is taken
+   *  by default, so the flag says nothing. */
+  knownKeys?: readonly KeyName[];
+}
+
+export type RowFlag =
+  | { id: 'changed' | 'added' | 'leftover'; frames: number[] }
+  | { id: 'barely-moves'; frames: number[]; motion: number; type: string }
+  | { id: 'size-jump'; frames: [number]; px: number; taller: boolean }
+  | { id: 'feet-drift'; frames: number[]; px: number }
+  | { id: 'off-palette'; frames: number[]; colors: number };
+
+export type SetFlag =
+  | { id: 'feet-row'; rows: { id: string; px: number; lower: boolean }[] }
+  | { id: 'height'; limit: number; rows: { id: string; frames: number[] }[]; frames: number };
+
+export interface SheetCheckResult {
+  rows: { id: string; flags: RowFlag[] }[];
+  set: SetFlag[];
+}
+
+/** A copy with the background color made see-through, for the body measure. */
+function keyed(f: RgbaImage, bg: Rgb | null | undefined): RgbaImage {
+  if (!bg) return f;
+  const d = new Uint8ClampedArray(f.data);
+  const n2 = SHEET_CHECK.backgroundNear * SHEET_CHECK.backgroundNear;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i] - bg[0], g = d[i + 1] - bg[1], b = d[i + 2] - bg[2];
+    if (r * r + g * g + b * b <= n2) d[i + 3] = 0;
+  }
+  return { width: f.width, height: f.height, data: d };
+}
+
+function bodies(frames: readonly RgbaImage[], bg: Rgb | null | undefined): (BodyMeasure | null)[] {
+  return frames.map((f) => {
+    const k = keyed(f, bg);
+    return measureFrame({ width: k.width, height: k.height, data: k.data instanceof Uint8ClampedArray ? k.data : new Uint8ClampedArray(k.data) });
+  });
+}
+
+const heightOf = (b: BodyMeasure) => b.feetRow - b.topRow + 1;
+
+/** The lower middle value. */
+function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  return s[(s.length - 1) >> 1];
+}
+
+/** Size jump: one frame whose body is taller or shorter than both its
+ *  neighbours (the loop wraps) while they agree. The largest such frame. */
+export function sizeJump(bs: readonly (BodyMeasure | null)[]): { frame: number; px: number; taller: boolean } | null {
+  const n = bs.length;
+  if (n < 3) return null;
+  let best: { frame: number; px: number; taller: boolean } | null = null;
+  for (let i = 0; i < n; i++) {
+    const a = bs[(i - 1 + n) % n], b = bs[i], c = bs[(i + 1) % n];
+    if (!a || !b || !c) continue;
+    const ha = heightOf(a), hb = heightOf(b), hc = heightOf(c);
+    if (Math.abs(ha - hc) > SHEET_CHECK.neighboursAgreePx) continue;
+    // With the neighbours within 1 px of each other and a jump of 2 px or
+    // more, both differences have the same sign.
+    const da = hb - ha, dc = hb - hc;
+    const px = Math.min(Math.abs(da), Math.abs(dc));
+    if (px < SHEET_CHECK.sizeJumpPx || px < SHEET_CHECK.sizeJumpShare * Math.min(ha, hc)) continue;
+    if (!best || px > best.px) best = { frame: i, px, taller: da > 0 };
+  }
+  return best;
+}
+
+/** Feet drift: how far the feet row moves across the loop, when more than
+ *  SHEET_CHECK.feetDriftPx; the frames off the usual row. */
+export function feetDrift(bs: readonly (BodyMeasure | null)[]): { px: number; frames: number[] } | null {
+  const rows = bs.flatMap((b, i) => (b ? [[i, b.feetRow] as const] : []));
+  if (rows.length < 2) return null;
+  const values = rows.map(([, r]) => r);
+  const px = Math.max(...values) - Math.min(...values);
+  if (px <= SHEET_CHECK.feetDriftPx) return null;
+  const usual = median(values);
+  return { px, frames: rows.filter(([, r]) => r !== usual).map(([i]) => i) };
+}
+
+/** One animation's flags, in FLAG_ORDER. */
+export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {}): RowFlag[] {
+  const flags: RowFlag[] = [];
+  if (anim.frames.length === 0) return flags;
+  const type = motionTypeOf(anim.type);
+  const bg = opts.background ?? null;
+
+  // Leftover background first: the rows Clean would take by default (no art
+  // reason, with the page's known keys). Their pixels are taken out of the
+  // frames the other flags read, so one bit of old background is one flag,
+  // not also "something added".
+  const map = new Map(anim.frames.map((f, i) => [String(i), { data: f.data, width: f.width, height: f.height }]));
+  const scans = scanKeySheet(map);
+  const known = opts.knownKeys && opts.knownKeys.length ? new Set(opts.knownKeys) : undefined;
+  const taken = keyFindings(scans, undefined, known).filter((f) => f.art === null).map((f) => ROW_IDS.indexOf(f.row));
+  const leftover: number[] = [];
+  const frames = anim.frames.map((f, i) => {
+    const scan = scans.get(String(i))!;
+    if (!taken.some((k) => scan.counts[k].edge + scan.counts[k].inside > 0)) return f;
+    leftover.push(i);
+    const d = new Uint8ClampedArray(f.data);
+    for (let p = 0; p < scan.marks.length; p++) if (scan.marks[p] && taken.includes(scan.marks[p] - 1)) d[p * 4 + 3] = 0;
+    return { width: f.width, height: f.height, data: d };
+  });
+
+  // The character changed, something added: the result check as it is,
+  // frame 1 standing in for the start.
+  // An unknown type says nothing here: it could be an attack's slash or a
+  // hit's flash (the harness, with every type taken away, Dec 26).
+  if (frames.length >= 2 && type && !NO_RESULT_CHECK_TYPES.includes(type)) {
+    const rc = checkResult({ frames, start: frames[0], background: bg, checkAdded: !(type && NO_ADDED_TYPES.includes(type)) });
+    if (rc.changed.length) flags.push({ id: 'changed', frames: [...rc.changed] });
+    if (rc.added.length) flags.push({ id: 'added', frames: [...rc.added] });
+  }
+
+  const bm = barelyMoves({ frames, type, background: bg });
+  if (bm.checked && bm.flagged && type) flags.push({ id: 'barely-moves', frames: [], motion: bm.measure.largest, type });
+
+  const bs = bodies(frames, bg);
+  const jump = type && SIZE_JUMP_TYPES.includes(type) ? sizeJump(bs) : null;
+  if (jump) flags.push({ id: 'size-jump', frames: [jump.frame], px: jump.px, taller: jump.taller });
+  if (type && FEET_DRIFT_TYPES.includes(type)) {
+    const drift = feetDrift(bs);
+    if (drift) flags.push({ id: 'feet-drift', frames: drift.frames, px: drift.px });
+  }
+
+  if (leftover.length) flags.push({ id: 'leftover', frames: leftover });
+
+  if (opts.projectPalette && opts.projectPalette.length) {
+    const pal = opts.projectPalette;
+    const off = frames.map((f, i) => (offPalette(f.data, pal).pixels > 0 ? i : -1)).filter((i) => i >= 0);
+    if (off.length) flags.push({ id: 'off-palette', frames: off, colors: offPaletteColorsIn(frames.map((f) => f.data), pal) });
+  }
+  return flags;
+}
+
+/** The set rules, across the sheet's animations. */
+export function checkSet(anims: readonly CheckAnimation[], opts: SheetCheckOptions = {}, measured?: ReadonlyMap<string, (BodyMeasure | null)[]>): SetFlag[] {
+  const out: SetFlag[] = [];
+  const bsOf = (a: CheckAnimation) => measured?.get(a.id) ?? bodies(a.frames, opts.background);
+  const all = anims.map((a) => ({ a, bs: bsOf(a) }));
+
+  // Feet row: each animation's usual feet row against the sheet's.
+  const usual = all.flatMap(({ a, bs }) => {
+    const t = motionTypeOf(a.type);
+    if (t && FEET_ROW_LEFT_OUT.includes(t)) return [];
+    const rows = bs.flatMap((b) => (b ? [b.feetRow] : []));
+    return rows.length ? [{ id: a.id, row: median(rows) }] : [];
+  });
+  if (usual.length >= 2) {
+    const sheet = median(usual.map((u) => u.row));
+    const off = usual.filter((u) => Math.abs(u.row - sheet) >= SHEET_CHECK.feetRowPx).map((u) => ({ id: u.id, px: Math.abs(u.row - sheet), lower: u.row > sheet }));
+    if (off.length) out.push({ id: 'feet-row', rows: off });
+  }
+
+  // Height: frames taller than the person's limit.
+  const limit = opts.heightLimit;
+  if (limit && limit > 0) {
+    const rows = all.map(({ a, bs }) => ({ id: a.id, frames: bs.flatMap((b, i) => (b && heightOf(b) > limit ? [i] : [])) })).filter((r) => r.frames.length);
+    const frames = rows.reduce((n, r) => n + r.frames.length, 0);
+    if (frames) out.push({ id: 'height', limit, rows, frames });
+  }
+  return out;
+}
+
+/** The whole sheet: set flags, then each row's. */
+export function checkSheet(anims: readonly CheckAnimation[], opts: SheetCheckOptions = {}): SheetCheckResult {
+  const measured = new Map(anims.map((a) => [a.id, bodies(a.frames, opts.background)]));
+  return {
+    rows: anims.map((a) => ({ id: a.id, flags: checkAnimation(a, opts) })),
+    set: checkSet(anims, opts, measured),
+  };
+}

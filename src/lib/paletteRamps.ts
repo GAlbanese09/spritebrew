@@ -184,7 +184,9 @@ export interface RampArtStep {
 export interface RampArt {
   /** Recolors the layer drawn on in every frame, one undo step. A refusal
    *  (a locked, hidden or reference layer) says why and changes nothing. */
-  recolor: (mapping: ReadonlyMap<ColorKey, ColorKey>) => {
+  /** `palettes`: the palette before and after the shift, so the editor's
+   *  own Undo and Redo can carry it with the recolor (AUDIT p5 r4 M1). */
+  recolor: (mapping: ReadonlyMap<ColorKey, ColorKey>, palettes: { before: SavedPalette; after: SavedPalette }) => {
     step: RampArtStep | null;
     refused: string | null;
     /** Set when colors changed but none of them are on the layer drawn on
@@ -203,6 +205,48 @@ export interface RampArt {
  *  the lifted piece back (BUILD-2 2026-12-24-013). */
 export function artUndoStands(now: { index: number; entry: unknown; floating: boolean }, step: Pick<RampArtStep, 'index' | 'entry'>): boolean {
   return !now.floating && now.index === step.index && now.entry === step.entry;
+}
+
+/** The layer drawn on, named in the line only when there are more than one
+ *  art layer; reference layers do not count (AUDIT p5 r4 L1). */
+export function rampLayerName(layers: readonly { name: string; role: string }[], active: number): string | null {
+  const art = layers.filter((l) => l.role !== 'reference');
+  return art.length > 1 ? layers[active]?.name ?? null : null;
+}
+
+/** How the editor's history moved against the latest recolor, from one
+ *  store state to the next (AUDIT p5 r4 M1), so its own Undo and Redo can
+ *  carry the palette with the art. `entryAt` is the history entry at the
+ *  recolor's place, `beforeAt` the one just before it, `pixelsAt` the
+ *  picture kept at the recolor's place.
+ *  - 'undo': the history stepped back over the recolor, which is still kept
+ *    beyond it (an undo leaves later entries as they are);
+ *  - 'redo': it stepped forward onto it again, the same picture as the
+ *    recolor's (a new step after an undo would put another there);
+ *  - 'adopt': the recolor's entry was rewritten in place (a layer switch),
+ *    the entry before it untouched (a new step at the history's cap would
+ *    shift them all);
+ *  - 'keep': nothing that matters moved; 'gone': anything else. */
+export function rampHistoryStep(
+  prev: { index: number; entryAt: unknown; beforeAt: unknown },
+  now: { index: number; entryAt: unknown; beforeAt: unknown; pixelsAt: ArrayLike<number> | undefined },
+  w: { index: number; entry: unknown; pixels: ArrayLike<number>; undone: boolean },
+): 'keep' | 'undo' | 'redo' | 'adopt' | 'gone' {
+  const i = w.index;
+  if (!w.undone) {
+    if (now.index === i && now.entryAt === w.entry) return 'keep';
+    if (prev.index === i && prev.entryAt === w.entry && now.index === i - 1 && now.entryAt === w.entry) return 'undo';
+    if (prev.index === i && now.index === i && prev.entryAt === w.entry && now.beforeAt === prev.beforeAt) return 'adopt';
+    return 'gone';
+  }
+  if (now.index === i - 1 && now.entryAt === w.entry) return 'keep';
+  if (prev.index === i - 1 && now.index === i && prev.entryAt === w.entry && samePicture(now.pixelsAt, w.pixels)) return 'redo';
+  return 'gone';
+}
+function samePicture(a: ArrayLike<number> | undefined, b: ArrayLike<number>): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return false;
+  return true;
 }
 
 /** The rows a "Shift ramp" was opened on: the palette and its rows. Once

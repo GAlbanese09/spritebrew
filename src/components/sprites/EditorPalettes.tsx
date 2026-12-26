@@ -687,7 +687,7 @@ export default function EditorPalettes({
     const after = applyShift(saved, shift.row, shift.hue, shift.bright);
     // In the editor the art is recolored first: on a layer that refuses
     // drawing, nothing changes, palette included, so the two never part.
-    const done = art ? art.recolor(rampRecolorMapping(before, after, shift.row)) : null;
+    const done = art ? art.recolor(rampRecolorMapping(before, after, shift.row), { before, after }) : null;
     if (done && done.refused) { sayLine(refusedShiftLine(done.refused)); return; }
     book.replacePalette(after);
     setShifted({ row: shift.row, before, after, art: done?.step ?? null, nothing: done?.nothing ?? null });
@@ -753,8 +753,9 @@ export default function EditorPalettes({
                 <button
                   type="button"
                   onClick={() => {
-                    // The art first, while its step is still the newest; then the palette.
-                    if (shifted.art && !art?.undo(shifted.art)) { setShifted(null); return; }
+                    // With the art: undo its step, and the editor's history puts
+                    // the palette back with it (AUDIT p5 r4 M1). Without: the palette.
+                    if (shifted.art) { art?.undo(shifted.art); setShifted(null); return; }
                     book.replacePalette(undoShift(saved ?? shifted.after, shifted.before));
                     setShifted(null);
                   }}

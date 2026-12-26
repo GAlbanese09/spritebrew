@@ -249,7 +249,8 @@ import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, ty
 import { blockedReason, celsOf, compositePixel, cutName, nowDrawingOnLine, snapOfferLayer, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
-import { artUndoStands, type RampArt } from '@/lib/paletteRamps';
+import { artUndoStands, rampHistoryStep, rampLayerName, shiftUndoStands, undoShift, type RampArt, type RampArtStep } from '@/lib/paletteRamps';
+import type { SavedPalette } from '@/lib/palettes';
 import { NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, countOutside, flagStep, offPalette, offPaletteLine, offPaletteOverlay, projectColorsFirst, scopeFrames, shouldOffer, snapOfferLine, snapScope } from '@/lib/projectPalette';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
@@ -554,23 +555,30 @@ export default function PixelEditorBody({
     const st = useEditorStore.getState();
     return { index: st.historyIndex, entry: st.historyDocs[st.historyIndex] ?? st.historyStack[st.historyIndex], floating: !!st.floating };
   }, []);
+  // The latest recolor, watched so the editor's own Undo and Redo carry the
+  // palette with the art (AUDIT p5 r4 M1): see the subscription below.
+  // `entry` is the recolor's history entry as it stands now: a redo or a
+  // rewrite in place (a layer switch) gives it a new one.
+  const rampWatchRef = useRef<{ step: RampArtStep; entry: unknown; pixels: Uint8ClampedArray; before: SavedPalette; after: SavedPalette; undone: boolean } | null>(null);
+  const entryOf = (step: RampArtStep) => (rampWatchRef.current?.step === step ? rampWatchRef.current.entry : step.entry);
   const rampArt = useMemo<RampArt>(() => ({
-    recolor: (mapping) => {
+    recolor: (mapping, palettes) => {
       const st = useEditorStore.getState();
       const why = blockedReason(st.layers[st.activeLayer]);
       if (why) return { step: null, refused: why, nothing: null };
       if (mapping.size === 0) return { step: null, refused: null, nothing: null };
       // The layer drawn on, named when there are several art layers.
-      const artLayers = st.layers.filter((l) => l.role !== 'reference');
-      const layer = artLayers.length > 1 ? st.layers[st.activeLayer]?.name ?? null : null;
+      const layer = rampLayerName(st.layers, st.activeLayer);
       const r = useEditorStore.getState().remapColors({ mapping, scope: 'all' });
       if (r.pixels === 0) return { step: null, refused: null, nothing: { layer } };
       const after = useEditorStore.getState();
-      return { step: { pixels: r.pixels, frames: r.frames, layer, index: after.historyIndex, entry: after.historyDocs[after.historyIndex] ?? after.historyStack[after.historyIndex] }, refused: null, nothing: null };
+      const step: RampArtStep = { pixels: r.pixels, frames: r.frames, layer, index: after.historyIndex, entry: after.historyDocs[after.historyIndex] ?? after.historyStack[after.historyIndex] };
+      rampWatchRef.current = { step, entry: step.entry, pixels: new Uint8ClampedArray(after.historyStack[after.historyIndex]), before: palettes.before, after: palettes.after, undone: false };
+      return { step, refused: null, nothing: null };
     },
-    stands: (step) => artUndoStands(rampNow(), step),
+    stands: (step) => artUndoStands(rampNow(), { index: step.index, entry: entryOf(step) }),
     undo: (step) => {
-      if (!artUndoStands(rampNow(), step)) return false;
+      if (!artUndoStands(rampNow(), { index: step.index, entry: entryOf(step) })) return false;
       useEditorStore.getState().undo();
       return true;
     },
@@ -1376,6 +1384,31 @@ export default function PixelEditorBody({
     palettesRef.current = palettes;
     scheduleOffPalette();
   }, [palettes, scheduleOffPalette]);
+
+  // A ramp shift is one act (HQ 2026-12-26-042): the editor's own Undo and
+  // Redo of its recolor (Ctrl+Z, the toolbar) put the palette back and shift
+  // it again with the art, but only while the palette is as the shift left
+  // it; once the history moves on, or the palette changed some other way,
+  // the watch ends (AUDIT p5 r4 M1).
+  useEffect(() => useEditorStore.subscribe((st, prev) => {
+    const w = rampWatchRef.current;
+    if (!w || (st.historyIndex === prev.historyIndex && st.historyDocs === prev.historyDocs && st.historyStack === prev.historyStack)) return;
+    const i = w.step.index;
+    const entryAt = (h: typeof st, k: number) => h.historyDocs[k] ?? h.historyStack[k];
+    const move = rampHistoryStep(
+      { index: prev.historyIndex, entryAt: entryAt(prev, i), beforeAt: entryAt(prev, i - 1) },
+      { index: st.historyIndex, entryAt: entryAt(st, i), beforeAt: entryAt(st, i - 1), pixelsAt: st.historyStack[i] },
+      { index: i, entry: w.entry, pixels: w.pixels, undone: w.undone },
+    );
+    const book = palettesRef.current;
+    const current = book.palettes.find((p) => p.id === w.after.id) ?? null;
+    if (move === 'undo') {
+      if (current && shiftUndoStands(current, w.after)) { book.replacePalette(undoShift(current, w.before)); w.undone = true; } else rampWatchRef.current = null;
+    } else if (move === 'redo') {
+      if (current && shiftUndoStands(current, w.before)) { book.replacePalette(undoShift(current, w.after)); w.undone = false; w.entry = entryAt(st, i); } else rampWatchRef.current = null;
+    } else if (move === 'adopt') w.entry = entryAt(st, i);
+    else if (move === 'gone') rampWatchRef.current = null;
+  }), []);
 
   const toggleShowOffPalette = useCallback(() => {
     const next = !showOffPaletteRef.current;

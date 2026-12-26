@@ -13,6 +13,8 @@ import PixelEditor from './PixelEditor';
 import { copyGroup, openGroup, recolorName, saveGroup, type OpenedGroup } from '@/lib/groupEditing';
 import { generateAnimationId, generateFrameId } from '@/lib/spriteUtils';
 import type { SavedEditorFrame } from '@/lib/editorFrames';
+import { idleFromHints } from '@/lib/sheetCheckView';
+import { resolveStyleRowKey } from '@/lib/styleRowKey';
 
 interface Session {
   frames: { id: string; dataUrl: string; durationMs: number }[];
@@ -77,7 +79,12 @@ export function useGroupEditor() {
   const openedId = session?.opened.animId ?? null;
   const groupName = useSpriteStore((s) => s.animations.find((a) => a.id === openedId)?.name ?? null);
   const groupType = useSpriteStore((s) => s.animations.find((a) => a.id === openedId)?.type ?? null);
-  const checkGroup = useMemo(() => (groupName !== null && groupType !== null ? { name: groupName, type: groupType } : null), [groupName, groupType]);
+  // The sheet's hints, read as Upload & Slice reads them (AUDIT -096 L1).
+  const idleHinted = useSpriteStore((s) => idleFromHints(s.currentSheetMetadata, s.generationStyle, s.generationStyle ? resolveStyleRowKey(s.generationStyle) : null));
+  const checkGroup = useMemo(
+    () => (groupName !== null && groupType !== null ? { name: groupName, type: groupType, idleHinted } : null),
+    [groupName, groupType, idleHinted]
+  );
   const element = session && active ? (
     <PixelEditor
       frameDataUrl={active.dataUrl}

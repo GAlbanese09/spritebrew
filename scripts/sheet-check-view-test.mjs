@@ -288,6 +288,9 @@ check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is n
     V.editorUnknownLine(gIdle[0]) === 'This group\'s type was not given, so its motion was not checked.' && W.editor.unknownGroup === V.editorUnknownLine(gIdle[0])
     && V.editorUnknownLine(V.editorRows([], 3, 'All frames')[0]) === W.editor.unknownAll && V.editorUnknownLine(er[1]) === W.editor.unknownTag
     && gIdle[0].group === true && er[1].group === undefined && V.editorRows([], 3, 'All frames')[0].group === false);
+  const gHinted = V.editorRows([], 6, 'All frames', { name: 'Hero idle', type: 'idle', idleHinted: true });
+  check('13s: AUDIT -096 L1: a group left at Idle on a sheet whose hints name Idle is typed in the group editor, as on Upload & Slice', V.editorTypeOf(gHinted[0], new Map()) === 'idle' && V.editorOwnType(gHinted[0]) === 'idle'
+    && V.editorTypeOf(V.editorRows([], 6, 'All frames', { name: 'G', type: 'idle', idleHinted: false })[0], new Map()) === null && V.editorTypeOf(V.editorRows([], 6, 'All frames', { name: 'G', type: 'walk', idleHinted: true })[0], new Map()) === 'walk');
   // The components' wiring, as written.
   const grid = fs.readFileSync(path.join(ROOT, 'src/components/sprites/CheckGrid.tsx'), 'utf8');
   const edSrc = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorSheetCheck.tsx'), 'utf8');
@@ -300,7 +303,7 @@ check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is n
   const ge = fs.readFileSync(path.join(ROOT, 'src/components/sprites/useGroupEditor.tsx'), 'utf8');
   const pe = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditor.tsx'), 'utf8');
   const pb2 = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
-  check('13p: the group reaches the check: group editor, editor, body', ge.includes('checkGroup={checkGroup}') && pe.includes('checkGroup={checkGroup}') && pb2.includes('useEditorSheetCheck({ onGoToFrame: goToFrame, onPreviewSnap: previewSnap, group: checkGroup })'));
+  check('13p: the group reaches the check: group editor, editor, body; the hints read as Upload & Slice reads them', ge.includes('idleFromHints(s.currentSheetMetadata, s.generationStyle, s.generationStyle ? resolveStyleRowKey(s.generationStyle) : null)') && ge.includes('{ name: groupName, type: groupType, idleHinted }') && ge.includes('checkGroup={checkGroup}') && pe.includes('checkGroup={checkGroup}') && pb2.includes('useEditorSheetCheck({ onGoToFrame: goToFrame, onPreviewSnap: previewSnap, group: checkGroup })'));
   const both = [fs.readFileSync(path.join(ROOT, 'src/components/sprites/SheetCheckPanel.tsx'), 'utf8'), edSrc];
   check('13q: R1 L3: both height boxes settle on leaving or Enter through settleHeightLimit, and show the limit in use', both.every((src) => src.includes('const next = settleHeightLimit(heightText, heightLimit);') && src.includes('onBlur={settleHeight}') && src.includes("if (e.key === 'Enter') {") && src.includes('setHeightText(heightBoxShown(next));') && src.includes('onChange={(e) => setHeightText(heightBoxText(e.target.value))}')));
 }

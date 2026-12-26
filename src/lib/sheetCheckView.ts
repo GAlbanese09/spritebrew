@@ -229,6 +229,9 @@ export interface EditorRow {
 export interface EditorGroup {
   name: string;
   type: string;
+  /** The sheet's hints name Idle (idleFromHints), as on Upload & Slice
+   *  (AUDIT 2026-12-26-096 L1). */
+  idleHinted?: boolean;
 }
 
 /** Each tag in range is a row; with none, one row of all frames, which is
@@ -238,7 +241,7 @@ export function editorRows(tags: readonly { name: string; from: number; to: numb
   if (frameCount < 1) return [];
   const inRange = tags.filter((t) => t.from >= 0 && t.from <= t.to && t.to < frameCount);
   if (inRange.length) return inRange.map((t, k) => ({ id: `tag:${k}:${t.from}-${t.to}:${t.name}`, name: t.name, tag: true, from: t.from, to: t.to }));
-  return [{ id: 'all-frames', name: group?.name || allFramesName, tag: false, from: 0, to: frameCount - 1, type: group ? checkTypeFor(group.type, false, false) : null, group: !!group }];
+  return [{ id: 'all-frames', name: group?.name || allFramesName, tag: false, from: 0, to: frameCount - 1, type: group ? checkTypeFor(group.type, group.idleHinted ?? false, false) : null, group: !!group }];
 }
 
 /** The unknown line for an editor row: a tag's, a group's (DESIGN -069), or

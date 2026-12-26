@@ -19,7 +19,7 @@
 // this browser (src/lib/projectPalette.ts). The import takes .gpl files too.
 // Snapping new art to it comes with P3.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { nextTrapIndex, tabbableIn } from '@/lib/focusTrap';
@@ -81,9 +81,32 @@ import {
   writeProjectPalette,
   type ProjectPaletteSetting,
 } from '@/lib/projectPalette';
+import {
+  BROWSE_LABEL,
+  CREDITS_FILE,
+  CREDITS_LINE,
+  CREDITS_URL,
+  LOSPEC_MORE,
+  SHELF,
+  SHELF_INTRO,
+  VIEW_ON_LOSPEC,
+  YOUR_PROJECT_PALETTE,
+  adoptedLine,
+  sameColors,
+  savedMatch,
+  shelfByline,
+  termsParts,
+  projectButtonLabel,
+  viewLabel,
+  type ShelfPalette,
+} from '@/lib/paletteShelf';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
 const LONG_PRESS_MS = 500;
+/** In the Colors sheet: room kept above the sheet's top, and the shortest
+ *  the shelf's box gets. */
+const SHEET_AIR_PX = 8;
+const SHELF_MIN_PX = 96;
 
 /** 'image', 'recent', or a saved palette's id. */
 export type PaletteView = string;
@@ -288,6 +311,30 @@ export default function EditorPalettes({
   const swatchRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const pressRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const menuId = useId();
+  // The palette shelf (bet 6; DESIGN 2026-12-23-048): closed on each visit.
+  const [shelfOpen, setShelfOpen] = useState(false);
+  const shelfId = useId();
+  // After a click on the shelf, the focus goes to "Your project palette",
+  // which takes the button's place.
+  const shelfFocusRef = useRef<string | null>(null);
+  // The Colors sheet does not scroll and grows up from the bottom: there the
+  // open shelf scrolls in its own box, made shorter whenever the sheet's top
+  // would leave the screen (after each render, and on a resize).
+  const shelfBoxRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!shelfOpen || where !== 'sheet') return;
+    const box = shelfBoxRef.current;
+    const sheet = box?.closest<HTMLElement>('[role="dialog"]');
+    if (!box || !sheet) return;
+    const fit = () => {
+      box.style.maxHeight = '';
+      const top = sheet.getBoundingClientRect().top;
+      if (top < SHEET_AIR_PX) box.style.maxHeight = `${Math.max(SHELF_MIN_PX, box.clientHeight - (SHEET_AIR_PX - top))}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  });
 
   useEffect(() => {
     onOpenChange(menuOpen || dialog !== null || removeAt !== null);
@@ -401,6 +448,23 @@ export default function EditorPalettes({
     const p = pressRef.current;
     if (p) clearTimeout(p.timer);
     pressRef.current = null;
+  };
+
+  // A shelf palette becomes the project palette: a saved palette with the
+  // same colors is used as it is, so a second click saves no copy.
+  const adoptShelf = (p: ShelfPalette) => {
+    const have = savedMatch(book.palettes, p);
+    shelfFocusRef.current = p.id;
+    if (have) {
+      book.useAsProject(have.id);
+      book.setView(have.id);
+      sayLine(adoptedLine(p));
+      return;
+    }
+    const r = book.save(p.name, p.colors);
+    if (!r) { shelfFocusRef.current = null; return; }
+    book.useAsProject(r.id);
+    sayLine(r.kept ? adoptedLine(p) : NOT_KEPT_LINE);
   };
 
   const dialogs = (
@@ -567,6 +631,97 @@ export default function EditorPalettes({
           </button>
         </div>
       )}
+
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          aria-expanded={shelfOpen}
+          aria-controls={shelfOpen ? shelfId : undefined}
+          onClick={() => setShelfOpen((o) => !o)}
+          className={`flex items-center justify-between gap-1 w-full min-h-7 pointer-coarse:min-h-11 text-[11px] font-mono text-text-secondary hover:text-text-primary cursor-pointer ${FOCUS_RING}`}
+        >
+          <span>{BROWSE_LABEL}</span>
+          <ChevronDown size={12} aria-hidden="true" className={shelfOpen ? 'rotate-180' : ''} />
+        </button>
+        {shelfOpen && (
+          // The Colors sheet does not scroll and grows from the bottom, so
+          // there the shelf scrolls in its own box and the sheet's top stays
+          // on screen.
+          <div
+            ref={shelfBoxRef}
+            id={shelfId}
+            className={`flex flex-col gap-3${where === 'sheet' ? ' max-h-[min(40dvh,24rem)] overflow-y-auto overscroll-contain pr-1' : ''}`}
+            data-shelf-scroll={where === 'sheet' || undefined}
+          >
+            <p className="text-[10px] font-mono text-text-muted leading-snug break-words">{SHELF_INTRO}</p>
+            <ul className="flex flex-col gap-3">
+              {SHELF.map((p) => {
+                const inUse = book.project !== null && sameColors(book.project.colors, p.colors);
+                const terms = termsParts(p);
+                return (
+                  <li key={p.id} className="flex flex-col gap-1" data-shelf-palette={p.id}>
+                    <p className="text-[11px] font-mono text-text-secondary leading-snug break-words">{shelfByline(p)}</p>
+                    <a
+                      href={p.lospec}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={viewLabel(p)}
+                      className={`self-start inline-flex items-center pointer-coarse:min-h-11 text-[10px] font-mono text-text-muted underline underline-offset-2 hover:text-text-primary ${FOCUS_RING}`}
+                    >
+                      {VIEW_ON_LOSPEC}
+                    </a>
+                    <div className="flex flex-wrap gap-px" aria-hidden="true">
+                      {p.colors.map((c, i) => (
+                        <span key={`${i}-${c}`} className="block w-2 h-2 rounded-[1px]" style={{ backgroundColor: c }} />
+                      ))}
+                    </div>
+                    <p className="text-[10px] font-mono text-text-muted leading-snug break-words">
+                      {terms.before}
+                      {terms.link && (
+                        <a href={terms.link.href} target="_blank" rel="noopener noreferrer" className={`underline underline-offset-2 hover:text-text-primary ${FOCUS_RING}`}>
+                          {terms.link.text}
+                        </a>
+                      )}
+                      {terms.after}
+                    </p>
+                    {inUse ? (
+                      <p
+                        tabIndex={-1}
+                        ref={(el) => { if (el && shelfFocusRef.current === p.id) { shelfFocusRef.current = null; el.focus(); } }}
+                        className="text-[10px] font-mono text-accent-amber leading-snug outline-none"
+                      >
+                        {YOUR_PROJECT_PALETTE}
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => adoptShelf(p)}
+                        aria-label={projectButtonLabel(p)}
+                        className={`self-start min-h-7 pointer-coarse:min-h-11 px-2 rounded border border-border-subtle bg-bg-elevated hover:bg-bg-hover text-[11px] font-mono text-text-secondary cursor-pointer ${FOCUS_RING}`}
+                      >
+                        {USE_AS_PROJECT_LABEL}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-[10px] font-mono text-text-muted leading-snug break-words">
+              {LOSPEC_MORE.before}
+              <a href={LOSPEC_MORE.href} target="_blank" rel="noopener noreferrer" aria-label={LOSPEC_MORE.label} className={`underline underline-offset-2 hover:text-text-primary ${FOCUS_RING}`}>
+                {LOSPEC_MORE.link}
+              </a>
+              {LOSPEC_MORE.after}
+            </p>
+            <p className="text-[10px] font-mono text-text-muted leading-snug break-words">
+              {CREDITS_LINE}
+              <a href={CREDITS_URL} target="_blank" rel="noopener noreferrer" className={`underline underline-offset-2 hover:text-text-primary ${FOCUS_RING}`}>
+                {CREDITS_FILE}
+              </a>
+            </p>
+          </div>
+        )}
+      </div>
 
       {dialog && (dialogHost ? createPortal(dialogs, dialogHost) : dialogs)}
     </div>

@@ -1,6 +1,6 @@
 // The result check on the Animate card (design/tickets/result-check.md,
 // draft 2, sections 2 and 3; HQ 2026-12-23-018, -041; since HQ 2026-12-27-018
-// one check only, leftover background, the words DESIGN's): the library's flags
+// one check only, leftover background; the words DESIGN's, 2026-12-27-024): the library's flags
 // on sheet frames turned into places in the strip as it stands, the words,
 // the marks on the tiles, and Take out with its way back. Pure: no React, no
 // DOM, no store. The card holds the state (what was answered, what was taken
@@ -64,7 +64,14 @@ export type CheckBlock =
     }
   | { kind: 'most'; text: string; clean: CheckButton }
   | { kind: 'tookOut'; text: string }
-  | { kind: 'cleaned'; text: string };
+  | {
+      kind: 'cleaned';
+      text: string;
+      /** Frames the check still marks after the clean: Take out for them
+       *  (null when it would leave too little), Not a problem and Undo
+       *  cleaning, and no second Clean. Null when none is left. */
+      left: { button: CheckButton | null } | null;
+    };
 
 export interface CheckView {
   block: CheckBlock;
@@ -76,16 +83,23 @@ export const LEFTOVER_TILE = 'may show leftover background';
 export const NOT_A_PROBLEM = 'Not a problem';
 export const PUT_BACK = 'Put them back';
 export const TAKE_OUT_FALLBACK = 'Take out these frames';
-export const CLEAN_FALLBACK = 'Clean these frames';
+/** The clean button: the sheet check's fix name, so the same act has the
+ *  same name on both pages (DESIGN 2026-12-27-024). */
+export const CLEAN = 'Clean leftover background';
 /** The way back after Clean. */
-export const UNDO_CLEAN = 'Undo';
+export const UNDO_CLEAN = 'Undo cleaning';
 /** A longer button label reads TAKE_OUT_FALLBACK. */
 export const TAKE_OUT_MAX = 40;
-export const MOST_FLAGGED_LINE =
-  'Most frames may show leftover background, so taking them out would leave too little to play. Check the frames in the strip before you use this result.';
+/** What the leftover looks like: the card finds the fill's pink only. */
+const LEFTOVER_TAIL = 'may still have bits of the old background, such as pink patches near your character.';
+/** The line when taking the marked frames out would leave too little to
+ *  play: Clean keeps every frame, so it is offered with this line. */
+export const MOST_LINE = `Most frames ${LEFTOVER_TAIL}`;
+/** After the cleaned line, when the card has Download as delivered. */
+const AS_DELIVERED = 'Download as delivered keeps them as they came.';
 
 const LINE_TAIL: Record<FlagReason, string> = {
-  leftover: `${LEFTOVER_TILE}, such as pink edges or specks around your character.`,
+  leftover: LEFTOVER_TAIL,
 };
 
 /**
@@ -123,28 +137,30 @@ export function takeOutLabel(nums: readonly number[]): string {
   return label.length > TAKE_OUT_MAX ? TAKE_OUT_FALLBACK : label;
 }
 
-/** The clean button: "Clean frames 5 to 12", or CLEAN_FALLBACK when longer than TAKE_OUT_MAX. */
-export function cleanLabel(nums: readonly number[]): string {
-  const label = `Clean ${frameListWords(nums)}`;
-  return label.length > TAKE_OUT_MAX ? CLEAN_FALLBACK : label;
-}
-
 /** The line after Clean, for the places cleaned (from 1). */
 export function cleanedLine(nums: readonly number[]): string {
   return cleanedText(frameListWords(nums));
 }
 
 /** Says what was done, not that the frames are clear: a pink near the
- *  character's own colors can stay (AUDIT 2026-12-27-028 L2). */
+ *  character's own colors can stay (AUDIT 2026-12-27-028 L2). A stand-in
+ *  until DESIGN words it. */
 function cleanedText(words: string): string {
   return `Cleaned what the check found in ${words}. Download saves the cleaned frames.`;
 }
 
-/** A clean the card holds: the words of the places it named, and the sheet
- *  frames the check still marks after it. */
+/** The line for frames the check still marks after a clean (from 1). */
+export function notReachedLine(nums: readonly number[]): string {
+  return `Cleaning did not reach ${frameListWords(nums)}.`;
+}
+
+/** A clean the card holds: the words of the places it named, the sheet
+ *  frames the check still marks after it, and whether the card has
+ *  Download as delivered. */
 export interface CleanedView {
   words: string;
   left: readonly number[];
+  asDelivered?: boolean;
 }
 
 /** The line after a press, from the words of the places taken out. */
@@ -233,8 +249,10 @@ export function takenOutHolds(taken: TakenOut, current: LoopSequence): boolean {
  * and is not answered; Clean and the button act on the frames of the lines
  * showing; with too few frames left there is one line and Clean only, since
  * cleaning keeps every frame. `cleaned` is the clean the card holds, while
- * its picture is the one shown: then the block says so, and only frames the
- * check still marks after it keep their marks and are named.
+ * its picture is the one shown: then the block says so, with Undo cleaning;
+ * frames the check still marks after it keep their marks and get their own
+ * line, Take out and Not a problem, and no second Clean. A Take out made
+ * after the clean shows its line until its frames are back.
  */
 export function checkView(
   flags: CheckFlags,
@@ -244,11 +262,20 @@ export function checkView(
   cleaned: CleanedView | null = null
 ): CheckView {
   if (cleaned !== null) {
-    const still = new Set(cleaned.left);
+    const still = new Set(dismissed.leftover ? [] : cleaned.left);
     const marks = seq.order.map((f) => (still.has(f) ? ('leftover' as const) : null));
-    const places = marks.map((m, pos) => (m ? pos + 1 : 0)).filter((n) => n > 0);
-    const more = places.length ? ` ${capital(frameListWords(places))} may still show leftover background.` : '';
-    return { block: { kind: 'cleaned', text: cleanedText(cleaned.words) + more }, marks };
+    if (taken && takenOutHolds(taken, seq)) {
+      return { block: { kind: 'tookOut', text: tookOutText(taken.words) }, marks };
+    }
+    const at = placesOf(seq.order, [...still]);
+    if (at.length === 0) {
+      const text = cleaned.asDelivered ? `${cleanedText(cleaned.words)} ${AS_DELIVERED}` : cleanedText(cleaned.words);
+      return { block: { kind: 'cleaned', text, left: null }, marks };
+    }
+    const frames = [...still].filter((f) => seq.order.includes(f)).sort((a, b) => a - b);
+    const nums = at.map((p) => p + 1);
+    const button = mostFlagged(seq.order.length, at.length) ? null : { label: takeOutLabel(nums), frames };
+    return { block: { kind: 'cleaned', text: notReachedLine(nums), left: { button } }, marks };
   }
   const reasonOf = new Map<number, FlagReason>();
   if (!dismissed.leftover) for (const f of flags.leftover) reasonOf.set(f, 'leftover');
@@ -272,9 +299,9 @@ export function checkView(
   }
   if (lines.length === 0) return { block: { kind: 'none' }, marks };
   const sortedFrames = [...new Set(frames)].sort((a, b) => a - b);
-  const clean = { label: cleanLabel(places.map((p) => p + 1)), frames: sortedFrames };
+  const clean = { label: CLEAN, frames: sortedFrames };
   if (mostFlagged(seq.order.length, places.length)) {
-    return { block: { kind: 'most', text: MOST_FLAGGED_LINE, clean }, marks };
+    return { block: { kind: 'most', text: MOST_LINE, clean }, marks };
   }
   return {
     block: { kind: 'lines', lines, clean, button: { label: takeOutLabel(places.map((p) => p + 1)), frames: sortedFrames } },

@@ -129,9 +129,13 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     [resultKey]
   );
 
+  // Take out: the frames the first line names, or after a clean the frames
+  // it did not reach.
   const takeOutNow = useCallback(() => {
-    if (!resultKey || view.block.kind !== 'lines') return;
-    const t = takeOut(sequence, view.block.button.frames);
+    const b = view.block;
+    const button = b.kind === 'lines' ? b.button : b.kind === 'cleaned' ? b.left?.button ?? null : null;
+    if (!resultKey || !button) return;
+    const t = takeOut(sequence, button.frames);
     if (t.removed.length === 0) return;
     onChange(t.after);
     setTaken({ key: resultKey, taken: t });
@@ -159,7 +163,13 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     });
   }, [view, resultKey, cleanSourceUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
 
-  const undoCleanNow = useCallback(() => onCleaned(null), [onCleaned]);
+  // Undo cleaning puts the frames back as delivered and brings the first line
+  // and its buttons back, so a Not a problem given after the clean goes too
+  // (none can come before it: the first line's Not a problem hides Clean).
+  const undoCleanNow = useCallback(() => {
+    setAnswered(null);
+    onCleaned(null);
+  }, [onCleaned]);
 
   return { view, flags, dismiss, takeOutNow, putBackNow, cleanNow, undoCleanNow };
 }

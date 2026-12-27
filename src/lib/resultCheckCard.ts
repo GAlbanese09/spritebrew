@@ -91,12 +91,15 @@ export const UNDO_CLEAN = 'Undo cleaning';
 /** A longer button label reads TAKE_OUT_FALLBACK. */
 export const TAKE_OUT_MAX = 40;
 /** What the leftover looks like: the card finds the fill's pink only. */
-const LEFTOVER_TAIL = 'may still have bits of the old background, such as pink patches near your character.';
+const LEFTOVER_TAIL = 'may still have bits of the old background, such as a pink fringe or pink specks near your character.';
 /** The line when taking the marked frames out would leave too little to
  *  play: Clean keeps every frame, so it is offered with this line. */
 export const MOST_LINE = `Most frames ${LEFTOVER_TAIL}`;
 /** After the cleaned line, when the card has Download as delivered. */
 const AS_DELIVERED = 'Download as delivered keeps them as they came.';
+/** After the cleaned line, when the clean held back pink close to the
+ *  character's own colors (DESIGN 2026-12-27-036). */
+const HELD_BACK = "Pink close to your character's own colors was left alone.";
 
 const LINE_TAIL: Record<FlagReason, string> = {
   leftover: LEFTOVER_TAIL,
@@ -142,11 +145,12 @@ export function cleanedLine(nums: readonly number[]): string {
   return cleanedText(frameListWords(nums));
 }
 
-/** Says what was done, not that the frames are clear: a pink near the
- *  character's own colors can stay (AUDIT 2026-12-27-028 L2). A stand-in
- *  until DESIGN words it. */
-function cleanedText(words: string): string {
-  return `Cleaned what the check found in ${words}. Download saves the cleaned frames.`;
+/** Says what was done, not that the frames are clear (AUDIT 2026-12-27-028
+ *  L2; DESIGN 2026-12-27-036): pink close to the character's own colors is
+ *  left alone, and said when the clean held some back. */
+function cleanedText(words: string, heldBack = false, asDelivered = false): string {
+  const more = [heldBack ? HELD_BACK : '', asDelivered ? AS_DELIVERED : ''].filter(Boolean);
+  return [`Cleaned the pink the check found in ${words}. Download saves the cleaned frames.`, ...more].join(' ');
 }
 
 /** The line for frames the check still marks after a clean (from 1). */
@@ -155,11 +159,13 @@ export function notReachedLine(nums: readonly number[]): string {
 }
 
 /** A clean the card holds: the words of the places it named, the sheet
- *  frames the check still marks after it, and whether the card has
- *  Download as delivered. */
+ *  frames the check still marks after it, whether it held back pink close
+ *  to the character's own colors, and whether the card has Download as
+ *  delivered. */
 export interface CleanedView {
   words: string;
   left: readonly number[];
+  heldBack?: boolean;
   asDelivered?: boolean;
 }
 
@@ -269,7 +275,7 @@ export function checkView(
     }
     const at = placesOf(seq.order, [...still]);
     if (at.length === 0) {
-      const text = cleaned.asDelivered ? `${cleanedText(cleaned.words)} ${AS_DELIVERED}` : cleanedText(cleaned.words);
+      const text = cleanedText(cleaned.words, cleaned.heldBack === true, cleaned.asDelivered === true);
       return { block: { kind: 'cleaned', text, left: null }, marks };
     }
     const frames = [...still].filter((f) => seq.order.includes(f)).sort((a, b) => a - b);

@@ -665,7 +665,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     sequence: loopSeq,
     onChange: handleLoopChange,
     cleanSourceUrl: leftoverSource,
-    cleaned: leftoverHeld ? { words: leftoverHeld.words, left: leftoverHeld.left, asDelivered: playedSheetReady } : null,
+    cleaned: leftoverHeld ? { words: leftoverHeld.words, left: leftoverHeld.left, heldBack: leftoverHeld.heldBack, asDelivered: playedSheetReady } : null,
     onCleaned: setLeftoverCleaned,
   });
   // An Animate card loads the writers for Download for when it shows, so a

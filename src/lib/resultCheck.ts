@@ -374,6 +374,10 @@ export interface LeftoverCleaned {
   cleared: number;
   /** Dark or closed-in pixels of the fill's pink that lost their magenta and kept their alpha. */
   despilled: number;
+  /** Frames named where pink close to the start's own colors (not its exact
+   *  colors) was left alone, as many pixels as would mark a frame: the card
+   *  says so (DESIGN 2026-12-27-036). */
+  heldBack: number[];
 }
 
 /** Luminance at or under this: outline blended with the fill (as the residue cleaner reads it). */
@@ -390,12 +394,13 @@ const DARK_LUMA = 90;
  *   their alpha, so the outline keeps its shape;
  * Nothing is cleaned without a start, as nothing was looked for, and nothing
  * in a color within 48 of the start's (so some pink near a character's own
- * may stay: the card checks again after it). A cleared pixel is see-through,
- * or the background color on an opaque sheet. A second clean changes nothing.
+ * may stay: the card checks again after it, and the frames where enough of
+ * it stays come back as heldBack). A cleared pixel is see-through, or the
+ * background color on an opaque sheet. A second clean changes nothing.
  */
 export function cleanLeftover(input: ResultCheckInput, which: readonly number[]): LeftoverCleaned {
   const { frames, background } = input;
-  const done: LeftoverCleaned = { cleared: 0, despilled: 0 };
+  const done: LeftoverCleaned = { cleared: 0, despilled: 0, heldBack: [] };
   const start = input.start ?? null;
   if (!frames.length || !start || input.checkLeftover === false) return done;
   const startFig = figureOf(start, background);
@@ -403,6 +408,8 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
   const refColors = colorCounts(start, startFig);
   if (refColors.size > THRESHOLDS.maxReferenceColors) return done;
   const { groupOf } = shadesOf(refColors, background);
+  // As many pixels as would mark a frame, against the start's own area.
+  const heldMin = Math.max(THRESHOLDS.fillMinPixels, THRESHOLDS.fillShare * startFig.count);
   for (const i of new Set(which)) {
     const f = frames[i];
     if (!f) continue;
@@ -419,12 +426,17 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
       d[p * 4] -= over; d[p * 4 + 2] -= over;
       done.despilled++;
     };
-    // The fill's pink the start does not have.
+    // The fill's pink the start does not have; pink close to the start's own
+    // colors, not its exact colors, is left alone and counted.
     const pink = new Uint8Array(w * h);
+    let held = 0;
     for (let p = 0; p < w * h; p++) {
       if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2])) continue;
-      if (groupOf((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]) < 0) pink[p] = 1;
+      const c = (d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2];
+      if (groupOf(c) < 0) pink[p] = 1;
+      else if (!refColors.has(c)) held++;
     }
+    if (held >= heldMin) done.heldBack.push(i);
     // The pink, area by area, and whether the area touches other figure pixels (the art).
     const seen = new Uint8Array(w * h);
     const stack: number[] = [];

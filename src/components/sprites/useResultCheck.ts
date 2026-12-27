@@ -35,6 +35,8 @@ export interface LeftoverCleanedPicture {
   words: string;
   /** Sheet frames the check still marks on the cleaned picture. */
   left: number[];
+  /** Whether the clean left pink close to the character's own colors alone. */
+  heldBack: boolean;
 }
 
 const NOTHING: CheckView = { block: { kind: 'none' }, marks: [] };
@@ -159,7 +161,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     cleaning.current = true;
     void runLeftoverClean({ sheetUrl: src, startUrl, geometry, frames: b.clean.frames, checkLeftover }).then((r) => {
       cleaning.current = false;
-      if (r) onCleaned({ src, key, url: r.url, words, left: r.left });
+      if (r) onCleaned({ src, key, url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0 });
     });
   }, [view, resultKey, cleanSourceUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
 

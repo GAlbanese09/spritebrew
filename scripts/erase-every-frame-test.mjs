@@ -165,9 +165,27 @@ if (hasStore) {
   check('7h: nothing at the spot on the frame showing: nothing changes, no step', r4.frames === 0 && r4.pixels === 0 && s().historyIndex === h1, r4);
 }
 
+// ── 8. The words (DESIGN 2026-12-27-093, drafts until HQ approves) ──
+await build({
+  entryPoints: { words: path.join(ROOT, 'src/lib/eraseEveryFrameWords.ts') },
+  bundle: true, format: 'esm', platform: 'node', outdir: OUT, outExtension: { '.js': '.mjs' }, logLevel: 'silent', tsconfig: path.join(ROOT, 'tsconfig.json'),
+});
+const Wd = (await import(pathToFileURL(path.join(OUT, 'words.mjs')).href)).EVERY_FRAME_WORDS;
+check('8a: the choice', Wd.thisFrame === 'This frame' && Wd.everyFrame === 'Every frame');
+check('8b: the live count, with and without skips, and one frame', Wd.count(7, 2) === 'Erases on 7 frames, skips 2.' && Wd.count(7, 0) === 'Erases on 7 frames.' && Wd.count(1, 0) === 'Erases on 1 frame.' && Wd.count(1, 1) === 'Erases on 1 frame, skips 1.');
+check('8c: the line after, with skipped frames named by the card\'s rule',
+  Wd.after(1240, 7, [3, 9]) === 'Erased 1,240 pixels on 7 frames. Skipped frames 3 and 9, where that spot is part of something else.'
+  && Wd.after(16, 1, [3]) === 'Erased 16 pixels on 1 frame. Skipped frame 3, where that spot is part of something else.'
+  && Wd.after(64, 4, []) === 'Erased 64 pixels on 4 frames.' && Wd.after(1, 1, [1, 2, 3]) === 'Erased 1 pixel on 1 frame. Skipped frames 1 to 3, where that spot is part of something else.');
+check('8d: nothing erased', Wd.nothing === 'Nothing at that spot to erase.');
+check('8e: the strip\'s tile names', Wd.tile.marked(5) === 'Frame 5, will be erased' && Wd.tile.skipped(3) === 'Frame 3, skipped: part of something else' && Wd.tile.empty(4) === 'Frame 4, nothing at that spot' && Wd.tile.leftOut(6) === 'Frame 6, left out' && Wd.tile.plain(2) === 'Frame 2');
+check('8f: what the strip and the count read from a plan: the frames that go, the frames skipped (another color or bigger, from 1), left out and empty not counted',
+  same(Wd.tally(p1), { erases: 4, skips: [] }) && Wd.tally(p2).erases === 3 && same(Wd.tally(p2).skips, p2.frames.flatMap((f, i) => (f.skip === 'color' || f.skip === 'bigger' ? [i + 1] : []))) && Wd.tally(p2).skips.includes(7) && same(Wd.tally(p3), { erases: 3, skips: [7] }) && same(Wd.tally(p5), { erases: 2, skips: [] }), [Wd.tally(p1), Wd.tally(p2), Wd.tally(p3), Wd.tally(p5)]);
+check('8g: a tile\'s state from a plan', Wd.tileState(p2, 6) === 'skipped' && Wd.tileState(p2, 4) === 'marked' && Wd.tileState(p1, 0) === 'empty' && Wd.tileState(p5, 5) === 'left-out' && Wd.tileState(null, 2) === 'plain' && Wd.tileState(p5c, 1) === 'plain');
+
 // ── 6. Hygiene ──
 const dash = String.fromCharCode(0x2014);
-check('6a: no em dash in the new files', ['src/lib/eraseEveryFrame.ts', 'scripts/erase-every-frame-test.mjs'].every((f) => !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash)));
+check('6a: no em dash in the new files', ['src/lib/eraseEveryFrame.ts', 'src/lib/eraseEveryFrameWords.ts', 'scripts/erase-every-frame-test.mjs'].every((f) => !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash)));
 
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

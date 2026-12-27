@@ -5,6 +5,7 @@
 // The card's two lines and its frame list are reused word for word.
 
 import { frameListWords } from '@/lib/resultCheckCard';
+import type { RanId } from '@/lib/sheetCheck';
 
 /** The card's words for check 2, kept here since the narrower card no longer
  *  shows it (HQ 2026-12-27-018 item 2); the same words DESIGN wrote. */
@@ -13,6 +14,9 @@ const CHANGED_TILE = 'may show a different character';
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 /** "a", "a and b", "a, b and c". */
+/** What the check never looks for (DESIGN 2026-12-27-066): white patches
+ *  are the ten runs' misses, and specks are wave 2. */
+const NEVER_LOOKS = 'It does not look for white patches or stray marks.';
 const andList = (items: readonly string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 /** Strip places (0-based) as the card words them: "frames 1 to 3". */
 const framesOf = (places: readonly number[]) => frameListWords(places.map((p) => p + 1));
@@ -23,27 +27,51 @@ export type SheetFlagId = 'changed' | 'barely-moves' | 'size-jump' | 'feet-drift
 
 export const SHEET_CHECK_WORDS = {
   button: 'Check this sheet',
-  /** "3 to look at", "Nothing flagged", then the rows motion did not run on. */
-  heading: (n: number, unknownRows = 0) => {
-    const head = n === 0 ? 'Nothing flagged' : `${n} to look at`;
-    return unknownRows > 0 ? `${head} · ${plural(unknownRows, 'row', 'rows')} not checked for motion` : head;
+  /** "3 to look at", "Nothing flagged", or "Nothing checked" when no check
+   *  ran (DESIGN 2026-12-27-068), then the rows with no type (DESIGN -064,
+   *  HQ -065): a row checked as idle has one. */
+  heading: (n: number, unknownRows = 0, nothingChecked = false) => {
+    const head = nothingChecked ? 'Nothing checked' : n === 0 ? 'Nothing flagged' : `${n} to look at`;
+    return unknownRows > 0 ? `${head} · ${plural(unknownRows, 'row', 'rows')} without a type` : head;
+  },
+  /** Under "Nothing flagged" only, muted (DESIGN 2026-12-27-066, HQ -065):
+   *  what looked at this sheet, from the check's own list, then what it never
+   *  looks for, so "nothing flagged" is about those things and no more. */
+  checkedFor: {
+    changed: 'a different character',
+    'barely-moves': 'frames that barely move',
+    'size-jump': 'size jumps',
+    leftover: 'leftover background color',
+    'off-palette': 'colors outside the project palette',
+    'feet-row': 'the feet row',
+    height: 'the height limit',
+  } as Record<RanId, string>,
+  quiet: (ran: readonly RanId[]): string | null =>
+    ran.length ? `Checked for ${andList(ran.map((id) => SHEET_CHECK_WORDS.checkedFor[id]))}. ${NEVER_LOOKS}` : null,
+  /** In the quiet line's place when no check ran (DESIGN 2026-12-27-068):
+   *  how to give it something to look at, by the page's own controls. */
+  nothingChecked: {
+    upload: `Set a row's type or a project palette to check this sheet. ${NEVER_LOOKS}`,
+    editor: `Use "Check as" on a row, or set a project palette, to check this sheet. ${NEVER_LOOKS}`,
   },
   showFlaggedOnly: 'Show flagged only',
   notAProblem: 'Not a problem',
   heightLabel: 'Height limit',
   heightUnit: 'px',
   heightHint: 'Frames taller than this are flagged. Leave it empty for no limit.',
-  /** Under a row whose type was only the default Idle: not a flag. */
-  unknownRow: 'This row\'s type was not given, so its motion was not checked. Set its type to check it, or check it as idle.',
+  /** Under a row whose type was only the default Idle: not a flag. It names
+   *  both checks a type turns on; "Check as idle" turns on the second (DESIGN
+   *  2026-12-27-064, HQ -065). */
+  unknownRow: 'This row\'s type was not given, so it was not checked for motion or for a different character. Set its type to check it, or check it as idle.',
   checkAsIdle: 'Check as idle',
   /** The editor (DESIGN 2026-12-26-034, approved by HQ 2026-12-26-043): it keeps
    *  tags but does not show them, so its lines point at nothing to rename. */
   editor: {
-    unknownTag: 'This tag\'s name is not an action, so its motion was not checked.',
-    unknownAll: 'These frames have no tag, so their motion was not checked.',
+    unknownTag: 'This tag\'s name is not an action, so it was not checked for motion or for a different character.',
+    unknownAll: 'These frames have no tag, so they were not checked for motion or for a different character.',
     /** A group opened from Upload & Slice and left at the default Idle
      *  (DESIGN 2026-12-26-069, a draft until HQ approves it). */
-    unknownGroup: 'This group\'s type was not given, so its motion was not checked.',
+    unknownGroup: 'This group\'s type was not given, so it was not checked for motion or for a different character.',
     allFrames: 'All frames',
     checkAs: 'Check as',
     /** Each item says the whole thing (HQ 2026-12-26-043). */

@@ -34,8 +34,8 @@ function defaultWorker(): WorkerLike | null {
 
 /** The Worker's answer, if it has the result's shape. */
 function resultOf(data: unknown): SheetCheckResult | null {
-  const d = data as { ok?: unknown; result?: { rows?: unknown; set?: unknown } } | null;
-  if (!d || d.ok !== true || !d.result || !Array.isArray(d.result.rows) || !Array.isArray(d.result.set)) return null;
+  const d = data as { ok?: unknown; result?: { rows?: unknown; set?: unknown; ran?: unknown } } | null;
+  if (!d || d.ok !== true || !d.result || !Array.isArray(d.result.rows) || !Array.isArray(d.result.set) || !Array.isArray(d.result.ran)) return null;
   return d.result as SheetCheckResult;
 }
 

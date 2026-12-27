@@ -339,10 +339,32 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
   check('9o: REV F9-L2: answers that come back in reverse order still reach their own checks, by id', same(o1, want) && same(o2, S.checkSheet([walkRight], { heightLimit: 30 })) && !same(o1, o2));
   const bad = { onmessage: null, onerror: null, terminate() {}, postMessage(m) { setTimeout(() => this.onmessage({ data: { id: m.id, ok: true, result: { rows: 'x' } } }), 0); } };
   check('9k: L2: an answer without the result\'s shape is not used', same(await C.makeSheetCheckRunner({ makeWorker: () => bad, pause: async () => {} }).check(anims, {}), want));
+  const noRan = { onmessage: null, onerror: null, terminate() {}, postMessage(m) { setTimeout(() => this.onmessage({ data: { id: m.id, ok: true, result: { rows: [], set: [] } } }), 0); } };
+  check('9k2: an answer without what ran is not used either (the quiet line reads it)', same(await C.makeSheetCheckRunner({ makeWorker: () => noRan, pause: async () => {} }).check(anims, {}), want));
   const ws = fs.readFileSync(path.join(ROOT, 'src/lib/sheetCheck.worker.ts'), 'utf8');
   const both = ['src/components/sprites/SheetCheckPanel.tsx', 'src/components/sprites/EditorSheetCheck.tsx'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
   check('9l: L2: the Worker answers with checkSheet under the id; both panels check through the runner, never checkSheet on the page',
     ws.includes('scope.postMessage({ id, ok: true, result: checkSheet(anims, opts) });') && both.every((src) => src.includes('runnerRef.current ??= makeSheetCheckRunner();') && src.includes('await runnerRef.current.check(') && !/\bcheckSheet\(/.test(src)));
+}
+
+// ── 10. What ran, for the quiet line (DESIGN 2026-12-27-066, HQ -065) ──
+{
+  const ranOf = (anims, opts = {}) => S.checkSheet(anims, opts).ran;
+  check('10a: what ran comes in DESIGN\'s order', same([...S.RAN_ORDER], ['changed', 'barely-moves', 'size-jump', 'leftover', 'off-palette', 'feet-row', 'height']));
+  check('10b: a walk alone, no key, palette or limit: a different character, barely moves, size jumps', same(ranOf([row('w', 'walk', hero)]), ['changed', 'barely-moves', 'size-jump']), ranOf([row('w', 'walk', hero)]));
+  check('10c: one row with no type and no key: nothing ran', same(ranOf([row('u', null, hero)]), []), ranOf([row('u', null, hero)]));
+  check('10d: two rows with no type: the feet row only', same(ranOf([row('u', null, hero), row('v', null, side)]), ['feet-row']));
+  check('10e: leftover only with a known key; off palette only with a palette; height only with a limit; in order',
+    same(ranOf([row('u', null, hero)], { knownKeys: ['magenta'], projectPalette: first, heightLimit: 40 }), ['leftover', 'off-palette', 'height'])
+    && same(ranOf([row('u', null, hero)], { knownKeys: [], projectPalette: [], heightLimit: 0 }), []));
+  check('10f: an idle: a different character only (no motion check, no size jump since the gate)', same(ranOf([row('i', 'idle', hero)]), ['changed']), ranOf([row('i', 'idle', hero)]));
+  check('10g: a hurt: nothing (no result check, no motion check)', same(ranOf([row('h', 'hurt', hero)]), []), ranOf([row('h', 'hurt', hero)]));
+  check('10h: a jump and a walk: the feet row leaves the jump out, so it did not run', !ranOf([row('j', 'jump', hero), row('w', 'walk', side)]).includes('feet-row'));
+  check('10i: a walk of two frames: check 2 ran; no size jump (it needs three) and no motion check (too few frames)', same(ranOf([row('w', 'walk', hero.slice(0, 2))]), ['changed']), ranOf([row('w', 'walk', hero.slice(0, 2))]));
+  const noisy = hero.map((f) => { const g = clone(f); for (let p = 0, k = 0; p < g.data.length; p += 4, k++) if (g.data[p + 3] >= 128 || k % 2 === 0) { g.data[p] = k & 255; g.data[p + 1] = (k >> 8) & 255; g.data[p + 2] = 77; g.data[p + 3] = 255; } return g; });
+  check('10j: check 2 left alone on a picture of over 1,024 colors: not named', !ranOf([row('w', 'walk', noisy)]).includes('changed'), ranOf([row('w', 'walk', noisy)]));
+  const many = [row('w', 'walk', hero), row('i', 'idle', side)];
+  check('10k: in steps, the same', same((await S.checkSheetInSteps(many, { knownKeys: ['magenta'] }, async () => {})).ran, ranOf(many, { knownKeys: ['magenta'] })));
 }
 
 // ── 7. Speed and hygiene ──

@@ -274,6 +274,7 @@ export default function SheetCheckPanel({ sheetId, animations, frameDataUrls, kn
       {open && view && (
         <CheckGrid
           heading={view.heading}
+          quiet={view.quiet}
           setLines={view.set}
           rows={cells}
           fixLabel={fixLabel}

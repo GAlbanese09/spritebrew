@@ -109,9 +109,23 @@ export type SetFlag =
   | { id: 'feet-row'; rows: { id: string; px: number; lower: boolean }[]; apart?: number }
   | { id: 'height'; limit: number; rows: { id: string; frames: number[] }[]; frames: number };
 
+/** What ran on a sheet, in the quiet line's order (DESIGN 2026-12-27-066,
+ *  HQ -065): "Nothing flagged" is about these and no more. Feet drift is off,
+ *  so it is not here. */
+export const RAN_ORDER = ['changed', 'barely-moves', 'size-jump', 'leftover', 'off-palette', 'feet-row', 'height'] as const;
+export type RanId = (typeof RAN_ORDER)[number];
+
 export interface SheetCheckResult {
   rows: { id: string; flags: RowFlag[] }[];
   set: SetFlag[];
+  /** What looked at this sheet, in RAN_ORDER: each only where it could have
+   *  flagged something. */
+  ran: RanId[];
+}
+
+/** The ones named, in RAN_ORDER. */
+function inOrder(ran: ReadonlySet<RanId>): RanId[] {
+  return RAN_ORDER.filter((id) => ran.has(id));
 }
 
 /** A copy with the background color made see-through, for the body measure. */
@@ -201,8 +215,14 @@ export function withoutLeftover(anim: CheckAnimation, opts: SheetCheckOptions = 
 /** One animation's flags, in FLAG_ORDER. `cleaned` is withoutLeftover's,
  *  when the caller has it already. */
 export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {}, cleaned?: { frames: RgbaImage[]; leftover: number[] }): RowFlag[] {
+  return animationChecks(anim, opts, cleaned).flags;
+}
+
+/** checkAnimation, with what ran on the row. */
+function animationChecks(anim: CheckAnimation, opts: SheetCheckOptions = {}, cleaned?: { frames: RgbaImage[]; leftover: number[] }): { flags: RowFlag[]; ran: Set<RanId> } {
   const flags: RowFlag[] = [];
-  if (anim.frames.length === 0) return flags;
+  const ran = new Set<RanId>();
+  if (anim.frames.length === 0) return { flags, ran };
   const type = motionTypeOf(anim.type);
   const bg = opts.background ?? null;
 
@@ -215,13 +235,17 @@ export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {
   // hit's flash (the harness, with every type taken away, Dec 26).
   if (frames.length >= 2 && type && !NO_RESULT_CHECK_TYPES.includes(type)) {
     const rc = checkResult({ frames, start: frames[0], background: bg, checkLeftover: false });
+    // A picture of over 1024 colors is not pixel art: check 2 says nothing.
+    if (rc.reference !== 'none') ran.add('changed');
     if (rc.changed.length) flags.push({ id: 'changed', frames: [...rc.changed] });
   }
 
   const bm = barelyMoves({ frames, type, background: bg });
+  if (bm.checked) ran.add('barely-moves');
   if (bm.checked && bm.flagged && type) flags.push({ id: 'barely-moves', frames: [], motion: bm.measure.largest, type });
 
   const bs = bodies(frames, bg);
+  if (type && SIZE_JUMP_TYPES.includes(type) && bs.length >= 3) ran.add('size-jump');
   const jump = type && SIZE_JUMP_TYPES.includes(type) ? sizeJump(bs) : null;
   if (jump) flags.push({ id: 'size-jump', frames: [jump.frame], px: jump.px, taller: jump.taller });
   if (type && FEET_DRIFT_TYPES.includes(type)) {
@@ -229,19 +253,28 @@ export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {
     if (drift) flags.push({ id: 'feet-drift', frames: drift.frames, px: drift.px });
   }
 
+  // With no known key nothing is taken, so nothing was looked for.
+  if (opts.knownKeys && opts.knownKeys.length) ran.add('leftover');
   if (leftover.length) flags.push({ id: 'leftover', frames: leftover });
 
   if (opts.projectPalette && opts.projectPalette.length) {
+    ran.add('off-palette');
     const pal = opts.projectPalette;
     const off = frames.map((f, i) => (offPalette(f.data, pal).pixels > 0 ? i : -1)).filter((i) => i >= 0);
     if (off.length) flags.push({ id: 'off-palette', frames: off, colors: offPaletteColorsIn(frames.map((f) => f.data), pal) });
   }
-  return flags;
+  return { flags, ran };
 }
 
 /** The set rules, across the sheet's animations. */
 export function checkSet(anims: readonly CheckAnimation[], opts: SheetCheckOptions = {}, measured?: ReadonlyMap<string, (BodyMeasure | null)[]>): SetFlag[] {
+  return setChecks(anims, opts, measured).flags;
+}
+
+/** checkSet, with what ran across the sheet. */
+function setChecks(anims: readonly CheckAnimation[], opts: SheetCheckOptions = {}, measured?: ReadonlyMap<string, (BodyMeasure | null)[]>): { flags: SetFlag[]; ran: Set<RanId> } {
   const out: SetFlag[] = [];
+  const ran = new Set<RanId>();
   // Measured without the leftover background, as the row flags read them
   // (AUDIT 2026-12-26-061 L1: a bit of old background above the head made a
   // frame "taller").
@@ -255,6 +288,7 @@ export function checkSet(anims: readonly CheckAnimation[], opts: SheetCheckOptio
     const rows = bs.flatMap((b) => (b ? [b.feetRow] : []));
     return rows.length ? [{ id: a.id, row: median(rows) }] : [];
   });
+  if (usual.length >= 2) ran.add('feet-row');
   if (usual.length === 2) {
     // Two animations: the "usual row" would be a guess between them, so the
     // flag names both and blames neither.
@@ -269,11 +303,12 @@ export function checkSet(anims: readonly CheckAnimation[], opts: SheetCheckOptio
   // Height: frames taller than the person's limit.
   const limit = opts.heightLimit;
   if (limit && limit > 0) {
+    ran.add('height');
     const rows = all.map(({ a, bs }) => ({ id: a.id, frames: bs.flatMap((b, i) => (b && heightOf(b) > limit ? [i] : [])) })).filter((r) => r.frames.length);
     const frames = rows.reduce((n, r) => n + r.frames.length, 0);
     if (frames) out.push({ id: 'height', limit, rows, frames });
   }
-  return out;
+  return { flags: out, ran };
 }
 
 /**
@@ -285,22 +320,32 @@ export async function checkSheetInSteps(anims: readonly CheckAnimation[], opts: 
   const cleaned = new Map<string, { frames: RgbaImage[]; leftover: number[] }>();
   const measured = new Map<string, (BodyMeasure | null)[]>();
   const rows: SheetCheckResult['rows'] = [];
+  const ran = new Set<RanId>();
   for (const a of anims) {
     const c = withoutLeftover(a, opts);
     cleaned.set(a.id, c);
     measured.set(a.id, bodies(c.frames, opts.background));
-    rows.push({ id: a.id, flags: checkAnimation(a, opts, c) });
+    const row = animationChecks(a, opts, c);
+    rows.push({ id: a.id, flags: row.flags });
+    for (const id of row.ran) ran.add(id);
     await pause();
   }
-  return { rows, set: checkSet(anims, opts, measured) };
+  const set = setChecks(anims, opts, measured);
+  for (const id of set.ran) ran.add(id);
+  return { rows, set: set.flags, ran: inOrder(ran) };
 }
 
 /** The whole sheet: set flags, then each row's. */
 export function checkSheet(anims: readonly CheckAnimation[], opts: SheetCheckOptions = {}): SheetCheckResult {
   const cleaned = new Map(anims.map((a) => [a.id, withoutLeftover(a, opts)]));
   const measured = new Map(anims.map((a) => [a.id, bodies(cleaned.get(a.id)!.frames, opts.background)]));
-  return {
-    rows: anims.map((a) => ({ id: a.id, flags: checkAnimation(a, opts, cleaned.get(a.id)) })),
-    set: checkSet(anims, opts, measured),
-  };
+  const ran = new Set<RanId>();
+  const rows = anims.map((a) => {
+    const row = animationChecks(a, opts, cleaned.get(a.id));
+    for (const id of row.ran) ran.add(id);
+    return { id: a.id, flags: row.flags };
+  });
+  const set = setChecks(anims, opts, measured);
+  for (const id of set.ran) ran.add(id);
+  return { rows, set: set.flags, ran: inOrder(ran) };
 }

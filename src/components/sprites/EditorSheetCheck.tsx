@@ -219,7 +219,8 @@ export function useEditorSheetCheck({ onGoToFrame, onPreviewSnap, group = null }
     return buildView(
       snap.rows.map((r) => ({ id: r.id, name: r.name, frames: r.to - r.from + 1, unknown: checked.unknown.has(r.id), offset: r.from })),
       checked.result,
-      dismissed
+      dismissed,
+      'editor'
     );
   }, [snap, checked, dismissed]);
 
@@ -313,6 +314,7 @@ export function useEditorSheetCheck({ onGoToFrame, onPreviewSnap, group = null }
           {view ? (
             <CheckGrid
               heading={view.heading}
+              quiet={view.quiet}
               setLines={view.set}
               rows={cells}
               fixLabel={fixLabel}

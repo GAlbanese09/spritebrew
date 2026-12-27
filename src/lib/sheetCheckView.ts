@@ -82,6 +82,10 @@ export interface SheetCheckView {
   count: number;
   unknownRows: number;
   heading: string;
+  /** Under the heading when nothing is left to look at: what ran (DESIGN
+   *  2026-12-27-066), or, when nothing ran, how to start a check (-068);
+   *  null while lines show. */
+  quiet: string | null;
   set: ViewLine[];
   rows: ViewRow[];
 }
@@ -131,8 +135,9 @@ function setLine(f: SetFlag, nameOf: (id: string) => string, offsetOf: (id: stri
   return { key: `set:height:${f.limit}`, flag: 'height', text: W.height(f.limit, f.rows.map((r) => ({ name: nameOf(r.id), places: r.frames.map((p) => p + offsetOf(r.id)) }))), fix: null };
 }
 
-/** The panel's view: dismissed lines, their marks and their counts left out. */
-export function buildView(rows: readonly ViewInputRow[], result: SheetCheckResult, dismissed: ReadonlySet<string>): SheetCheckView {
+/** The panel's view: dismissed lines, their marks and their counts left out.
+ *  `place` picks the hint for a sheet where nothing ran. */
+export function buildView(rows: readonly ViewInputRow[], result: SheetCheckResult, dismissed: ReadonlySet<string>, place: 'upload' | 'editor' = 'upload'): SheetCheckView {
   const nameOf = (id: string) => rows.find((r) => r.id === id)?.name ?? id;
   const offsetOf = (id: string) => rows.find((r) => r.id === id)?.offset ?? 0;
   const set = result.set.map((f) => setLine(f, nameOf, offsetOf)).filter((l) => !dismissed.has(l.key));
@@ -152,7 +157,9 @@ export function buildView(rows: readonly ViewInputRow[], result: SheetCheckResul
   });
   const count = set.length + out.reduce((n, r) => n + r.lines.length, 0);
   const unknownRows = rows.filter((r) => r.unknown).length;
-  return { count, unknownRows, heading: W.heading(count, unknownRows), set, rows: out };
+  const nothingChecked = count === 0 && result.ran.length === 0;
+  const quiet = count > 0 ? null : nothingChecked ? W.nothingChecked[place] : W.quiet(result.ran);
+  return { count, unknownRows, heading: W.heading(count, unknownRows, nothingChecked), quiet, set, rows: out };
 }
 
 /** FNV-1a over a string: a row's frames, to tell when they change. */

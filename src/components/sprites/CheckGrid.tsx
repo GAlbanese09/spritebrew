@@ -36,7 +36,7 @@ export interface CheckGridCell {
   fps: number;
   /** Per strip place: the short names of its flags. */
   marks: readonly (readonly string[])[];
-  /** Its motion was not checked: shows the unknown line and "Check as idle". */
+  /** No type: shows the unknown line and "Check as idle". */
   unknown: boolean;
   /** The unknown line, where it differs (the editor's); else Upload & Slice's. */
   unknownLine?: string;
@@ -49,6 +49,9 @@ export interface CheckGridCell {
 
 interface CheckGridProps {
   heading: string;
+  /** Under the heading when nothing is flagged: what ran (DESIGN
+   *  2026-12-27-066). The heading is described by it. */
+  quiet?: string | null;
   setLines: readonly ViewLine[];
   /** One cell per row here; a set passes several per row later. */
   rows: readonly (readonly CheckGridCell[])[];
@@ -208,11 +211,12 @@ function Cell({ cell, ...p }: { cell: CheckGridCell } & Omit<CheckGridProps, 'he
   );
 }
 
-export default function CheckGrid({ heading, setLines, rows, headingAs: Heading = 'h3', headingRef: givenRef, ...p }: CheckGridProps) {
+export default function CheckGrid({ heading, quiet, setLines, rows, headingAs: Heading = 'h3', headingRef: givenRef, ...p }: CheckGridProps) {
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const ownRef = useRef<HTMLElement>(null);
   const headingRef = givenRef ?? ownRef;
   const toggleId = useId();
+  const quietId = useId();
   const shown = flaggedOnly ? rows.filter((cells) => cells.some((c) => c.lines.length > 0)) : rows;
   // "Not a problem" takes its line away: focus goes to the heading, which
   // now reads the new count.
@@ -223,7 +227,7 @@ export default function CheckGrid({ heading, setLines, rows, headingAs: Heading 
   return (
     <div className="space-y-3 min-w-0" data-check-grid>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Heading ref={headingRef} tabIndex={-1} aria-live="polite" className="text-sm font-mono text-text-primary focus:outline-none" data-check-heading>
+        <Heading ref={headingRef} tabIndex={-1} aria-live="polite" aria-describedby={quiet ? quietId : undefined} className="text-sm font-mono text-text-primary focus:outline-none" data-check-heading>
           {heading}
         </Heading>
         <button
@@ -236,6 +240,11 @@ export default function CheckGrid({ heading, setLines, rows, headingAs: Heading 
           {W.showFlaggedOnly}
         </button>
       </div>
+      {quiet && (
+        <p id={quietId} className="text-[10px] font-mono text-text-muted" data-check-quiet>
+          {quiet}
+        </p>
+      )}
       {setLines.length > 0 && (
         <div className="space-y-1" data-check-set>
           <Lines lines={setLines} fixLabel={p.fixLabel} onFix={p.onFix} onDismiss={dismiss} />

@@ -135,13 +135,13 @@ check('1e: the default type is Idle', V.DEFAULT_TYPE === 'idle');
 check('2a: (why) the idle that turns into another figure, typed, gets "a different character"', S.checkAnimation({ id: 'i', name: 'i', type: 'idle', frames: swapIdle }).some((f) => f.id === 'changed'));
 const t1 = panel([{ id: 'walk', name: 'Idle', type: 'idle', frames: hero }, { id: 'idle', name: 'Idle 2', type: 'idle', frames: swapIdle }]);
 check('2b: no hints, every row at Idle: neither row gets a typed line', flagsOf(t1.view, 'walk').length === 0 && flagsOf(t1.view, 'idle').length === 0, t1.view.rows);
-check('2c: each row is unknown, and carries the line', t1.view.rows.every((r) => r.unknown) && W.unknownRow === 'This row\'s type was not given, so its motion was not checked. Set its type to check it, or check it as idle.');
-check('2d: the heading counts the rows: "Nothing flagged · 2 rows not checked for motion"', t1.view.heading === 'Nothing flagged · 2 rows not checked for motion' && t1.view.count === 0 && t1.view.unknownRows === 2, t1.view.heading);
+check('2c: each row is unknown, and carries the line', t1.view.rows.every((r) => r.unknown) && W.unknownRow === 'This row\'s type was not given, so it was not checked for motion or for a different character. Set its type to check it, or check it as idle.');
+check('2d: the heading counts the rows: "Nothing flagged · 2 rows without a type" (DESIGN 2026-12-27-064)', t1.view.heading === 'Nothing flagged · 2 rows without a type' && t1.view.count === 0 && t1.view.unknownRows === 2, t1.view.heading);
 
 // ── 3. DESIGN's test 2: "Check as idle" on the real idle ──
 const t2 = panel([{ id: 'walk', name: 'Idle', type: 'idle', frames: hero }, { id: 'idle', name: 'Idle 2', type: 'idle', frames: swapIdle }], { asIdle: new Set(['idle']) });
 check('3a: checked as idle, check 2 runs on it (frames 5 to 8), and nothing else', same(flagsOf(t2.view, 'idle'), ['changed']) && t2.view.rows[1].lines[0].text === 'Frames 5 to 8 may show a different character.', t2.view.rows[1]);
-check('3b: its line and its heading count go: "1 to look at · 1 row not checked for motion"', !t2.view.rows[1].unknown && t2.view.rows[0].unknown && t2.view.heading === '1 to look at · 1 row not checked for motion', t2.view.heading);
+check('3b: its line and its heading count go: "1 to look at · 1 row without a type"', !t2.view.rows[1].unknown && t2.view.rows[0].unknown && t2.view.heading === '1 to look at · 1 row without a type', t2.view.heading);
 check('3c: "Check as idle" is the button\'s word', W.checkAsIdle === 'Check as idle');
 
 // ── 4. DESIGN's test 3: the row changed to Walk ──
@@ -167,7 +167,7 @@ const t5 = panel([
 check('6a: every row unknown: leftover background and off palette still on their rows', t5.view.rows.every((r) => r.unknown) && flagsOf(t5.view, 'a').includes('leftover') && flagsOf(t5.view, 'a').includes('off-palette'), t5.view.rows[0].lines);
 check('6b: the set rules still run: feet row and height', same(t5.view.set.map((l) => l.flag), ['feet-row', 'height']), t5.view.set);
 check('6c: no motion flag on any unknown row', t5.view.rows.every((r) => r.lines.every((l) => l.flag === 'leftover' || l.flag === 'off-palette')));
-check('6d: the heading counts every line, then the rows', t5.view.heading === `${t5.view.count} to look at · 3 rows not checked for motion` && t5.view.count === t5.view.set.length + t5.view.rows.reduce((n, r) => n + r.lines.length, 0));
+check('6d: the heading counts every line, then the rows', t5.view.heading === `${t5.view.count} to look at · 3 rows without a type` && t5.view.count === t5.view.set.length + t5.view.rows.reduce((n, r) => n + r.lines.length, 0));
 
 // ── 7. Lines, fixes and words ──
 const tallRow = hero.map((f, i) => (i === 5 ? (() => { const g = clone(f); let y0 = 0; for (let y = 0; y < f.height && !y0; y++) for (let x = 0; x < f.width; x++) if (f.data[(y * f.width + x) * 4 + 3] >= 128) { y0 = y; break; } for (let k = 1; k <= 6; k++) for (let x = 0; x < f.width; x++) { const s = (y0 * f.width + x) * 4; if (f.data[s + 3] >= 128) g.data.set(f.data.subarray(s, s + 4), ((y0 - k) * f.width + x) * 4); } return g; })() : f));
@@ -176,7 +176,7 @@ const l6 = t6.view.rows[0].lines;
 check('7a: a row\'s lines come in DESIGN\'s order', same(l6.map((l) => l.flag), ['size-jump', 'leftover', 'off-palette']), l6.map((l) => l.flag));
 check('7b: size jump opens the editor at its frame, with DESIGN\'s line', l6[0].fix === 'editor' && l6[0].at === 5 && l6[0].text === 'Frame 6 is 6 px taller than the frames beside it.', l6[0]);
 check('7c: leftover cleans, off palette snaps; their lines name frames by the card\'s rule', l6[1].fix === 'clean' && l6[1].text === 'Frames 3 to 10 still have bits of the old background.' && l6[2].fix === 'snap' && /^Frames .* have \d+ colors? outside the project palette\.$/.test(l6[2].text), l6);
-const fakeResult = (rows, set = []) => ({ rows, set });
+const fakeResult = (rows, set = [], ran = []) => ({ rows, set, ran });
 const vr = V.buildView([{ id: 'r', name: 'Walk', frames: 8, unknown: false }], fakeResult([{ id: 'r', flags: [
   { id: 'off-palette', frames: [1], colors: 1 }, { id: 'changed', frames: [1, 2, 3] },
   { id: 'barely-moves', frames: [], motion: 0.1, type: 'walk' }, { id: 'feet-drift', frames: [6], px: 2 },
@@ -206,7 +206,7 @@ check('7h2: after the row\'s own short names; a dismissed height line takes its 
   same(vh.rows[0].marks[1], ['off palette', 'over height limit']) && same(vh.rows[0].marks[3], ['over height limit'])
   && V.buildView([{ id: 'a', name: 'Attack', frames: 4, unknown: false }], fakeResult([], [{ id: 'height', limit: 48, rows: [{ id: 'a', frames: [1] }], frames: 1 }]), new Set(['set:height:48'])).rows[0].marks.every((m) => m.length === 0));
 check('7j: one frame "has", more "have" (DESIGN\'s "{Frames} have", read for one frame)', W.leftover([3]) === 'Frame 4 still has bits of the old background.' && W.leftover([3, 4]) === 'Frames 4 and 5 still have bits of the old background.' && W.offPalette([0, 0], 2) === 'Frame 1 has 2 colors outside the project palette.');
-check('7i: the heading words', W.heading(0) === 'Nothing flagged' && W.heading(1) === '1 to look at' && W.heading(3, 1) === '3 to look at · 1 row not checked for motion' && W.heading(0, 2) === 'Nothing flagged · 2 rows not checked for motion');
+check('7i: the heading words', W.heading(0) === 'Nothing flagged' && W.heading(1) === '1 to look at' && W.heading(3, 1) === '3 to look at · 1 row without a type' && W.heading(0, 2) === 'Nothing flagged · 2 rows without a type');
 
 // ── 8. "Not a problem" ──
 const vd = V.buildView([{ id: 'r', name: 'Walk', frames: 8, unknown: false }], fakeResult([{ id: 'r', flags: [{ id: 'changed', frames: [1] }, { id: 'off-palette', frames: [1], colors: 2 }] }], [{ id: 'feet-row', rows: [{ id: 'r', px: 2, lower: true }] }]), new Set(['r:changed', 'set:feet-row']));
@@ -254,7 +254,7 @@ check('12e: the height line too, and each row keeps its offset for its tiles', v
 check('12f: no offset is 0, as on Upload & Slice', V.buildView([{ id: 'r', name: 'R', frames: 2, unknown: false }], fakeResult([{ id: 'r', flags: [{ id: 'changed', frames: [1] }] }]), new Set()).rows[0].offset === 0);
 const b1 = new Uint8ClampedArray([1, 2, 3, 4]), b2 = new Uint8ClampedArray([1, 2, 3, 5]);
 check('12g: the pixel hash moves with one byte, and with the length', V.hashBytes(b1) !== V.hashBytes(b2) && V.hashBytes(b1) === V.hashBytes(new Uint8ClampedArray([1, 2, 3, 4])) && V.hashBytes(new Uint8ClampedArray([0])) !== V.hashBytes(new Uint8ClampedArray([0, 0])));
-check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is not an action, so its motion was not checked.' && W.editor.unknownAll === 'These frames have no tag, so their motion was not checked.' && W.editor.checkAs === 'Check as' && W.editor.checkAsItem('walk') === 'Check as walk' && W.editor.goToFrame(6) === 'Go to frame 6' && W.editor.allFrames === 'All frames');
+check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is not an action, so it was not checked for motion or for a different character.' && W.editor.unknownAll === 'These frames have no tag, so they were not checked for motion or for a different character.' && W.editor.checkAs === 'Check as' && W.editor.checkAsItem('walk') === 'Check as walk' && W.editor.goToFrame(6) === 'Go to frame 6' && W.editor.allFrames === 'All frames');
 
 // ── 13. AUDIT 2026-12-26-061 and HQ -064: the six Lows, and the group's type ──
 {
@@ -297,7 +297,7 @@ check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is n
     && gIdle[0].name === 'Hero idle' && V.editorTypeOf(gIdle[0], new Map()) === null && V.editorTypeOf(gIdle[0], new Map([['all-frames', 'idle']])) === 'idle');
   check('13m: no group, no tags: "All frames", unknown; tags win over a group', V.editorRows([], 3, 'All frames')[0].name === 'All frames' && V.editorTypeOf(V.editorRows([], 3, 'All frames')[0], new Map()) === null && V.editorRows([{ name: 'Run', from: 0, to: 2 }], 3, 'All frames', { name: 'G', type: 'walk' })[0].name === 'Run' && V.editorRows([], 0, 'All frames').length === 0);
   check('13r: DESIGN -069: a group left at Idle has its own line; tags and "All frames" keep theirs',
-    V.editorUnknownLine(gIdle[0]) === 'This group\'s type was not given, so its motion was not checked.' && W.editor.unknownGroup === V.editorUnknownLine(gIdle[0])
+    V.editorUnknownLine(gIdle[0]) === 'This group\'s type was not given, so it was not checked for motion or for a different character.' && W.editor.unknownGroup === V.editorUnknownLine(gIdle[0])
     && V.editorUnknownLine(V.editorRows([], 3, 'All frames')[0]) === W.editor.unknownAll && V.editorUnknownLine(er[1]) === W.editor.unknownTag
     && gIdle[0].group === true && er[1].group === undefined && V.editorRows([], 3, 'All frames')[0].group === false);
   const gHinted = V.editorRows([], 6, 'All frames', { name: 'Hero idle', type: 'idle', idleHinted: true });
@@ -328,6 +328,38 @@ check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is n
 const dash = String.fromCharCode(0x2014);
 check('11a: no em dash in the new files', ['src/lib/sheetCheckView.ts', 'src/lib/sheetCheckWords.ts', 'src/components/sprites/CheckGrid.tsx', 'src/components/sprites/SheetCheckPanel.tsx', 'src/components/sprites/EditorSheetCheck.tsx', 'scripts/sheet-check-view-test.mjs'].every((f) => !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash)));
 void side;
+
+// ── 14. The quiet line under "Nothing flagged" (DESIGN 2026-12-27-066, HQ -065) ──
+{
+  const TAIL = ' It does not look for white patches or stray marks.';
+  check('14a: DESIGN\'s example, word for word', W.quiet(['size-jump', 'leftover', 'feet-row']) === 'Checked for size jumps, leftover background color and the feet row.' + TAIL, W.quiet(['size-jump', 'leftover', 'feet-row']));
+  check('14b: one item', W.quiet(['leftover']) === 'Checked for leftover background color.' + TAIL);
+  check('14c: every item, in the table\'s order', W.quiet(['changed', 'barely-moves', 'size-jump', 'leftover', 'off-palette', 'feet-row', 'height']) === 'Checked for a different character, frames that barely move, size jumps, leftover background color, colors outside the project palette, the feet row and the height limit.' + TAIL);
+  const q1 = panel([{ id: 'w', name: 'Walk', type: 'walk', frames: hero }, { id: 'i', name: 'Idle', type: 'idle', frames: restIdle }], { hints: { animationType: 'idle' }, opts: { knownKeys: ['magenta'] } });
+  check('14d: DESIGN\'s test 1: a Walk and an Idle sent to the Slicer, no palette or limit: the line names what ran', q1.view.count === 0 && q1.view.quiet === 'Checked for a different character, frames that barely move, size jumps, leftover background color and the feet row.' + TAIL, q1.view);
+  const q3 = panel([{ id: 'w', name: 'Walk', type: 'walk', frames: hero }], { opts: { knownKeys: ['magenta'], projectPalette: [...colorsOf(hero[0]), ...new Set(hero.flatMap((f) => [...colorsOf(f)]))], heightLimit: 200 } });
+  check('14e: DESIGN\'s test 3: a palette and a limit join, in order', q3.view.count === 0 && q3.view.quiet === 'Checked for a different character, frames that barely move, size jumps, leftover background color, colors outside the project palette and the height limit.' + TAIL, q3.view);
+  check('14f: DESIGN\'s test 4: with a flag showing, no line', t6.view.count > 0 && t6.view.quiet === null);
+  const dis = V.buildView([{ id: 'r', name: 'Walk', frames: 8, unknown: false }], fakeResult([{ id: 'r', flags: [{ id: 'changed', frames: [1, 2] }] }], [], ['changed']), new Set(['r:changed']));
+  check('14g: once every line is "Not a problem", the quiet line shows what ran', dis.count === 0 && dis.quiet === 'Checked for a different character.' + TAIL, dis);
+  // DESIGN 2026-12-27-068: nothing ran, so the heading says so, with how to give the check something to look at.
+  const plainIdle = panel([{ id: 'i', name: 'Idle', type: 'idle', frames: restIdle }]);
+  check('14h: DESIGN\'s test 1: a plain upload, one row at Idle, no hint, palette or limit: "Nothing checked · 1 row without a type" and the Upload & Slice hint',
+    plainIdle.view.heading === 'Nothing checked · 1 row without a type' && plainIdle.view.quiet === 'Set a row\'s type or a project palette to check this sheet.' + TAIL, plainIdle.view);
+  const asIdleNow = panel([{ id: 'i', name: 'Idle', type: 'idle', frames: restIdle }], { asIdle: new Set(['i']) });
+  check('14i: DESIGN\'s test 2: after "Check as idle", "Nothing flagged" and "Checked for a different character."', asIdleNow.view.heading === 'Nothing flagged' && asIdleNow.view.quiet === 'Checked for a different character.' + TAIL, asIdleNow.view);
+  const inEditor = V.buildView([{ id: 'i', name: 'All frames', frames: 8, unknown: true }], S.checkSheet([{ id: 'i', name: 'All frames', type: null, frames: restIdle }], { knownKeys: [] }), new Set(), 'editor');
+  check('14j: DESIGN\'s test 3: the same frames in the editor: "Nothing checked" and the editor\'s hint naming "Check as"', inEditor.heading === 'Nothing checked · 1 row without a type' && inEditor.quiet === 'Use "Check as" on a row, or set a project palette, to check this sheet.' + TAIL, inEditor);
+  const slicer = panel([{ id: 'w', name: 'Walk', type: 'walk', frames: hero }], { opts: { knownKeys: ['magenta'] } });
+  check('14k: DESIGN\'s test 4: Send to Slicer\'s sheet with a typed row: "Nothing flagged", and the line names leftover background color', slicer.view.heading === 'Nothing flagged' && slicer.view.quiet.includes('leftover background color'), slicer.view);
+  const editorSrc = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorSheetCheck.tsx'), 'utf8');
+  const panelSrc = fs.readFileSync(path.join(ROOT, 'src/components/sprites/SheetCheckPanel.tsx'), 'utf8');
+  const gridSrc = fs.readFileSync(path.join(ROOT, 'src/components/sprites/CheckGrid.tsx'), 'utf8');
+  check('14m: the editor asks for its own hint, Upload & Slice for the default; both pass the quiet line; the heading is described by it',
+    /buildView\([\s\S]*?dismissed,\s*'editor'\s*\)/.test(editorSrc) && /buildView\(inRows, checked\.result, dismissed\)/.test(panelSrc)
+    && editorSrc.includes('quiet={view.quiet}') && panelSrc.includes('quiet={view.quiet}') && gridSrc.includes('aria-describedby={quiet ? quietId : undefined}'));
+  check('14l: the heading words: "Nothing checked" only when nothing ran', W.heading(0, 0, true) === 'Nothing checked' && W.heading(0, 2, true) === 'Nothing checked · 2 rows without a type' && W.heading(0, 0) === 'Nothing flagged');
+}
 
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

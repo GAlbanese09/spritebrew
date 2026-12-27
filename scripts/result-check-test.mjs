@@ -416,6 +416,25 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   check('7m: pink close to the character\'s own pink (not its exact color) is left alone, and the clean names that frame as held back',
     nr.cleared === 0 && diff(nw[4], nearFrames[4]) === 0 && JSON.stringify(nr.heldBack) === '[4]', nr);
   check('7n: the character\'s own exact pink is not held back; far pink cleaned is not held back either', JSON.stringify(pr.heldBack) === '[]' && JSON.stringify(r.heldBack) === '[]', [pr.heldBack, r.heldBack]);
+  // AUDIT 2026-12-27-039 L1: the count and the exact colors, pinned.
+  const n59 = pinkFrames.map((f, i) => (i === 4 ? dots(f, 59, near) : f)).map(clone);
+  const r59 = rc.cleanLeftover({ frames: n59, start: recolor(start, main, FILL_PINK) }, [4]);
+  check('7p: 59 pixels of pink close to the character\'s own are not enough to name a frame (AUDIT -039 L1)', JSON.stringify(r59.heldBack) === '[]', r59);
+  // A small start and big frames: a green figure with a pink badge of the
+  // fill's own pink, 10 by 10 in every frame.
+  const GREEN = [0, 160, 0];
+  const badge = (f, x0, y0) => square(f, 10, FILL_PINK, x0, y0);
+  const smallStart = badge(square(blank(32, 32), 20, GREEN, 6, 6), 11, 11);
+  const bigFrame = () => badge(square(blank(160, 160), 150, GREEN, 5, 5), 70, 70);
+  const big = [bigFrame(), bigFrame(), bigFrame(), bigFrame()];
+  const ex = big.map((f, i) => (i === 2 ? dots(f, 70, [255, 0, 255], 20, 20) : f)).map(clone);
+  const rex = rc.cleanLeftover({ frames: ex, start: smallStart }, [2]);
+  check('7o: 100 pixels of the character\'s own exact pink in a frame cleaned of far pink: nothing is held back (AUDIT -039 L1)',
+    rex.cleared >= 70 && JSON.stringify(rex.heldBack) === '[]', rex);
+  const r75 = rc.cleanLeftover({ frames: big.map((f, i) => (i === 1 ? dots(f, 75, near, 20, 20) : f)).map(clone), start: smallStart }, [1]);
+  const r120 = rc.cleanLeftover({ frames: big.map((f, i) => (i === 1 ? dots(f, 120, near, 20, 20) : f)).map(clone), start: smallStart }, [1]);
+  check('7q: the count to name a frame comes from the same size as the check\'s own (the frames\' median, 22,500 pixels, so 90): 75 near pixels are not enough, 120 are (AUDIT -039 L1)',
+    JSON.stringify(r75.heldBack) === '[]' && JSON.stringify(r120.heldBack) === '[1]', [r75.heldBack, r120.heldBack]);
   // The clean walk, and a pale square on the outside in its own pale color: nothing changes.
   const pale = rc.cleanLeftover({ frames: frames.map(clone), start }, range(0, 15));
   check('7h: on the clean walk the clean changes nothing', pale.cleared === 0 && pale.despilled === 0, pale);

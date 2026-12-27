@@ -291,6 +291,10 @@ check('12h: the editor\'s words', W.editor.unknownTag === 'This tag\'s name is n
   const gHinted = V.editorRows([], 6, 'All frames', { name: 'Hero idle', type: 'idle', idleHinted: true });
   check('13s: AUDIT -096 L1: a group left at Idle on a sheet whose hints name Idle is typed in the group editor, as on Upload & Slice', V.editorTypeOf(gHinted[0], new Map()) === 'idle' && V.editorOwnType(gHinted[0]) === 'idle'
     && V.editorTypeOf(V.editorRows([], 6, 'All frames', { name: 'G', type: 'idle', idleHinted: false })[0], new Map()) === null && V.editorTypeOf(V.editorRows([], 6, 'All frames', { name: 'G', type: 'walk', idleHinted: true })[0], new Map()) === 'walk');
+  // REV 2026-12-27-005 L3: two animations, both named, neither blamed.
+  const vp = V.buildView([{ id: 'walk', name: 'Walk', frames: 4, unknown: false }, { id: 'idle', name: 'Idle', frames: 4, unknown: false }], fakeResult([], [{ id: 'feet-row', rows: [{ id: 'walk', px: 3, lower: true }, { id: 'idle', px: 3, lower: false }], apart: 3 }]), new Set());
+  check('13t: REV L3, DESIGN -009: two animations: "The feet in Walk and Idle sit on rows 3 px apart.", in sheet order; Align frames on all frames (DESIGN\'s fallback); no tile marked',
+    vp.set.length === 1 && vp.set[0].text === 'The feet in Walk and Idle sit on rows 3 px apart.' && vp.set[0].fix === 'align' && vp.set[0].scope === undefined && vp.rows.every((r) => r.marks.every((m) => m.length === 0)) && W.feetRowPair('A', 'B', 2) === 'The feet in A and B sit on rows 2 px apart.', vp.set);
   // The components' wiring, as written.
   const grid = fs.readFileSync(path.join(ROOT, 'src/components/sprites/CheckGrid.tsx'), 'utf8');
   const edSrc = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorSheetCheck.tsx'), 'utf8');

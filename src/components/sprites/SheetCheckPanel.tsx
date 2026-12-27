@@ -6,7 +6,8 @@ import type { SlicerHints } from '@/lib/generationHistory';
 import type { KeyName } from '@/lib/keyResidue';
 import { ANIMATION_TYPES } from '@/lib/constants';
 import { resolveStyleRowKey } from '@/lib/styleRowKey';
-import { checkSheet, type CheckAnimation, type RgbaImage, type SheetCheckResult } from '@/lib/sheetCheck';
+import type { CheckAnimation, RgbaImage, SheetCheckResult } from '@/lib/sheetCheck';
+import { makeSheetCheckRunner, type SheetCheckRunner } from '@/lib/sheetCheckClient';
 import { sheetBackground } from '@/lib/resultCheckImage';
 import { useNewArtSetting } from '@/lib/snapPicture';
 import {
@@ -102,6 +103,8 @@ export default function SheetCheckPanel({ sheetId, animations, frameDataUrls, kn
   const groupEditor = useGroupEditor();
   const decodedRef = useRef(new Map<string, Promise<RgbaImage | null>>());
   const runRef = useRef(0);
+  const runnerRef = useRef<SheetCheckRunner | null>(null);
+  useEffect(() => () => runnerRef.current?.stop(), []);
   // The last check, for "Not a problem" until a row's frames change.
   const lastRef = useRef<Checked | null>(null);
   const heightId = useId();
@@ -160,7 +163,9 @@ export default function SheetCheckPanel({ sheetId, animations, frameDataUrls, kn
         sigs.set(a.id, rowSignature(a.type, urls));
       }
       const firstFrame = anims[0]?.frames[0];
-      const result = checkSheet(anims, {
+      // Off the page's thread, so a large sheet never freezes it (REV L2).
+      runnerRef.current ??= makeSheetCheckRunner();
+      const result = await runnerRef.current.check(anims, {
         background: firstFrame ? sheetBackground(firstFrame.data, firstFrame.width, firstFrame.height) : null,
         projectPalette: palette?.colors ?? null,
         heightLimit,

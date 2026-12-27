@@ -76,6 +76,10 @@ export const SHEET_CHECK_WORDS = {
     rows.length === 1
       ? `The feet in ${rows[0].name} sit ${rows[0].px} px ${rows[0].lower ? 'lower' : 'higher'} than in the other animations.`
       : `The feet in ${andList(rows.map((r) => r.name))} sit on a different row from the other animations.`,
+  /** The feet row with exactly two animations, in sheet order: both named,
+   *  neither blamed (REV 2026-12-27-005 L3, HQ -007; DESIGN 2026-12-27-009,
+   *  a draft until HQ approves it). */
+  feetRowPair: (a: string, b: string, px: number) => `The feet in ${a} and ${b} sit on rows ${px} px apart.`,
   /** The set's height: the limit stays in the line. */
   height: (limit: number, rows: readonly { name: string; places: readonly number[] }[]) => {
     const n = rows.reduce((k, r) => k + r.places.length, 0);

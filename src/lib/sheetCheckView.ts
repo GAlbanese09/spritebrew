@@ -120,6 +120,10 @@ function rowLine(rowId: string, f: RowFlag, offset: number): ViewLine {
 }
 
 function setLine(f: SetFlag, nameOf: (id: string) => string, offsetOf: (id: string) => number): ViewLine {
+  if (f.id === 'feet-row' && f.apart !== undefined && f.rows.length === 2) {
+    // Two animations: neither is blamed, and Align frames takes all frames.
+    return { key: 'set:feet-row', flag: 'feet-row', text: W.feetRowPair(nameOf(f.rows[0].id), nameOf(f.rows[1].id), f.apart), fix: 'align' };
+  }
   if (f.id === 'feet-row') {
     const rows = f.rows.map((r) => ({ name: nameOf(r.id), px: r.px, lower: r.lower }));
     return { key: 'set:feet-row', flag: 'feet-row', text: W.feetRow(rows), fix: 'align', ...(f.rows.length === 1 ? { scope: f.rows[0].id } : {}) };

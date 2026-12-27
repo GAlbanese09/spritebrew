@@ -97,7 +97,9 @@ export type RowFlag =
   | { id: 'off-palette'; frames: number[]; colors: number };
 
 export type SetFlag =
-  | { id: 'feet-row'; rows: { id: string; px: number; lower: boolean }[] }
+  /** With exactly two animations taking part, `apart` is how far their feet
+   *  rows differ, and the line blames neither (REV 2026-12-27-005 L3). */
+  | { id: 'feet-row'; rows: { id: string; px: number; lower: boolean }[]; apart?: number }
   | { id: 'height'; limit: number; rows: { id: string; frames: number[] }[]; frames: number };
 
 export interface SheetCheckResult {
@@ -247,7 +249,12 @@ export function checkSet(anims: readonly CheckAnimation[], opts: SheetCheckOptio
     const rows = bs.flatMap((b) => (b ? [b.feetRow] : []));
     return rows.length ? [{ id: a.id, row: median(rows) }] : [];
   });
-  if (usual.length >= 2) {
+  if (usual.length === 2) {
+    // Two animations: the "usual row" would be a guess between them, so the
+    // flag names both and blames neither.
+    const apart = Math.abs(usual[0].row - usual[1].row);
+    if (apart >= SHEET_CHECK.feetRowPx) out.push({ id: 'feet-row', rows: usual.map((u, k) => ({ id: u.id, px: apart, lower: u.row > usual[1 - k].row })), apart });
+  } else if (usual.length > 2) {
     const sheet = median(usual.map((u) => u.row));
     const off = usual.filter((u) => Math.abs(u.row - sheet) >= SHEET_CHECK.feetRowPx).map((u) => ({ id: u.id, px: Math.abs(u.row - sheet), lower: u.row > sheet }));
     if (off.length) out.push({ id: 'feet-row', rows: off });
@@ -261,6 +268,25 @@ export function checkSet(anims: readonly CheckAnimation[], opts: SheetCheckOptio
     if (frames) out.push({ id: 'height', limit, rows, frames });
   }
   return out;
+}
+
+/**
+ * checkSheet in steps, one row at a time, awaiting `pause` between them, so
+ * a page that cannot use a Worker still takes a press while a large sheet
+ * is checked (REV 2026-12-27-005 L2, C19). The same answer as checkSheet.
+ */
+export async function checkSheetInSteps(anims: readonly CheckAnimation[], opts: SheetCheckOptions = {}, pause: () => Promise<void> = () => new Promise((r) => setTimeout(r, 0))): Promise<SheetCheckResult> {
+  const cleaned = new Map<string, { frames: RgbaImage[]; leftover: number[] }>();
+  const measured = new Map<string, (BodyMeasure | null)[]>();
+  const rows: SheetCheckResult['rows'] = [];
+  for (const a of anims) {
+    const c = withoutLeftover(a, opts);
+    cleaned.set(a.id, c);
+    measured.set(a.id, bodies(c.frames, opts.background));
+    rows.push({ id: a.id, flags: checkAnimation(a, opts, c) });
+    await pause();
+  }
+  return { rows, set: checkSet(anims, opts, measured) };
 }
 
 /** The whole sheet: set flags, then each row's. */

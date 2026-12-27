@@ -13,11 +13,12 @@ import { pathToFileURL } from 'node:url';
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, 'local', '.sheet-check-test');
 await build({
-  entryPoints: { sheet: path.join(ROOT, 'src/lib/sheetCheck.ts') },
+  entryPoints: { sheet: path.join(ROOT, 'src/lib/sheetCheck.ts'), client: path.join(ROOT, 'src/lib/sheetCheckClient.ts') },
   bundle: true, format: 'esm', platform: 'node', outdir: OUT, outExtension: { '.js': '.mjs' }, logLevel: 'silent',
   tsconfig: path.join(ROOT, 'tsconfig.json'),
 });
 const S = await import(pathToFileURL(path.join(OUT, 'sheet.mjs')).href);
+const C = await import(pathToFileURL(path.join(OUT, 'client.mjs')).href);
 
 let failed = 0;
 function check(name, ok, note) {
@@ -81,6 +82,12 @@ function box(f) {
 }
 
 const blank = (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+/** The figure moved up 3 rows (the top rows that leave the frame are dropped). */
+function up3(f) {
+  const g = { width: f.width, height: f.height, data: new Uint8ClampedArray(f.data.length) };
+  for (let y = 3; y < f.height; y++) g.data.set(f.data.subarray(y * f.width * 4, (y + 1) * f.width * 4), (y - 3) * f.width * 4);
+  return g;
+}
 function put(f, x, y, rgb, a, behind) {
   const i = (y * f.width + x) * 4;
   if (behind && f.data[i + 3] >= 128) return;
@@ -264,7 +271,55 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
   const rest = { id: 'a', name: 'Idle', type: 'idle', frames: Array.from({ length: 4 }, () => clone(hero[2])) };
   const lowBy = (dy) => ({ id: 'b', name: 'Idle 2', type: 'idle', frames: Array.from({ length: 4 }, () => down(hero[2], dy)) });
   const rowOf = (dy) => S.checkSet([rest, lowBy(dy)]).find((f) => f.id === 'feet-row');
-  check('8f: L4: a feet row exactly 2 px off flags (2 px, lower); 1 px is quiet', !rowOf(1) && same(rowOf(2)?.rows, [{ id: 'b', px: 2, lower: true }]), [rowOf(1), rowOf(2)]);
+  check('8f: L4: two animations exactly 2 px apart flag, naming both (REV L3); 1 px is quiet', !rowOf(1) && rowOf(2)?.apart === 2 && same(rowOf(2)?.rows, [{ id: 'a', px: 2, lower: false }, { id: 'b', px: 2, lower: true }]), [rowOf(1), rowOf(2)]);
+}
+
+// ── 9. REV 2026-12-27-005: L1 (the size jump's wrap), L3 (two animations), L2 (in steps, off the thread) ──
+{
+  const walkOf = (frames) => ({ id: 'w', name: 'Walk', type: 'walk', frames });
+  const jumpAt = (i) => S.checkAnimation(walkOf(hero.map((f, k) => (k === i ? taller(f, 6) : f)))).find((f) => f.id === 'size-jump');
+  check('9a: L1: a jump in the first frame is found across the wrap (frame 1)', same(jumpAt(0)?.frames, [0]) && jumpAt(0)?.px >= 5 && jumpAt(0)?.taller === true, jumpAt(0));
+  check('9b: L1: and in the last frame (frame 16)', same(jumpAt(15)?.frames, [15]) && jumpAt(15)?.px === 6, jumpAt(15));
+  const m = (topRow) => ({ feetRow: 40, topRow });
+  check('9c: L1: the sizeJump measure wraps both ways on its own: frame 1 against frames 4 and 2, frame 4 against 3 and 1', S.sizeJump([m(2), m(8), m(8), m(8)])?.frame === 0 && S.sizeJump([m(8), m(8), m(8), m(2)])?.frame === 3 && S.sizeJump([m(8), m(8), m(8), m(8)]) === null);
+  // REV's probe: Walk stands right, Idle sits 3 px higher.
+  const walkRight = { id: 'walk', name: 'Walk', type: 'walk', frames: hero.slice(0, 4) };
+  const idleHigh = { id: 'idle', name: 'Idle', type: 'idle', frames: hero.slice(0, 4).map(up3) };
+  const pair = S.checkSet([walkRight, idleHigh]).find((f) => f.id === 'feet-row');
+  check('9d: L3: Walk right and Idle 3 px higher: both named, 3 px apart, neither taken as the usual row', pair?.apart === 3 && same(pair.rows.map((r) => r.id).sort(), ['idle', 'walk']) && pair.rows.every((r) => r.px === 3), pair);
+  const third = { id: 'run', name: 'Run', type: 'run', frames: hero.slice(0, 4).map(clone) };
+  const three = S.checkSet([walkRight, third, idleHigh]).find((f) => f.id === 'feet-row');
+  check('9e: L3: three animations keep the usual row: the one 3 px off is named, higher', three?.apart === undefined && same(three?.rows, [{ id: 'idle', px: 3, lower: false }]), three);
+  const sheets = [[walkRight, idleHigh], [walkRight, third, idleHigh], [walkOf(hero.map((f, k) => (k === 5 ? taller(f, 6) : f)))]];
+  let pauses = 0;
+  const stepped = await Promise.all(sheets.map((anims) => S.checkSheetInSteps(anims, { heightLimit: 50 }, async () => { pauses++; })));
+  check('9f: L2: checkSheetInSteps gives checkSheet\'s answer, pausing once per row', sheets.every((anims, i) => same(stepped[i], S.checkSheet(anims, { heightLimit: 50 }))) && pauses === 6, pauses);
+  // The client: no Worker means steps; a Worker's answer by id; a failing Worker falls back for good.
+  const anims = [walkRight, idleHigh];
+  const want = S.checkSheet(anims, {});
+  const none = C.makeSheetCheckRunner({ makeWorker: () => null, pause: async () => {} });
+  check('9g: L2: with no Worker the check runs in steps, with the same answer', same(await none.check(anims, {}), want));
+  const posted = [];
+  const fake = { onmessage: null, onerror: null, terminate() { this.stopped = true; }, postMessage(m) { posted.push(m); setTimeout(() => this.onmessage({ data: { id: m.id, ok: true, result: S.checkSheet(m.anims, m.opts) } }), 0); } };
+  let made = 0;
+  const viaWorker = C.makeSheetCheckRunner({ makeWorker: () => { made++; return fake; }, pause: async () => {} });
+  const [r1, r2] = await Promise.all([viaWorker.check(anims, {}), viaWorker.check([walkRight], { heightLimit: 30 })]);
+  check('9h: L2: one Worker serves every check, each answer by its own id', made === 1 && posted.length === 2 && posted[0].id !== posted[1].id && same(r1, want) && same(r2, S.checkSheet([walkRight], { heightLimit: 30 })));
+  const broken = { onmessage: null, onerror: null, terminate() { this.stopped = true; }, postMessage() { setTimeout(() => this.onerror({}), 0); } };
+  let tries = 0;
+  const fallback = C.makeSheetCheckRunner({ makeWorker: () => { tries++; return broken; }, pause: async () => {} });
+  const f1 = await fallback.check(anims, {});
+  const f2 = await fallback.check(anims, {});
+  check('9i: L2: a Worker that fails is stopped; that check and later ones run in steps, with the right answer', same(f1, want) && same(f2, want) && tries === 1 && broken.stopped === true);
+  const silent = { onmessage: null, onerror: null, terminate() {}, postMessage() {} };
+  const late = C.makeSheetCheckRunner({ makeWorker: () => silent, timeoutMs: 20, pause: async () => {} });
+  check('9j: L2: a Worker that does not answer in time: the page checks it in steps', same(await late.check(anims, {}), want));
+  const bad = { onmessage: null, onerror: null, terminate() {}, postMessage(m) { setTimeout(() => this.onmessage({ data: { id: m.id, ok: true, result: { rows: 'x' } } }), 0); } };
+  check('9k: L2: an answer without the result\'s shape is not used', same(await C.makeSheetCheckRunner({ makeWorker: () => bad, pause: async () => {} }).check(anims, {}), want));
+  const ws = fs.readFileSync(path.join(ROOT, 'src/lib/sheetCheck.worker.ts'), 'utf8');
+  const both = ['src/components/sprites/SheetCheckPanel.tsx', 'src/components/sprites/EditorSheetCheck.tsx'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
+  check('9l: L2: the Worker answers with checkSheet under the id; both panels check through the runner, never checkSheet on the page',
+    ws.includes('scope.postMessage({ id, ok: true, result: checkSheet(anims, opts) });') && both.every((src) => src.includes('runnerRef.current ??= makeSheetCheckRunner();') && src.includes('await runnerRef.current.check(') && !/\bcheckSheet\(/.test(src)));
 }
 
 // ── 7. Speed and hygiene ──

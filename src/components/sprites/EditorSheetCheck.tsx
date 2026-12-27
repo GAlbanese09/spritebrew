@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Dialog } from '@headlessui/react';
 import { X } from 'lucide-react';
-import { checkSheet, type CheckAnimation, type SheetCheckResult } from '@/lib/sheetCheck';
+import type { CheckAnimation, SheetCheckOptions, SheetCheckResult } from '@/lib/sheetCheck';
+import { makeSheetCheckRunner, type SheetCheckRunner } from '@/lib/sheetCheckClient';
 import { sheetBackground } from '@/lib/resultCheckImage';
 import { useNewArtSetting } from '@/lib/snapPicture';
 import {
@@ -65,12 +66,16 @@ function toUrl(px: Uint8ClampedArray, w: number, h: number): string {
 /** What the dialog checks: the frames as they were when it opened. Nothing
  *  can draw on them while it is open. */
 interface Snapshot {
+  /** Which opening this is, so a check knows what it was for. */
+  n: number;
   rows: EditorRow[];
   frames: { width: number; height: number; data: Uint8ClampedArray }[];
   urls: string[];
   sigs: ReadonlyMap<string, string>;
   fps: number;
 }
+
+let openings = 0;
 
 function snapshotOf(urlCache: Map<string, string>, group: EditorGroup | null): Snapshot | null {
   const st = useEditorStore.getState();
@@ -91,7 +96,35 @@ function snapshotOf(urlCache: Map<string, string>, group: EditorGroup | null): S
   for (const k of [...urlCache.keys()]) if (!live.has(k)) urlCache.delete(k);
   const sigs = new Map(rows.map((r) => [r.id, editorRowSignature(r, keys)]));
   const ms = frames.reduce((n, f) => n + f.durationMs, 0) / frames.length;
-  return { rows, frames: frames.map((f) => ({ width, height, data: f.pixels })), urls, sigs, fps: ms > 0 ? Math.round(1000 / ms) : 8 };
+  return { n: ++openings, rows, frames: frames.map((f) => ({ width, height, data: f.pixels })), urls, sigs, fps: ms > 0 ? Math.round(1000 / ms) : 8 };
+}
+
+/** What one check reads, and a key for it: the opening, "Check as", the
+ *  palette and the limit. */
+function checkInputs(snap: Snapshot, checkAs: ReadonlyMap<string, string>, colors: readonly string[] | null, heightLimit: number | null) {
+  const unknown = new Set<string>();
+  const anims: CheckAnimation[] = snap.rows.map((r) => {
+    const type = editorTypeOf(r, checkAs);
+    if (type === null) unknown.add(r.id);
+    return { id: r.id, name: r.name, type, frames: snap.frames.slice(r.from, r.to + 1) };
+  });
+  const first = snap.frames[0];
+  const opts: SheetCheckOptions = {
+    background: sheetBackground(first.data, first.width, first.height),
+    projectPalette: colors,
+    heightLimit,
+    // The editor keeps no record of which key was the background, so the
+    // leftover flag says nothing here (the library's rule).
+    knownKeys: [],
+  };
+  const key = JSON.stringify([snap.n, [...checkAs], colors, heightLimit]);
+  return { anims, opts, unknown, key };
+}
+
+interface Checked {
+  key: string;
+  result: SheetCheckResult;
+  unknown: ReadonlySet<string>;
 }
 
 export interface EditorSheetCheckOptions {
@@ -121,39 +154,48 @@ export function useEditorSheetCheck({ onGoToFrame, onPreviewSnap, group = null }
   const heightId = useId();
   const hintId = useId();
 
-  // The check itself: again whenever "Check as", the palette or the limit change.
-  const checked = useMemo(() => {
-    if (!snap) return null;
-    const unknown = new Set<string>();
-    const anims: CheckAnimation[] = snap.rows.map((r) => {
-      const type = editorTypeOf(r, checkAs);
-      if (type === null) unknown.add(r.id);
-      return { id: r.id, name: r.name, type, frames: snap.frames.slice(r.from, r.to + 1) };
-    });
-    const first = snap.frames[0];
-    const result: SheetCheckResult = checkSheet(anims, {
-      background: sheetBackground(first.data, first.width, first.height),
-      projectPalette: palette?.colors ?? null,
-      heightLimit,
-      // The editor keeps no record of which key was the background, so the
-      // leftover flag says nothing here (the library's rule).
-      knownKeys: [],
-    });
-    return { result, unknown };
-  }, [snap, checkAs, palette, heightLimit]);
+  const [checked, setChecked] = useState<Checked | null>(null);
+  const runnerRef = useRef<SheetCheckRunner | null>(null);
+  const runRef = useRef(0);
+  useEffect(() => () => runnerRef.current?.stop(), []);
+  const colors = palette?.colors ?? null;
 
-  // The frames are read as the dialog opens, so its heading is there to take
-  // the focus as the dialog's title. "Not a problem" lasts until a row's
-  // frames change.
-  const open = useCallback((returnTo: () => HTMLElement | null) => {
+  /** The check, off the page's thread (REV 2026-12-27-005 L2, C19). */
+  const runCheck = useCallback(async (s: Snapshot, as: ReadonlyMap<string, string>): Promise<Checked | null> => {
+    const token = ++runRef.current;
+    const { anims, opts, unknown, key } = checkInputs(s, as, colors, heightLimit);
+    runnerRef.current ??= makeSheetCheckRunner();
+    const result = await runnerRef.current.check(anims, opts);
+    return token === runRef.current ? { key, result, unknown } : null;
+  }, [colors, heightLimit]);
+
+  // Open: the frames as they are now, checked before the dialog shows, so
+  // its heading is there to take the focus as the dialog's title. The page
+  // takes presses meanwhile. "Not a problem" lasts until a row's frames
+  // change.
+  const open = useCallback(async (returnTo: () => HTMLElement | null) => {
     returnRef.current = returnTo;
     const next = snapshotOf(urlCache.current, group);
     const before = lastSigs.current;
     if (before && next) setDismissed((d) => keepDismissed(d, before, next.sigs));
     lastSigs.current = next?.sigs ?? null;
+    const done = next ? await runCheck(next, checkAs) : null;
+    if (next && !done) return;
     setSnap(next);
+    setChecked(done);
     setOpen(true);
-  }, [group]);
+  }, [group, runCheck, checkAs]);
+
+  // Open, and "Check as", the palette or the limit changed: check again. The
+  // last answer stays on screen until the new one comes.
+  useEffect(() => {
+    if (!isOpen || !snap) return;
+    if (checked && checked.key === checkInputs(snap, checkAs, colors, heightLimit).key) return;
+    void runCheck(snap, checkAs).then((done) => {
+      if (done) setChecked(done);
+    });
+  }, [isOpen, snap, checkAs, colors, heightLimit, checked, runCheck]);
+
   /** Closes it; focus goes back to the button that opened it, unless a fix
    *  takes it somewhere else. */
   const close = useCallback((refocus = true) => {

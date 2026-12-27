@@ -83,6 +83,10 @@ check('1k: the most-flagged line and the button words, as DESIGN wrote them',
   && c.NOT_A_PROBLEM === 'Not a problem' && c.PUT_BACK === 'Put them back');
 check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2, 'leftover') === 'Frame 3, may show leftover background'
   && c.tileLabel(0, null) === 'Frame 1');
+check('1n: the clean button names its frames, with the same fallback over 40 characters; the line after it; Undo',
+  c.cleanLabel([5, 6, 7, 8, 9, 10, 11, 12]) === 'Clean frames 5 to 12' && c.cleanLabel([1, 3, 5, 7, 9, 11, 13, 15]) === 'Clean these frames'
+  && c.cleanedLine([5, 6, 7, 8, 9, 10, 11, 12]) === 'Cleaned frames 5 to 12. Download saves the cleaned frames.' && c.UNDO_CLEAN === 'Undo',
+  [c.cleanLabel([5, 6, 7, 8, 9, 10, 11, 12]), c.cleanLabel([1, 3, 5, 7, 9, 11, 13, 15]), c.cleanedLine([5, 6, 7, 8, 9, 10, 11, 12])]);
 check('1m: the card has one reason only: "a different character" and "something that is not in your character" are gone',
   !/different character|not in your character|'added'|'changed'/.test(read('src/lib/resultCheckCard.ts')));
 
@@ -159,6 +163,13 @@ check('1m: the card has one reason only: "a different character" and "something 
   check('3j: the "Took out" line holds while none of those frames is back; a Reset brings back the lines',
     c.takenOutHolds(t, later) && !c.takenOutHolds(t, s.createSequence(16)) && c.checkView(flags, s.createSequence(16), NONE, t).block.kind === 'lines');
 
+  check('3t: the line offers Clean first, for the same frames as Take out (HQ 2026-12-27-023)',
+    v.block.clean && v.block.clean.label === 'Clean frames 1 to 3 and 7 to 12' && eq(v.block.clean.frames, v.block.button.frames), v.block);
+  const vc = c.checkView(flags, seq, NONE, null, 'frames 1 to 3 and 7 to 12');
+  check('3u: once cleaned, the block says so (with Undo, in the block) and the marks go',
+    vc.block.kind === 'cleaned' && vc.block.text === 'Cleaned frames 1 to 3 and 7 to 12. Download saves the cleaned frames.' && vc.marks.every((m) => m === null), vc);
+  check('3v: a clean holds over a Take out made before it, and Undo (no clean) brings the lines back',
+    c.checkView(flags, t.after, NONE, t, 'frames 1 to 3').block.kind === 'cleaned' && eq(c.checkView(flags, seq, NONE, null, null), v));
   const dB = c.checkView(flags, seq, { leftover: true }, null);
   check('3l: its Not a problem hides the line, the button and every mark', dB.block.kind === 'none' && dB.marks.every((m) => m === null));
 }
@@ -169,8 +180,9 @@ check('1m: the card has one reason only: "a different character" and "something 
   check('3n: the rule at a third: 12 frames, 8 flagged leave 4 (button); 9 flagged leave 3 (no button)', !c.mostFlagged(12, 8) && c.mostFlagged(12, 9));
   const flags = { leftover: range(0, 8) };
   const v = c.checkView(flags, s.createSequence(12), NONE, null);
-  check('3o: most flagged: one line, no button, marks still on the tiles', v.block.kind === 'most' && v.block.text === c.MOST_FLAGGED_LINE
-    && v.marks.filter((m) => m === 'leftover').length === 9, v.block);
+  check('3o: most flagged: one line, no Take out, marks still on the tiles', v.block.kind === 'most' && v.block.text === c.MOST_FLAGGED_LINE
+    && v.marks.filter((m) => m === 'leftover').length === 9 && !v.block.button, v.block);
+  check('3w: most flagged still offers Clean, for every marked frame (cleaning leaves all twelve)', v.block.clean && eq(v.block.clean.frames, range(0, 8)) && v.block.clean.label === 'Clean frames 1 to 9', v.block);
   const vd = c.checkView(flags, s.createSequence(12), { leftover: true }, null);
   check('3p: its Not a problem hides it and every mark', vd.block.kind === 'none' && vd.marks.every((m) => m === null));
   const six = c.checkView({ leftover: range(0, 5) }, s.createSequence(8), NONE, null);
@@ -210,6 +222,19 @@ check('1m: the card has one reason only: "a different character" and "something 
   check('4f: a start with transparency is used as it is', img.keyedStart({ width: 4, height: 4, data: clear }).data === clear);
 }
 
+{
+  // Frames pasted back into the sheet at the geometry's places (the clean's last step).
+  const W = 6, H = 4, g = { frameW: 2, frameH: 2, cols: 3, rows: 2, frames: 5 };
+  const px = new Uint8ClampedArray(W * H * 4).map((_, i) => i & 255);
+  const frames = img.cutFrames(px, W, H, g);
+  frames[4].data.fill(7);
+  const out = new Uint8ClampedArray(px);
+  img.pasteFrames(out, W, H, g, frames, [4]);
+  const back = img.cutFrames(out, W, H, g);
+  check('4g: pasteFrames puts the frames named back at their places, and nothing else changes',
+    back[4].data.every((v) => v === 7) && [0, 1, 2, 3].every((i) => eq(Array.from(back[i].data), Array.from(img.cutFrames(px, W, H, g)[i].data))), Array.from(back[4].data));
+}
+
 // ── 5. Source pins ──
 
 {
@@ -225,6 +250,18 @@ check('1m: the card has one reason only: "a different character" and "something 
   check('5b: the check is off on Attack and Destroy, on for every other style, Custom Action included',
     /checkLeftover: leftoverCheckOn\(resultStyle\)/.test(card) && c.leftoverCheckOn('rd_advanced_animation__custom_action') && c.leftoverCheckOn('rd_advanced_animation__walking')
     && !c.leftoverCheckOn('rd_advanced_animation__attack') && !c.leftoverCheckOn('rd_advanced_animation__destroy') && c.leftoverCheckOn(null));
+  const cardRaw = read('src/components/sprites/GenerationResult.tsx');
+  check('5n: the card holds the clean with the picture it was made from and the result, and every button takes the cleaned picture',
+    /const snapRawUrl = leftoverCleanedUrl \?\? outlineCleanedUrl \?\? bgShownUrl;/.test(card) && /cleanSourceUrl: leftoverSource/.test(card)
+    && /const leftoverSource = outlineCleanedUrl \?\? bgShownUrl;/.test(card)
+    && /leftoverCleaned !== null && leftoverCleaned\.src === leftoverSource && leftoverCleaned\.key === resultKey/.test(card)
+    && /onCleaned: setLeftoverCleaned/.test(card) && /onUndoClean=\{resultCheck\.undoCleanNow\}/.test(cardRaw) && /onClean=\{resultCheck\.cleanNow\}/.test(cardRaw));
+  check('5o: Clean comes first and Take out second; the cleaned line has Undo; focus goes to Undo after Clean and back after Undo',
+    block.indexOf('onClean()') > 0 && block.indexOf('onClean()') < block.indexOf('onTakeOut()') && /\{UNDO_CLEAN\}/.test(block)
+    && /pendingFocus\.current = 'undoClean'/.test(block) && /pendingFocus\.current = 'clean'/.test(block) && /undoCleanRef\.current\?\.focus\(\)/.test(block));
+  check('5p: the clean runs the library\'s cleanLeftover on the frames named, against the keyed start, and makes a PNG',
+    /cleanLeftover\(\{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover \}, opts\.frames\)/.test(image)
+    && /pasteFrames\(/.test(image) && /toDataURL\('image\/png'\)/.test(image));
   check('5m: the card asks the library for leftover background only, and never shows "the character changed"',
     /flags: \{ leftover: r\.leftover \}/.test(hook) && !/r\.changed|r\.added/.test(hook) && /checkLeftover: opts\.checkLeftover/.test(image));
   check('5c: the block sits right under the frame strip, inside its wrapper (so Sheet view hides it with the strip), above Zoom and Download',

@@ -356,6 +356,67 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   check('8c: 1024 colors in the start still checks; 1025 says nothing', rc.checkResult({ frames: [edge, edge], start: edge }).reference === 'start' && rc.checkResult({ frames: [over, over], start: over }).reference === 'none');
 }
 
+// ── 7. The clean: the leftover the check counts, cleaned in place on the frames named (HQ 2026-12-27-023) ──
+{
+  const { frames } = loaded[0];
+  const start = clone(frames[0]);
+  const light = lightPale(start);
+  const alpha = (f, x, y) => f.data[(y * f.width + x) * 4 + 3];
+  const rgbAt = (f, x, y) => Array.from(f.data.subarray((y * f.width + x) * 4, (y * f.width + x) * 4 + 3));
+  const diff = (a, b) => { let n = 0; for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2] || a.data[i + 3] !== b.data[i + 3]) n++; return n; };
+  // A fringe in frame 2, sparks in frame 5, a pale square in frame 7.
+  const dirty = frames.map((f, i) => (i === 1 ? halo(f) : i === 4 ? dots(f, 60) : i === 6 ? square(f, 8, light) : f));
+  const work = dirty.map(clone);
+  const r = rc.cleanLeftover({ frames: work, start }, [1, 4, 6]);
+  check('7a: the clean takes the pink fringe, the sparks and the pale square, so the check is quiet after it',
+    rc.checkResult({ frames: work, start }).leftover.length === 0 && r.cleared > 0, { r, after: left(rc.checkResult({ frames: work, start })) });
+  check('7b: what it clears is see-through, and every other pixel is as it was (the frames match the clean ones)',
+    [1, 4, 6].every((i) => diff(work[i], frames[i]) === 0) && alpha(work[4], 1, 1) === 0, [1, 4, 6].map((i) => diff(work[i], frames[i])));
+  const only = dirty.map(clone);
+  rc.cleanLeftover({ frames: only, start }, [4]);
+  check('7c: frames not named are left as they are', diff(only[1], dirty[1]) === 0 && diff(only[6], dirty[6]) === 0 && diff(only[4], frames[4]) === 0);
+  const again = work.map(clone);
+  const r2 = rc.cleanLeftover({ frames: again, start }, [1, 4, 6]);
+  check('7d: a second clean changes nothing', r2.cleared === 0 && r2.despilled === 0 && again.every((f, i) => diff(f, work[i]) === 0), r2);
+  // A dark magenta on the outline (the fill blended into it): it keeps its place and loses its magenta.
+  const darkPink = [120, 10, 130];
+  const outlined = (f) => { const g = clone(f); for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) { if (!isFig(f, x, y)) continue; if (!isFig(f, x - 1, y) || !isFig(f, x + 1, y) || !isFig(f, x, y - 1) || !isFig(f, x, y + 1)) put(g, x, y, darkPink, 255, false); } return g; };
+  const od = frames.map((f, i) => (i === 2 ? outlined(f) : f)).map(clone);
+  const before = clone(od[2]);
+  rc.cleanLeftover({ frames: od, start }, [2]);
+  let keptAlpha = true, unpinked = true;
+  for (let i = 0; i < before.data.length; i += 4) {
+    if (before.data[i] === darkPink[0] && before.data[i + 1] === darkPink[1] && before.data[i + 2] === darkPink[2]) {
+      if (od[2].data[i + 3] !== 255) keptAlpha = false;
+      if (Math.min(od[2].data[i], od[2].data[i + 2]) - od[2].data[i + 1] > 0) unpinked = false;
+    }
+  }
+  check('7e: a dark magenta on the figure\'s outline keeps its alpha and loses its magenta (no hole in the outline)', keptAlpha && unpinked);
+  // Bright pink closed in by the art: fill left in a gap, cleared as the residue cleaner clears it.
+  const inner = (f) => square(square(f, 12, [30, 30, 40], 1, 1), 8, FILL_PINK, 3, 3);
+  const io = frames.map((f, i) => (i === 6 ? inner(f) : f)).map(clone);
+  rc.cleanLeftover({ frames: io, start }, [6]);
+  check('7f: bright pink closed in by the art is cleared (fill left in a gap), and the art around it stays', alpha(io[6], 5, 5) === 0 && alpha(io[6], 1, 1) === 255, [alpha(io[6], 5, 5), alpha(io[6], 1, 1)]);
+  // The character's own colors are never touched: a character in the fill's pink.
+  const main = colorsOf(start)[0];
+  const pinkFrames = frames.map((f) => recolor(f, main, FILL_PINK));
+  const pw = pinkFrames.map(clone);
+  const pr = rc.cleanLeftover({ frames: pw, start: recolor(start, main, FILL_PINK) }, range(0, 15));
+  check('7g: a character drawn in the fill\'s pink: the clean changes nothing', pr.cleared === 0 && pr.despilled === 0 && pw.every((f, i) => diff(f, pinkFrames[i]) === 0), pr);
+  // A white highlight inside the outline stays.
+  const pale = rc.cleanLeftover({ frames: frames.map(clone), start }, range(0, 15));
+  check('7h: on the clean walk the clean changes nothing (its pale colors are inside its outline)', pale.cleared === 0 && pale.despilled === 0, pale);
+  const off = dirty.map(clone);
+  const ro = rc.cleanLeftover({ frames: off }, [1, 4, 6]);
+  check('7i: with no start, nothing is cleaned (nothing was looked for)', ro.cleared === 0 && ro.despilled === 0 && off.every((f, i) => diff(f, dirty[i]) === 0), ro);
+  // On an opaque sheet a cleared pixel takes the background color.
+  const bg = [255, 0, 255];
+  const onFill = (f) => { const g = clone(f); for (let i = 0; i < g.data.length; i += 4) if (g.data[i + 3] < 128) g.data.set([...bg, 255], i); return g; };
+  const ob = frames.map((f, i) => onFill(i === 6 ? square(f, 8, light) : f));
+  rc.cleanLeftover({ frames: ob, start: onFill(start), background: bg }, [6]);
+  check('7j: on an opaque sheet, the cleared square takes the background color', rgbAt(ob[6], 5, 5).join() === bg.join() && alpha(ob[6], 5, 5) === 255, rgbAt(ob[6], 5, 5));
+}
+
 // ── 6. Speed: a 16-frame, 256 px strip in under 150 ms (ticket section 5) ──
 {
   const frames = loaded[0].frames.map((f) => scale(f, 4));

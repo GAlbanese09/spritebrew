@@ -14,9 +14,9 @@
 //   - barely moves: motionCheck;
 //   - leftover background: keyResidue, the rows Clean would take; and the
 //     card's own leftover rule (the fill's pink in colors frame 1 does not
-//     have), on typed rows but Attack, Cast, Destroy, Hurt and Death (HQ
-//     2026-12-27-065 item 2, DESIGN -086, REV -088), on the frames after
-//     keyResidue's clean;
+//     have), on typed rows but Attack, Cast, Destroy, Hurt and Death, on a
+//     sheet whose magenta the page knows (HQ 2026-12-27-065 item 2, DESIGN
+//     -086, REV -088, AUDIT -096), on the frames after keyResidue's clean;
 //   - off palette: projectPalette's own count;
 //   - size jump, feet drift and the set rules: Align frames' body measure.
 // SHEET_CHECK holds this file's own first guesses (the 8-direction spec's,
@@ -254,7 +254,11 @@ function animationChecks(anim: CheckAnimation, opts: SheetCheckOptions = {}, cle
   // An unknown type says nothing here: it could be an attack's slash or a
   // hit's flash (the harness, with every type taken away, Dec 26).
   const check2 = frames.length >= 2 && !!type && !NO_RESULT_CHECK_TYPES.includes(type);
-  const fillOn = frames.length >= 2 && !!type && !NO_FILL_TYPES.includes(type);
+  // Only on a sheet that had the fill (magenta known: Send to Slicer, or
+  // what Remove background took), as the card reads only its own
+  // generations: elsewhere pink art that first shows after frame 1 is not
+  // "the old background" (AUDIT 2026-12-27-096 SC14-M1).
+  const fillOn = frames.length >= 2 && !!type && !NO_FILL_TYPES.includes(type) && !!opts.knownKeys?.includes('magenta');
   let fill: number[] = [];
   if (check2 || fillOn) {
     const rc = checkResult({ frames, start: frames[0], background: bg, checkLeftover: fillOn });

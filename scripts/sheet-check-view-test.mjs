@@ -349,7 +349,7 @@ void side;
   check('14h: DESIGN\'s test 1: a plain upload, one row at Idle, no hint, palette or limit: "Nothing checked · 1 row without a type" and the Upload & Slice hint',
     plainIdle.view.heading === 'Nothing checked · 1 row without a type' && plainIdle.view.quiet === 'Set a row\'s type or a project palette to check this sheet.' + TAIL, plainIdle.view);
   const asIdleNow = panel([{ id: 'i', name: 'Idle', type: 'idle', frames: restIdle }], { asIdle: new Set(['i']) });
-  check('14i: DESIGN\'s test 2: after "Check as idle", "Nothing flagged" and "Checked for a different character and leftover background color." (the card\'s rule runs on a typed row, -086)', asIdleNow.view.heading === 'Nothing flagged' && asIdleNow.view.quiet === 'Checked for a different character and leftover background color.' + TAIL, asIdleNow.view);
+  check('14i: DESIGN\'s test 2: after "Check as idle", "Nothing flagged" and "Checked for a different character." (no key known, so no leftover rule, AUDIT -096)', asIdleNow.view.heading === 'Nothing flagged' && asIdleNow.view.quiet === 'Checked for a different character.' + TAIL, asIdleNow.view);
   const inEditor = V.buildView([{ id: 'i', name: 'All frames', frames: 8, unknown: true }], S.checkSheet([{ id: 'i', name: 'All frames', type: null, frames: restIdle }], { knownKeys: [] }), new Set(), 'editor');
   check('14j: DESIGN\'s test 3: the same frames in the editor: "Nothing checked" and the editor\'s hint naming "Check as"', inEditor.heading === 'Nothing checked · 1 row without a type' && inEditor.quiet === 'Use "Check as" on a row, or set a project palette, to check this sheet.' + TAIL, inEditor);
   const slicer = panel([{ id: 'w', name: 'Walk', type: 'walk', frames: hero }], { opts: { knownKeys: ['magenta'] } });

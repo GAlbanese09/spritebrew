@@ -401,6 +401,19 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const io = frames.map((f, i) => (i === 6 ? inner(f) : f)).map(clone);
   rc.cleanLeftover({ frames: io, start }, [6]);
   check('7f: bright pink closed in by the art is cleared (fill left in a gap), and the art around it stays', alpha(io[6], 5, 5) === 0 && alpha(io[6], 1, 1) === 255, [alpha(io[6], 5, 5), alpha(io[6], 1, 1)]);
+  // REV 2026-12-27-042 L2 (c2, c6): a dark pink area that touches no art is
+  // cleared, not de-pinked; and areas join on eight sides, so a dark pink
+  // pixel touching the art only at a corner keeps its place.
+  const G7 = [0, 160, 0];
+  const art7 = () => square(blank(24, 24), 4, G7, 10, 10);
+  const loose = art7(); put(loose, 2, 2, darkPink, 255, false); put(loose, 3, 2, darkPink, 255, false);
+  const corner = art7(); put(corner, 9, 9, darkPink, 255, false);
+  const lw = [art7(), loose].map(clone), cw = [art7(), corner].map(clone);
+  rc.cleanLeftover({ frames: lw, start: art7() }, [1]);
+  rc.cleanLeftover({ frames: cw, start: art7() }, [1]);
+  check('7r: a dark pink area that touches no art is cleared, not left as gray specks (REV -042 L2, c2)', alpha(lw[1], 2, 2) === 0 && alpha(lw[1], 3, 2) === 0, [alpha(lw[1], 2, 2), rgbAt(lw[1], 2, 2)]);
+  check('7s: a dark pink pixel touching the art only at a corner keeps its place and loses its magenta: areas join on eight sides (REV -042 L2, c6)',
+    alpha(cw[1], 9, 9) === 255 && Math.min(rgbAt(cw[1], 9, 9)[0], rgbAt(cw[1], 9, 9)[2]) - rgbAt(cw[1], 9, 9)[1] <= 0, [alpha(cw[1], 9, 9), rgbAt(cw[1], 9, 9)]);
   // The character's own colors are never touched: a character in the fill's pink.
   const main = colorsOf(start)[0];
   const pinkFrames = frames.map((f) => recolor(f, main, FILL_PINK));

@@ -278,18 +278,35 @@ check('1m: the card has one reason only: "a different character" and "something 
   const hook = read('src/components/sprites/useResultCheck.ts');
   const lib = read('src/lib/resultCheckCard.ts');
   const image = read('src/lib/resultCheckImage.ts');
-  check('5a: the card runs the check only on an Animate My Character result with a loop (kind D), on the sheet as delivered, against the start kept with that result',
-    /useResultCheck\(\{[^}]*enabled: kind === 'D'/.test(card) && /sheetUrl: deliveredOf\(card\)/.test(card)
+  check('5a: the card runs the check only on an Animate My Character result with a loop (kind D), on the picture it works on, against the start kept with that result',
+    /useResultCheck\(\{[^}]*enabled: kind === 'D'/.test(card) && /pictureUrl: leftoverSource,/.test(card) && !/sheetUrl: deliveredOf\(card\)/.test(card)
     && /startUrl: cardStartDataUrl/.test(card) && /const cardStartDataUrl = useSpriteStore\(\(s\) => s\.cardStartDataUrl\);/.test(card));
   check('5b: the check is off on Attack and Destroy, on for every other style, Custom Action included',
     /checkLeftover: leftoverCheckOn\(resultStyle\)/.test(card) && c.leftoverCheckOn('rd_advanced_animation__custom_action') && c.leftoverCheckOn('rd_advanced_animation__walking')
     && !c.leftoverCheckOn('rd_advanced_animation__attack') && !c.leftoverCheckOn('rd_advanced_animation__destroy') && c.leftoverCheckOn(null));
   const cardRaw = read('src/components/sprites/GenerationResult.tsx');
   check('5n: the card holds the clean with the picture it was made from and the result, and every button takes the cleaned picture',
-    /const snapRawUrl = leftoverCleanedUrl \?\? outlineCleanedUrl \?\? bgShownUrl;/.test(card) && /cleanSourceUrl: leftoverSource/.test(card)
+    /const snapRawUrl = leftoverCleanedUrl \?\? outlineCleanedUrl \?\? bgShownUrl;/.test(card) && /pictureUrl: leftoverSource,/.test(card)
     && /const leftoverSource = handedOrigin \?\? outlineCleanedUrl \?\? bgShownUrl;/.test(card)
     && /leftoverCleaned !== null && leftoverCleaned\.src === leftoverSource && leftoverCleaned\.key === resultKey/.test(card)
     && /onCleaned: setLeftoverCleaned/.test(card) && /onUndoClean=\{resultCheck\.undoCleanNow\}/.test(cardRaw) && /onClean=\{resultCheck\.cleanNow\}/.test(cardRaw));
+  check('5v: the check reads the picture the card works on, the one Clean starts from, and its flags are kept with that picture, so a picture made from the cleaned one (an editor save, a hand-on) is checked again and an old line never comes back on clean frames (REV 2026-12-27-042 H1)',
+    /runResultCheck\(\{ sheetUrl: pictureUrl, startUrl, geometry: \{ frameW, frameH, cols, rows, frames \}, checkLeftover \}\)/.test(hook)
+    && /setFound\(\{ key: resultKey, src: pictureUrl, flags: \{ leftover: r\.leftover \} \}\);/.test(hook)
+    && /found !== null && found\.key === resultKey && found\.src === pictureUrl \? found\.flags : null/.test(hook)
+    && /\[enabled, resultKey, pictureUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover\]/.test(hook)
+    && /runLeftoverClean\(\{ sheetUrl: src, startUrl, geometry, frames: b\.clean\.frames, checkLeftover \}\)/.test(hook) && /const src = pictureUrl;/.test(hook)
+    && !/sheetUrl|cleanSourceUrl/.test(hook.replace(/sheetUrl: (pictureUrl|src)/g, '')));
+  check('5w: a Clean that changes nothing is not passed over in silence: the block says so under its line (REV 2026-12-27-042 H1)',
+    c.CLEAN_MISSED === 'Clean did not change these frames.'
+    && /if \(r\) onCleaned\(\{ src, key, url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);\s*else setMissed\(\{ key, src \}\);/.test(hook)
+    && /const cleanNote = missed !== null && missed\.key === resultKey && missed\.src === pictureUrl && \(view\.block\.kind === 'lines' \|\| view\.block\.kind === 'most'\) \? CLEAN_MISSED : null;/.test(hook)
+    && /note=\{resultCheck\.cleanNote\}/.test(cardRaw) && /\{note && <p className=\{LINE\} data-check-note>\{note\}<\/p>\}/.test(block));
+  check('5x: Clean moves focus to Undo cleaning from both blocks, works on the "Most frames" block, and a double press runs one clean (REV 2026-12-27-042 L2: c14, c21, c24)',
+    (block.match(/pendingFocus\.current = 'undoClean';\s*onClean\(\);/g) ?? []).length === 2
+    && /if \(pendingFocus\.current === 'undoClean' && undoCleanRef\.current\) \{\s*undoCleanRef\.current\?\.focus\(\);/.test(block)
+    && /cleaning\.current \|\| \(b\.kind !== 'lines' && b\.kind !== 'most'\)\) return;/.test(hook)
+    && /cleaning\.current = true;/.test(hook) && /cleaning\.current = false;/.test(hook));
   const linesPart = block.slice(block.indexOf("block.kind === 'lines'"), block.indexOf("block.kind === 'most'"));
   const cleanedPart = block.slice(block.indexOf("block.kind === 'cleaned'"), block.indexOf("block.kind === 'tookOut'"));
   check('5o: the buttons go Clean, Take out, Not a problem, in one row that wraps in that order; Clean is the main button; the cleaned line has Undo cleaning; focus goes to Undo after Clean and back after Undo (DESIGN -024)',

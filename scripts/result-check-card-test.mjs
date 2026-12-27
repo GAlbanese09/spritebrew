@@ -54,8 +54,14 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const seqOf = (order, fps = 8, pingPong = false) => ({ order: [...order], fps, pingPong });
 const NONE = { leftover: false };
-const LINE = (w) => `${w} may show leftover background, such as pink edges or specks around your character.`;
+// DESIGN 2026-12-27-024's words, magenta only ("white or" dropped); the
+// cleaned line is a stand-in that does not promise clear (AUDIT -028 L2),
+// until DESIGN words it.
+const LINE = (w) => `${w} may still have bits of the old background, such as pink patches near your character.`;
+const MOST = 'Most frames may still have bits of the old background, such as pink patches near your character.';
 const CLEANED = (w) => `Cleaned what the check found in ${w}. Download saves the cleaned frames.`;
+const DELIVERED = ' Download as delivered keeps them as they came.';
+const NOT_REACHED = (w) => `Cleaning did not reach ${w}.`;
 
 // ── 1. The words ──
 
@@ -79,15 +85,15 @@ check('1h: the button names its frames', c.takeOutLabel([1, 2, 3]) === 'Take out
 }
 check('1j: the line after Take out', c.tookOutLine([1, 2, 3]) === 'Took out frames 1 to 3. Download saves the frames that are left.'
   && c.tookOutLine([4]) === 'Took out frame 4. Download saves the frames that are left.');
-check('1k: the most-flagged line and the button words, as DESIGN wrote them',
-  c.MOST_FLAGGED_LINE === 'Most frames may show leftover background, so taking them out would leave too little to play. Check the frames in the strip before you use this result.'
-  && c.NOT_A_PROBLEM === 'Not a problem' && c.PUT_BACK === 'Put them back');
+check('1k: the most-flagged line with cleaning, and the button words, as DESIGN wrote them (DESIGN 2026-12-27-024)',
+  c.MOST_LINE === MOST && c.MOST_FLAGGED_LINE === undefined && c.NOT_A_PROBLEM === 'Not a problem' && c.PUT_BACK === 'Put them back');
 check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2, 'leftover') === 'Frame 3, may show leftover background'
   && c.tileLabel(0, null) === 'Frame 1');
-check('1n: the clean button names its frames, with the same fallback over 40 characters; the line after it; Undo',
-  c.cleanLabel([5, 6, 7, 8, 9, 10, 11, 12]) === 'Clean frames 5 to 12' && c.cleanLabel([1, 3, 5, 7, 9, 11, 13, 15]) === 'Clean these frames'
-  && c.cleanedLine([5, 6, 7, 8, 9, 10, 11, 12]) === CLEANED('frames 5 to 12') && c.UNDO_CLEAN === 'Undo',
-  [c.cleanLabel([5, 6, 7, 8, 9, 10, 11, 12]), c.cleanLabel([1, 3, 5, 7, 9, 11, 13, 15]), c.cleanedLine([5, 6, 7, 8, 9, 10, 11, 12])]);
+check('1n: the clean button is "Clean leftover background", the sheet check\'s fix name; the lines after it; Undo cleaning (DESIGN 2026-12-27-024)',
+  c.CLEAN === 'Clean leftover background' && c.cleanLabel === undefined && c.CLEAN_FALLBACK === undefined
+  && c.cleanedLine([5, 6, 7, 8, 9, 10, 11, 12]) === CLEANED('frames 5 to 12') && c.notReachedLine([7, 9]) === NOT_REACHED('frames 7 and 9')
+  && c.UNDO_CLEAN === 'Undo cleaning',
+  [c.CLEAN, c.cleanedLine([5, 6, 7, 8, 9, 10, 11, 12]), c.notReachedLine?.([7, 9]), c.UNDO_CLEAN]);
 check('1m: the card has one reason only: "a different character" and "something that is not in your character" are gone',
   !/different character|not in your character|'added'|'changed'/.test(read('src/lib/resultCheckCard.ts')));
 
@@ -102,12 +108,12 @@ check('1m: the card has one reason only: "a different character" and "something 
     && eq(v.marks.map((m, i) => (m ? i : -1)).filter((i) => i >= 0), range(5, 10)) && v.marks[5] === 'leftover', v);
   const moved = s.move(s.createSequence(6), 4, -1); // [0,1,2,4,3,5]
   const v2 = c.checkView({ leftover: [3] }, moved, NONE, null);
-  check('2b: after a move, the number is the frame\'s place now', v2.block.kind === 'lines' && v2.block.lines[0].text.startsWith('Frame 5 may show'), v2.block);
+  check('2b: after a move, the number is the frame\'s place now', v2.block.kind === 'lines' && v2.block.lines[0].text.startsWith('Frame 5 may still have'), v2.block);
   const dup = s.duplicate(s.createSequence(5), 2); // [0,1,2,2,3,4]
   const v3 = c.checkView({ leftover: [2] }, dup, NONE, null);
   check('2c: a duplicated flagged frame is marked at both places and counted at both',
     eq(v3.marks.map((m) => m ?? '-'), ['-', '-', 'leftover', 'leftover', '-', '-']) && v3.block.kind === 'lines'
-    && v3.block.lines[0].text.startsWith('Frames 3 and 4 may show') && v3.block.button.label === 'Take out frames 3 and 4', v3);
+    && v3.block.lines[0].text.startsWith('Frames 3 and 4 may still have') && v3.block.button.label === 'Take out frames 3 and 4', v3);
   const gone = s.remove(s.createSequence(6), 2);
   const v4 = c.checkView({ leftover: [2] }, gone, NONE, null);
   check('2d: a flagged frame removed by hand drops out; a line with no places left goes away', v4.block.kind === 'none' && v4.marks.every((m) => m === null), v4);
@@ -164,17 +170,34 @@ check('1m: the card has one reason only: "a different character" and "something 
   check('3j: the "Took out" line holds while none of those frames is back; a Reset brings back the lines',
     c.takenOutHolds(t, later) && !c.takenOutHolds(t, s.createSequence(16)) && c.checkView(flags, s.createSequence(16), NONE, t).block.kind === 'lines');
 
-  check('3t: the line offers Clean first, for the same frames as Take out (HQ 2026-12-27-023)',
-    v.block.clean && v.block.clean.label === 'Clean frames 1 to 3 and 7 to 12' && eq(v.block.clean.frames, v.block.button.frames), v.block);
-  const vc = c.checkView(flags, seq, NONE, null, { words: 'frames 1 to 3 and 7 to 12', left: [] });
-  check('3u: once cleaned, the block says what was done without promising the frames are clear (AUDIT 2026-12-27-028 L2), with Undo, and the marks go',
-    vc.block.kind === 'cleaned' && vc.block.text === CLEANED('frames 1 to 3 and 7 to 12') && vc.marks.every((m) => m === null), vc);
-  check('3v: a clean holds over a Take out made before it, and Undo (no clean) brings the lines back',
-    c.checkView(flags, t.after, NONE, t, { words: 'frames 1 to 3', left: [] }).block.kind === 'cleaned' && eq(c.checkView(flags, seq, NONE, null, null), v));
-  const vl = c.checkView(flags, seq, NONE, null, { words: 'frames 1 to 3 and 7 to 12', left: [7, 8] });
-  check('3x: frames the check still marks after the clean keep their marks, and the line names them (AUDIT 2026-12-27-028 L2)',
-    vl.block.kind === 'cleaned' && vl.block.text === `${CLEANED('frames 1 to 3 and 7 to 12')} Frames 8 and 9 may still show leftover background.`
+  check('3t: the line offers "Clean leftover background" first, for the same frames as Take out (HQ 2026-12-27-023, DESIGN -024)',
+    v.block.clean && v.block.clean.label === 'Clean leftover background' && eq(v.block.clean.frames, v.block.button.frames), v.block);
+  const W12 = 'frames 1 to 3 and 7 to 12';
+  const vc = c.checkView(flags, seq, NONE, null, { words: W12, left: [] });
+  check('3u: once cleaned with nothing left marked, the block says what was done without promising the frames are clear (AUDIT 2026-12-27-028 L2), Undo cleaning only, and the marks go',
+    vc.block.kind === 'cleaned' && vc.block.text === CLEANED(W12) && vc.block.left === null && vc.marks.every((m) => m === null), vc);
+  const vcd = c.checkView(flags, seq, NONE, null, { words: W12, left: [], asDelivered: true });
+  check('3u2: with Download as delivered on the card, the cleaned line adds that it keeps the frames as they came (DESIGN -024)',
+    vcd.block.kind === 'cleaned' && vcd.block.text === CLEANED(W12) + DELIVERED, vcd.block);
+  const vl = c.checkView(flags, seq, NONE, null, { words: W12, left: [7, 8], asDelivered: true });
+  check('3x: frames the check still marks after the clean keep their marks; the line says cleaning did not reach them, with Take out for them and no second Clean (AUDIT -028 L2, DESIGN -024)',
+    vl.block.kind === 'cleaned' && vl.block.text === NOT_REACHED('frames 8 and 9') && vl.block.left !== null
+    && eq(vl.block.left.button, { label: 'Take out frames 8 and 9', frames: [7, 8] }) && !('clean' in vl.block)
     && eq(vl.marks.map((m, i) => (m ? i : -1)).filter((i) => i >= 0), [7, 8]) && vl.marks[7] === 'leftover', vl);
+  const cl = { words: W12, left: [7, 8] };
+  const t2 = c.takeOut(seq, vl.block.left?.button?.frames ?? [7, 8]);
+  const vt2 = c.checkView(flags, t2.after, NONE, t2, cl);
+  const back2 = c.putBack(t2, t2.after);
+  check('3v: Take out after a clean says what it took out, with Put them back; with them back the cleaned block returns; Undo cleaning (no clean) brings the first lines back',
+    vt2.block.kind === 'tookOut' && vt2.block.text === 'Took out frames 8 and 9. Download saves the frames that are left.'
+    && eq(c.checkView(flags, back2, NONE, null, cl).block, vl.block.left && c.checkView(flags, seq, NONE, null, cl).block)
+    && eq(c.checkView(flags, seq, NONE, null, null), v), vt2.block);
+  const vy = c.checkView(flags, seq, { leftover: true }, null, cl);
+  check('3y: Not a problem after a clean hides the line and its marks, and keeps the cleaned line with Undo cleaning',
+    vy.block.kind === 'cleaned' && vy.block.text === CLEANED(W12) && vy.block.left === null && vy.marks.every((m) => m === null), vy);
+  const vz = c.checkView({ leftover: range(0, 11) }, s.createSequence(12), NONE, null, { words: 'frames 1 to 12', left: range(0, 8) });
+  check('3z: after a clean that leaves most frames marked, there is no Take out (it would leave too little to play)',
+    vz.block.kind === 'cleaned' && vz.block.text === NOT_REACHED('frames 1 to 9') && vz.block.left !== null && vz.block.left.button === null, vz.block);
   const dB = c.checkView(flags, seq, { leftover: true }, null);
   check('3l: its Not a problem hides the line, the button and every mark', dB.block.kind === 'none' && dB.marks.every((m) => m === null));
 }
@@ -185,9 +208,9 @@ check('1m: the card has one reason only: "a different character" and "something 
   check('3n: the rule at a third: 12 frames, 8 flagged leave 4 (button); 9 flagged leave 3 (no button)', !c.mostFlagged(12, 8) && c.mostFlagged(12, 9));
   const flags = { leftover: range(0, 8) };
   const v = c.checkView(flags, s.createSequence(12), NONE, null);
-  check('3o: most flagged: one line, no Take out, marks still on the tiles', v.block.kind === 'most' && v.block.text === c.MOST_FLAGGED_LINE
+  check('3o: most flagged: one line, no Take out, marks still on the tiles', v.block.kind === 'most' && v.block.text === MOST
     && v.marks.filter((m) => m === 'leftover').length === 9 && !v.block.button, v.block);
-  check('3w: most flagged still offers Clean, for every marked frame (cleaning leaves all twelve)', v.block.clean && eq(v.block.clean.frames, range(0, 8)) && v.block.clean.label === 'Clean frames 1 to 9', v.block);
+  check('3w: most flagged still offers Clean, for every marked frame (cleaning leaves all twelve)', v.block.clean && eq(v.block.clean.frames, range(0, 8)) && v.block.clean.label === 'Clean leftover background', v.block);
   const vd = c.checkView(flags, s.createSequence(12), { leftover: true }, null);
   check('3p: its Not a problem hides it and every mark', vd.block.kind === 'none' && vd.marks.every((m) => m === null));
   const six = c.checkView({ leftover: range(0, 5) }, s.createSequence(8), NONE, null);
@@ -261,15 +284,25 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /const leftoverSource = handedOrigin \?\? outlineCleanedUrl \?\? bgShownUrl;/.test(card)
     && /leftoverCleaned !== null && leftoverCleaned\.src === leftoverSource && leftoverCleaned\.key === resultKey/.test(card)
     && /onCleaned: setLeftoverCleaned/.test(card) && /onUndoClean=\{resultCheck\.undoCleanNow\}/.test(cardRaw) && /onClean=\{resultCheck\.cleanNow\}/.test(cardRaw));
-  check('5o: Clean comes first and Take out second; the cleaned line has Undo; focus goes to Undo after Clean and back after Undo',
-    block.indexOf('onClean()') > 0 && block.indexOf('onClean()') < block.indexOf('onTakeOut()') && /\{UNDO_CLEAN\}/.test(block)
+  const linesPart = block.slice(block.indexOf("block.kind === 'lines'"), block.indexOf("block.kind === 'most'"));
+  const cleanedPart = block.slice(block.indexOf("block.kind === 'cleaned'"), block.indexOf("block.kind === 'tookOut'"));
+  check('5o: the buttons go Clean, Take out, Not a problem, in one row that wraps in that order; Clean is the main button; the cleaned line has Undo cleaning; focus goes to Undo after Clean and back after Undo (DESIGN -024)',
+    linesPart.indexOf('onClean()') > 0 && linesPart.indexOf('onClean()') < linesPart.indexOf('onTakeOut()') && linesPart.indexOf('onTakeOut()') < linesPart.indexOf('dismiss(')
+    && /const MAIN_BUTTON = `[^`]*bg-accent-amber text-bg-primary/.test(block) && /ref=\{cleanRef\}[\s\S]{0,200}?className=\{MAIN_BUTTON\}/.test(block)
+    && /\{UNDO_CLEAN\}/.test(block)
     && /pendingFocus\.current = 'undoClean'/.test(block) && /pendingFocus\.current = 'clean'/.test(block) && /undoCleanRef\.current\?\.focus\(\)/.test(block));
+  check('5s: after a clean with frames left, the block offers Take out, Not a problem and Undo cleaning, and no second Clean (DESIGN -024)',
+    cleanedPart.includes('onTakeOut()') && cleanedPart.includes("dismiss('leftover')") && cleanedPart.includes('onUndoClean()') && !cleanedPart.includes('onClean()')
+    && cleanedPart.indexOf('onTakeOut()') < cleanedPart.indexOf("dismiss('leftover')") && cleanedPart.indexOf("dismiss('leftover')") < cleanedPart.indexOf('onUndoClean()'));
+  check('5t: Take out acts on the cleaned block\'s frames left, and Undo cleaning clears a Not a problem given after the clean, so the first line comes back',
+    /const button = b\.kind === 'lines' \? b\.button : b\.kind === 'cleaned' \? b\.left\?\.button \?\? null : null;/.test(hook)
+    && /const undoCleanNow = useCallback\(\(\) => \{\s*setAnswered\(null\);\s*onCleaned\(null\);\s*\}, \[onCleaned\]\);/.test(hook));
   check('5p: the clean runs the library\'s cleanLeftover on the frames named, against the keyed start, and makes a PNG',
     /cleanLeftover\(input, opts\.frames\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover \};/.test(image)
     && /pasteFrames\(/.test(image) && /toDataURL\('image\/png'\)/.test(image));
   check('5q: after the clean it checks the cleaned frames again, and hands back the ones still marked (AUDIT 2026-12-27-028 L2)',
     /const left = checkResult\(input\)\.leftover\.filter\(\(f\) => opts\.frames\.includes\(f\)\);/.test(image) && /left,/.test(image)
-    && /left: r\.left/.test(hook) && /cleaned: leftoverHeld \? \{ words: leftoverHeld\.words, left: leftoverHeld\.left \} : null,/.test(card));
+    && /left: r\.left/.test(hook) && /cleaned: leftoverHeld \? \{ words: leftoverHeld\.words, left: leftoverHeld\.left, asDelivered: playedSheetReady \} : null,/.test(card));
   check('5r: after a hand-on with the snap comes back, a Clean starts from the picture it was made from and is the one shown (AUDIT 2026-12-27-028, a lead)',
     /const handedOrigin = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : null;/.test(card)
     && /const snapBaseUrl = leftoverCleanedUrl \?\? handedOrigin \?\? snapRawUrl;/.test(card));

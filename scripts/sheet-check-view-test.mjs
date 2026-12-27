@@ -16,6 +16,7 @@ await build({
     sheet: path.join(ROOT, 'src/lib/sheetCheck.ts'),
     view: path.join(ROOT, 'src/lib/sheetCheckView.ts'),
     words: path.join(ROOT, 'src/lib/sheetCheckWords.ts'),
+    card: path.join(ROOT, 'src/lib/resultCheckCard.ts'),
   },
   bundle: true, format: 'esm', platform: 'node', outdir: OUT, outExtension: { '.js': '.mjs' }, logLevel: 'silent',
   tsconfig: path.join(ROOT, 'tsconfig.json'),
@@ -23,6 +24,7 @@ await build({
 const S = await import(pathToFileURL(path.join(OUT, 'sheet.mjs')).href);
 const V = await import(pathToFileURL(path.join(OUT, 'view.mjs')).href);
 const W = (await import(pathToFileURL(path.join(OUT, 'words.mjs')).href)).SHEET_CHECK_WORDS;
+const Card = await import(pathToFileURL(path.join(OUT, 'card.mjs')).href);
 
 let failed = 0;
 function check(name, ok, note) {
@@ -347,7 +349,7 @@ void side;
   check('14h: DESIGN\'s test 1: a plain upload, one row at Idle, no hint, palette or limit: "Nothing checked · 1 row without a type" and the Upload & Slice hint',
     plainIdle.view.heading === 'Nothing checked · 1 row without a type' && plainIdle.view.quiet === 'Set a row\'s type or a project palette to check this sheet.' + TAIL, plainIdle.view);
   const asIdleNow = panel([{ id: 'i', name: 'Idle', type: 'idle', frames: restIdle }], { asIdle: new Set(['i']) });
-  check('14i: DESIGN\'s test 2: after "Check as idle", "Nothing flagged" and "Checked for a different character."', asIdleNow.view.heading === 'Nothing flagged' && asIdleNow.view.quiet === 'Checked for a different character.' + TAIL, asIdleNow.view);
+  check('14i: DESIGN\'s test 2: after "Check as idle", "Nothing flagged" and "Checked for a different character and leftover background color." (the card\'s rule runs on a typed row, -086)', asIdleNow.view.heading === 'Nothing flagged' && asIdleNow.view.quiet === 'Checked for a different character and leftover background color.' + TAIL, asIdleNow.view);
   const inEditor = V.buildView([{ id: 'i', name: 'All frames', frames: 8, unknown: true }], S.checkSheet([{ id: 'i', name: 'All frames', type: null, frames: restIdle }], { knownKeys: [] }), new Set(), 'editor');
   check('14j: DESIGN\'s test 3: the same frames in the editor: "Nothing checked" and the editor\'s hint naming "Check as"', inEditor.heading === 'Nothing checked · 1 row without a type' && inEditor.quiet === 'Use "Check as" on a row, or set a project palette, to check this sheet.' + TAIL, inEditor);
   const slicer = panel([{ id: 'w', name: 'Walk', type: 'walk', frames: hero }], { opts: { knownKeys: ['magenta'] } });
@@ -358,6 +360,20 @@ void side;
   check('14m: the editor asks for its own hint, Upload & Slice for the default; both pass the quiet line; the heading is described by it',
     /buildView\([\s\S]*?dismissed,\s*'editor'\s*\)/.test(editorSrc) && /buildView\(inRows, checked\.result, dismissed\)/.test(panelSrc)
     && editorSrc.includes('quiet={view.quiet}') && panelSrc.includes('quiet={view.quiet}') && gridSrc.includes('aria-describedby={quiet ? quietId : undefined}'));
+  // DESIGN 2026-12-27-086: the card's rule on a sheet, in the card's own words; and SC12-L1.
+  const fillView = V.buildView([{ id: 'w', name: 'Walk', frames: 12, unknown: false }], fakeResult([{ id: 'w', flags: [{ id: 'leftover', frames: [1, 2] }, { id: 'fill', frames: [4, 5, 6, 7] }] }], [], ['leftover']), new Set());
+  const fl = fillView.rows[0].lines;
+  check('14n: DESIGN -086 tests 1 and 2: keyResidue\'s line with Clean, then the card\'s line word for word, opening the editor at frame 5',
+    same(fl.map((l) => [l.flag, l.fix]), [['leftover', 'clean'], ['fill', 'editor']]) && fl[1].text === 'Frames 5 to 8 may still have bits of the old background, such as a pink fringe or pink specks near your character.' && fl[1].at === 4 && W.fix.editor === 'Open in the editor', fl);
+  check('14o: one voice: the line is the card\'s own lineFor', fl[1].text === Card.lineFor('leftover', [5, 6, 7, 8]));
+  check('14p: the tile says "leftover background" for either rule, once for a frame both name', same(fillView.rows[0].marks[2], ['leftover background']) && same(fillView.rows[0].marks[5], ['leftover background']) && same(V.buildView([{ id: 'w', name: 'Walk', frames: 8, unknown: false }], fakeResult([{ id: 'w', flags: [{ id: 'leftover', frames: [3] }, { id: 'fill', frames: [3] }] }], [], ['leftover']), new Set()).rows[0].marks[3], ['leftover background']));
+  const er14 = V.editorRows([{ name: 'Walk', from: 10, to: 21 }], 30, 'All frames');
+  const ef = V.buildView([{ id: er14[0].id, name: 'Walk', frames: 12, unknown: false, offset: 10 }], fakeResult([{ id: er14[0].id, flags: [{ id: 'fill', frames: [4, 5] }] }], [], ['leftover']), new Set(), 'editor');
+  check('14q: DESIGN -086 test 3: in the editor, "Go to frame 15", and the line names the timeline\'s frames', V.editorFix(ef.rows[0].lines[0], er14[0])?.label === 'Go to frame 15' && ef.rows[0].lines[0].text.startsWith('Frames 15 and 16 may still have'), [ef.rows[0].lines[0], V.editorFix(ef.rows[0].lines[0], er14[0])]);
+  const oneFrame = panel([{ id: 'w', name: 'Walk', type: 'walk', frames: [hero[0]] }]);
+  check('14r: SC12-L1: every row typed and none checked (one frame): "Nothing checked", with DESIGN\'s hint for it', oneFrame.view.heading === 'Nothing checked' && oneFrame.view.quiet === 'No check applies to these rows as they are. Set a project palette to check their colors.' + TAIL, oneFrame.view);
+  const mixed = panel([{ id: 'u', name: 'Idle', type: 'idle', frames: restIdle }, { id: 'j', name: 'Jump', type: 'jump', frames: [hero[0]] }]);
+  check('14s: a mix, one row without a type: "Nothing checked · 1 row without a type", with -068\'s hint', mixed.view.heading === 'Nothing checked · 1 row without a type' && mixed.view.quiet === 'Set a row\'s type or a project palette to check this sheet.' + TAIL, mixed.view);
   check('14l: the heading words: "Nothing checked" only when nothing ran', W.heading(0, 0, true) === 'Nothing checked' && W.heading(0, 2, true) === 'Nothing checked · 2 rows without a type' && W.heading(0, 0) === 'Nothing flagged');
 }
 

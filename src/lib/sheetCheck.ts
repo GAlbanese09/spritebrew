@@ -12,7 +12,10 @@
 //     pale half are gone (HQ 2026-12-27-018, -054), and the sheet's line that
 //     rested on them with them;
 //   - barely moves: motionCheck;
-//   - leftover background: keyResidue, the rows Clean would take;
+//   - leftover background: keyResidue, the rows Clean would take; and the
+//     card's own leftover rule (the fill's pink in colors frame 1 does not
+//     have), on typed rows but Attack, Cast and Destroy (HQ 2026-12-27-065
+//     item 2, DESIGN -086), on the frames after keyResidue's clean;
 //   - off palette: projectPalette's own count;
 //   - size jump, feet drift and the set rules: Align frames' body measure.
 // SHEET_CHECK holds this file's own first guesses (the 8-direction spec's,
@@ -47,13 +50,17 @@ export const SHEET_CHECK = {
 } as const;
 
 /** The order of a row's flags on screen (DESIGN). */
-export const FLAG_ORDER = ['changed', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'off-palette'] as const;
+export const FLAG_ORDER = ['changed', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'fill', 'off-palette'] as const;
 export type RowFlagId = (typeof FLAG_ORDER)[number];
 
 /** The result check does not run on these at all: a hit flashes and a death
  *  falls or fades, and the CC0 characters' Hit and Dead Hit both read as
  *  another character (the private harness, Dec 26). */
 export const NO_RESULT_CHECK_TYPES: readonly string[] = ['hurt', 'death'];
+/** The card's leftover rule does not run on these: a slash, a spell or a
+ *  Destroy's pieces can be the fill's pink on purpose (the card passes it
+ *  off on Attack and Destroy). A row with no type could be any of them. */
+export const NO_FILL_TYPES: readonly string[] = ['attack', 'cast', 'destroy'];
 /** Feet drift is off until it can tell a float from a drift. It ran on Idle
  *  only (walks and runs lift their feet and bob: our spartan walk 4 px, the
  *  CC0 runs 5 to 6 px), but on AUDIT's blind set a floating ghost's Idle
@@ -97,7 +104,7 @@ export interface SheetCheckOptions {
 }
 
 export type RowFlag =
-  | { id: 'changed' | 'leftover'; frames: number[] }
+  | { id: 'changed' | 'leftover' | 'fill'; frames: number[] }
   | { id: 'barely-moves'; frames: number[]; motion: number; type: string }
   | { id: 'size-jump'; frames: [number]; px: number; taller: boolean }
   | { id: 'feet-drift'; frames: number[]; px: number }
@@ -238,15 +245,22 @@ function animationChecks(anim: CheckAnimation, opts: SheetCheckOptions = {}, cle
   // Leftover background first; the other flags read the frames without it.
   const { frames, leftover } = cleaned ?? withoutLeftover(anim, opts);
 
-  // The character changed: the result check's check 2 as it is, frame 1
-  // standing in for the start.
+  // The result check, frame 1 standing in for the start: check 2 (the
+  // character changed), and the card's leftover rule.
   // An unknown type says nothing here: it could be an attack's slash or a
   // hit's flash (the harness, with every type taken away, Dec 26).
-  if (frames.length >= 2 && type && !NO_RESULT_CHECK_TYPES.includes(type)) {
-    const rc = checkResult({ frames, start: frames[0], background: bg, checkLeftover: false });
-    // A picture of over 1024 colors is not pixel art: check 2 says nothing.
-    if (rc.reference !== 'none') ran.add('changed');
-    if (rc.changed.length) flags.push({ id: 'changed', frames: [...rc.changed] });
+  const check2 = frames.length >= 2 && !!type && !NO_RESULT_CHECK_TYPES.includes(type);
+  const fillOn = frames.length >= 2 && !!type && !NO_FILL_TYPES.includes(type);
+  let fill: number[] = [];
+  if (check2 || fillOn) {
+    const rc = checkResult({ frames, start: frames[0], background: bg, checkLeftover: fillOn });
+    // A picture of over 1024 colors is not pixel art: both say nothing.
+    if (rc.reference !== 'none') {
+      if (check2) ran.add('changed');
+      if (fillOn) ran.add('leftover');
+    }
+    if (check2 && rc.changed.length) flags.push({ id: 'changed', frames: [...rc.changed] });
+    if (fillOn) fill = [...rc.leftover];
   }
 
   const bm = barelyMoves({ frames, type, background: bg });
@@ -267,6 +281,7 @@ function animationChecks(anim: CheckAnimation, opts: SheetCheckOptions = {}, cle
   // With no known key nothing is taken, so nothing was looked for.
   if (opts.knownKeys && opts.knownKeys.length) ran.add('leftover');
   if (leftover.length) flags.push({ id: 'leftover', frames: leftover });
+  if (fill.length) flags.push({ id: 'fill', frames: fill });
 
   if (opts.projectPalette && opts.projectPalette.length) {
     ran.add('off-palette');

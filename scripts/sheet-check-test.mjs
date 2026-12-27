@@ -127,13 +127,13 @@ const row = (id, type, frames, name = id) => ({ id, name, type, frames });
 
 // ── 1. The rules as pinned ──
 check('1a: SHEET_CHECK is the first guess, frozen', same({ ...S.SHEET_CHECK }, { sizeJumpPx: 2, sizeJumpShare: 0.08, neighboursAgreePx: 1, feetDriftPx: 1, feetRowPx: 2, backgroundNear: 24 }));
-check('1b: the order on screen is DESIGN\'s, without "something added" (HQ 2026-12-27-054)', same([...S.FLAG_ORDER], ['changed', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'off-palette']));
+check('1b: the order on screen is DESIGN\'s, without "something added" (HQ 2026-12-27-054)', same([...S.FLAG_ORDER], ['changed', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'fill', 'off-palette']));
 check('1c: where each flag runs: no result check on hurt and death; feet drift nowhere and size jump on walk and run only (the gate, HQ 2026-12-27-054); the feet row leaves out jump, death and destroy',
-  S.NO_ADDED_TYPES === undefined && same(S.NO_RESULT_CHECK_TYPES, ['hurt', 'death']) && same(S.FEET_DRIFT_TYPES, []) && same(S.SIZE_JUMP_TYPES, ['walk', 'run']) && same(S.FEET_ROW_LEFT_OUT, ['jump', 'death', 'destroy']));
+  S.NO_ADDED_TYPES === undefined && same(S.NO_FILL_TYPES, ['attack', 'cast', 'destroy']) && same(S.NO_RESULT_CHECK_TYPES, ['hurt', 'death']) && same(S.FEET_DRIFT_TYPES, []) && same(S.SIZE_JUMP_TYPES, ['walk', 'run']) && same(S.FEET_ROW_LEFT_OUT, ['jump', 'death', 'destroy']));
 const rcSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'src/lib/resultCheck.ts'))).digest('hex');
 check('1d: resultCheck.ts is byte for byte BUILD\'s accepted narrower card, tree 4ce3a1f1 (blob 45f1fe1a), not changed here', rcSha === 'fff28bc1b8043d8166a5f78748775fa462c41cbbcaf9bf03d3006796d389563b', rcSha);
 const lib = fs.readFileSync(path.join(ROOT, 'src/lib/sheetCheck.ts'), 'utf8');
-check('1e: checkResult is called with frame 1 as the start, its leftover check off (the sheet\'s own is keyResidue\'s), and no threshold of its own', /checkResult\(\{ frames, start: frames\[0\], background: bg, checkLeftover: false \}\)/.test(lib) && !/THRESHOLDS/.test(lib) && !/checkAdded|\.added\b/.test(lib));
+check('1e: checkResult is called with frame 1 as the start, its leftover check on only where the fill rule runs, and no threshold of its own', /checkResult\(\{ frames, start: frames\[0\], background: bg, checkLeftover: fillOn \}\)/.test(lib) && !/THRESHOLDS/.test(lib) && !/checkAdded|\.added\b/.test(lib));
 
 // ── 2. Quiet on the repo's good strips, with their types ──
 for (const [name, type, frames] of [['hero wizard walk', 'walk', hero], ['wizard side walk', 'walk', side], ['turning walk', 'walk', turning], ['sword attack with slash arcs', 'attack', sword]]) {
@@ -188,16 +188,16 @@ check('3l: with the full palette, or none, no "off palette"', S.checkAnimation(r
 /** Bits of a magenta background left on a keyed frame: three short runs on
  *  the cut edge (beside the figure, touching see-through pixels) and one
  *  pocket the figure closes in, as keyResidue's evidence rule wants. */
-function residue(f) {
+function residue(f, rgb = [255, 0, 255]) {
   const g = clone(f), w = f.width, h = f.height, A = (x, y) => x >= 0 && y >= 0 && x < w && y < h && f.data[(y * w + x) * 4 + 3] >= 128;
   let edges = 0, pocket = false;
   for (let y = 1; y < h - 1 && (edges < 3 || !pocket); y += 3) for (let x = 1; x < w - 1; x++) {
-    if (edges < 3 && !A(x, y) && A(x + 1, y) && !A(x - 1, y)) { put(g, x, y, [255, 0, 255], 255, false); edges++; break; }
+    if (edges < 3 && !A(x, y) && A(x + 1, y) && !A(x - 1, y)) { put(g, x, y, rgb, 255, false); edges++; break; }
   }
   for (let y = 2; y < h - 2 && !pocket; y++) for (let x = 2; x < w - 2 && !pocket; x++) {
     let inside = true;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!A(x + dx, y + dy)) inside = false;
-    if (inside) { put(g, x, y, [255, 0, 255], 255, false); pocket = true; }
+    if (inside) { put(g, x, y, rgb, 255, false); pocket = true; }
   }
   return g;
 }
@@ -351,28 +351,53 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
 {
   const ranOf = (anims, opts = {}) => S.checkSheet(anims, opts).ran;
   check('10a: what ran comes in DESIGN\'s order', same([...S.RAN_ORDER], ['changed', 'barely-moves', 'size-jump', 'leftover', 'off-palette', 'feet-row', 'height']));
-  check('10b: a walk alone, no key, palette or limit: a different character, barely moves, size jumps', same(ranOf([row('w', 'walk', hero)]), ['changed', 'barely-moves', 'size-jump']), ranOf([row('w', 'walk', hero)]));
+  check('10b: a walk alone, no key, palette or limit: a different character, barely moves, size jumps, and leftover by the card\'s rule', same(ranOf([row('w', 'walk', hero)]), ['changed', 'barely-moves', 'size-jump', 'leftover']), ranOf([row('w', 'walk', hero)]));
   check('10c: one row with no type and no key: nothing ran', same(ranOf([row('u', null, hero)]), []), ranOf([row('u', null, hero)]));
   check('10d: two rows with no type: the feet row only', same(ranOf([row('u', null, hero), row('v', null, side)]), ['feet-row']));
-  check('10e: leftover only with a known key; off palette only with a palette; height only with a limit; in order',
+  check('10e: on a row without a type, leftover only with a known key; off palette only with a palette; height only with a limit; in order',
     same(ranOf([row('u', null, hero)], { knownKeys: ['magenta'], projectPalette: first, heightLimit: 40 }), ['leftover', 'off-palette', 'height'])
     && same(ranOf([row('u', null, hero)], { knownKeys: [], projectPalette: [], heightLimit: 0 }), []));
-  check('10f: an idle: a different character only (no motion check, no size jump since the gate)', same(ranOf([row('i', 'idle', hero)]), ['changed']), ranOf([row('i', 'idle', hero)]));
-  check('10g: a hurt: nothing (no result check, no motion check)', same(ranOf([row('h', 'hurt', hero)]), []), ranOf([row('h', 'hurt', hero)]));
+  check('10f: an idle: a different character and leftover (no motion check, no size jump since the gate)', same(ranOf([row('i', 'idle', hero)]), ['changed', 'leftover']), ranOf([row('i', 'idle', hero)]));
+  check('10g: a hurt: leftover by the card\'s rule only (no check 2, no motion check)', same(ranOf([row('h', 'hurt', hero)]), ['leftover']), ranOf([row('h', 'hurt', hero)]));
   check('10h: a jump and a walk: the feet row leaves the jump out, so it did not run', !ranOf([row('j', 'jump', hero), row('w', 'walk', side)]).includes('feet-row'));
-  check('10i: a walk of two frames: check 2 ran; no size jump (it needs three) and no motion check (too few frames)', same(ranOf([row('w', 'walk', hero.slice(0, 2))]), ['changed']), ranOf([row('w', 'walk', hero.slice(0, 2))]));
+  check('10i: a walk of two frames: check 2 and the leftover rule ran; no size jump (it needs three) and no motion check (too few frames)', same(ranOf([row('w', 'walk', hero.slice(0, 2))]), ['changed', 'leftover']), ranOf([row('w', 'walk', hero.slice(0, 2))]));
   const noisy = hero.map((f) => { const g = clone(f); for (let p = 0, k = 0; p < g.data.length; p += 4, k++) if (g.data[p + 3] >= 128 || k % 2 === 0) { g.data[p] = k & 255; g.data[p + 1] = (k >> 8) & 255; g.data[p + 2] = 77; g.data[p + 3] = 255; } return g; });
-  check('10j: check 2 left alone on a picture of over 1,024 colors: not named', !ranOf([row('w', 'walk', noisy)]).includes('changed'), ranOf([row('w', 'walk', noisy)]));
+  check('10j: check 2 and the leftover rule left alone on a picture of over 1,024 colors: neither named', !ranOf([row('w', 'walk', noisy)]).includes('changed') && !ranOf([row('w', 'walk', noisy)]).includes('leftover'), ranOf([row('w', 'walk', noisy)]));
   const many = [row('w', 'walk', hero), row('i', 'idle', side)];
   check('10k: in steps, the same', same((await S.checkSheetInSteps(many, { knownKeys: ['magenta'] }, async () => {})).ran, ranOf(many, { knownKeys: ['magenta'] })));
   // REV 2026-12-27-070 SC11-L1, wider by AUDIT -080: a first row that lacks a check a later row has, so the order things ran in is not the line's.
   const late = [row('u', null, hero), row('w', 'walk', side)];
   const lateOpts = { projectPalette: first };
-  const wantOrder = ['changed', 'barely-moves', 'size-jump', 'off-palette', 'feet-row'];
+  const wantOrder = ['changed', 'barely-moves', 'size-jump', 'leftover', 'off-palette', 'feet-row'];
   check('10l: REV SC11-L1: a row without a type, then a Walk, with a palette: DESIGN\'s order on both paths', same(ranOf(late, lateOpts), wantOrder) && same((await S.checkSheetInSteps(late, lateOpts, async () => {})).ran, wantOrder), [ranOf(late, lateOpts), (await S.checkSheetInSteps(late, lateOpts, async () => {})).ran]);
   // AUDIT -080 SC12-L2: "size jumps" only where a frame and both its neighbours are drawn, as sizeJump needs.
   const blankMid = [hero[0], blank(hero[0].width, hero[0].height), hero[2]];
   check('10m: AUDIT SC12-L2: a Walk of three frames with a blank middle frame: no size jump named; drawn, it is', !ranOf([row('w', 'walk', blankMid)]).includes('size-jump') && ranOf([row('w', 'walk', hero.slice(0, 3))]).includes('size-jump'), [ranOf([row('w', 'walk', blankMid)]), ranOf([row('w', 'walk', hero.slice(0, 3))])]);
+}
+
+// ── 11. The card's leftover rule on a sheet (HQ 2026-12-27-065 item 2, DESIGN -086) ──
+{
+  const boxOf = (f) => { let x0 = f.width, y0 = f.height, x1 = -1, y1 = -1; for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) if (f.data[(y * f.width + x) * 4 + 3] >= 128) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return { x0, y0, x1, y1 }; };
+  /** A 9 x 9 patch of the fill's pink against the figure's right side: too thick for Clean to take by default. */
+  const patch = (f, rgb = [255, 0, 255]) => { const g = clone(f), b = boxOf(f), x0 = Math.min(f.width - 9, b.x1), y0 = Math.max(0, ((b.y0 + b.y1) >> 1) - 4); for (let y = y0; y < y0 + 9; y++) for (let x = x0; x < x0 + 9; x++) { const i = (y * f.width + x) * 4; if (g.data[i + 3] < 128) g.data.set([...rgb, 255], i); } return g; };
+  const pinkRow = hero.map((f, i) => (i >= 4 && i <= 7 ? patch(f) : f));
+  const fp = S.checkAnimation(row('w', 'walk', pinkRow));
+  check('11a: a Walk with the fill\'s pink in frames 5 to 8, no key known: the card\'s rule marks those frames, and nothing else', same(ids(fp), ['fill']) && same(fp[0].frames, [4, 5, 6, 7]), fp);
+  // keyResidue reads each key across the sheet, and the thick pink makes magenta "thick" there, so its finds here are a green key's.
+  const both = pinkRow.map((f, i) => (i === 1 || i === 2 ? residue(f, [0, 255, 0]) : f));
+  const fb = S.checkAnimation(row('w', 'walk', both), { knownKeys: ['green'] });
+  check('11b: with keyResidue\'s finds in frames 2 and 3 (a known green key): both lines, each on its own frames', same(ids(fb), ['leftover', 'fill']) && same(fb[0].frames, [1, 2]) && same(fb[1].frames, [4, 5, 6, 7]), fb);
+  check('11c: off on Attack, Cast and Destroy, and on a row without a type; on Hurt and Death it runs',
+    ['attack', 'cast', 'destroy', null].every((t) => S.checkAnimation(row('x', t, pinkRow)).every((f) => f.id !== 'fill'))
+    && ['hurt', 'death', 'idle', 'jump', 'custom'].every((t) => S.checkAnimation(row('x', t, pinkRow)).some((f) => f.id === 'fill')));
+  const ownPink = hero.map((f) => patch(f));
+  check('11d: pink the character has in frame 1 is its own: not marked', S.checkAnimation(row('w', 'walk', ownPink)).every((f) => f.id !== 'fill'));
+  check('11e: pink in frame 1 alone is the stand-in start\'s, so it is not caught (the known limit)', S.checkAnimation(row('w', 'walk', hero.map((f, i) => (i === 0 ? patch(f) : f)))).every((f) => f.id !== 'fill'));
+  check('11f: what ran: "leftover" once the rule runs, even with no key; not on a sheet of Attacks alone',
+    S.checkSheet([row('w', 'walk', hero)]).ran.includes('leftover') && !S.checkSheet([row('a', 'attack', sword)]).ran.includes('leftover'));
+  check('11g: the good strips stay quiet with the rule on', [['hero wizard walk', 'walk', hero], ['wizard side walk', 'walk', side], ['turning walk', 'walk', turning]].every(([, t, fr]) => S.checkAnimation(row('g', t, fr)).length === 0));
+  const many = [row('w', 'walk', both), row('i', 'idle', side)];
+  check('11h: in steps, the same', same((await S.checkSheetInSteps(many, { knownKeys: ['green'] }, async () => {})), S.checkSheet(many, { knownKeys: ['green'] })));
 }
 
 // ── 7. Speed and hygiene ──

@@ -114,6 +114,8 @@ function rowLine(rowId: string, f: RowFlag, offset: number): ViewLine {
       return { key, flag: f.id, text: W.sizeJump(f.frames[0] + offset, f.px, f.taller), fix: 'editor', at: f.frames[0] };
     case 'feet-drift':
       return { key, flag: f.id, text: W.feetDrift(f.px), fix: 'align', scope: rowId };
+    case 'fill':
+      return { key, flag: f.id, text: W.fill(shown), fix: 'editor', at: f.frames[0] };
     case 'leftover':
       return { key, flag: f.id, text: W.leftover(shown), fix: 'clean' };
     case 'off-palette':
@@ -158,7 +160,7 @@ export function buildView(rows: readonly ViewInputRow[], result: SheetCheckResul
   const count = set.length + out.reduce((n, r) => n + r.lines.length, 0);
   const unknownRows = rows.filter((r) => r.unknown).length;
   const nothingChecked = count === 0 && result.ran.length === 0;
-  const quiet = count > 0 ? null : nothingChecked ? W.nothingChecked[place] : W.quiet(result.ran);
+  const quiet = count > 0 ? null : nothingChecked ? W.nothingChecked[unknownRows === 0 ? 'allTyped' : place] : W.quiet(result.ran);
   return { count, unknownRows, heading: W.heading(count, unknownRows, nothingChecked), quiet, set, rows: out };
 }
 

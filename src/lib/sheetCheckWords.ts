@@ -4,7 +4,7 @@
 // 8-direction set's grid later, and with the result card for "barely moves".
 // The card's two lines and its frame list are reused word for word.
 
-import { frameListWords } from '@/lib/resultCheckCard';
+import { frameListWords, lineFor } from '@/lib/resultCheckCard';
 import type { RanId } from '@/lib/sheetCheck';
 
 /** The card's words for check 2, kept here since the narrower card no longer
@@ -23,7 +23,7 @@ const framesOf = (places: readonly number[]) => frameListWords(places.map((p) =>
 /** "has" for one frame, "have" for more: DESIGN's "{Frames} have" read for one frame. */
 const has = (places: readonly number[]) => (new Set(places).size === 1 ? 'has' : 'have');
 
-export type SheetFlagId = 'changed' | 'barely-moves' | 'size-jump' | 'feet-drift' | 'leftover' | 'off-palette';
+export type SheetFlagId = 'changed' | 'barely-moves' | 'size-jump' | 'feet-drift' | 'leftover' | 'fill' | 'off-palette';
 
 export const SHEET_CHECK_WORDS = {
   button: 'Check this sheet',
@@ -53,6 +53,10 @@ export const SHEET_CHECK_WORDS = {
   nothingChecked: {
     upload: `Set a row's type or a project palette to check this sheet. ${NEVER_LOOKS}`,
     editor: `Use "Check as" on a row, or set a project palette, to check this sheet. ${NEVER_LOOKS}`,
+    /** Every row has a type, and none gets a check (one frame, or a picture
+     *  of over 1024 colors): the one setting that still helps (DESIGN
+     *  2026-12-27-086, AUDIT -080 SC12-L1). */
+    allTyped: `No check applies to these rows as they are. Set a project palette to check their colors. ${NEVER_LOOKS}`,
   },
   showFlaggedOnly: 'Show flagged only',
   notAProblem: 'Not a problem',
@@ -87,6 +91,8 @@ export const SHEET_CHECK_WORDS = {
     'size-jump': 'size jump',
     'feet-drift': 'feet drift',
     leftover: 'leftover background',
+    /** The same name, so a frame both rules mark shows it once (DESIGN 2026-12-27-086). */
+    fill: 'leftover background',
     'off-palette': 'off palette',
   } as Record<SheetFlagId, string>,
   /** The height flag's tile label (DESIGN 2026-12-26-034, HQ -043): it names
@@ -100,6 +106,9 @@ export const SHEET_CHECK_WORDS = {
   sizeJump: (place: number, px: number, taller: boolean) => `Frame ${place + 1} is ${px} px ${taller ? 'taller' : 'shorter'} than the frames beside it.`,
   feetDrift: (px: number) => `The feet move up and down by ${px} px across this loop.`,
   leftover: (places: readonly number[]) => `${capital(framesOf(places))} still ${has(places)} bits of the old background.`,
+  /** The card's rule on a sheet, in the card's own line (HQ 2026-12-27-036,
+   *  DESIGN -086): one voice on both pages. */
+  fill: (places: readonly number[]) => lineFor('leftover', places.map((p) => p + 1)),
   offPalette: (places: readonly number[], colors: number) => `${capital(framesOf(places))} ${has(places)} ${plural(colors, 'color', 'colors')} outside the project palette.`,
   /** The set's feet row: one animation by name and how far, or two or more. */
   feetRow: (rows: readonly { name: string; px: number; lower: boolean }[]) =>

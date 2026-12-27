@@ -2,10 +2,11 @@
 //
 // Offline tests for the result check on the Animate card
 // (design/tickets/result-check.md, draft 2, sections 2 to 5; HQ
-// 2026-12-23-015, -018, -022, -041). Run from the repo root:
+// 2026-12-23-015, -018, -022, -041; HQ 2026-12-27-018: one check, leftover
+// background). Run from the repo root:
 // `node scripts/result-check-card-test.mjs`.
 //
-// 1. The words: frame lists, the two lines, the button and its fallback over
+// 1. The words: frame lists, the line, the button and its fallback over
 //    40 characters, the line after Take out, the most-flagged line.
 // 2. The strip places: flags on sheet frames become places in the strip as
 //    it stands, after a Remove, a move and a Duplicate.
@@ -52,7 +53,8 @@ const stripComments = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const seqOf = (order, fps = 8, pingPong = false) => ({ order: [...order], fps, pingPong });
-const NONE = { added: false, changed: false };
+const NONE = { leftover: false };
+const LINE = (w) => `${w} may show leftover background, such as white or pink patches around your character.`;
 
 // ── 1. The words ──
 
@@ -63,10 +65,8 @@ check('1d: two runs read "frames 1 to 3 and 7 to 12"', c.frameListWords([...rang
   c.frameListWords([...range(1, 3), ...range(7, 12)]));
 check('1e: two next to each other read "frames 1 and 2"; the list is sorted and counted once',
   c.frameListWords([1, 2]) === 'frames 1 and 2' && c.frameListWords([5, 2, 1, 2]) === 'frames 1, 2 and 5');
-check('1f: check 1\'s line, with a capital', c.lineFor('added', [1, 2, 3])
-  === 'Frames 1 to 3 may show something that is not in your character, such as a glow or a ring.', c.lineFor('added', [1, 2, 3]));
-check('1g: check 2\'s line, and one frame', c.lineFor('changed', range(7, 12)) === 'Frames 7 to 12 may show a different character.'
-  && c.lineFor('changed', [2]) === 'Frame 2 may show a different character.', [c.lineFor('changed', range(7, 12)), c.lineFor('changed', [2])]);
+check('1f: the leftover background line, with a capital', c.lineFor('leftover', [1, 2, 3]) === LINE('Frames 1 to 3'), c.lineFor('leftover', [1, 2, 3]));
+check('1g: one frame', c.lineFor('leftover', [2]) === LINE('Frame 2'), c.lineFor('leftover', [2]));
 check('1h: the button names its frames', c.takeOutLabel([1, 2, 3]) === 'Take out frames 1 to 3'
   && c.takeOutLabel([...range(1, 3), ...range(7, 12)]) === 'Take out frames 1 to 3 and 7 to 12');
 {
@@ -79,44 +79,46 @@ check('1h: the button names its frames', c.takeOutLabel([1, 2, 3]) === 'Take out
 check('1j: the line after Take out', c.tookOutLine([1, 2, 3]) === 'Took out frames 1 to 3. Download saves the frames that are left.'
   && c.tookOutLine([4]) === 'Took out frame 4. Download saves the frames that are left.');
 check('1k: the most-flagged line and the button words, as DESIGN wrote them',
-  c.MOST_FLAGGED_LINE === 'Most frames may show something that is not in your character, so taking them out would leave too little to play. Check the frames in the strip before you use this result.'
+  c.MOST_FLAGGED_LINE === 'Most frames may show leftover background, so taking them out would leave too little to play. Check the frames in the strip before you use this result.'
   && c.NOT_A_PROBLEM === 'Not a problem' && c.PUT_BACK === 'Put them back');
-check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2, 'added') === 'Frame 3, may show something that is not in your character'
-  && c.tileLabel(7, 'changed') === 'Frame 8, may show a different character' && c.tileLabel(0, null) === 'Frame 1');
+check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2, 'leftover') === 'Frame 3, may show leftover background'
+  && c.tileLabel(0, null) === 'Frame 1');
+check('1m: the card has one reason only: "a different character" and "something that is not in your character" are gone',
+  !/different character|not in your character|'added'|'changed'/.test(read('src/lib/resultCheckCard.ts')));
 
 // ── 2. The strip places ──
 
 {
-  const flags = { added: [], changed: range(6, 11) };
+  const flags = { leftover: range(6, 11) };
   const handRemoved = s.remove(s.createSequence(12), 0);
   const v = c.checkView(flags, handRemoved, NONE, null);
   check('2a: frame 1 removed by hand, a flag on sheet frames 7 to 12 reads "Frames 6 to 11" and marks those tiles',
-    v.block.kind === 'lines' && v.block.lines.length === 1 && v.block.lines[0].text === 'Frames 6 to 11 may show a different character.'
-    && eq(v.marks.map((m, i) => (m ? i : -1)).filter((i) => i >= 0), range(5, 10)) && v.marks[5] === 'changed', v);
+    v.block.kind === 'lines' && v.block.lines.length === 1 && v.block.lines[0].text === LINE('Frames 6 to 11')
+    && eq(v.marks.map((m, i) => (m ? i : -1)).filter((i) => i >= 0), range(5, 10)) && v.marks[5] === 'leftover', v);
   const moved = s.move(s.createSequence(6), 4, -1); // [0,1,2,4,3,5]
-  const v2 = c.checkView({ added: [3], changed: [] }, moved, NONE, null);
+  const v2 = c.checkView({ leftover: [3] }, moved, NONE, null);
   check('2b: after a move, the number is the frame\'s place now', v2.block.kind === 'lines' && v2.block.lines[0].text.startsWith('Frame 5 may show'), v2.block);
   const dup = s.duplicate(s.createSequence(5), 2); // [0,1,2,2,3,4]
-  const v3 = c.checkView({ added: [2], changed: [] }, dup, NONE, null);
+  const v3 = c.checkView({ leftover: [2] }, dup, NONE, null);
   check('2c: a duplicated flagged frame is marked at both places and counted at both',
-    eq(v3.marks.map((m) => m ?? '-'), ['-', '-', 'added', 'added', '-', '-']) && v3.block.kind === 'lines'
+    eq(v3.marks.map((m) => m ?? '-'), ['-', '-', 'leftover', 'leftover', '-', '-']) && v3.block.kind === 'lines'
     && v3.block.lines[0].text.startsWith('Frames 3 and 4 may show') && v3.block.button.label === 'Take out frames 3 and 4', v3);
   const gone = s.remove(s.createSequence(6), 2);
-  const v4 = c.checkView({ added: [2], changed: [] }, gone, NONE, null);
+  const v4 = c.checkView({ leftover: [2] }, gone, NONE, null);
   check('2d: a flagged frame removed by hand drops out; a line with no places left goes away', v4.block.kind === 'none' && v4.marks.every((m) => m === null), v4);
   check('2e: placesOf gives every place holding a flagged frame, in order', eq(c.placesOf([0, 1, 2, 2, 3, 1], [1, 2]), [1, 2, 3, 5]));
-  const v5 = c.checkView({ added: [], changed: [] }, s.createSequence(8), NONE, null);
+  const v5 = c.checkView({ leftover: [] }, s.createSequence(8), NONE, null);
   check('2f: nothing flagged: nothing shows, no "all clear" line', v5.block.kind === 'none' && v5.marks.length === 8 && v5.marks.every((m) => m === null));
 }
 
 // ── 3. Take out, Put them back, Not a problem, most flagged ──
 
 {
-  const flags = { added: [0, 1, 2], changed: range(6, 11) };
+  const flags = { leftover: [0, 1, 2, ...range(6, 11)] };
   const seq = s.createSequence(16);
   const v = c.checkView(flags, seq, NONE, null);
-  check('3a: both lines show, each with its reason, and one button for the frames of both',
-    v.block.kind === 'lines' && v.block.lines.length === 2 && v.block.lines[0].reason === 'added' && v.block.lines[1].reason === 'changed'
+  check('3a: one line for every marked frame, and one button for them',
+    v.block.kind === 'lines' && v.block.lines.length === 1 && v.block.lines[0].reason === 'leftover' && v.block.lines[0].text === LINE('Frames 1 to 3 and 7 to 12')
     && v.block.button.label === 'Take out frames 1 to 3 and 7 to 12' && eq(v.block.button.frames, [0, 1, 2, ...range(6, 11)]), v.block);
 
   const t = c.takeOut(seq, v.block.button.frames);
@@ -157,31 +159,26 @@ check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2
   check('3j: the "Took out" line holds while none of those frames is back; a Reset brings back the lines',
     c.takenOutHolds(t, later) && !c.takenOutHolds(t, s.createSequence(16)) && c.checkView(flags, s.createSequence(16), NONE, t).block.kind === 'lines');
 
-  const dA = c.checkView(flags, seq, { added: true, changed: false }, null);
-  check('3k: Not a problem hides only its line and its marks; the button then names the other line\'s frames',
-    dA.block.kind === 'lines' && dA.block.lines.length === 1 && dA.block.lines[0].reason === 'changed'
-    && dA.marks.slice(0, 3).every((m) => m === null) && dA.marks.slice(6, 12).every((m) => m === 'changed')
-    && dA.block.button.label === 'Take out frames 7 to 12' && eq(dA.block.button.frames, range(6, 11)), dA.block);
-  const dB = c.checkView(flags, seq, { added: true, changed: true }, null);
-  check('3l: both lines answered: nothing shows', dB.block.kind === 'none' && dB.marks.every((m) => m === null));
+  const dB = c.checkView(flags, seq, { leftover: true }, null);
+  check('3l: its Not a problem hides the line, the button and every mark', dB.block.kind === 'none' && dB.marks.every((m) => m === null));
 }
 {
   // The most-flagged rule: fewer than 3 frames left, or fewer than a third.
   check('3m: the rule at 3 frames: 5 frames, 2 flagged leave 3 (button); 4 frames, 2 flagged leave 2 (no button)',
     !c.mostFlagged(5, 2) && c.mostFlagged(4, 2));
   check('3n: the rule at a third: 12 frames, 8 flagged leave 4 (button); 9 flagged leave 3 (no button)', !c.mostFlagged(12, 8) && c.mostFlagged(12, 9));
-  const flags = { added: range(0, 8), changed: [] };
+  const flags = { leftover: range(0, 8) };
   const v = c.checkView(flags, s.createSequence(12), NONE, null);
   check('3o: most flagged: one line, no button, marks still on the tiles', v.block.kind === 'most' && v.block.text === c.MOST_FLAGGED_LINE
-    && v.marks.filter((m) => m === 'added').length === 9, v.block);
-  const vd = c.checkView(flags, s.createSequence(12), { added: true, changed: true }, null);
+    && v.marks.filter((m) => m === 'leftover').length === 9, v.block);
+  const vd = c.checkView(flags, s.createSequence(12), { leftover: true }, null);
   check('3p: its Not a problem hides it and every mark', vd.block.kind === 'none' && vd.marks.every((m) => m === null));
-  const both = c.checkView({ added: [0, 1, 2], changed: [3, 4, 5] }, s.createSequence(8), NONE, null);
-  const one = c.checkView({ added: [0, 1, 2], changed: [3, 4, 5] }, s.createSequence(8), { added: false, changed: true }, null);
-  check('3q: the rule counts the lines still showing: 6 of 8 is most; with one line answered, 3 of 8 is not',
-    both.block.kind === 'most' && one.block.kind === 'lines' && one.block.button.label === 'Take out frames 1 to 3');
+  const six = c.checkView({ leftover: range(0, 5) }, s.createSequence(8), NONE, null);
+  const three = c.checkView({ leftover: [0, 1, 2] }, s.createSequence(8), NONE, null);
+  check('3q: the rule on 8 frames: 6 marked is most; 3 marked is not',
+    six.block.kind === 'most' && three.block.kind === 'lines' && three.block.button.label === 'Take out frames 1 to 3');
   check('3r: takeOut never leaves the order empty', eq(c.takeOut(seqOf([0, 1]), [0, 1]).after.order, [0, 1]));
-  const copies = c.checkView({ added: [0], changed: [] }, seqOf([0, 0, 0, 1, 2]), NONE, null);
+  const copies = c.checkView({ leftover: [0] }, seqOf([0, 0, 0, 1, 2]), NONE, null);
   check('3s: the rule counts places, copies included: one frame at 3 of 5 places leaves 2, so no button', copies.block.kind === 'most', copies.block);
 }
 
@@ -225,8 +222,11 @@ check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2
   check('5a: the card runs the check only on an Animate My Character result with a loop (kind D), on the sheet as delivered, against the start kept with that result',
     /useResultCheck\(\{[^}]*enabled: kind === 'D'/.test(card) && /sheetUrl: deliveredOf\(card\)/.test(card)
     && /startUrl: cardStartDataUrl/.test(card) && /const cardStartDataUrl = useSpriteStore\(\(s\) => s\.cardStartDataUrl\);/.test(card));
-  check('5b: check 1 is off on Attack, on for every other style, Custom Action included',
-    /checkAdded: resultStyle !== ATTACK_STYLE/.test(card) && /ATTACK_STYLE = 'rd_advanced_animation__attack'/.test(lib) && !lib.includes('custom_action'));
+  check('5b: the check is off on Attack and Destroy, on for every other style, Custom Action included',
+    /checkLeftover: leftoverCheckOn\(resultStyle\)/.test(card) && c.leftoverCheckOn('rd_advanced_animation__custom_action') && c.leftoverCheckOn('rd_advanced_animation__walking')
+    && !c.leftoverCheckOn('rd_advanced_animation__attack') && !c.leftoverCheckOn('rd_advanced_animation__destroy') && c.leftoverCheckOn(null));
+  check('5m: the card asks the library for leftover background only, and never shows "the character changed"',
+    /flags: \{ leftover: r\.leftover \}/.test(hook) && !/r\.changed|r\.added/.test(hook) && /checkLeftover: opts\.checkLeftover/.test(image));
   check('5c: the block sits right under the frame strip, inside its wrapper (so Sheet view hides it with the strip), above Zoom and Download',
     /<LoopFrameStrip[\s\S]*?\/>\s*<ResultCheckBlock[\s\S]*?\/>\s*<\/div>\s*\)\}\s*\{\/\* Zoom controls \*\/\}/.test(read('src/components/sprites/GenerationResult.tsx')));
   check('5d: the strip gets the marks from the card and draws them without a new import',
@@ -276,7 +276,7 @@ check('1l: each tile\'s label carries its reason after its place', c.tileLabel(2
   st().clearGeneratedImage();
   check('6e: clearing the card clears it', st().cardStartDataUrl === null);
   st().setGeneratedImage(R1, R1);
-  check('6f: a result with no start set (a job resumed after a reload) has none, so check 2 runs against frame 1', st().cardStartDataUrl === null);
+  check('6f: a result with no start set (a job resumed after a reload) has none, so nothing is looked for', st().cardStartDataUrl === null);
   st().setOriginalCharacter('start-3');
   st().setGeneratedImage(R2, R2);
   st().setOriginalCharacter(null);

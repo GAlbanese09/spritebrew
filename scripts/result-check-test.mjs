@@ -2,7 +2,8 @@
 //
 // Offline tests for the result check's library, src/lib/resultCheck.ts
 // (design/tickets/result-check.md, draft 2; HQ 2026-12-23-015, -018, -022,
-// -034). Run from the repo root: `node scripts/result-check-test.mjs`. Bundles
+// -034; HQ 2026-12-27-018: leftover background, and check 2 kept for the
+// sheet check). Run from the repo root: `node scripts/result-check-test.mjs`. Bundles
 // the library with esbuild into local/.result-check-test/ (gitignored). The
 // strips are the repo's own animation pictures (public/ and showcase/), with
 // faults painted onto copies here; no customer's or partner's picture is used.
@@ -146,9 +147,49 @@ function zoom(f, k) {
   }
   return g;
 }
-const flagged = (r) => [...r.added, ...r.changed].map((i) => i + 1).sort((a, b) => a - b);
+const flagged = (r) => [...r.leftover, ...r.changed].map((i) => i + 1).sort((a, b) => a - b);
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+const left = (r) => r.leftover.map((i) => i + 1);
+
+// Leftover background, painted onto copies.
+const FILL_PINK = [248, 139, 250];
+const WHITE = [254, 255, 254];
+const isFig = (f, x, y) => x >= 0 && y >= 0 && x < f.width && y < f.height && f.data[(y * f.width + x) * 4 + 3] >= 128;
+/** A one-pixel band in `rgb` just outside the figure (a fringe or a halo). */
+function halo(f, rgb = FILL_PINK) {
+  const g = clone(f);
+  for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
+    if (isFig(f, x, y)) continue;
+    if (isFig(f, x - 1, y) || isFig(f, x + 1, y) || isFig(f, x, y - 1) || isFig(f, x, y + 1)) put(g, x, y, rgb, 255, false);
+  }
+  return g;
+}
+/** `n` pixels in `rgb` on clear ground, ten to a row from (x0, y0). */
+function dots(f, n, rgb = FILL_PINK, x0 = 1, y0 = 1) {
+  const g = clone(f);
+  for (let k = 0; k < n; k++) put(g, x0 + (k % 10), y0 + Math.floor(k / 10), rgb, 255, false);
+  return g;
+}
+/** An n by n square in `rgb` with its top left at (x0, y0). */
+function square(f, n, rgb = WHITE, x0 = 1, y0 = 1) {
+  const g = clone(f);
+  for (let y = y0; y < y0 + n; y++) for (let x = x0; x < x0 + n; x++) put(g, x, y, rgb, 255, false);
+  return g;
+}
+/** Every pixel of color `from` turned to `to` (a character drawn in another color). */
+function recolor(f, from, to) {
+  const g = clone(f);
+  for (let i = 0; i < g.data.length; i += 4) if (g.data[i + 3] >= 128 && g.data[i] === from[0] && g.data[i + 1] === from[1] && g.data[i + 2] === from[2]) g.data.set(to, i);
+  return g;
+}
+/** The figure's colors, most used first. */
+function colorsOf(f) {
+  const m = new Map();
+  for (let i = 0; i < f.data.length; i += 4) if (f.data[i + 3] >= 128) { const k = (f.data[i] << 16) | (f.data[i + 1] << 8) | f.data[i + 2]; m.set(k, (m.get(k) ?? 0) + 1); }
+  return [...m.entries()].sort((x, y) => y[1] - x[1]).map(([k]) => [(k >> 16) & 255, (k >> 8) & 255, k & 255]);
+}
+const clearAt = (f, x0, y0, n) => { for (let y = y0; y < y0 + n; y++) for (let x = x0; x < x0 + n; x++) if (isFig(f, x, y)) return false; return true; };
 
 // The repo's strips: [name, file, cols, rows, attack]
 const STRIPS = [
@@ -159,19 +200,21 @@ const STRIPS = [
 ];
 const loaded = STRIPS.map(([name, file, cols, rows, attack]) => ({ name, attack, frames: cut(readPng(file), cols, rows) }));
 
-// ── 1. The thresholds are frozen (HQ -034): the values the strips were checked at ──
+// ── 1. The thresholds are frozen: the values the ten runs were judged at (build/background-card-gate.md) ──
 check('1a: the thresholds are the frozen values', JSON.stringify(rc.THRESHOLDS) === JSON.stringify({
-  near: 48, figureAlpha: 128, backgroundNear: 24, addedShare: 0.045, addedMinPixels: 12, boxGrow: 0.25,
-  changedNearShare: 0.5, growMax: 2.5, fadeMin: 0.6, runMin: 2, groupNear: 24, excessFactor: 2, excessSlack: 0.01, mixMax: 0.5,
-  solidRadius: 1, maxReferenceColors: 1024, maxFrameColors: 16384, keptMin: 0.6,
+  near: 48, figureAlpha: 128, backgroundNear: 24, paleMin: 180, paleSpread: 50, paleBlock: 5, paleFactor: 2, paleMinPixels: 10, paleShare: 0.0005,
+  fillOver: 60, fillRedBlue: 90, fillMinPixels: 60, fillShare: 0.004,
+  changedNearShare: 0.5, growMax: 2.5, fadeMin: 0.6, runMin: 2, groupNear: 24, mixMax: 0.5,
+  maxReferenceColors: 1024, maxFrameColors: 16384, keptMin: 0.6,
 }), rc.THRESHOLDS);
 check('1b: the library is pure: no import at all, no DOM, no network', !/^\s*import /m.test(src) && !/\b(document|window|fetch|XMLHttpRequest|HTMLCanvasElement)\b/.test(src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')));
+check('1c: the rule that marked a redrawn cape is gone: no over-full shades, no far-color area, no box', !/excess|farArea|boxGrow|addedShare|solidRadius/.test(src));
 
 // ── 2. Good strips stay quiet ──
 for (const { name, attack, frames } of loaded) {
-  const noStart = rc.checkResult({ frames, checkAdded: !attack });
-  check(`2a: ${name}, no start: quiet, compared with frame 1`, noStart.added.length === 0 && noStart.changed.length === 0 && noStart.reference === 'frame-1', flagged(noStart));
-  const withStart = rc.checkResult({ frames, start: clone(frames[0]), checkAdded: !attack });
+  const noStart = rc.checkResult({ frames, checkLeftover: !attack });
+  check(`2a: ${name}, no start: quiet, compared with frame 1`, flagged(noStart).length === 0 && noStart.reference === 'frame-1', flagged(noStart));
+  const withStart = rc.checkResult({ frames, start: clone(frames[0]), checkLeftover: !attack });
   check(`2b: ${name}, a clean frame kept aside as the start: quiet`, flagged(withStart).length === 0 && withStart.reference === 'start', flagged(withStart));
 }
 {
@@ -180,134 +223,99 @@ for (const { name, attack, frames } of loaded) {
   check('2c: a Destroy that fades (made from a good frame): quiet', flagged(r).length === 0, flagged(r));
   const bg = [255, 0, 255];
   const r2 = rc.checkResult({ frames: fade(frames[0], 8, bg), start: clone(frames[0]), background: bg });
-  check('2d: the same fade into an opaque background: quiet (its mixes count as the start\'s colors)', flagged(r2).length === 0, flagged(r2));
+  check('2d: the same fade into the fill as an opaque background: quiet (its mixes count as the start\'s colors)', flagged(r2).length === 0, flagged(r2));
   const r3 = rc.checkResult({ frames: [...frames.slice(0, 12), blank(64, 64), blank(64, 64), blank(64, 64), blank(64, 64)], start: clone(frames[0]) });
   check('2e: empty frames are quiet for both checks', flagged(r3).length === 0 && r3.measures[15].count === 0, flagged(r3));
 }
 
-// ── 3. Every painted fault is caught (on the walks, with a clean frame kept aside as the start) ──
+// ── 3. Leftover background is found (on the walks, with a clean frame kept aside as the start) ──
 for (const { name, frames } of loaded.slice(0, 2)) {
   const start = clone(frames[0]);
-  // The sword knight: another figure, in other colors, drawn at this
-  // character's size (a smaller one is quiet for check 2 by the fade rule).
-  const count = (f) => { let n = 0; for (let i = 3; i < f.data.length; i += 4) if (f.data[i] >= 128) n++; return n; };
-  const fitFigure = (f, target) => {
-    const k = Math.sqrt(target / count(f)), g = blank(f.width, f.height), c = f.width / 2;
-    for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
-      const sx = Math.floor(c + (x - c) / k), sy = Math.floor(c + (y - c) / k);
-      if (sx >= 0 && sy >= 0 && sx < f.width && sy < f.height) g.data.set(f.data.subarray((sy * f.width + sx) * 4, (sy * f.width + sx) * 4 + 4), (y * f.width + x) * 4);
-    }
-    return g;
-  };
-  const other = loaded[3].frames.map((f, i) => fitFigure(f, count(frames[i])));
+  const corner = clearAt(frames[6], 1, 1, 10);
+  check(`3: ${name}: frame 7's top left corner is clear ground for the squares below`, corner);
   const cases = [
-    ['the pale disc in frames 1 and 2', frames.map((f, i) => (i < 2 ? disc(f) : f)), [1, 2]],
-    ['a blue-gray disc in frames 1 and 2', frames.map((f, i) => (i < 2 ? disc(f, [158, 163, 192]) : f)), [1, 2]],
-    ['a glow ring in frames 1 to 3', frames.map((f, i) => (i < 3 ? ring(f) : f)), [1, 2, 3]],
-    ['a red slash arc in frame 3', frames.map((f, i) => (i === 2 ? slash(f) : f)), [3]],
-    ['another figure of ours in frames 7 to 12', frames.map((f, i) => (i >= 6 && i <= 11 ? other[i] : f)), range(7, 12)],
-    ['another palette in frames 9 to 16', frames.map((f, i) => (i >= 8 ? swap(f) : f)), range(9, 16)],
+    ['a fringe of the fill\'s pink around the figure in frames 1 and 2', frames.map((f, i) => (i < 2 ? halo(f) : f)), [1, 2]],
+    ['60 sparks of the fill\'s pink in frame 5', frames.map((f, i) => (i === 4 ? dots(f, 60) : f)), [5]],
+    ['an 8 px white square on clear ground in frame 7', frames.map((f, i) => (i === 6 ? square(f, 8) : f)), [7]],
+    ['the pale disc behind the figure in frames 1 and 2', frames.map((f, i) => (i < 2 ? disc(f) : f)), [1, 2]],
   ];
   for (const [label, fr, want] of cases) {
     const r = rc.checkResult({ frames: fr, start });
-    check(`3: ${name}: ${label} is caught, and nothing else`, same(flagged(r), want), { got: flagged(r), want });
+    check(`3: ${name}: ${label} is found, and nothing else`, same(left(r), want) && r.changed.length === 0, { got: left(r), want });
   }
 }
-{
-  const { frames } = loaded[0];
-  const r = rc.checkResult({ frames: frames.map((f, i) => (i < 2 ? disc(f) : f)), start: clone(frames[0]) });
-  check('3g: the pale disc is check 1, "something added"', same(r.added, [0, 1]) && r.changed.length === 0, r);
-  const s = rc.checkResult({ frames: frames.map((f, i) => (i >= 8 ? swap(f) : f)), start: clone(frames[0]) });
-  check('3h: another palette is check 2, "the character changed"', same(s.changed, range(8, 15)) && s.added.length === 0, s);
-  // A disc in half the frames moves the mix past the limit, but the character's
-  // own shades are all still there: something added, not someone else (HQ -037).
-  const d8 = rc.checkResult({ frames: frames.map((f, i) => (i >= 8 ? disc(f, [158, 163, 192]) : f)), start: clone(frames[0]) });
-  check('3i: a disc in frames 9 to 16, its mix past the limit, is check 1, not check 2', same(d8.added, range(8, 15)) && d8.changed.length === 0 && d8.measures[8].mix > 0.5 && d8.measures[8].shadesKept, d8.measures[8]);
-}
 
-// ── 4. The rules ──
+// ── 4. What is not leftover background stays quiet (the ten runs: build/result-check-ten-runs.md) ──
 {
   const { frames } = loaded[0];
   const start = clone(frames[0]);
+  const quiet = (label, fr, st = start, opts = {}) => { const r = rc.checkResult({ frames: fr, start: st, ...opts }); check(`4: ${label}: quiet`, r.leftover.length === 0, { leftover: left(r), m: r.measures.find((m) => m.fill || m.pale) }); };
+  // The wrong marks of the first version: a cape redrawn in one flatter shade.
+  const [c1, c2] = colorsOf(start).filter((c) => Math.min(...c) < 180);
+  quiet('4a: the most used shade spread over the next one in frames 6 to 9 (a cape redrawn in one red)', frames.map((f, i) => (i >= 5 && i <= 8 ? recolor(f, c2, c1) : f)));
+  quiet('4b: a blue-gray disc, a glow ring and a red slash (not background, and not looked for)', frames.map((f, i) => (i === 1 ? disc(f, [158, 163, 192]) : i === 2 ? ring(f) : i === 3 ? slash(f) : f)));
+  quiet('4c: 59 sparks of the fill\'s pink (one under the floor)', frames.map((f, i) => (i === 4 ? dots(f, 59) : f)));
+  quiet('4d: a 7 px white square (its whole 5 px squares, 9, one under the floor)', frames.map((f, i) => (i === 6 ? square(f, 7) : f)));
+  quiet('4e: a thin white line two pixels wide, like a blade', frames.map((f, i) => (i === 4 ? square(square(f, 2, WHITE, 2, 1), 2, WHITE, 2, 3) : f)));
+  // A white square walled in by a dark one: not on the outside.
+  const walled = (f) => square(square(f, 12, [30, 30, 40], 1, 1), 8, WHITE, 3, 3);
+  quiet('4f: a white square walled in by a dark one (not on the outside)', frames.map((f, i) => (i === 6 ? walled(f) : f)), walled(start));
+  // A character that is itself the fill's pink, or white.
+  const main = colorsOf(start)[0];
+  quiet('4g: a character drawn in the fill\'s pink, start and frames', frames.map((f) => recolor(f, main, FILL_PINK)), recolor(start, main, FILL_PINK));
+  quiet('4h: a character drawn in white, start and frames', frames.map((f) => recolor(f, main, WHITE)), recolor(start, main, WHITE));
+  // A white figure with no outline, moving: its flat white is the start's own.
+  const box = (dx) => square(blank(64, 64), 20, WHITE, 20 + dx, 22);
+  quiet('4i: a white square figure with no outline, moving a pixel a frame', Array.from({ length: 8 }, (_, k) => box(k - 4)), box(0));
+  // Off, or with no start.
+  const marked = frames.map((f, i) => (i < 2 ? halo(f) : f));
+  quiet('4j: the check off (Attack and Destroy): a pink fringe is not looked for', marked, start, { checkLeftover: false });
+  const noStart = rc.checkResult({ frames: marked });
+  check('4k: with no start, leftover background is not looked for (a pink fringe in frames 1 and 2)', noStart.leftover.length === 0 && noStart.reference === 'frame-1', noStart.leftover);
+  // An opaque sheet on the fill: the fill is background, its fringe is not.
+  const bg = [255, 0, 255];
+  const onFill = (f) => { const g = clone(f); for (let i = 0; i < g.data.length; i += 4) if (g.data[i + 3] < 128) g.data.set([...bg, 255], i); return g; };
+  const rbg = rc.checkResult({ frames: frames.map(onFill), start: onFill(start), background: bg });
+  check('4l: an opaque sheet on the fill is quiet: the fill is the background', flagged(rbg).length === 0, flagged(rbg));
+  const rsq = rc.checkResult({ frames: frames.map((f, i) => onFill(i === 6 ? square(f, 8) : f)), start: onFill(start), background: bg });
+  check('4m: on the fill, an 8 px white square is still found', same(left(rsq), [7]), left(rsq));
+  const rfr = rc.checkResult({ frames: frames.map((f, i) => onFill(i < 2 ? halo(f) : f)), start: onFill(start), background: bg });
+  check('4n: on the fill, a pink fringe reads as the figure\'s edge mixing into it, so it is not counted (a limit, in the header)', rfr.leftover.length === 0, left(rfr));
+}
+
+// ── 5. Check 2, kept for the sheet check (the card does not show it) ──
+{
+  const { frames } = loaded[0];
+  const start = clone(frames[0]);
+  const s = rc.checkResult({ frames: frames.map((f, i) => (i >= 8 ? swap(f) : f)), start });
+  check('5a: another palette in frames 9 to 16 is check 2, "the character changed", and not leftover background', same(s.changed, range(8, 15)) && s.leftover.length === 0, s.changed);
   const one = rc.checkResult({ frames: frames.map((f, i) => (i === 9 ? swap(f) : f)), start });
-  check('4a: check 2 flags only runs of two or more neighboring frames: one odd frame (a hit flash) is quiet, for check 1 too', one.changed.length === 0 && one.added.length === 0, one);
+  check('5b: check 2 flags only runs of two or more neighboring frames: one odd frame (a hit flash) is quiet', one.changed.length === 0 && one.leftover.length === 0, one.changed);
   const two = rc.checkResult({ frames: frames.map((f, i) => (i === 9 || i === 10 ? swap(f) : f)), start });
-  check('4b: two neighbors are a run', same(two.changed, [9, 10]), two);
-  const both = rc.checkResult({ frames: frames.map((f, i) => (i >= 8 ? disc(swap(f)) : f)), start });
-  check('4c: a check 2 flag overrides check 1 for its frame', same(both.changed, range(8, 15)) && both.added.length === 0, both);
-  const noAdded = rc.checkResult({ frames: frames.map((f, i) => (i < 2 ? disc(f) : f)), start, checkAdded: false });
-  check('4d: check 1 off (an Attack result): the disc is not flagged by it', noAdded.added.length === 0, noAdded);
-  const ringed = frames.map((f, i) => (i === 1 || i === 2 ? ring(f) : f));
-  const noStart = rc.checkResult({ frames: ringed });
-  check('4e: without a start, check 1 does not run (a ring in frames 2 and 3, which it would catch with one)', noStart.added.length === 0 && noStart.reference === 'frame-1'
-    && same(rc.checkResult({ frames: ringed, start }).added, [1, 2]), noStart);
+  check('5c: two neighbors are a run', same(two.changed, [9, 10]), two.changed);
   const big = scale(start, 2);
   const other = rc.checkResult({ frames, start: big });
-  check('4f: a start of another size gives its colors only ("start-colors"), and the walk stays quiet', other.reference === 'start-colors' && flagged(other).length === 0, other);
-  check('4g: no frames, or an empty start and frame 1: nothing to say', rc.checkResult({ frames: [] }).reference === 'none'
+  check('5d: a start of another size gives its colors only ("start-colors"), and the walk stays quiet', other.reference === 'start-colors' && flagged(other).length === 0, other.reference);
+  check('5e: no frames, or an empty start and frame 1: nothing to say', rc.checkResult({ frames: [] }).reference === 'none'
     && rc.checkResult({ frames: [blank(8, 8), blank(8, 8)], start: blank(8, 8) }).reference === 'none');
-  // The size rule (HQ -034): the larger of the start's figure and the frames' median.
   const small = blank(64, 64);
   for (let y = 28; y < 36; y++) for (let x = 28; x < 36; x++) small.data.set([40, 40, 80, 255], (y * 64 + x) * 4);
-  const r = rc.checkResult({ frames, start: small, checkAdded: false });
+  const r = rc.checkResult({ frames, start: small, checkLeftover: false });
   const m = r.measures.filter((x) => x.count);
-  check('4h: sizes compare with the larger of the start\'s figure and the frames\' median', Math.abs(m.map((x) => x.size).sort((a, b) => a - b)[m.length >> 1] - 1) < 0.05, m.map((x) => x.size.toFixed(2)));
-  const fr = fade(frames[0], 12);
-  const rf = rc.checkResult({ frames: fr, start });
-  check('4i: a long fade pulls the median down, and the start holds the size: frame 1 measures 1', Math.abs(rf.measures[0].size - 1) < 1e-9 && flagged(rf).length === 0, rf.measures[0]);
+  check('5f: sizes compare with the larger of the start\'s figure and the frames\' median', Math.abs(m.map((x) => x.size).sort((a, b) => a - b)[m.length >> 1] - 1) < 0.05, m.map((x) => x.size.toFixed(2)));
+  const rf = rc.checkResult({ frames: fade(frames[0], 12), start });
+  check('5g: a long fade pulls the median down, and the start holds the size: frame 1 measures 1', Math.abs(rf.measures[0].size - 1) < 1e-9 && flagged(rf).length === 0, rf.measures[0]);
   const away = Array.from({ length: 12 }, (_, k) => zoom(frames[0], 1 - 0.065 * k));
   const ra = rc.checkResult({ frames: away, start });
-  check('4n: a figure that shrinks away: quiet, and the start holds the size (frame 1 measures 1)', flagged(ra).length === 0 && Math.abs(ra.measures[0].size - 1) < 1e-9, { flags: flagged(ra), size: ra.measures[0].size });
-}
-
-// Each of these is caught by one rule alone (mutants in build/harness/result-check/).
-{
-  const { frames } = loaded[0];
-  const start = clone(frames[0]);
-  const grow = rc.checkResult({ frames: frames.map((f, i) => (i === 8 || i === 9 ? zoom(f, 2) : f)), start });
-  check('4j: a figure drawn at twice the size, in its own colors, is caught; its shades are all still there, so as check 1 (HQ -037)', same(grow.added, [8, 9]) && grow.changed.length === 0 && grow.measures[8].size > 2.5 && grow.measures[8].shadesKept, grow.measures[8]);
+  check('5h: a figure that shrinks away: quiet, and the start holds the size (frame 1 measures 1)', flagged(ra).length === 0 && Math.abs(ra.measures[0].size - 1) < 1e-9, { flags: flagged(ra), size: ra.measures[0].size });
   const shrunk = rc.checkResult({ frames: frames.map((f, i) => (i >= 12 ? swap(zoom(f, 0.7)) : f)), start });
   const small4 = shrunk.measures.slice(12);
-  check('4k: a small figure in other colors (under 60% of the size, its mix past the limit) is never check 2', shrunk.changed.length === 0 && small4.every((m) => m.size < 0.6 && m.mix > 0.5), small4);
-  // A padded frame (192 px, the figure in the middle 64), and a half-size copy of
-  // the figure in its own colors in a corner, outside the start's box grown by a quarter.
-  const pad = (f) => { const g = blank(192, 192); for (let y = 0; y < 64; y++) g.data.set(f.data.subarray(y * 256, y * 256 + 256), ((y + 64) * 192 + 64) * 4); return g; };
-  const corner = (f) => {
-    const g = pad(f);
-    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const s = ((y * 2) * 64 + x * 2) * 4; if (f.data[s + 3] >= 128) g.data.set(f.data.subarray(s, s + 4), (y * 192 + x) * 4); }
-    return g;
-  };
-  const padded = frames.map(pad);
-  const box = rc.checkResult({ frames: padded.map((f, i) => (i === 4 ? corner(frames[4]) : f)), start: pad(frames[0]) });
-  check('4l: an area wholly outside the start\'s box, grown by a quarter of the frame, is check 1 whatever its colors', same(box.added, [4]) && box.changed.length === 0 && box.measures[4].farArea === 0, box);
-  const quiet = rc.checkResult({ frames: padded, start: pad(frames[0]) });
-  check('4m: the padded walk itself is quiet', flagged(quiet).length === 0, flagged(quiet));
-}
-
-// ── 6. A change of pose is not "something added" (AUDIT 2026-12-23-036 M1) ──
-{
-  const { frames } = loaded[0];
-  const start = clone(frames[0]);
-  // The start's lightest color, the shade a pale disc matches.
-  let light = [0, 0, 0], best = -1;
-  for (let i = 0; i < start.data.length; i += 4) if (start.data[i + 3] >= 128 && start.data[i] + start.data[i + 1] + start.data[i + 2] > best) { best = start.data[i] + start.data[i + 1] + start.data[i + 2]; light = [start.data[i], start.data[i + 1], start.data[i + 2]]; }
-  /** A thin line in that shade, like a raised sword: `w` pixels wide. */
-  const line = (f, w) => { const g = clone(f); for (let y = 2; y < 62; y++) for (let k = 0; k < w; k++) put(g, 4 + k, y, light, 255, false); return g; };
-  const thin = rc.checkResult({ frames: frames.map((f, i) => (i === 4 || i === 5 ? line(f, 2) : f)), start });
-  check('6a: a thin line in the start\'s lightest shade (a raised sword) is quiet: its pixels make no solid area', flagged(thin).length === 0, thin.measures[4]);
-  const thick = rc.checkResult({ frames: frames.map((f, i) => (i === 4 || i === 5 ? disc(f, light) : f)), start });
-  check('6b: a disc in that same shade is caught', same(flagged(thick), [5, 6]), flagged(thick));
-}
-
-// ── 7. The 12-pixel floor: a small figure, where 4.5% of it is under 12 pixels ──
-{
-  // A 100-pixel figure in two colors, on 32 px frames.
-  const body = (f) => { for (let y = 10; y < 20; y++) for (let x = 11; x < 21; x++) f.data.set(y < 14 ? [200, 160, 120, 255] : [40, 60, 140, 255], (y * 32 + x) * 4); return f; };
-  const frames = Array.from({ length: 8 }, () => body(blank(32, 32)));
-  const blob = (f, n) => { const g = clone(f); let k = 0; for (let y = 22; y < 26 && k < n; y++) for (let x = 12; x < 16 && k < n; x++, k++) g.data.set([250, 40, 200, 255], (y * 32 + x) * 4); return g; };
-  const eleven = rc.checkResult({ frames: frames.map((f, i) => (i === 3 ? blob(f, 11) : f)), start: clone(frames[0]) });
-  const twelve = rc.checkResult({ frames: frames.map((f, i) => (i === 3 ? blob(f, 12) : f)), start: clone(frames[0]) });
-  check('7a: on a small figure, an added area of 11 pixels is quiet and 12 is caught', eleven.added.length === 0 && same(twelve.added, [3]), { eleven: eleven.added, twelve: twelve.added });
+  check('5i: a small figure in other colors (under 60% of the size, its mix past the limit) is never check 2', shrunk.changed.length === 0 && small4.every((x) => x.size < 0.6 && x.mix > 0.5), small4);
+  const grow = rc.checkResult({ frames: frames.map((f, i) => (i === 8 || i === 9 ? zoom(f, 2) : f)), start });
+  check('5j: a figure drawn at twice the size in its own colors: its shades are all still there, so not check 2, and not leftover background', grow.changed.length === 0 && grow.leftover.length === 0 && grow.measures[8].size > 2.5 && grow.measures[8].shadesKept, grow.measures[8]);
+  const block = (rgb) => { const g = blank(16, 16); for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) g.data.set([...rgb, 255], (y * 16 + x) * 4); return g; };
+  const edge = rc.checkResult({ frames: Array.from({ length: 4 }, () => block([49, 49, 49])), start: block([47, 47, 47]) });
+  check('5k: a color just across a cell edge from a start color is near it', edge.measures.every((x) => x.nearShare === 1) && flagged(edge).length === 0, edge.measures[0]);
 }
 
 // ── 8. Many colors (AUDIT 2026-12-23-036 L3) ──
@@ -338,48 +346,15 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   check('8c: 1024 colors in the start still checks; 1025 says nothing', rc.checkResult({ frames: [edge, edge], start: edge }).reference === 'start' && rc.checkResult({ frames: [over, over], start: over }).reference === 'none');
 }
 
-// ── 9. Rules each caught by one test alone ──
-{
-  // A figure in a fine two-color check: no solid area anywhere, so only the
-  // size can tell that frames 9 and 10 are drawn far too big.
-  const checker = () => { const g = blank(64, 64); for (let y = 22; y < 42; y++) for (let x = 22; x < 42; x++) g.data.set((x + y) % 2 ? [200, 60, 60, 255] : [40, 40, 120, 255], (y * 64 + x) * 4); return g; };
-  const frames = Array.from({ length: 16 }, checker);
-  const big = rc.checkResult({ frames: frames.map((f, i) => (i === 8 || i === 9 ? zoom(f, 2.2) : f)), start: checker() });
-  check('9a: a figure drawn far too big, in its own colors and mix, is caught by its size alone, as check 1', same(big.added, [8, 9]) && big.changed.length === 0 && big.measures[8].excess === 0 && big.measures[8].farArea === 0, big.measures[8]);
-  // Colors either side of a 48-wide cell edge are still near.
-  const block = (rgb) => { const g = blank(16, 16); for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) g.data.set([...rgb, 255], (y * 16 + x) * 4); return g; };
-  const edge = rc.checkResult({ frames: Array.from({ length: 4 }, () => block([49, 49, 49])), start: block([47, 47, 47]) });
-  check('9b: a color just across a cell edge from a start color is near it', edge.measures.every((m) => m.nearShare === 1) && flagged(edge).length === 0, edge.measures[0]);
-  // A start drawn bigger than the run (another Room to move): the character's
-  // own size is the smaller one, so a disc in half the frames is still check 1.
-  const { frames: walk } = loaded[0];
-  const bigStart = zoom(walk[0], 1.4);
-  const d = rc.checkResult({ frames: walk.map((f, i) => (i >= 8 ? disc(f, [158, 163, 192]) : f)), start: bigStart });
-  check('9c: with a start drawn bigger than the run, a disc in frames 9 to 16 is check 1, not check 2', d.changed.length === 0 && d.added.length > 0 && d.added.every((i) => i >= 8), { added: d.added, changed: d.changed });
-}
-
-// ── 10. A start drawn smaller than the run (AUDIT 2026-12-23-039 R2-L1) ──
-{
-  const { frames: walk } = loaded[0];
-  const pad = (f) => { const g = blank(192, 192); for (let y = 0; y < 64; y++) g.data.set(f.data.subarray(y * 256, y * 256 + 256), ((y + 64) * 192 + 64) * 4); return g; };
-  const padded = walk.map(pad);
-  const smallStart = pad(zoom(walk[0], 0.5));
-  // A piece of the figure, in its own colors, just left of it: outside the
-  // small start's box grown by a quarter, inside the frames' box grown.
-  const piece = (f) => { const g = clone(f); for (let y = 0; y < 12; y++) for (let x = 0; x < 6; x++) { const s = (((y + 96) * 192) + 88 + x) * 4; const d = (((y + 92) * 192) + 26 + x) * 4; if (f.data[s + 3] >= 128) g.data.set(f.data.subarray(s, s + 4), d); else g.data.set(f.data.subarray(((96 * 192) + 92) * 4, ((96 * 192) + 92) * 4 + 4), d); } return g; };
-  const r = rc.checkResult({ frames: padded.map((f, i) => (i === 5 ? piece(f) : f)), start: smallStart, checkAdded: true });
-  check('10a: with a start drawn smaller than the run, the box is the larger of the start\'s and the frames\': a piece just beside the figure is quiet', flagged(r).length === 0, { flags: flagged(r), m: r.measures[5] });
-}
-
-// ── 5. Speed: a 16-frame, 256 px strip in under 150 ms (ticket section 5) ──
+// ── 6. Speed: a 16-frame, 256 px strip in under 150 ms (ticket section 5) ──
 {
   const frames = loaded[0].frames.map((f) => scale(f, 4));
   const start = clone(frames[0]);
   rc.checkResult({ frames, start });
   const t0 = performance.now();
-  rc.checkResult({ frames: frames.map((f, i) => (i < 2 ? disc(f) : f)), start });
+  rc.checkResult({ frames: frames.map((f, i) => (i < 2 ? halo(disc(f)) : f)), start });
   const ms = performance.now() - t0;
-  check(`5a: 16 frames of 256 px in under 150 ms (${ms.toFixed(0)} ms here)`, ms < 150, ms);
+  check(`6a: 16 frames of 256 px in under 150 ms (${ms.toFixed(0)} ms here)`, ms < 150, ms);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

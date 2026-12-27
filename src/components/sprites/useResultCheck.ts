@@ -18,6 +18,7 @@ import {
   takeOut,
   tileLabel,
   type CheckDismissed,
+  type CleanedView,
   type CheckFlags,
   type CheckView,
   type FlagReason,
@@ -32,6 +33,8 @@ export interface LeftoverCleanedPicture {
   url: string;
   /** The places cleaned, in words, as they were at the press. */
   words: string;
+  /** Sheet frames the check still marks on the cleaned picture. */
+  left: number[];
 }
 
 const NOTHING: CheckView = { block: { kind: 'none' }, marks: [] };
@@ -53,8 +56,8 @@ export interface ResultCheckOptions {
   onChange: (next: LoopSequence) => void;
   /** The picture a Clean starts from: the one the card shows before its palette snap. */
   cleanSourceUrl: string | null;
-  /** The words of the places the clean the card holds named, while its picture shows; else null. */
-  cleaned: string | null;
+  /** The clean the card holds, while its picture shows; else null. */
+  cleaned: CleanedView | null;
   /** Hands a new clean to the card, or null for Undo. */
   onCleaned: (c: LeftoverCleanedPicture | null) => void;
 }
@@ -152,7 +155,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     cleaning.current = true;
     void runLeftoverClean({ sheetUrl: src, startUrl, geometry, frames: b.clean.frames, checkLeftover }).then((r) => {
       cleaning.current = false;
-      if (r) onCleaned({ src, key, url: r.url, words });
+      if (r) onCleaned({ src, key, url: r.url, words, left: r.left });
     });
   }, [view, resultKey, cleanSourceUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
 

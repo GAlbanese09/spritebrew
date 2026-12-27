@@ -188,7 +188,8 @@ await attempt('r6 the switch and the press are kept with the result (resultKeyOf
   /setSnapPick\(\{ key: resultKey, on: !snapWanted \}\)/.test(card) && /setSnapPressedFor\(resultKey\)/.test(card)
   && /snapPick !== null && snapPick\.key === resultKey && !snapPick\.on/.test(card) && /snapPressedFor !== null && snapPressedFor === resultKey/.test(card));
 await attempt('r7 a picture the card handed on while its switch was on starts its snap again from the picture it was made from, so Off shows the original colors (AUDIT -257, M1)', () =>
-  /const snapBaseUrl = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : snapRawUrl;/.test(card)
+  /const handedOrigin = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : null;/.test(card)
+  && /const snapBaseUrl = leftoverCleanedUrl \?\? handedOrigin \?\? snapRawUrl;/.test(card)
   && /const origin = mirrored \? mirroredBase : snapBaseUrl;/.test(card) && /setSnapHanded\(\{ key: resultKey, url: handed, origin \}\);/.test(card)
   && (card.match(/setWorkingImage\(handed\);\s*noteHanded\(handed\);/g) ?? []).length === 3);
 await attempt('r9 the switch, the press and the handoff\'s record are kept outside the card too, so they come back after Send to Slicer and Back (AUDIT -257, M1)', () =>

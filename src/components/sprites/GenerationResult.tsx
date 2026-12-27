@@ -523,22 +523,25 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // person's Off stays Off (AUDIT 2026-12-22-257, M1); each snap is held with
   // the picture and palette it was made from.
   const newArt = useNewArtSetting(editorSnapshot === null);
-  // The result check's Clean (HQ 2026-12-27-023): the cleaned picture, held
-  // with the picture it was made from and the result, as the outline clean's
-  // is, so a new picture or result never shows the last one's clean. Undo is
-  // dropping it.
-  const leftoverSource = outlineCleanedUrl ?? bgShownUrl;
-  const [leftoverCleaned, setLeftoverCleaned] = useState<LeftoverCleanedPicture | null>(null);
-  const leftoverHeld = leftoverCleaned !== null && leftoverCleaned.src === leftoverSource && leftoverCleaned.key === resultKey ? leftoverCleaned : null;
-  const leftoverCleanedUrl = leftoverHeld ? leftoverHeld.url : null;
-  const snapRawUrl = leftoverCleanedUrl ?? outlineCleanedUrl ?? bgShownUrl;
   // A picture this card handed on (Send to Slicer, Send to Animator) while
   // its switch was on comes back as the working picture. Its snap starts again
   // from the picture it was made from, so Off shows the original colors (M1).
   const [snapHanded, setSnapHanded] = useState<{ key: string; url: string; origin: string } | null>(
     () => (snapMemory?.handed ? { key: snapMemory.key, ...snapMemory.handed } : null),
   );
-  const snapBaseUrl = snapHanded !== null && snapHanded.key === resultKey && snapHanded.url === generatedImageDataUrl ? snapHanded.origin : snapRawUrl;
+  const handedOrigin = snapHanded !== null && snapHanded.key === resultKey && snapHanded.url === generatedImageDataUrl ? snapHanded.origin : null;
+  // The result check's Clean (HQ 2026-12-27-023): the cleaned picture, held
+  // with the picture it was made from and the result, as the outline clean's
+  // is, so a new picture or result never shows the last one's clean. Undo is
+  // dropping it. After a hand-on comes back it starts from the handed
+  // picture's origin, as the snap does, and is the picture the snap starts
+  // from (AUDIT 2026-12-27-028, a lead).
+  const leftoverSource = handedOrigin ?? outlineCleanedUrl ?? bgShownUrl;
+  const [leftoverCleaned, setLeftoverCleaned] = useState<LeftoverCleanedPicture | null>(null);
+  const leftoverHeld = leftoverCleaned !== null && leftoverCleaned.src === leftoverSource && leftoverCleaned.key === resultKey ? leftoverCleaned : null;
+  const leftoverCleanedUrl = leftoverHeld ? leftoverHeld.url : null;
+  const snapRawUrl = leftoverCleanedUrl ?? outlineCleanedUrl ?? bgShownUrl;
+  const snapBaseUrl = leftoverCleanedUrl ?? handedOrigin ?? snapRawUrl;
   const [snapPressedFor, setSnapPressedFor] = useState<string | null>(() => (snapMemory?.pressed ? snapMemory.key : null));
   const snapOffered = snapOffer(newArt, snapPressedFor !== null && snapPressedFor === resultKey);
   const snapKey = paletteKey(newArt.palette);
@@ -662,7 +665,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     sequence: loopSeq,
     onChange: handleLoopChange,
     cleanSourceUrl: leftoverSource,
-    cleaned: leftoverHeld ? leftoverHeld.words : null,
+    cleaned: leftoverHeld ? { words: leftoverHeld.words, left: leftoverHeld.left } : null,
     onCleaned: setLeftoverCleaned,
   });
   // An Animate card loads the writers for Download for when it shows, so a

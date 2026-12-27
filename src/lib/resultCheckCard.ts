@@ -85,7 +85,7 @@ export const MOST_FLAGGED_LINE =
   'Most frames may show leftover background, so taking them out would leave too little to play. Check the frames in the strip before you use this result.';
 
 const LINE_TAIL: Record<FlagReason, string> = {
-  leftover: `${LEFTOVER_TILE}, such as white or pink patches around your character.`,
+  leftover: `${LEFTOVER_TILE}, such as pink edges or specks around your character.`,
 };
 
 /**
@@ -134,8 +134,17 @@ export function cleanedLine(nums: readonly number[]): string {
   return cleanedText(frameListWords(nums));
 }
 
+/** Says what was done, not that the frames are clear: a pink near the
+ *  character's own colors can stay (AUDIT 2026-12-27-028 L2). */
 function cleanedText(words: string): string {
-  return `Cleaned ${words}. Download saves the cleaned frames.`;
+  return `Cleaned what the check found in ${words}. Download saves the cleaned frames.`;
+}
+
+/** A clean the card holds: the words of the places it named, and the sheet
+ *  frames the check still marks after it. */
+export interface CleanedView {
+  words: string;
+  left: readonly number[];
 }
 
 /** The line after a press, from the words of the places taken out. */
@@ -223,18 +232,24 @@ export function takenOutHolds(taken: TakenOut, current: LoopSequence): boolean {
  * on its tiles, for the loop as it stands. A line shows while it has places
  * and is not answered; Clean and the button act on the frames of the lines
  * showing; with too few frames left there is one line and Clean only, since
- * cleaning keeps every frame. `cleaned` is the words of the places a Clean
- * named, while its picture is the one shown: then the block says so and the
- * marks go.
+ * cleaning keeps every frame. `cleaned` is the clean the card holds, while
+ * its picture is the one shown: then the block says so, and only frames the
+ * check still marks after it keep their marks and are named.
  */
 export function checkView(
   flags: CheckFlags,
   seq: LoopSequence,
   dismissed: CheckDismissed,
   taken: TakenOut | null,
-  cleaned: string | null = null
+  cleaned: CleanedView | null = null
 ): CheckView {
-  if (cleaned !== null) return { block: { kind: 'cleaned', text: cleanedText(cleaned) }, marks: seq.order.map(() => null) };
+  if (cleaned !== null) {
+    const still = new Set(cleaned.left);
+    const marks = seq.order.map((f) => (still.has(f) ? ('leftover' as const) : null));
+    const places = marks.map((m, pos) => (m ? pos + 1 : 0)).filter((n) => n > 0);
+    const more = places.length ? ` ${capital(frameListWords(places))} may still show leftover background.` : '';
+    return { block: { kind: 'cleaned', text: cleanedText(cleaned.words) + more }, marks };
+  }
   const reasonOf = new Map<number, FlagReason>();
   if (!dismissed.leftover) for (const f of flags.leftover) reasonOf.set(f, 'leftover');
   const marks = seq.order.map((f) => reasonOf.get(f) ?? null);

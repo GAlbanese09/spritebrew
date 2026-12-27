@@ -159,9 +159,10 @@ export async function runResultCheck(opts: {
 /**
  * Cleans the leftover background the check counts on the frames named
  * (resultCheck's cleanLeftover), against the start kept with the result, and
- * returns the cleaned sheet as a PNG data URL with what changed. Null when a
- * picture does not decode, the sheet cannot hold the geometry, or nothing
- * changed: then the card keeps its picture.
+ * returns the cleaned sheet as a PNG data URL with what changed and the frames
+ * named that the check still marks on the cleaned picture (AUDIT 2026-12-27-028
+ * L2). Null when a picture does not decode, the sheet cannot hold the
+ * geometry, or nothing changed: then the card keeps its picture.
  */
 export async function runLeftoverClean(opts: {
   sheetUrl: string;
@@ -169,7 +170,7 @@ export async function runLeftoverClean(opts: {
   geometry: CheckGeometry;
   frames: readonly number[];
   checkLeftover: boolean;
-}): Promise<({ url: string } & LeftoverCleaned) | null> {
+}): Promise<({ url: string; left: number[] } & LeftoverCleaned) | null> {
   try {
     if (!opts.startUrl) return null;
     const el = await decode(opts.sheetUrl);
@@ -180,8 +181,10 @@ export async function runLeftoverClean(opts: {
     const decoded = pixelsOf(await decode(opts.startUrl));
     if (!decoded) return null;
     const start = keyedStart(decoded);
-    const done = cleanLeftover({ frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover }, opts.frames);
+    const input = { frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover };
+    const done = cleanLeftover(input, opts.frames);
     if (done.cleared + done.despilled === 0) return null;
+    const left = checkResult(input).leftover.filter((f) => opts.frames.includes(f));
     pasteFrames(sheet.data, sheet.width, sheet.height, opts.geometry, frames, opts.frames);
     const canvas = document.createElement('canvas');
     canvas.width = sheet.width;
@@ -189,7 +192,7 @@ export async function runLeftoverClean(opts: {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.putImageData(new ImageData(new Uint8ClampedArray(sheet.data), sheet.width, sheet.height), 0, 0);
-    return { url: canvas.toDataURL('image/png'), ...done };
+    return { url: canvas.toDataURL('image/png'), left, ...done };
   } catch {
     return null;
   }

@@ -297,11 +297,15 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /\[enabled, resultKey, pictureUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover\]/.test(hook)
     && /runLeftoverClean\(\{ sheetUrl: src, startUrl, geometry, frames: b\.clean\.frames, checkLeftover \}\)/.test(hook) && /const src = pictureUrl;/.test(hook)
     && !/sheetUrl|cleanSourceUrl/.test(hook.replace(/sheetUrl: (pictureUrl|src)/g, '')));
-  check('5w: a Clean that changes nothing is not passed over in silence: the block says so under its line (REV 2026-12-27-042 H1)',
-    c.CLEAN_MISSED === 'Clean did not change these frames.'
-    && /if \(r\) onCleaned\(\{ src, key, url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);\s*else setMissed\(\{ key, src \}\);/.test(hook)
-    && /const cleanNote = missed !== null && missed\.key === resultKey && missed\.src === pictureUrl && \(view\.block\.kind === 'lines' \|\| view\.block\.kind === 'most'\) \? CLEAN_MISSED : null;/.test(hook)
+  check('5w: a Clean that changes nothing is not passed over in silence: the block says so under its line, naming the frames as at the press (REV 2026-12-27-042 H1; DESIGN -046)',
+    c.CLEAN_MISSED === undefined && c.cleanMissedLine([5, 6, 7, 8, 9, 10, 11, 12]) === 'Cleaning changed nothing in frames 5 to 12.'
+    && c.cleanMissedLine([5]) === 'Cleaning changed nothing in frame 5.' && c.CLEAN_MISSED_MOST === 'Cleaning changed nothing in most frames.'
+    && /if \(r\) onCleaned\(\{ src, key, url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);\s*else setMissed\(\{ key, src, text: missedText \}\);/.test(hook)
+    && /const missedText = b\.kind === 'most' \? CLEAN_MISSED_MOST : cleanMissedLine\(nums\);/.test(hook)
+    && /const cleanNote = missed !== null && missed\.key === resultKey && missed\.src === pictureUrl && \(view\.block\.kind === 'lines' \|\| view\.block\.kind === 'most'\) \? missed\.text : null;/.test(hook)
     && /note=\{resultCheck\.cleanNote\}/.test(cardRaw) && /\{note && <p className=\{LINE\} data-check-note>\{note\}<\/p>\}/.test(block));
+  check('5y: the line goes on the next press of any button: Not a problem, Take out, Put them back, Clean and Undo cleaning each clear it (DESIGN -046)',
+    (hook.match(/setMissed\(null\);/g) ?? []).length === 5);
   check('5x: Clean moves focus to Undo cleaning from both blocks, works on the "Most frames" block, and a double press runs one clean (REV 2026-12-27-042 L2: c14, c21, c24)',
     (block.match(/pendingFocus\.current = 'undoClean';\s*onClean\(\);/g) ?? []).length === 2
     && /if \(pendingFocus\.current === 'undoClean' && undoCleanRef\.current\) \{\s*undoCleanRef\.current\?\.focus\(\);/.test(block)
@@ -319,7 +323,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     && cleanedPart.indexOf('onTakeOut()') < cleanedPart.indexOf("dismiss('leftover')") && cleanedPart.indexOf("dismiss('leftover')") < cleanedPart.indexOf('onUndoClean()'));
   check('5t: Take out acts on the cleaned block\'s frames left, and Undo cleaning clears a Not a problem given after the clean, so the first line comes back',
     /const button = b\.kind === 'lines' \? b\.button : b\.kind === 'cleaned' \? b\.left\?\.button \?\? null : null;/.test(hook)
-    && /const undoCleanNow = useCallback\(\(\) => \{\s*setAnswered\(null\);\s*onCleaned\(null\);\s*\}, \[onCleaned\]\);/.test(hook));
+    && /const undoCleanNow = useCallback\(\(\) => \{\s*setMissed\(null\);\s*setAnswered\(null\);\s*onCleaned\(null\);\s*\}, \[onCleaned\]\);/.test(hook));
   check('5p: the clean runs the library\'s cleanLeftover on the frames named, against the keyed start, and makes a PNG',
     /cleanLeftover\(input, opts\.frames\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover \};/.test(image)
     && /pasteFrames\(/.test(image) && /toDataURL\('image\/png'\)/.test(image));

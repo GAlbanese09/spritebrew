@@ -24,6 +24,8 @@ interface ResultCheckBlockProps {
   onPutBack: () => void;
   onClean: () => void;
   onUndoClean: () => void;
+  /** A line under the block when a Clean changed nothing. */
+  note: string | null;
 }
 
 /**
@@ -35,7 +37,7 @@ interface ResultCheckBlockProps {
  * problem before it, with no second Clean. Nothing flagged shows nothing. A
  * polite live region, so its lines are read when they appear.
  */
-export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, onUndoClean }: ResultCheckBlockProps) {
+export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, onUndoClean, note }: ResultCheckBlockProps) {
   const id = useId();
   const takeOutRef = useRef<HTMLButtonElement>(null);
   const putBackRef = useRef<HTMLButtonElement>(null);
@@ -186,6 +188,7 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
           </div>
         </>
       )}
+      {note && <p className={LINE} data-check-note>{note}</p>}
       {block.kind === 'tookOut' && (
         <>
           <p className={LINE}>{block.text}</p>

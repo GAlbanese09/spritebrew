@@ -88,6 +88,9 @@ export const TAKE_OUT_FALLBACK = 'Take out these frames';
 export const CLEAN = 'Clean leftover background';
 /** The way back after Clean. */
 export const UNDO_CLEAN = 'Undo cleaning';
+/** Under the line when a Clean changed nothing (REV 2026-12-27-042 H1): a
+ *  stand-in until DESIGN words it. */
+export const CLEAN_MISSED = 'Clean did not change these frames.';
 /** A longer button label reads TAKE_OUT_FALLBACK. */
 export const TAKE_OUT_MAX = 40;
 /** What the leftover looks like: the card finds the fill's pink only. */

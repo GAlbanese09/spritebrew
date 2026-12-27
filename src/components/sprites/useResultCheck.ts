@@ -1,16 +1,20 @@
 'use client';
 
 // The result check on an Animate result card (design/tickets/result-check.md,
-// draft 2): runs the check once per result, after the card's first paint,
-// and holds what the person answered ("Not a problem") and took out, with
-// the result they were for, so a new result is checked again and nothing is
-// stored. Clean (HQ 2026-12-27-023) makes the cleaned picture and hands it to
-// the card, which holds it with the picture it was made from. The words, the places and the marks come from checkView on every
-// render, so they follow the strip as it changes.
+// draft 2): runs the check on the picture the card works on, after the
+// card's first paint and again whenever that picture changes (an editor
+// save, a hand-on, Clean outline: REV 2026-12-27-042 H1), and holds what the
+// person answered ("Not a problem") and took out, with the result they were
+// for, so a new result is checked again and nothing is stored. Clean (HQ
+// 2026-12-27-023) makes the cleaned picture from that same picture and hands
+// it to the card, which holds it with the picture it was made from. The
+// words, the places and the marks come from checkView on every render, so
+// they follow the strip as it changes.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoopSequence } from '@/lib/loopSequence';
 import {
+  CLEAN_MISSED,
   checkView,
   frameListWords,
   placesOf,
@@ -46,8 +50,9 @@ export interface ResultCheckOptions {
   /** An Animate My Character result with a loop. */
   enabled: boolean;
   resultKey: string | null;
-  /** The sheet as delivered. */
-  sheetUrl: string | null;
+  /** The picture the card works on, before its palette snap: the check reads
+   *  it and Clean starts from it, so what the card says is about it. */
+  pictureUrl: string | null;
   /** The character the animation was made from, when the store has it. */
   startUrl: string | null;
   geometry: CheckGeometry | null;
@@ -56,8 +61,6 @@ export interface ResultCheckOptions {
   /** The loop as it stands, and the card's own way to change it. */
   sequence: LoopSequence;
   onChange: (next: LoopSequence) => void;
-  /** The picture a Clean starts from: the one the card shows before its palette snap. */
-  cleanSourceUrl: string | null;
   /** The clean the card holds, while its picture shows; else null. */
   cleaned: CleanedView | null;
   /** Hands a new clean to the card, or null for Undo. */
@@ -74,11 +77,14 @@ export interface ResultCheck {
   putBackNow: () => void;
   cleanNow: () => void;
   undoCleanNow: () => void;
+  /** A line under the block when a Clean changed nothing; else null. */
+  cleanNote: string | null;
 }
 
 export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
-  const { enabled, resultKey, sheetUrl, startUrl, geometry, checkLeftover, sequence, onChange, cleanSourceUrl, cleaned, onCleaned } = opts;
-  const [found, setFound] = useState<{ key: string; flags: CheckFlags } | null>(null);
+  const { enabled, resultKey, pictureUrl, startUrl, geometry, checkLeftover, sequence, onChange, cleaned, onCleaned } = opts;
+  const [found, setFound] = useState<{ key: string; src: string; flags: CheckFlags } | null>(null);
+  const [missed, setMissed] = useState<{ key: string; src: string } | null>(null);
   const [answered, setAnswered] = useState<{ key: string; dismissed: CheckDismissed } | null>(null);
   const [taken, setTaken] = useState<{ key: string; taken: TakenOut } | null>(null);
 
@@ -88,25 +94,25 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   const rows = geometry?.rows ?? 0;
   const frames = geometry?.frames ?? 0;
 
-  // Once per result, after the card's first paint (the ticket's speed rule);
-  // the answer is kept with its result, so a new one shows nothing until its
-  // own check is done.
+  // Once per result and picture, after the card's first paint (the ticket's
+  // speed rule); the answer is kept with both, so a new result or a new
+  // picture shows nothing until its own check is done.
   useEffect(() => {
-    if (!enabled || !resultKey || !sheetUrl || frames < 1) return;
+    if (!enabled || !resultKey || !pictureUrl || frames < 1) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void runResultCheck({ sheetUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkLeftover }).then((r) => {
+      void runResultCheck({ sheetUrl: pictureUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkLeftover }).then((r) => {
         if (cancelled || !r) return;
-        setFound({ key: resultKey, flags: { leftover: r.leftover } });
+        setFound({ key: resultKey, src: pictureUrl, flags: { leftover: r.leftover } });
       });
     }, 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, resultKey, sheetUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover]);
+  }, [enabled, resultKey, pictureUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover]);
 
-  const flagsNow = enabled && found !== null && found.key === resultKey ? found.flags : null;
+  const flagsNow = enabled && found !== null && found.key === resultKey && found.src === pictureUrl ? found.flags : null;
   const dismissed = answered !== null && answered.key === resultKey ? answered.dismissed : NONE_DISMISSED;
   const takenNow = taken !== null && taken.key === resultKey ? taken.taken : null;
 
@@ -150,20 +156,22 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   }, [takenNow, sequence, onChange]);
 
   // Clean: the frames the block names, cleaned in place on the picture the
-  // card shows, as one change the card can undo.
+  // check read, as one change the card can undo. One press at a time; a
+  // press that changes nothing says so.
   const cleaning = useRef(false);
   const cleanNow = useCallback(() => {
     const b = view.block;
-    if (!resultKey || !cleanSourceUrl || !geometry || cleaning.current || (b.kind !== 'lines' && b.kind !== 'most')) return;
-    const src = cleanSourceUrl;
+    if (!resultKey || !pictureUrl || !geometry || cleaning.current || (b.kind !== 'lines' && b.kind !== 'most')) return;
+    const src = pictureUrl;
     const key = resultKey;
     const words = frameListWords(placesOf(sequence.order, b.clean.frames).map((p) => p + 1));
     cleaning.current = true;
     void runLeftoverClean({ sheetUrl: src, startUrl, geometry, frames: b.clean.frames, checkLeftover }).then((r) => {
       cleaning.current = false;
       if (r) onCleaned({ src, key, url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0 });
+      else setMissed({ key, src });
     });
-  }, [view, resultKey, cleanSourceUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
+  }, [view, resultKey, pictureUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
 
   // Undo cleaning puts the frames back as delivered and brings the first line
   // and its buttons back, so a Not a problem given after the clean goes too
@@ -173,5 +181,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     onCleaned(null);
   }, [onCleaned]);
 
-  return { view, flags, dismiss, takeOutNow, putBackNow, cleanNow, undoCleanNow };
+  const cleanNote = missed !== null && missed.key === resultKey && missed.src === pictureUrl && (view.block.kind === 'lines' || view.block.kind === 'most') ? CLEAN_MISSED : null;
+
+  return { view, flags, dismiss, takeOutNow, putBackNow, cleanNow, undoCleanNow, cleanNote };
 }

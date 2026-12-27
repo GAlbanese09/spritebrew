@@ -658,13 +658,12 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const resultCheck = useResultCheck({
     enabled: kind === 'D',
     resultKey,
-    sheetUrl: deliveredOf(card),
+    pictureUrl: leftoverSource,
     startUrl: cardStartDataUrl,
     geometry: loopGeometry,
     checkLeftover: leftoverCheckOn(resultStyle),
     sequence: loopSeq,
     onChange: handleLoopChange,
-    cleanSourceUrl: leftoverSource,
     cleaned: leftoverHeld ? { words: leftoverHeld.words, left: leftoverHeld.left, heldBack: leftoverHeld.heldBack, asDelivered: playedSheetReady } : null,
     onCleaned: setLeftoverCleaned,
   });
@@ -1536,6 +1535,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             onPutBack={resultCheck.putBackNow}
             onClean={resultCheck.cleanNow}
             onUndoClean={resultCheck.undoCleanNow}
+            note={resultCheck.cleanNote}
           />
         </div>
       )}

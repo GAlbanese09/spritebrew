@@ -41,6 +41,9 @@ export interface EveryFramePlan {
   frames: EveryFrameEntry[];
   /** The frames that change, and the pixels that go. */
   total: { frames: number; pixels: number };
+  /** On every frame that changes, the run is everything drawn there on the
+   *  layer: the count line says so (DESIGN 2026-12-27-100). */
+  everything: boolean;
 }
 
 const none = (skip: EveryFrameSkip | null, leftOut = false): EveryFrameEntry => ({ mask: null, count: 0, skip, leftOut });
@@ -67,7 +70,7 @@ export function planEveryFrame(
   leftOut: ReadonlySet<number> = new Set()
 ): EveryFramePlan {
   const size = width * height * 4;
-  const empty = (): EveryFramePlan => ({ picked: { count: 0 }, frames: frames.map(() => none(null)), total: { frames: 0, pixels: 0 } });
+  const empty = (): EveryFramePlan => ({ picked: { count: 0 }, frames: frames.map(() => none(null)), total: { frames: 0, pixels: 0 }, everything: false });
   const shown = frames[active];
   if (!shown || shown.length !== size) return empty();
   const picked = floodRegion(shown, width, height, x, y, tolerance);
@@ -76,18 +79,25 @@ export function planEveryFrame(
   const color = [shown[s], shown[s + 1], shown[s + 2]];
   const t = Math.max(0, Math.min(255, Math.round(tolerance)));
   const alone = picked.count >= opaqueCount(shown);
+  // Whether each frame's run is everything drawn there; only a plan whose
+  // picked run is everything can mark such a frame.
+  let everything = true;
   const out = frames.map((px, i): EveryFrameEntry => {
     if (leftOut.has(i)) return none(null, true);
-    if (i === active) return { mask: picked.mask, count: picked.count, skip: null, leftOut: false };
+    if (i === active) {
+      everything &&= alone;
+      return { mask: picked.mask, count: picked.count, skip: null, leftOut: false };
+    }
     if (!px || px.length !== size || px[s + 3] === 0) return none('empty');
     if (Math.abs(px[s] - color[0]) > t || Math.abs(px[s + 1] - color[1]) > t || Math.abs(px[s + 2] - color[2]) > t) return none('color');
     const run = floodRegion(px, width, height, x, y, tolerance);
     if (run.count === 0) return none('empty');
     if (run.count > 2 * picked.count || (!alone && run.count >= opaqueCount(px))) return none('bigger');
+    everything &&= alone && run.count >= opaqueCount(px);
     return { mask: run.mask, count: run.count, skip: null, leftOut: false };
   });
   const changed = out.filter((f) => f.count > 0);
-  return { picked: { count: picked.count }, frames: out, total: { frames: changed.length, pixels: changed.reduce((n, f) => n + f.count, 0) } };
+  return { picked: { count: picked.count }, frames: out, total: { frames: changed.length, pixels: changed.reduce((n, f) => n + f.count, 0) }, everything: everything && changed.length > 0 };
 }
 
 /** The frames after the plan: copies, with each marked run see-through. A

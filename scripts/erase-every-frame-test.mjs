@@ -127,6 +127,12 @@ for (const [name, rgb] of [['green', [0, 255, 0]], ['blue', [0, 0, 255]]]) {
 }
 const gb = hero.map((d, i) => (i >= 4 && i <= 7 ? patch(d, 1, 1, 4, 4, i === 6 ? [0, 0, 255] : [0, 255, 0]) : d));
 check('4g: green picked, blue at the spot on frame 7: "another color"', E.planEveryFrame(gb, W, H, 4, 2, 2, T).frames[6].skip === 'color');
+// DESIGN 2026-12-27-100: the plan says when it takes everything drawn on the layer, for the count line.
+const soloPlus = solo([248, 250, 250]).map((d, i) => (i === 3 ? patch(d, 40, 40, 2, 2, [10, 10, 10]) : d));
+check('4h: "everything": a patch alone on its layer, and a one-color blob and figure, yes; a patch beside the figure, the beard\'s set, a frame that also has other art, or nothing left to erase, no',
+  p4e.everything === true && p4d.everything === true && p1.everything === false && p2.everything === false && p4.everything === false
+  && E.planEveryFrame(soloPlus, W, H, 1, 2, 2, T).everything === false && E.planEveryFrame(run02like, W, H, 0, 2, 2, T).everything === false
+  && E.planEveryFrame(solo([248, 250, 250]).map((d, i) => (i === 1 ? d : new Uint8ClampedArray(W * H * 4))), W, H, 1, 2, 2, T, new Set([1])).everything === false, [p4e.everything, p4d.everything, p1.everything, p2.everything]);
 
 // ── 5. Left out, nothing picked, tolerance ──
 const p5 = E.planEveryFrame(run02like, W, H, 4, 2, 2, T, new Set([5, 7]));
@@ -218,6 +224,23 @@ if (hasStore) {
     check('9h: REV-EF-L2: on an equipment layer the erase is Erase area\'s own and says so (equipment), so the page shows Erase area\'s line, never "on 1 frame"',
       re.equipment === true && !re.refused && re.pixels === 16 && re.plan === null && s().historyIndex === he + 1 && s().getFrames().every((f) => at(f.cels[k], 2, 2)[3] === 0), { ...re, plan: !!re.plan });
   } else check('9g: an equipment layer can be added', false);
+  // DESIGN -100 test 2: a one-color figure on one layer, pointed at: everything on every frame it marks; one Undo restores every frame.
+  const fig = [0, 3, 6].map((dx) => patch(blank(), 20 + dx, 20, 8, 16, [250, 250, 250]));
+  open(fig, 0);
+  const hf = s().historyIndex, pf = s().eraseAreaPlan(27, 22, T);
+  const rf = s().eraseAreaEveryFrame(27, 22, T);
+  check('9i: DESIGN -100: a one-color figure on one layer: the plan takes everything on all three frames, one step', pf && pf.everything && pf.total.frames === 3 && rf.frames === 3 && s().historyIndex === hf + 1 && s().getFrames().every((f) => f.pixels.every((v, i) => i % 4 !== 3 || v === 0)), pf && { e: pf.everything, t: pf.total });
+  s().undo();
+  check('9j: one Undo puts the figure back on every frame', s().historyIndex === hf && s().getFrames().every((f, i) => sameBuf(f.pixels, fig[i])));
+  // AUDIT -098 ER1-L2: a lifted piece is set down before the erase.
+  open(run02like, 4);
+  const sel = new Uint8Array(W * H); for (let y = 30; y < 34; y++) for (let x = 30; x < 34; x++) sel[y * W + x] = 1;
+  s().setSelection(sel);
+  const lifted = s().liftSelection(false);
+  s().moveFloatingBy(1, 0);
+  const hs = s().historyIndex;
+  const rs = s().eraseAreaEveryFrame(2, 2, T);
+  check('9k: AUDIT ER1-L2: a lifted piece is set down first (its own step), then the erase is one more', lifted && s().floating === null && rs.frames === 4 && s().historyIndex === hs + 2 && [4, 5, 6, 7].every((i) => at(s().getFrames()[i].pixels, 2, 2)[3] === 0), { lifted, floating: !!s().floating, rs: rs.frames, steps: s().historyIndex - hs });
 }
 
 // ── 8. The words (DESIGN 2026-12-27-093, drafts until HQ approves) ──
@@ -236,6 +259,8 @@ check('8d: nothing erased', Wd.nothing === 'Nothing at that spot to erase.');
 check('8e: the strip\'s tile names', Wd.tile.marked(5) === 'Frame 5, will be erased' && Wd.tile.skipped(3) === 'Frame 3, skipped: part of something else' && Wd.tile.empty(4) === 'Frame 4, nothing at that spot' && Wd.tile.leftOut(6) === 'Frame 6, left out' && Wd.tile.plain(2) === 'Frame 2');
 check('8f: what the strip and the count read from a plan: the frames that go, the frames skipped (another color or bigger, from 1), left out and empty not counted',
   same(Wd.tally(p1), { erases: 4, skips: [] }) && Wd.tally(p2).erases === 3 && same(Wd.tally(p2).skips, p2.frames.flatMap((f, i) => (f.skip === 'color' || f.skip === 'bigger' ? [i + 1] : []))) && Wd.tally(p2).skips.includes(7) && same(Wd.tally(p3), { erases: 3, skips: [7] }) && same(Wd.tally(p5), { erases: 2, skips: [] }), [Wd.tally(p1), Wd.tally(p2), Wd.tally(p3), Wd.tally(p5)]);
+check('8h: DESIGN -100: the count when the plan takes everything on the layer, and the first tap with Every frame on',
+  Wd.count(7, 0, true) === 'Erases everything on this layer in 7 frames.' && Wd.count(7, 2, true) === 'Erases everything on this layer in 7 frames, skips 2.' && Wd.count(1, 0, true) === 'Erases everything on this layer in 1 frame.' && Wd.count(7, 0, false) === 'Erases on 7 frames.' && Wd.tapAgain === 'Tap again to erase.');
 check('8g: a tile\'s state from a plan', Wd.tileState(p2, 6) === 'skipped' && Wd.tileState(p2, 4) === 'marked' && Wd.tileState(p1, 0) === 'empty' && Wd.tileState(p5, 5) === 'left-out' && Wd.tileState(null, 2) === 'plain' && Wd.tileState(p5c, 1) === 'plain');
 
 // ── 6. Hygiene ──

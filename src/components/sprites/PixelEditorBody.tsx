@@ -389,7 +389,7 @@ interface PixelEditorBodyProps {
  *  strip and the count need no new render when they do). */
 function samePlan(a: EveryFramePlan | null, b: EveryFramePlan | null): boolean {
   if (a === b) return true;
-  if (!a || !b || a.picked.count !== b.picked.count || a.total.pixels !== b.total.pixels || a.frames.length !== b.frames.length) return false;
+  if (!a || !b || a.picked.count !== b.picked.count || a.total.pixels !== b.total.pixels || a.everything !== b.everything || a.frames.length !== b.frames.length) return false;
   return a.frames.every((f, i) => f.count === b.frames[i].count && f.skip === b.frames[i].skip && f.leftOut === b.frames[i].leftOut);
 }
 
@@ -3309,7 +3309,10 @@ export default function PixelEditorBody({
               areaHoverRef.current = run > 0 ? { x: at.x, y: at.y } : null;
               seed = null;
               if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-              setBrushToast(run > 0 ? tapAgainLine(run) : null);
+              // Every frame: the count line says where, so no number here
+              // (DESIGN 2026-12-27-100).
+              const everyOn = eraseEveryRef.current && useEditorStore.getState().frames.length > 1;
+              setBrushToast(run > 0 ? (everyOn ? EVERY_FRAME_WORDS.tapAgain : tapAgainLine(run)) : null);
               if (run > 0) brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 4000);
             }
             drawAreaPreview();
@@ -4856,7 +4859,7 @@ export default function PixelEditorBody({
             {eraseEvery && storeFrames.length > 1 && (
               <>
                 <p aria-live="polite" className="min-h-4 px-2 rounded bg-bg-primary/90 text-xs font-mono text-text-secondary" data-erase-every-count="">
-                  {everyPlan && everyPlan.picked.count > 0 ? EVERY_FRAME_WORDS.count(EVERY_FRAME_WORDS.tally(everyPlan).erases, EVERY_FRAME_WORDS.tally(everyPlan).skips.length) : ''}
+                  {everyPlan && everyPlan.picked.count > 0 ? EVERY_FRAME_WORDS.count(EVERY_FRAME_WORDS.tally(everyPlan).erases, EVERY_FRAME_WORDS.tally(everyPlan).skips.length, everyPlan.everything) : ''}
                 </p>
                 <EveryFrameStrip frames={storeFrames} layers={storeLayers} width={editorWidth} height={editorHeight} plan={everyPlan} leftOut={everyLeftOut} onToggle={toggleLeftOut} />
               </>

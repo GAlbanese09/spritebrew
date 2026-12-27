@@ -18,7 +18,14 @@ export const EVERY_FRAME_WORDS = {
   strip: 'Frames',
   /** Under the choice while a run is marked; left out frames are in
    *  neither number. */
-  count: (erases: number, skips: number) => (skips > 0 ? `Erases on ${framesWord(erases)}, skips ${skips}.` : `Erases on ${framesWord(erases)}.`),
+  count: (erases: number, skips: number, everything = false) => {
+    const head = everything ? `Erases everything on this layer in ${framesWord(erases)}` : `Erases on ${framesWord(erases)}`;
+    return skips > 0 ? `${head}, skips ${skips}.` : `${head}.`;
+  },
+  /** The first tap on a phone with Every frame on: the count line above it
+   *  already says where (DESIGN 2026-12-27-100). This frame keeps
+   *  "Tap again to erase 16 pixels." */
+  tapAgain: 'Tap again to erase.',
   /** After the click. Frames with nothing at that spot get no word; another
    *  color and something bigger share one sentence. `skipped` from 1. */
   after: (pixels: number, frames: number, skipped: readonly number[]) => {

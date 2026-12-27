@@ -12,7 +12,7 @@ import PixelEditor from './PixelEditor';
 import SheetLoop from './SheetLoop';
 import LoopFrameStrip from './LoopFrameStrip';
 import ResultCheckBlock from './ResultCheckBlock';
-import { useResultCheck } from './useResultCheck';
+import { useResultCheck, type LeftoverCleanedPicture } from './useResultCheck';
 import EngineDownloadMenu from './EngineDownloadMenu';
 import { sheetGeometry } from '@/lib/animationGeometry';
 import { createSequence, playback, type LoopSequence } from '@/lib/loopSequence';
@@ -523,7 +523,15 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // person's Off stays Off (AUDIT 2026-12-22-257, M1); each snap is held with
   // the picture and palette it was made from.
   const newArt = useNewArtSetting(editorSnapshot === null);
-  const snapRawUrl = outlineCleanedUrl ?? bgShownUrl;
+  // The result check's Clean (HQ 2026-12-27-023): the cleaned picture, held
+  // with the picture it was made from and the result, as the outline clean's
+  // is, so a new picture or result never shows the last one's clean. Undo is
+  // dropping it.
+  const leftoverSource = outlineCleanedUrl ?? bgShownUrl;
+  const [leftoverCleaned, setLeftoverCleaned] = useState<LeftoverCleanedPicture | null>(null);
+  const leftoverHeld = leftoverCleaned !== null && leftoverCleaned.src === leftoverSource && leftoverCleaned.key === resultKey ? leftoverCleaned : null;
+  const leftoverCleanedUrl = leftoverHeld ? leftoverHeld.url : null;
+  const snapRawUrl = leftoverCleanedUrl ?? outlineCleanedUrl ?? bgShownUrl;
   // A picture this card handed on (Send to Slicer, Send to Animator) while
   // its switch was on comes back as the working picture. Its snap starts again
   // from the picture it was made from, so Off shows the original colors (M1).
@@ -653,6 +661,9 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     checkLeftover: leftoverCheckOn(resultStyle),
     sequence: loopSeq,
     onChange: handleLoopChange,
+    cleanSourceUrl: leftoverSource,
+    cleaned: leftoverHeld ? leftoverHeld.words : null,
+    onCleaned: setLeftoverCleaned,
   });
   // An Animate card loads the writers for Download for when it shows, so a
   // press later needs nothing more from the server (AUDIT engine-downloads-1
@@ -1520,6 +1531,8 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             onDismiss={resultCheck.dismiss}
             onTakeOut={resultCheck.takeOutNow}
             onPutBack={resultCheck.putBackNow}
+            onClean={resultCheck.cleanNow}
+            onUndoClean={resultCheck.undoCleanNow}
           />
         </div>
       )}

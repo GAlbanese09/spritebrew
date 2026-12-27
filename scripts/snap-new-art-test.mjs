@@ -172,7 +172,7 @@ await attempt('u5 after an .aseprite import: "Use this file\'s palette as the pr
 // ---- The result card (GenerationResult.tsx), pinned on its source; driven in the browser by the look ----
 const card = has('src/components/sprites/GenerationResult.tsx') ? fs.readFileSync(path.join(ROOT, 'src/components/sprites/GenerationResult.tsx'), 'utf8') : '';
 await attempt('r1 the snap is the last step before every button: it takes the picture after Remove background and Clean outline, and the card shows and hands on the snapped one while the toggle is on', () =>
-  /const snapRawUrl = outlineCleanedUrl \?\? bgShownUrl;/.test(card)
+  /const snapRawUrl = leftoverCleanedUrl \?\? outlineCleanedUrl \?\? bgShownUrl;/.test(card)
   && /const displayImageDataUrl = snapShowing && snapReady \? snapReady\.url : snapBaseUrl;/.test(card));
 await attempt('r2 no button acts while the snapped picture is being made', () =>
   /const actionUrl = snapPending \? null : mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(card));

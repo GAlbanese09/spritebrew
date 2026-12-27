@@ -237,7 +237,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check('E7: Send to Slicer and Send to Animator hand over the version shown', handedSlicer.test(slicer) && (slicer.match(/setWorkingImage\(handed\);/g) ?? []).length === 2 && handed.test(animator)
     && /const bgShownUrl = bgRemovalActive && bgRemovedDataUrl \? bgRemovedDataUrl : generatedImageDataUrl;/.test(cardSrc)
     // Project palette P3: the snap is the last step before the buttons.
-    && /const snapRawUrl = outlineCleanedUrl \?\? bgShownUrl;/.test(cardSrc)
+    && /const snapRawUrl = leftoverCleanedUrl \?\? outlineCleanedUrl \?\? bgShownUrl;/.test(cardSrc)
     && /const displayImageDataUrl = snapShowing && snapReady \? snapReady\.url : snapBaseUrl;/.test(cardSrc)
     && /const actionUrl = snapPending \? null : mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(cardSrc));
   check('E8: each save is announced one frame later, and the note is one polite line', /setAnnouncedEdit\(null\);[\s\S]*requestAnimationFrame\(\(\) => \{\s*announceFrameRef\.current = null;\s*setAnnouncedEdit\(editedDataUrl\);/.test(save) && /'Your edit is on the card\. Before edit is one tap away\.'/.test(cardSrc) && /<p className="sr-only" role="status">\{editNote\}<\/p>/.test(cardSrc));

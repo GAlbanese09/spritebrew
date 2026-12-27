@@ -46,15 +46,25 @@ export interface TakenOut {
   words: string;
 }
 
+/** A button and the sheet frames it acts on. */
+export interface CheckButton {
+  label: string;
+  frames: number[];
+}
+
 export type CheckBlock =
   | { kind: 'none' }
   | {
       kind: 'lines';
       lines: { reason: FlagReason; text: string }[];
-      button: { label: string; frames: number[] };
+      /** Clean the marked frames in place, first (HQ 2026-12-27-023). */
+      clean: CheckButton;
+      /** Take them out of the loop, second. */
+      button: CheckButton;
     }
-  | { kind: 'most'; text: string }
-  | { kind: 'tookOut'; text: string };
+  | { kind: 'most'; text: string; clean: CheckButton }
+  | { kind: 'tookOut'; text: string }
+  | { kind: 'cleaned'; text: string };
 
 export interface CheckView {
   block: CheckBlock;
@@ -66,6 +76,9 @@ export const LEFTOVER_TILE = 'may show leftover background';
 export const NOT_A_PROBLEM = 'Not a problem';
 export const PUT_BACK = 'Put them back';
 export const TAKE_OUT_FALLBACK = 'Take out these frames';
+export const CLEAN_FALLBACK = 'Clean these frames';
+/** The way back after Clean. */
+export const UNDO_CLEAN = 'Undo';
 /** A longer button label reads TAKE_OUT_FALLBACK. */
 export const TAKE_OUT_MAX = 40;
 export const MOST_FLAGGED_LINE =
@@ -108,6 +121,21 @@ export function lineFor(reason: FlagReason, nums: readonly number[]): string {
 export function takeOutLabel(nums: readonly number[]): string {
   const label = `Take out ${frameListWords(nums)}`;
   return label.length > TAKE_OUT_MAX ? TAKE_OUT_FALLBACK : label;
+}
+
+/** The clean button: "Clean frames 5 to 12", or CLEAN_FALLBACK when longer than TAKE_OUT_MAX. */
+export function cleanLabel(nums: readonly number[]): string {
+  const label = `Clean ${frameListWords(nums)}`;
+  return label.length > TAKE_OUT_MAX ? CLEAN_FALLBACK : label;
+}
+
+/** The line after Clean, for the places cleaned (from 1). */
+export function cleanedLine(nums: readonly number[]): string {
+  return cleanedText(frameListWords(nums));
+}
+
+function cleanedText(words: string): string {
+  return `Cleaned ${words}. Download saves the cleaned frames.`;
 }
 
 /** The line after a press, from the words of the places taken out. */
@@ -193,15 +221,20 @@ export function takenOutHolds(taken: TakenOut, current: LoopSequence): boolean {
 /**
  * What the card shows for its check: the block under the strip and the marks
  * on its tiles, for the loop as it stands. A line shows while it has places
- * and is not answered; the button acts on the frames of the lines showing;
- * with too few frames left there is one line and no button.
+ * and is not answered; Clean and the button act on the frames of the lines
+ * showing; with too few frames left there is one line and Clean only, since
+ * cleaning keeps every frame. `cleaned` is the words of the places a Clean
+ * named, while its picture is the one shown: then the block says so and the
+ * marks go.
  */
 export function checkView(
   flags: CheckFlags,
   seq: LoopSequence,
   dismissed: CheckDismissed,
-  taken: TakenOut | null
+  taken: TakenOut | null,
+  cleaned: string | null = null
 ): CheckView {
+  if (cleaned !== null) return { block: { kind: 'cleaned', text: cleanedText(cleaned) }, marks: seq.order.map(() => null) };
   const reasonOf = new Map<number, FlagReason>();
   if (!dismissed.leftover) for (const f of flags.leftover) reasonOf.set(f, 'leftover');
   const marks = seq.order.map((f) => reasonOf.get(f) ?? null);
@@ -223,12 +256,13 @@ export function checkView(
     frames.push(...own.filter((f) => seq.order.includes(f)));
   }
   if (lines.length === 0) return { block: { kind: 'none' }, marks };
-  if (mostFlagged(seq.order.length, places.length)) {
-    return { block: { kind: 'most', text: MOST_FLAGGED_LINE }, marks };
-  }
   const sortedFrames = [...new Set(frames)].sort((a, b) => a - b);
+  const clean = { label: cleanLabel(places.map((p) => p + 1)), frames: sortedFrames };
+  if (mostFlagged(seq.order.length, places.length)) {
+    return { block: { kind: 'most', text: MOST_FLAGGED_LINE, clean }, marks };
+  }
   return {
-    block: { kind: 'lines', lines, button: { label: takeOutLabel(places.map((p) => p + 1)), frames: sortedFrames } },
+    block: { kind: 'lines', lines, clean, button: { label: takeOutLabel(places.map((p) => p + 1)), frames: sortedFrames } },
     marks,
   };
 }

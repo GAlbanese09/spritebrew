@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
-import { NOT_A_PROBLEM, PUT_BACK, type CheckBlock, type FlagReason } from '@/lib/resultCheckCard';
+import { NOT_A_PROBLEM, PUT_BACK, UNDO_CLEAN, type CheckBlock, type FlagReason } from '@/lib/resultCheckCard';
 
 // 44 px tap target on touch, compact from md up, and 44 px wherever the
 // pointer is a finger (the frame strip's own rule).
@@ -19,27 +19,39 @@ interface ResultCheckBlockProps {
   onDismiss: (which: FlagReason | 'all') => void;
   onTakeOut: () => void;
   onPutBack: () => void;
+  onClean: () => void;
+  onUndoClean: () => void;
 }
 
 /**
  * The result check's block under the frame strip (design/tickets/
- * result-check.md, draft 2, sections 2 and 3): its lines, each with "Not a
- * problem", and one button that takes their frames out of the loop, with its
- * way back. Nothing flagged shows nothing. A polite live region, so its
+ * result-check.md, draft 2, sections 2 and 3; HQ 2026-12-27-023): its lines,
+ * each with "Not a problem", Clean first, and a button that takes their
+ * frames out of the loop second, each with its way back. Nothing flagged
+ * shows nothing. A polite live region, so its
  * lines are read when they appear.
  */
-export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack }: ResultCheckBlockProps) {
+export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, onUndoClean }: ResultCheckBlockProps) {
   const id = useId();
   const takeOutRef = useRef<HTMLButtonElement>(null);
   const putBackRef = useRef<HTMLButtonElement>(null);
+  const cleanRef = useRef<HTMLButtonElement>(null);
+  const undoCleanRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // Where focus goes once the press has redrawn the block: Take out moves it
   // to Put them back, and Put them back moves it to the button again. "Not
   // a problem" moves it to the button left, else the next "Not a problem",
-  // else the strip's first tile (AUDIT 2026-12-23-051 L1).
-  const pendingFocus = useRef<'takeOut' | 'putBack' | 'afterDismiss' | null>(null);
+  // else the strip's first tile (AUDIT 2026-12-23-051 L1). Clean moves it
+  // to Undo once the cleaned picture shows, and Undo moves it back to Clean.
+  const pendingFocus = useRef<'takeOut' | 'putBack' | 'afterDismiss' | 'undoClean' | 'clean' | null>(null);
   useEffect(() => {
-    if (pendingFocus.current === 'putBack' && putBackRef.current) {
+    if (pendingFocus.current === 'undoClean' && undoCleanRef.current) {
+      undoCleanRef.current?.focus();
+      pendingFocus.current = null;
+    } else if (pendingFocus.current === 'clean' && cleanRef.current) {
+      cleanRef.current?.focus();
+      pendingFocus.current = null;
+    } else if (pendingFocus.current === 'putBack' && putBackRef.current) {
       putBackRef.current?.focus();
       pendingFocus.current = null;
     } else if (pendingFocus.current === 'takeOut' && takeOutRef.current) {
@@ -47,7 +59,9 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
       pendingFocus.current = null;
     } else if (pendingFocus.current === 'afterDismiss') {
       pendingFocus.current = null;
-      if (takeOutRef.current) {
+      if (cleanRef.current) {
+        cleanRef.current.focus();
+      } else if (takeOutRef.current) {
         takeOutRef.current.focus();
       } else {
         const next = rootRef.current?.querySelector<HTMLButtonElement>('button')
@@ -80,17 +94,30 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
               </button>
             </div>
           ))}
-          <button
-            ref={takeOutRef}
-            type="button"
-            onClick={() => {
-              pendingFocus.current = 'putBack';
-              onTakeOut();
-            }}
-            className={BUTTON}
-          >
-            {block.button.label}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              ref={cleanRef}
+              type="button"
+              onClick={() => {
+                pendingFocus.current = 'undoClean';
+                onClean();
+              }}
+              className={BUTTON}
+            >
+              {block.clean.label}
+            </button>
+            <button
+              ref={takeOutRef}
+              type="button"
+              onClick={() => {
+                pendingFocus.current = 'putBack';
+                onTakeOut();
+              }}
+              className={BUTTON}
+            >
+              {block.button.label}
+            </button>
+          </div>
         </>
       )}
       {block.kind === 'most' && (
@@ -101,7 +128,34 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
           <button type="button" onClick={() => dismiss('all')} aria-describedby={`${id}-most`} className={TEXT_BUTTON}>
             {NOT_A_PROBLEM}
           </button>
+          <button
+            ref={cleanRef}
+            type="button"
+            onClick={() => {
+              pendingFocus.current = 'undoClean';
+              onClean();
+            }}
+            className={BUTTON}
+          >
+            {block.clean.label}
+          </button>
         </div>
+      )}
+      {block.kind === 'cleaned' && (
+        <>
+          <p className={LINE}>{block.text}</p>
+          <button
+            ref={undoCleanRef}
+            type="button"
+            onClick={() => {
+              pendingFocus.current = 'clean';
+              onUndoClean();
+            }}
+            className={BUTTON}
+          >
+            {UNDO_CLEAN}
+          </button>
+        </>
       )}
       {block.kind === 'tookOut' && (
         <>

@@ -278,9 +278,10 @@ function isFill(r: number, g: number, b: number): boolean {
  * color (8-connected) with a pixel next to the outside (a pixel left, right,
  * above or below that is not figure, or the frame's edge). A highlight inside
  * an outline never touches the outside; a thin blade or a speck has no whole
- * square; leftover background around the figure has both.
+ * square; leftover background around the figure has both. With `flat`, each
+ * pixel of a whole square is set to its color there (for the clean).
  */
-function paleOutside(img: RgbaImage, fig: Figure): Map<number, number> {
+function paleOutside(img: RgbaImage, fig: Figure, flat?: Int32Array): Map<number, number> {
   const { width: w, height: h, data: d } = img;
   const n = w * h;
   const key = new Int32Array(n).fill(-1);
@@ -325,7 +326,10 @@ function paleOutside(img: RgbaImage, fig: Figure): Map<number, number> {
       if (k < 0 || !touches[area[p]]) continue;
       let whole = true;
       for (let dy = -R; dy <= R && whole; dy++) for (let dx = -R; dx <= R; dx++) if (key[p + dy * w + dx] !== k) { whole = false; break; }
-      if (whole) out.set(k, (out.get(k) ?? 0) + 1);
+      if (!whole) continue;
+      out.set(k, (out.get(k) ?? 0) + 1);
+      // For the clean: every pixel of the whole square, with its color.
+      if (flat) for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) flat[p + dy * w + dx] = k;
     }
   }
   return out;
@@ -456,4 +460,104 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
     measures.forEach((m, i) => { if (m.count > 0 && (m.fill >= fillMin || m.pale >= paleMin)) leftover.push(i); });
   }
   return { leftover, changed, reference, measures };
+}
+
+/** What a clean changed. */
+export interface LeftoverCleaned {
+  /** Pixels made see-through (or the background color, on an opaque sheet). */
+  cleared: number;
+  /** Dark or closed-in pixels of the fill's pink that lost their magenta and kept their alpha. */
+  despilled: number;
+}
+
+/** Luminance at or under this: outline blended with the fill (as the residue cleaner reads it). */
+const DARK_LUMA = 90;
+
+/**
+ * Cleans the leftover background the check counts, in place, on the frames
+ * named (sheet order, 0-based), against the same start (HQ 2026-12-27-023):
+ * - the fill's pink-magenta in colors the start does not have, by area
+ *   (8-connected): its bright pixels are cleared (a fringe, a halo, a spark,
+ *   fill left in a gap, as the residue cleaner clears it), and so is an area
+ *   that touches no other figure pixel; in an area that touches the art, the
+ *   dark pixels (outline blended with the fill) lose their magenta and keep
+ *   their alpha, so the outline keeps its shape;
+ * - pale flat areas on the outside, as the check counts them: every pixel of
+ *   a whole paleBlock square in such an area is cleared; a patch's thin edge
+ *   that no square covers stays.
+ * Nothing is cleaned without a start, as nothing was looked for. A cleared
+ * pixel is see-through, or the background color on an opaque sheet. A second
+ * clean changes nothing.
+ */
+export function cleanLeftover(input: ResultCheckInput, which: readonly number[]): LeftoverCleaned {
+  const { frames, background } = input;
+  const done: LeftoverCleaned = { cleared: 0, despilled: 0 };
+  const start = input.start ?? null;
+  if (!frames.length || !start || input.checkLeftover === false) return done;
+  const startFig = figureOf(start, background);
+  if (!startFig.count) return done;
+  const refColors = colorCounts(start, startFig);
+  if (refColors.size > THRESHOLDS.maxReferenceColors) return done;
+  const { groupOf } = shadesOf(refColors, background);
+  const startPale = paleOutside(start, startFig);
+  for (const i of new Set(which)) {
+    const f = frames[i];
+    if (!f) continue;
+    const { width: w, height: h, data: d } = f;
+    const fig = figureOf(f, background);
+    const clear = (p: number) => {
+      if (background) { d[p * 4] = background[0]; d[p * 4 + 1] = background[1]; d[p * 4 + 2] = background[2]; d[p * 4 + 3] = 255; }
+      else { d[p * 4] = 0; d[p * 4 + 1] = 0; d[p * 4 + 2] = 0; d[p * 4 + 3] = 0; }
+      done.cleared++;
+    };
+    const despill = (p: number) => {
+      const over = Math.min(d[p * 4], d[p * 4 + 2]) - d[p * 4 + 1];
+      if (over <= 0) return;
+      d[p * 4] -= over; d[p * 4 + 2] -= over;
+      done.despilled++;
+    };
+    // The fill's pink the start does not have.
+    const pink = new Uint8Array(w * h);
+    for (let p = 0; p < w * h; p++) {
+      if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2])) continue;
+      if (groupOf((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]) < 0) pink[p] = 1;
+    }
+    // The pale flat areas the check counts here, found before any change.
+    const flat = new Int32Array(w * h).fill(-1);
+    paleOutside(f, fig, flat);
+    // The pink, area by area, and whether the area touches other figure pixels (the art).
+    const seen = new Uint8Array(w * h);
+    const stack: number[] = [];
+    for (let first = 0; first < w * h; first++) {
+      if (!pink[first] || seen[first]) continue;
+      const area: number[] = [];
+      let art = false;
+      seen[first] = 1; stack.push(first);
+      while (stack.length) {
+        const p = stack.pop() as number;
+        area.push(p);
+        const x = p % w, y = (p - x) / w;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if ((dx === 0 && dy === 0) || xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+            const q = yy * w + xx;
+            if (pink[q]) { if (!seen[q]) { seen[q] = 1; stack.push(q); } } else if (fig.mask[q]) art = true;
+          }
+        }
+      }
+      for (const p of area) {
+        const dark = 0.299 * d[p * 4] + 0.587 * d[p * 4 + 1] + 0.114 * d[p * 4 + 2] <= DARK_LUMA;
+        if (art && dark) despill(p);
+        else clear(p);
+      }
+    }
+    // Pale: only the colors the check counts (the start's own, not filled flat on its outside).
+    for (let p = 0; p < w * h; p++) {
+      const k = flat[p];
+      if (k < 0 || !refColors.has(k) || startPale.has(k)) continue;
+      clear(p);
+    }
+  }
+  return done;
 }

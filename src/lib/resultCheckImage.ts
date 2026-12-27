@@ -5,7 +5,7 @@
 // The helpers above runResultCheck are pure; runResultCheck needs a DOM.
 // No network: the pictures are the card's own data or object URLs.
 
-import { checkResult, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
+import { checkResult, cleanLeftover, type LeftoverCleaned, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
 
 export interface CheckGeometry {
   frameW: number;
@@ -39,6 +39,27 @@ export function cutFrames(px: Uint8ClampedArray | Uint8Array, W: number, H: numb
     out.push({ width: frameW, height: frameH, data });
   }
   return out;
+}
+
+/** Puts the frames named (sheet order, 0-based) back into the sheet, in
+ *  place, at the geometry's places: the clean's last step. */
+export function pasteFrames(
+  px: Uint8ClampedArray | Uint8Array,
+  W: number,
+  H: number,
+  g: CheckGeometry,
+  frames: readonly RgbaImage[],
+  which: readonly number[]
+): void {
+  const { frameW, frameH, cols } = g;
+  for (const i of which) {
+    const f = frames[i];
+    if (!f || f.width !== frameW || f.height !== frameH) continue;
+    const x0 = (i % cols) * frameW;
+    const y0 = Math.floor(i / cols) * frameH;
+    if (x0 + frameW > W || y0 + frameH > H) continue;
+    for (let y = 0; y < frameH; y++) px.set(f.data.subarray(y * frameW * 4, (y + 1) * frameW * 4), ((y0 + y) * W + x0) * 4);
+  }
 }
 
 function hasClear(px: Uint8ClampedArray | Uint8Array): boolean {
@@ -130,6 +151,45 @@ export async function runResultCheck(opts: {
       background: sheetBackground(sheet.data, sheet.width, sheet.height),
       checkLeftover: opts.checkLeftover,
     });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Cleans the leftover background the check counts on the frames named
+ * (resultCheck's cleanLeftover), against the start kept with the result, and
+ * returns the cleaned sheet as a PNG data URL with what changed. Null when a
+ * picture does not decode, the sheet cannot hold the geometry, or nothing
+ * changed: then the card keeps its picture.
+ */
+export async function runLeftoverClean(opts: {
+  sheetUrl: string;
+  startUrl: string | null;
+  geometry: CheckGeometry;
+  frames: readonly number[];
+  checkLeftover: boolean;
+}): Promise<({ url: string } & LeftoverCleaned) | null> {
+  try {
+    if (!opts.startUrl) return null;
+    const el = await decode(opts.sheetUrl);
+    const sheet = pixelsOf(el);
+    if (!sheet) return null;
+    const frames = cutFrames(sheet.data, sheet.width, sheet.height, opts.geometry);
+    if (frames.length === 0) return null;
+    const decoded = pixelsOf(await decode(opts.startUrl));
+    if (!decoded) return null;
+    const start = keyedStart(decoded);
+    const done = cleanLeftover({ frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover }, opts.frames);
+    if (done.cleared + done.despilled === 0) return null;
+    pasteFrames(sheet.data, sheet.width, sheet.height, opts.geometry, frames, opts.frames);
+    const canvas = document.createElement('canvas');
+    canvas.width = sheet.width;
+    canvas.height = sheet.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(sheet.data), sheet.width, sheet.height), 0, 0);
+    return { url: canvas.toDataURL('image/png'), ...done };
   } catch {
     return null;
   }

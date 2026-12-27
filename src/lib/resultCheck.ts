@@ -303,7 +303,7 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
   // that is larger. On our own skeleton strips the model drew the figure 1.2
   // and 2.1 times the start's pixel count at the same frame size; a Destroy
   // that fades pulls the median down, and the start then holds the size.
-  const refArea = Math.max(sameSize || !usableStart ? refFig.count : 0, median(nonEmpty));
+  const refArea = sizeToCompare(sameSize || !usableStart ? refFig.count : 0, nonEmpty);
   // The character's own size for "its shades are still there": the smaller of
   // the start's figure and the frames' lower quarter, so frames with something
   // added (a disc in half of them) do not raise it.
@@ -362,10 +362,21 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
   // Leftover background: a frame with enough of the fill's pink.
   const leftover: number[] = [];
   if (leftoverOn) {
-    const fillMin = Math.max(THRESHOLDS.fillMinPixels, THRESHOLDS.fillShare * refArea);
+    const fillMin = leftoverMin(refArea);
     measures.forEach((m, i) => { if (m.count > 0 && m.fill >= fillMin) leftover.push(i); });
   }
   return { leftover, changed, reference, measures };
+}
+
+/** The size the frames are compared with: the start's figure when given (at
+ *  the frame's size), or the frames' median when that is larger. */
+function sizeToCompare(startCount: number, frameCounts: number[]): number {
+  return Math.max(startCount, median(frameCounts));
+}
+
+/** The fill's pink that marks a frame, for that size. */
+function leftoverMin(area: number): number {
+  return Math.max(THRESHOLDS.fillMinPixels, THRESHOLDS.fillShare * area);
 }
 
 /** What a clean changed. */
@@ -408,8 +419,11 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
   const refColors = colorCounts(start, startFig);
   if (refColors.size > THRESHOLDS.maxReferenceColors) return done;
   const { groupOf } = shadesOf(refColors, background);
-  // As many pixels as would mark a frame, against the start's own area.
-  const heldMin = Math.max(THRESHOLDS.fillMinPixels, THRESHOLDS.fillShare * startFig.count);
+  // As many pixels as would mark a frame, against the same size as the
+  // check's own (AUDIT 2026-12-27-039 L1), measured before any change.
+  const sameSize = start.width === frames[0].width && start.height === frames[0].height;
+  const frameCounts = frames.map((f) => figureOf(f, background).count).filter((c) => c > 0);
+  const heldMin = leftoverMin(sizeToCompare(sameSize ? startFig.count : 0, frameCounts));
   for (const i of new Set(which)) {
     const f = frames[i];
     if (!f) continue;

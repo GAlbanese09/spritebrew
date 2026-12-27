@@ -1,0 +1,173 @@
+// "Erase area" on every frame (DESIGN design/point-to-clean.md, HQ
+// 2026-12-27-057): the rule, on the repository's own art and made-up
+// patches only. Run: node scripts/erase-every-frame-test.mjs
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { pathToFileURL } from 'node:url';
+
+const ROOT = process.cwd();
+const OUT = path.join(ROOT, 'local', '.erase-every-frame-test');
+await build({
+  entryPoints: { every: path.join(ROOT, 'src/lib/eraseEveryFrame.ts'), oc: path.join(ROOT, 'src/lib/outlineClean.ts') },
+  bundle: true, format: 'esm', platform: 'node', outdir: OUT, outExtension: { '.js': '.mjs' }, logLevel: 'silent',
+  tsconfig: path.join(ROOT, 'tsconfig.json'),
+});
+const E = await import(pathToFileURL(path.join(OUT, 'every.mjs')).href);
+const O = await import(pathToFileURL(path.join(OUT, 'oc.mjs')).href);
+
+let failed = 0;
+function check(name, ok, note) {
+  console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${ok || note === undefined ? '' : ` (${JSON.stringify(note).slice(0, 400)})`}`);
+  if (!ok) failed++;
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Decodes an 8-bit RGBA, non-interlaced PNG (the repo's strips are). */
+function readPng(file) {
+  const b = fs.readFileSync(path.join(ROOT, file));
+  let p = 8, width = 0, height = 0;
+  const idat = [];
+  while (p < b.length) {
+    const len = b.readUInt32BE(p), type = b.toString('latin1', p + 4, p + 8), body = b.subarray(p + 8, p + 8 + len);
+    if (type === 'IHDR') { width = body.readUInt32BE(0); height = body.readUInt32BE(4); } else if (type === 'IDAT') idat.push(body);
+    p += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat)), stride = width * 4, data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)], row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= 4 ? data[y * stride + x - 4] : 0, up = y ? data[(y - 1) * stride + x] : 0, ul = y && x >= 4 ? data[(y - 1) * stride + x - 4] : 0;
+      let v = row[x];
+      if (f === 1) v += a; else if (f === 2) v += up; else if (f === 3) v += (a + up) >> 1;
+      else if (f === 4) { const pp = a + up - ul, pa = Math.abs(pp - a), pb = Math.abs(pp - up), pc = Math.abs(pp - ul); v += pa <= pb && pa <= pc ? a : pb <= pc ? up : ul; }
+      data[y * stride + x] = v & 255;
+    }
+  }
+  return { width, height, data };
+}
+function cut(img, cols, rows) {
+  const fw = img.width / cols, fh = img.height / rows, out = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const d = new Uint8ClampedArray(fw * fh * 4);
+    for (let y = 0; y < fh; y++) d.set(img.data.subarray(((r * fh + y) * img.width + c * fw) * 4, ((r * fh + y) * img.width + c * fw + fw) * 4), y * fw * 4);
+    out.push(d);
+  }
+  return out;
+}
+const W = 64, H = 64;
+const hero = cut(readPng('public/hero-wizard-walk.png'), 4, 4);
+const copy = (d) => new Uint8ClampedArray(d);
+const at = (d, x, y) => Array.from(d.subarray((y * W + x) * 4, (y * W + x) * 4 + 4));
+/** A made-up patch of near-white, w x h, at (x, y): left-over background, as on run 02. */
+function patch(d, x, y, w = 4, h = 4, rgb = [250, 250, 250]) { const g = copy(d); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) g.set([...rgb, 255], ((y + j) * W + x + i) * 4); return g; }
+const T = O.ERASE_AREA_DEFAULT;
+
+// The spot: (2, 2), a corner every hero frame leaves clear.
+check('0: the spot (2, 2) is clear on every hero frame', hero.every((d) => at(d, 2, 2)[3] === 0));
+
+// ── 1. A patch on frames 5 to 8, pointed at on frame 5 ──
+const run02like = hero.map((d, i) => (i >= 4 && i <= 7 ? patch(d, 1, 1) : d));
+const p1 = E.planEveryFrame(run02like, W, H, 4, 2, 2, T);
+check('1a: the picked run is the patch (16 px)', p1.picked.count === 16, p1.picked);
+check('1b: frames 5 to 8 are marked, 16 px each; the rest have nothing at that spot', same(p1.frames.map((f) => f.count), hero.map((_, i) => (i >= 4 && i <= 7 ? 16 : 0))) && same(p1.frames.map((f) => f.skip), hero.map((_, i) => (i >= 4 && i <= 7 ? null : 'empty'))), p1.frames.map((f) => [f.count, f.skip]));
+check('1c: the plan counts 4 frames and 64 pixels', same(p1.total, { frames: 4, pixels: 64 }), p1.total);
+const out1 = E.applyEveryFrame(run02like, p1);
+check('1d: after: the patch is gone from frames 5 to 8, and every other pixel is as it was', out1.every((d, i) => same(Array.from(d), Array.from(hero[i]))));
+check('1e: the frames given are not changed in place', same(at(run02like[4], 2, 2), [250, 250, 250, 255]));
+
+// ── 2. Our wizard's beard: a patch that touches it on one frame ──
+// On frame 7 the patch is drawn against the beard, so the run there is the patch and the beard together.
+function beardSpot(d) { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const [r, g, b, a] = at(d, x, y); if (a && r > 230 && g > 220 && b > 220 && O.floodRegion(d, W, H, x, y, T).count >= 20) return { x, y }; } return null; }
+const bs = beardSpot(hero[6]);
+check('2a: frame 7 has a beard run of 20 px or more at the default tolerance', !!bs, bs);
+// The patch on frames 5, 6 and 8 sits at the beard's spot shifted into clear space; on frame 7 it touches the beard.
+const beardRun = O.floodRegion(hero[6], W, H, bs.x, bs.y, T);
+const left = (() => { for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (beardRun.mask[y * W + x]) return { x, y }; return null; })();
+const px = left.x - 4, py = left.y - 1;
+const touching = hero.map((d, i) => (i >= 4 && i <= 7 ? patch(d, px, py, 4, 3) : d));
+// On frames 5, 6 and 8 the beard is not at that spot: clear the figure there so the patch stands alone.
+const alone = (d) => { const g = copy(d); for (let y = py - 1; y <= py + 3; y++) for (let x = px - 1; x <= px + 4; x++) if (x >= 0 && y >= 0 && x < W && y < H) { const i = (y * W + x) * 4; if (!(x >= px && x < px + 4 && y >= py && y < py + 3)) g[i + 3] = 0; } return g; };
+const beardSet = touching.map((d, i) => (i === 4 || i === 5 || i === 7 ? alone(d) : d));
+const p2 = E.planEveryFrame(beardSet, W, H, 4, px, py, T);
+check('2b: pointed at on frame 5, the patch alone is the picked run (12 px)', p2.picked.count === 12, p2.picked);
+check('2c: frame 7, where the patch touches the beard, is skipped as "something bigger"', p2.frames[6].skip === 'bigger' && p2.frames[6].count === 0, p2.frames[6]);
+const out2 = E.applyEveryFrame(beardSet, p2);
+check('2d: after: the beard on frame 7 is not eaten (frame 7 unchanged); frames 5, 6 and 8 lost their patch', same(Array.from(out2[6]), Array.from(beardSet[6])) && [4, 5, 7].every((i) => at(out2[i], px, py)[3] === 0));
+
+// ── 3. The same spot in another color ──
+const recolored = run02like.map((d, i) => (i === 6 ? patch(hero[6], 1, 1, 4, 4, [40, 60, 160]) : d));
+const p3 = E.planEveryFrame(recolored, W, H, 4, 2, 2, T);
+check('3a: frame 7, where the spot is blue art, is skipped as "another color"', p3.frames[6].skip === 'color' && p3.frames[6].count === 0, p3.frames[6]);
+
+// ── 4. The whole figure ──
+const silhouette = new Uint8ClampedArray(W * H * 4); for (let y = 20; y < 40; y++) for (let x = 20; x < 30; x++) silhouette.set([250, 250, 250, 255], (y * W + x) * 4);
+const blob = new Uint8ClampedArray(W * H * 4); for (let y = 20; y < 30; y++) for (let x = 20; x < 30; x++) blob.set([250, 250, 250, 255], (y * W + x) * 4);
+const p4 = E.planEveryFrame([blob, silhouette], W, H, 0, 22, 22, T);
+check('4a: a run no more than twice the picked one, but the whole figure there, is skipped as "something bigger"', p4.picked.count === 100 && p4.frames[1].skip === 'bigger', [p4.picked, p4.frames[1]]);
+const twice = new Uint8ClampedArray(silhouette); for (let y = 50; y < 52; y++) for (let x = 50; x < 52; x++) twice.set([10, 10, 10, 255], (y * W + x) * 4);
+const p4b = E.planEveryFrame([blob, twice], W, H, 0, 22, 22, T);
+check('4b: the same run with other art on that frame, at exactly twice the picked run, is erased', p4b.frames[1].skip === null && p4b.frames[1].count === 200, p4b.frames[1]);
+const more = new Uint8ClampedArray(twice); more.set([250, 250, 250, 255], (40 * W + 20) * 4);
+check('4c: one pixel over twice is skipped', E.planEveryFrame([blob, more], W, H, 0, 22, 22, T).frames[1].skip === 'bigger');
+
+// ── 5. Left out, nothing picked, tolerance ──
+const p5 = E.planEveryFrame(run02like, W, H, 4, 2, 2, T, new Set([5, 7]));
+check('5a: frames left out from the strip are not changed, and say so', p5.frames[5].leftOut && p5.frames[7].leftOut && p5.frames[5].count === 0 && same(p5.total, { frames: 2, pixels: 32 }), [p5.frames[5], p5.total]);
+check('5b: the frame showing can be left out too', E.planEveryFrame(run02like, W, H, 4, 2, 2, T, new Set([4])).total.frames === 3);
+const p5c = E.planEveryFrame(run02like, W, H, 0, 2, 2, T);
+check('5c: pointed at a clear spot: nothing picked, nothing planned', p5c.picked.count === 0 && same(p5c.total, { frames: 0, pixels: 0 }) && p5c.frames.every((f) => f.count === 0));
+const tinted = run02like.map((d, i) => (i === 6 ? patch(hero[6], 1, 1, 4, 4, [250 - T - 1, 250, 250]) : d));
+check('5d: a patch just past the tolerance from the picked color is "another color"; within it, erased',
+  E.planEveryFrame(tinted, W, H, 4, 2, 2, T).frames[6].skip === 'color'
+  && E.planEveryFrame(run02like.map((d, i) => (i === 6 ? patch(hero[6], 1, 1, 4, 4, [250 - T, 250, 250]) : d)), W, H, 4, 2, 2, T).frames[6].skip === null);
+check('5e: frames of another size are skipped as "empty", never read out of bounds', E.planEveryFrame([run02like[4], new Uint8ClampedArray(16)], W, H, 0, 2, 2, T).frames[1].skip === 'empty');
+
+// ── 7. The editor's store: the plan for the marks, and the erase as one Undo step ──
+globalThis.ImageData ??= class ImageData { constructor(data, width, height) { this.data = data; this.width = width; this.height = height; } };
+await build({
+  entryPoints: { editorStore: path.join(ROOT, 'src/components/sprites/editorStore.ts') },
+  bundle: true, platform: 'node', format: 'esm', outdir: OUT, logLevel: 'error',
+  tsconfig: path.join(ROOT, 'tsconfig.json'), outExtension: { '.js': '.mjs' }, external: ['zustand', 'zustand/*'],
+});
+const { useEditorStore } = await import(pathToFileURL(path.join(OUT, 'editorStore.mjs')).href);
+const s = () => useEditorStore.getState();
+const sameBuf = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+function open(frames, active) {
+  s().reset();
+  s().loadFrames(frames.map((px, i) => ({ id: `f${i + 1}`, pixels: copy(px), durationMs: 100 })), W, H, { active });
+}
+const hasStore = typeof s().eraseAreaPlan === 'function' && typeof s().eraseAreaEveryFrame === 'function';
+check('7a: the store has the plan and the erase', hasStore);
+if (hasStore) {
+  open(run02like, 4);
+  const h0 = s().historyIndex;
+  const plan = s().eraseAreaPlan(2, 2, T);
+  check('7b: the plan reads the live frames, as the rule does, and changes nothing', plan && same(plan.total, { frames: 4, pixels: 64 }) && s().historyIndex === h0 && s().getFrames().every((f, i) => sameBuf(f.pixels, run02like[i])), plan && plan.total);
+  const r = s().eraseAreaEveryFrame(2, 2, T);
+  const after = s().getFrames().map((f) => copy(f.pixels));
+  check('7c: the erase: frames 5 to 8 lose the patch, the rest are as they were, in one step; the frame showing stays',
+    r.frames === 4 && r.pixels === 64 && s().historyIndex === h0 + 1 && s().activeFrame === 4 && after.every((px, i) => sameBuf(px, hero[i])) && sameBuf(s().pixels, hero[4]), r);
+  s().undo();
+  check('7d: one Undo puts every frame back, byte for byte', s().historyIndex === h0 && s().getFrames().every((f, i) => sameBuf(f.pixels, run02like[i])) && sameBuf(s().pixels, run02like[4]));
+  s().redo();
+  check('7e: Redo erases them all again', s().getFrames().every((f, i) => sameBuf(f.pixels, hero[i])));
+  open(run02like, 4);
+  const r2 = s().eraseAreaEveryFrame(2, 2, T, ['f6', 'f8']);
+  check('7f: frames left out by id keep their patch', r2.frames === 2 && at(s().getFrames()[5].pixels, 2, 2)[3] === 255 && at(s().getFrames()[7].pixels, 2, 2)[3] === 255 && at(s().getFrames()[6].pixels, 2, 2)[3] === 0, r2);
+  open(beardSet, 4);
+  const r3 = s().eraseAreaEveryFrame(px, py, T);
+  check('7g: the beard\'s frame is skipped, and the result names it', r3.frames === 3 && r3.plan.frames[6].skip === 'bigger' && sameBuf(s().getFrames()[6].pixels, beardSet[6]), r3 && { frames: r3.frames });
+  open(run02like, 0);
+  const h1 = s().historyIndex;
+  const r4 = s().eraseAreaEveryFrame(2, 2, T);
+  check('7h: nothing at the spot on the frame showing: nothing changes, no step', r4.frames === 0 && r4.pixels === 0 && s().historyIndex === h1, r4);
+}
+
+// ── 6. Hygiene ──
+const dash = String.fromCharCode(0x2014);
+check('6a: no em dash in the new files', ['src/lib/eraseEveryFrame.ts', 'scripts/erase-every-frame-test.mjs'].every((f) => !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash)));
+
+console.log(failed === 0 ? 'all passed' : `${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

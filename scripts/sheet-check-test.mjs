@@ -311,9 +311,24 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
   const f1 = await fallback.check(anims, {});
   const f2 = await fallback.check(anims, {});
   check('9i: L2: a Worker that fails is stopped; that check and later ones run in steps, with the right answer', same(f1, want) && same(f2, want) && tries === 1 && broken.stopped === true);
-  const silent = { onmessage: null, onerror: null, terminate() {}, postMessage() {} };
-  const late = C.makeSheetCheckRunner({ makeWorker: () => silent, timeoutMs: 20, pause: async () => {} });
+  const silentPosts = [];
+  const silent = { onmessage: null, onerror: null, terminate() { this.stopped = true; }, postMessage(m) { silentPosts.push(m.id); } };
+  let silentMade = 0;
+  const late = C.makeSheetCheckRunner({ makeWorker: () => { silentMade++; return silent; }, timeoutMs: 20, pause: async () => {} });
   check('9j: L2: a Worker that does not answer in time: the page checks it in steps', same(await late.check(anims, {}), want));
+  const second = await late.check(anims, {});
+  check('9m: REV F9-L1: a Worker that timed out is let go on its first timeout: the next check goes straight to steps, nothing more is sent to it', same(second, want) && silent.stopped === true && silentPosts.length === 1 && silentMade === 1, { silentPosts, silentMade });
+  // AUDIT -031 L1: the failing Worker's waiting checks are answered by onerror at once, not by the timeout.
+  const broken2 = { onmessage: null, onerror: null, terminate() {}, postMessage() { setTimeout(() => this.onerror({}), 0); } };
+  const quick = C.makeSheetCheckRunner({ makeWorker: () => broken2, timeoutMs: 60_000, pause: async () => {} });
+  const raced = await Promise.race([quick.check(anims, {}).then((r) => ['answer', r]), new Promise((r) => setTimeout(() => r(['timer']), 1000))]);
+  check('9n: AUDIT L1: a failing Worker\'s check is answered at once through onerror (well before a 60 s timeout)', raced[0] === 'answer' && same(raced[1], want), raced[0]);
+  // REV F9-L2: two checks answered out of order each get their own answer.
+  const held = [];
+  const reverse = { onmessage: null, onerror: null, terminate() {}, postMessage(m) { held.push(m); if (held.length === 2) setTimeout(() => { for (const x of [...held].reverse()) this.onmessage({ data: { id: x.id, ok: true, result: S.checkSheet(x.anims, x.opts) } }); }, 0); } };
+  const ordered = C.makeSheetCheckRunner({ makeWorker: () => reverse, pause: async () => {} });
+  const [o1, o2] = await Promise.all([ordered.check(anims, {}), ordered.check([walkRight], { heightLimit: 30 })]);
+  check('9o: REV F9-L2: answers that come back in reverse order still reach their own checks, by id', same(o1, want) && same(o2, S.checkSheet([walkRight], { heightLimit: 30 })) && !same(o1, o2));
   const bad = { onmessage: null, onerror: null, terminate() {}, postMessage(m) { setTimeout(() => this.onmessage({ data: { id: m.id, ok: true, result: { rows: 'x' } } }), 0); } };
   check('9k: L2: an answer without the result\'s shape is not used', same(await C.makeSheetCheckRunner({ makeWorker: () => bad, pause: async () => {} }).check(anims, {}), want));
   const ws = fs.readFileSync(path.join(ROOT, 'src/lib/sheetCheck.worker.ts'), 'utf8');

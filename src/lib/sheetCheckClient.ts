@@ -56,16 +56,17 @@ export function makeSheetCheckRunner(deps: { makeWorker?: () => WorkerLike | nul
         const id = (event.data as { id?: unknown } | null)?.id;
         if (typeof id === 'number') waiting.get(id)?.(event.data);
       };
-      worker.onerror = () => {
-        // A Worker that fails is let go; every check waiting on it, and every
-        // later one, runs in steps.
-        worker?.terminate();
-        worker = null;
-        for (const answer of [...waiting.values()]) answer(null);
-      };
+      // A Worker that fails is let go; every check waiting on it, and every
+      // later one, runs in steps.
+      worker.onerror = () => letGo();
     }
     return worker;
   };
+  function letGo() {
+    worker?.terminate();
+    worker = null;
+    for (const answer of [...waiting.values()]) answer(null);
+  }
 
   return {
     check(anims, opts) {
@@ -73,7 +74,12 @@ export function makeSheetCheckRunner(deps: { makeWorker?: () => WorkerLike | nul
       if (!w) return inSteps(anims, opts);
       const id = ++next;
       return new Promise<SheetCheckResult>((resolve) => {
-        const timer = setTimeout(() => answer(null), timeoutMs);
+        // A Worker that does not answer in time is let go too, so no later
+        // check waits for it (REV 2026-12-27-032 F9-L1).
+        const timer = setTimeout(() => {
+          if (waiting.has(id) && worker === w) letGo();
+          else answer(null);
+        }, timeoutMs);
         function answer(data: unknown) {
           if (!waiting.has(id)) return;
           waiting.delete(id);

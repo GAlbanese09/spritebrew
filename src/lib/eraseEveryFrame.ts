@@ -9,7 +9,11 @@
 //   - its run (Erase area's own: connected, within the tolerance of that
 //     spot's color) is no more than twice the picked run, and not the whole
 //     figure ("bigger" otherwise). That keeps a beard safe: on a frame where
-//     the spot falls inside the beard, the run is far bigger.
+//     the spot falls inside the beard, the run is far bigger. Where the
+//     picked run is itself everything drawn on the frame showing (a patch
+//     alone on its layer), the other frames are not held to the whole-figure
+//     test either, as the frame showing never is (REV 2026-12-27-097
+//     REV-EF-M1).
 // The frame showing is erased as Erase area erases it today. Frames the
 // person leaves out are not touched.
 // Pure: no DOM, no store. The editor's store commits the result as one
@@ -71,6 +75,7 @@ export function planEveryFrame(
   const s = (y * width + x) * 4;
   const color = [shown[s], shown[s + 1], shown[s + 2]];
   const t = Math.max(0, Math.min(255, Math.round(tolerance)));
+  const alone = picked.count >= opaqueCount(shown);
   const out = frames.map((px, i): EveryFrameEntry => {
     if (leftOut.has(i)) return none(null, true);
     if (i === active) return { mask: picked.mask, count: picked.count, skip: null, leftOut: false };
@@ -78,7 +83,7 @@ export function planEveryFrame(
     if (Math.abs(px[s] - color[0]) > t || Math.abs(px[s + 1] - color[1]) > t || Math.abs(px[s + 2] - color[2]) > t) return none('color');
     const run = floodRegion(px, width, height, x, y, tolerance);
     if (run.count === 0) return none('empty');
-    if (run.count > 2 * picked.count || run.count >= opaqueCount(px)) return none('bigger');
+    if (run.count > 2 * picked.count || (!alone && run.count >= opaqueCount(px))) return none('bigger');
     return { mask: run.mask, count: run.count, skip: null, leftOut: false };
   });
   const changed = out.filter((f) => f.count > 0);

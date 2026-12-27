@@ -104,13 +104,29 @@ check('3a: frame 7, where the spot is blue art, is skipped as "another color"', 
 // ── 4. The whole figure ──
 const silhouette = new Uint8ClampedArray(W * H * 4); for (let y = 20; y < 40; y++) for (let x = 20; x < 30; x++) silhouette.set([250, 250, 250, 255], (y * W + x) * 4);
 const blob = new Uint8ClampedArray(W * H * 4); for (let y = 20; y < 30; y++) for (let x = 20; x < 30; x++) blob.set([250, 250, 250, 255], (y * W + x) * 4);
-const p4 = E.planEveryFrame([blob, silhouette], W, H, 0, 22, 22, T);
+// Other art on the frame showing, so the picked run is not all there is (REV-EF-M1: then the test is off; 4d).
+const blobAndMore = new Uint8ClampedArray(blob); for (let y = 50; y < 52; y++) for (let x = 50; x < 52; x++) blobAndMore.set([10, 10, 10, 255], (y * W + x) * 4);
+const p4 = E.planEveryFrame([blobAndMore, silhouette], W, H, 0, 22, 22, T);
 check('4a: a run no more than twice the picked one, but the whole figure there, is skipped as "something bigger"', p4.picked.count === 100 && p4.frames[1].skip === 'bigger', [p4.picked, p4.frames[1]]);
 const twice = new Uint8ClampedArray(silhouette); for (let y = 50; y < 52; y++) for (let x = 50; x < 52; x++) twice.set([10, 10, 10, 255], (y * W + x) * 4);
 const p4b = E.planEveryFrame([blob, twice], W, H, 0, 22, 22, T);
 check('4b: the same run with other art on that frame, at exactly twice the picked run, is erased', p4b.frames[1].skip === null && p4b.frames[1].count === 200, p4b.frames[1]);
 const more = new Uint8ClampedArray(twice); more.set([250, 250, 250, 255], (40 * W + 20) * 4);
 check('4c: one pixel over twice is skipped', E.planEveryFrame([blob, more], W, H, 0, 22, 22, T).frames[1].skip === 'bigger');
+// REV 2026-12-27-097 REV-EF-M1: the frame showing is never held to the whole-figure test, so where the picked run is all that is drawn there, the other frames are not either.
+const p4d = E.planEveryFrame([blob, silhouette], W, H, 0, 22, 22, T);
+check('4d: REV-EF-M1: the picked run is everything drawn on the frame showing: a whole-figure run within twice on another frame is erased too', p4d.frames[1].skip === null && p4d.frames[1].count === 200, p4d.frames[1]);
+const solo = (rgb) => Array.from({ length: 6 }, (_, i) => (i >= 1 && i <= 4 ? patch(new Uint8ClampedArray(W * H * 4), 1, 1, 4, 4, rgb) : new Uint8ClampedArray(W * H * 4)));
+const p4e = E.planEveryFrame(solo([248, 250, 250]), W, H, 1, 2, 2, T);
+check('4e: REV-EF-M1: a patch alone on frames 2 to 5, pointed at on frame 2: all four marked, frames 1 and 6 "empty"', same(p4e.frames.map((f) => f.count), [0, 16, 16, 16, 16, 0]) && p4e.frames[0].skip === 'empty' && p4e.frames[5].skip === 'empty', p4e.frames.map((f) => [f.count, f.skip]));
+// REV-EF-L4: the fill's other keys.
+for (const [name, rgb] of [['green', [0, 255, 0]], ['blue', [0, 0, 255]]]) {
+  const set = hero.map((d, i) => (i >= 4 && i <= 7 ? patch(d, 1, 1, 4, 4, rgb) : d));
+  const pk = E.planEveryFrame(set, W, H, 4, 2, 2, T);
+  check(`4f-${name}: a ${name} patch on frames 5 to 8 beside the figure goes on all four`, same(pk.total, { frames: 4, pixels: 64 }) && pk.frames.slice(4, 8).every((f) => f.skip === null), pk.total);
+}
+const gb = hero.map((d, i) => (i >= 4 && i <= 7 ? patch(d, 1, 1, 4, 4, i === 6 ? [0, 0, 255] : [0, 255, 0]) : d));
+check('4g: green picked, blue at the spot on frame 7: "another color"', E.planEveryFrame(gb, W, H, 4, 2, 2, T).frames[6].skip === 'color');
 
 // ── 5. Left out, nothing picked, tolerance ──
 const p5 = E.planEveryFrame(run02like, W, H, 4, 2, 2, T, new Set([5, 7]));
@@ -163,6 +179,45 @@ if (hasStore) {
   const h1 = s().historyIndex;
   const r4 = s().eraseAreaEveryFrame(2, 2, T);
   check('7h: nothing at the spot on the frame showing: nothing changes, no step', r4.frames === 0 && r4.pixels === 0 && s().historyIndex === h1, r4);
+}
+
+// ── 9. Layers, the refusals and an equipment layer (REV 2026-12-27-097, from REV's probe) ──
+if (hasStore) {
+  const N = 6, blank = () => new Uint8ClampedArray(W * H * 4);
+  const body = Array.from({ length: N }, (_, i) => { let d = patch(blank(), 10, 8, 10, 16, [90, 40, 30]); if (i <= 1) d = patch(d, 1, 1, 4, 4, [250, 250, 250]); return d; });
+  const top = Array.from({ length: N }, (_, i) => (i >= 1 && i <= 4 ? patch(blank(), 1, 1, 4, 4, [248, 250, 250]) : blank()));
+  const layers = (over = {}) => [{ id: 'L0', name: 'Body', visible: true, locked: false, role: 'art' }, { id: 'L1', name: 'Top', visible: true, locked: false, role: 'art', ...over }];
+  const openL = (k, over = {}, active = 2) => { s().reset(); return s().loadFrames(body.map((b, i) => ({ id: `f${i + 1}`, pixels: copy(k === 0 ? b : top[i]), durationMs: 100, cels: [copy(b), copy(top[i])] })), W, H, { active, layers: layers(over), activeLayer: k }); };
+  const cel = (i, k) => s().getFrames()[i].cels[k];
+  check('9a: a two-layer file opens on "Top"', openL(1) && s().layers.length === 2 && s().activeLayer === 1);
+  const h9 = s().historyIndex;
+  const p9 = s().eraseAreaPlan(2, 2, T);
+  check('9b: REV-EF-M1: a patch alone on its layer: frames 2 to 5 marked', p9 && same(p9.frames.map((f) => f.count), [0, 16, 16, 16, 16, 0]), p9 && p9.frames.map((f) => [f.count, f.skip]));
+  const r9 = s().eraseAreaEveryFrame(2, 2, T);
+  check('9c: one step: "Top" loses the patch on frames 2 to 5; "Body" keeps its own white', r9.frames === 4 && s().historyIndex === h9 + 1 && [1, 2, 3, 4].every((i) => at(cel(i, 1), 2, 2)[3] === 0) && body.every((b, i) => sameBuf(cel(i, 0), b)), r9);
+  s().undo();
+  check('9d: one Undo puts the patch back on all four', s().historyIndex === h9 && top.every((t, i) => sameBuf(cel(i, 1), t)));
+  openL(1);
+  const r9e = s().eraseAreaEveryFrame(2, 2, T, ['f3']);
+  check('9e: the frame showing left out keeps its patch; frames 2, 4 and 5 lose theirs', r9e.frames === 3 && at(cel(2, 1), 2, 2)[3] === 255 && [1, 3, 4].every((i) => at(cel(i, 1), 2, 2)[3] === 0), r9e);
+  for (const [name, over] of [['locked', { locked: true }], ['hidden', { visible: false }], ['reference', { role: 'reference' }]]) {
+    openL(1, over);
+    const h = s().historyIndex, before = s().drawRefused;
+    const plan = s().eraseAreaPlan(2, 2, T);
+    const rr = s().eraseAreaEveryFrame(2, 2, T);
+    check(`9f-${name}: REV-EF-M2: no plan (the strip stays plain); the press is refused, counted once, says so, and nothing changes`,
+      plan === null && rr.refused === true && rr.pixels === 0 && s().historyIndex === h && s().drawRefused === before + 1 && top.every((t, i) => sameBuf(cel(i, 1), t)), { plan: plan && plan.total, rr: { ...rr, plan: !!rr.plan }, refused: s().drawRefused - before });
+  }
+  openL(1);
+  if (s().addEquipmentLayer()) {
+    const k = s().activeLayer;
+    check('9g: an equipment layer: no plan', s().eraseAreaPlan(2, 2, T) === null);
+    s().commitWhole(patch(blank(), 1, 1, 4, 4, [250, 250, 250]));
+    const he = s().historyIndex;
+    const re = s().eraseAreaEveryFrame(2, 2, T);
+    check('9h: REV-EF-L2: on an equipment layer the erase is Erase area\'s own and says so (equipment), so the page shows Erase area\'s line, never "on 1 frame"',
+      re.equipment === true && !re.refused && re.pixels === 16 && re.plan === null && s().historyIndex === he + 1 && s().getFrames().every((f) => at(f.cels[k], 2, 2)[3] === 0), { ...re, plan: !!re.plan });
+  } else check('9g: an equipment layer can be added', false);
 }
 
 // ── 8. The words (DESIGN 2026-12-27-093, drafts until HQ approves) ──

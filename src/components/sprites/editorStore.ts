@@ -632,7 +632,10 @@ export interface PixelEditorState {
   /** The same, done: every marked frame's run goes, as one undoable step
    *  (Undo shows the frame that was showing). On a single picture or an
    *  equipment layer it is Erase area (plan null). No step when nothing went. */
-  eraseAreaEveryFrame: (x: number, y: number, tolerance: number, leftOut?: readonly string[]) => { pixels: number; frames: number; plan: EveryFramePlan | null };
+  /** `refused`: the layer refused the press and the editor's own line says
+   *  why (REV-EF-M2). `equipment`: Erase area's own erase on an equipment
+   *  layer, whose drawing is on every frame (REV-EF-L2). */
+  eraseAreaEveryFrame: (x: number, y: number, tolerance: number, leftOut?: readonly string[]) => { pixels: number; frames: number; plan: EveryFramePlan | null; refused?: boolean; equipment?: boolean };
   /** Push a whole new image as one undoable history entry (used by
    *  cleanOutline and eraseArea). */
   commitWhole: (next: Uint8ClampedArray) => void;
@@ -2637,22 +2640,27 @@ export const useEditorStore = create<PixelEditorState>()(
 
     eraseAreaPlan: (x, y, tolerance, leftOut = []) => {
       const st = get();
-      if (!st.pixels || st.width <= 0 || st.height <= 0 || st.frames.length === 0 || eqActive(st)) return null;
+      // A layer that refuses the press (locked, hidden, reference) has no
+      // plan: the strip stays plain (REV-EF-M2).
+      if (!st.pixels || st.width <= 0 || st.height <= 0 || st.frames.length === 0 || eqActive(st) || blockedReason(st.layers[st.activeLayer])) return null;
       const live = st.getFrames();
       const out = new Set(leftOut);
       return planEveryFrame(live.map((f) => f.pixels), st.width, st.height, st.activeFrame, x, y, tolerance, new Set(live.flatMap((f, i) => (out.has(f.id) ? [i] : []))));
     },
 
     eraseAreaEveryFrame: (x, y, tolerance, leftOut = []) => {
+      get().settleSelection();
+      // The layer's own refusal says why, and the caller leaves that line
+      // up (REV-EF-M2).
+      if (refusal(get, set)) return { pixels: 0, frames: 0, plan: null, refused: true };
       const first = get();
       // A single picture, or an equipment layer (one drawing on every
       // frame): Erase area is the whole of it, with its own refusals.
       if (first.frames.length === 0 || eqActive(first)) {
+        if (refuseOffDrawing(get, set, x, y)) return { pixels: 0, frames: 0, plan: null, refused: true };
         const n = get().eraseArea(x, y, tolerance);
-        return { pixels: n, frames: n > 0 ? 1 : 0, plan: null };
+        return { pixels: n, frames: n > 0 ? 1 : 0, plan: null, equipment: !!eqActive(first) };
       }
-      get().settleSelection();
-      if (refusal(get, set)) return { pixels: 0, frames: 0, plan: null };
       const plan = get().eraseAreaPlan(x, y, tolerance, leftOut);
       if (!plan || plan.total.pixels === 0) return { pixels: 0, frames: 0, plan };
       const st = get();

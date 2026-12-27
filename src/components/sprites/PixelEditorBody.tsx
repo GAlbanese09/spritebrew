@@ -1639,6 +1639,10 @@ export default function PixelEditorBody({
   // Layers L1: hiding, showing or moving a layer changes the picture without
   // changing the buffer drawn on: repaint it whole.
   useEffect(() => useEditorStore.subscribe((s) => s.layers, () => renderFullRef.current()), []);
+  // "Erase area": a layer locked, hidden or made a reference changes what a
+  // click would do, so the marks and Every frame's strip follow it
+  // (REV 2026-12-27-097 REV-EF-M2).
+  useEffect(() => useEditorStore.subscribe((s) => s.layers, () => { if (areaHoverRef.current) scheduleAreaPreview(); }), [scheduleAreaPreview]);
 
   useEffect(() => {
     renderCanvasesFull();
@@ -3316,9 +3320,22 @@ export default function PixelEditorBody({
             // (DESIGN -093). Left out frames come back in after an erase.
             const r = eraseAreaEveryFrame(seed.x, seed.y, tol, [...everyLeftOutRef.current]);
             const skipped = r.plan ? EVERY_FRAME_WORDS.tally(r.plan).skips : [];
-            if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-            setBrushToast(r.pixels > 0 ? EVERY_FRAME_WORDS.after(r.pixels, r.frames, skipped) : EVERY_FRAME_WORDS.nothing);
-            brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 6000);
+            // A refusal keeps the editor's own line (REV-EF-M2). On an
+            // equipment layer the erase is Erase area's own, and so is its
+            // line: the drawing is on every frame (REV-EF-L2).
+            if (r.refused) {
+              // The layer's line is up already.
+            } else if (r.equipment) {
+              if (r.pixels > 0) {
+                if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+                setBrushToast(erasedLine(r.pixels));
+                brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 2000);
+              }
+            } else {
+              if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+              setBrushToast(r.pixels > 0 ? EVERY_FRAME_WORDS.after(r.pixels, r.frames, skipped) : EVERY_FRAME_WORDS.nothing);
+              brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 6000);
+            }
             if (r.pixels > 0) {
               everyLeftOutRef.current = new Set();
               setEveryLeftOut(everyLeftOutRef.current);

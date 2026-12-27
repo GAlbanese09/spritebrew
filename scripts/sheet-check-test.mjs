@@ -365,6 +365,14 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
   check('10j: check 2 left alone on a picture of over 1,024 colors: not named', !ranOf([row('w', 'walk', noisy)]).includes('changed'), ranOf([row('w', 'walk', noisy)]));
   const many = [row('w', 'walk', hero), row('i', 'idle', side)];
   check('10k: in steps, the same', same((await S.checkSheetInSteps(many, { knownKeys: ['magenta'] }, async () => {})).ran, ranOf(many, { knownKeys: ['magenta'] })));
+  // REV 2026-12-27-070 SC11-L1, wider by AUDIT -080: a first row that lacks a check a later row has, so the order things ran in is not the line's.
+  const late = [row('u', null, hero), row('w', 'walk', side)];
+  const lateOpts = { projectPalette: first };
+  const wantOrder = ['changed', 'barely-moves', 'size-jump', 'off-palette', 'feet-row'];
+  check('10l: REV SC11-L1: a row without a type, then a Walk, with a palette: DESIGN\'s order on both paths', same(ranOf(late, lateOpts), wantOrder) && same((await S.checkSheetInSteps(late, lateOpts, async () => {})).ran, wantOrder), [ranOf(late, lateOpts), (await S.checkSheetInSteps(late, lateOpts, async () => {})).ran]);
+  // AUDIT -080 SC12-L2: "size jumps" only where a frame and both its neighbours are drawn, as sizeJump needs.
+  const blankMid = [hero[0], blank(hero[0].width, hero[0].height), hero[2]];
+  check('10m: AUDIT SC12-L2: a Walk of three frames with a blank middle frame: no size jump named; drawn, it is', !ranOf([row('w', 'walk', blankMid)]).includes('size-jump') && ranOf([row('w', 'walk', hero.slice(0, 3))]).includes('size-jump'), [ranOf([row('w', 'walk', blankMid)]), ranOf([row('w', 'walk', hero.slice(0, 3))])]);
 }
 
 // ── 7. Speed and hygiene ──

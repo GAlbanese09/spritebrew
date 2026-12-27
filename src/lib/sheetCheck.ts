@@ -155,6 +155,15 @@ function median(values: number[]): number {
   return s[(s.length - 1) >> 1];
 }
 
+/** Whether sizeJump has a frame to look at: three or more frames, and one
+ *  drawn with both its neighbours (around the loop) drawn. */
+function canJump(bs: readonly (BodyMeasure | null)[]): boolean {
+  const n = bs.length;
+  if (n < 3) return false;
+  for (let i = 0; i < n; i++) if (bs[(i - 1 + n) % n] && bs[i] && bs[(i + 1) % n]) return true;
+  return false;
+}
+
 /** Size jump: one frame whose body is taller or shorter than both its
  *  neighbours (the loop wraps) while they agree. The largest such frame. */
 export function sizeJump(bs: readonly (BodyMeasure | null)[]): { frame: number; px: number; taller: boolean } | null {
@@ -245,7 +254,9 @@ function animationChecks(anim: CheckAnimation, opts: SheetCheckOptions = {}, cle
   if (bm.checked && bm.flagged && type) flags.push({ id: 'barely-moves', frames: [], motion: bm.measure.largest, type });
 
   const bs = bodies(frames, bg);
-  if (type && SIZE_JUMP_TYPES.includes(type) && bs.length >= 3) ran.add('size-jump');
+  // Named only where sizeJump can look: a frame with both neighbours drawn
+  // (AUDIT 2026-12-27-080 SC12-L2).
+  if (type && SIZE_JUMP_TYPES.includes(type) && canJump(bs)) ran.add('size-jump');
   const jump = type && SIZE_JUMP_TYPES.includes(type) ? sizeJump(bs) : null;
   if (jump) flags.push({ id: 'size-jump', frames: [jump.frame], px: jump.px, taller: jump.taller });
   if (type && FEET_DRIFT_TYPES.includes(type)) {

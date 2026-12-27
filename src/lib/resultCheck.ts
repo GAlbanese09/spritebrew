@@ -7,10 +7,12 @@
 //       sparks, in colors the start does not have;
 //     - pale flat areas on the figure's outside: a pale color (near white or a
 //       pale gray) that fills a whole square of paleBlock pixels, in an area of
-//       that color touching the outside, beyond what the start has of the same
-//       color the same way. Our renders snap leftover background to the
-//       character's own palette, so it is told apart by where and how it sits,
-//       not by its color alone.
+//       that color touching the outside. Our renders snap leftover background
+//       to the character's own palette, so it is told apart by where and how
+//       it sits, not by its color alone: it counts only in a color the start
+//       has, and only one the start does not itself fill flat on its outside
+//       (a pale thing in a new color is new to the character: steam, a glow,
+//       a prop; a pale color the start fills flat there is its own).
 //   Check 2, the character changed: a frame that no longer looks like the
 //   start. Kept for the full sheet check; the card does not show it (HQ
 //   2026-12-27-018 item 2: it never fired on the ten runs).
@@ -20,7 +22,9 @@
 //
 // The leftover thresholds were set on PILOT's ten Custom Action runs (Dec 27)
 // and judged on the strips the first version was judged on
-// (build/background-card-gate.md). The rule before them (something added: far
+// (build/background-card-gate.md): the first judging run found a girl's cup in
+// new pale colors marked, and the pale rule now keeps to the start's own
+// small pale colors. The rule before them (something added: far
 // colors, over-full shades, an area outside the start's box) marked a cape
 // redrawn in one red, nine wrong frames in ten runs, and is gone. A missed
 // flag costs nothing new; a wrong one costs good frames and trust, so when
@@ -38,8 +42,9 @@
 //   - leftover background is not looked for without a start, nor on Attack or
 //     Destroy (the card passes checkLeftover: false): a slash arc or a
 //     Destroy's pieces can sit on the outside like leftover background;
-//   - a pale area drawn in a color the start also fills flat on its outside
-//     (a white cape) counts only past paleFactor times the start's share;
+//   - leftover background in a pale color the start does not have, or one it
+//     fills flat on its outside (a white cape), is not looked for; the fill's
+//     pink is looked for in any color the start does not have;
 //   - leftover background that is not pale and not the fill's pink (a dark or
 //     colored patch) is not looked for, and neither is anything added that is
 //     not background (a second sword, a glow in the character's colors);
@@ -92,7 +97,7 @@ export interface FrameMeasures {
   mix: number;
   /** Pixels in the fill's pink-magenta, far from every start color. */
   fill: number;
-  /** Pale flat-area pixels on the outside, beyond the start's (see paleOutside). */
+  /** Pale flat-area pixels on the outside in the start's own small pale colors (see paleOutside). */
   pale: number;
   /** The part of the character's own shades the frame holds (0 to 1). */
   kept: number;
@@ -113,8 +118,6 @@ export const THRESHOLDS = {
   paleSpread: 50,
   /** Leftover: a pale pixel counts when the whole square this many pixels wide around it is its color. */
   paleBlock: 5,
-  /** Leftover: a pale color counts past this many times the start's, for the figure's size. */
-  paleFactor: 2,
   /** Leftover: a frame is marked at this many pale pixels... */
   paleMinPixels: 10,
   /** ...or this share of the figure, if more. */
@@ -390,8 +393,8 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
   // added (a disc in half of them) do not raise it.
   const lowerQuarter = [...nonEmpty].sort((a, b) => a - b)[Math.floor((nonEmpty.length - 1) / 4)];
   const ownArea = sameSize || !usableStart ? Math.min(refFig.count, lowerQuarter) : lowerQuarter;
-  // Leftover background needs a start: its pale flat areas on the outside are
-  // what the character itself has there, by color.
+  // Leftover background needs a start: its colors, and its own pale flat
+  // areas on the outside (what the character itself fills flat there).
   const leftoverOn = !!usableStart && input.checkLeftover !== false;
   const startPale = leftoverOn ? paleOutside(refImg, refFig) : new Map<number, number>();
 
@@ -416,7 +419,8 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
     for (let g = 0; g < groups; g++) mix += Math.abs(counts[g] / fig.count - groupCounts[g] / refTotal);
     // Leftover background: the fill's pink-magenta in colors the start does
     // not have (nor their fades into the background), and pale flat areas on
-    // the outside past the start's own, color by color, for the figure's size.
+    // the outside in the start's own pale colors, less those it fills flat
+    // on its outside itself.
     let fill = 0, pale = 0;
     if (leftoverOn) {
       const d = frames[i].data;
@@ -424,8 +428,7 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
         if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2])) continue;
         if (groupOf((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]) < 0) fill++;
       }
-      const ratio = fig.count / refFig.count;
-      for (const [c, k] of paleOutside(frames[i], fig)) pale += Math.max(0, k - THRESHOLDS.paleFactor * (startPale.get(c) ?? 0) * ratio);
+      for (const [c, k] of paleOutside(frames[i], fig)) if (refColors.has(c) && !startPale.has(c)) pale += k;
     }
     // How much of the character's own shades the frame holds: each shade up
     // to its share of the character's size (so pixels added on top do not

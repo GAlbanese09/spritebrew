@@ -92,9 +92,22 @@ const colorsOf = (f) => { const s = new Set(); for (let i = 0; i < f.data.length
 
 const hero = cut(readPng('public/hero-wizard-walk.png'), 4, 4);
 const side = cut(readPng('showcase/wizard-side-walk.png'), 4, 4);
-// A real idle at rest, and one whose feet drop 3 px in frames 4 and 5.
+// A real idle at rest, and one that turns into another figure in frames 5
+// to 8 (feet drift, the idle's first typed line, is off since the gate, HQ
+// 2026-12-27-054; check 2 is the typed line an idle still gets).
 const restIdle = Array.from({ length: 8 }, () => clone(hero[2]));
-const dropIdle = Array.from({ length: 8 }, (_, i) => (i === 3 || i === 4 ? down(hero[2], 3) : clone(hero[2])));
+const sword = cut(readPng('public/style-examples/anim-any-1.png'), 4, 4);
+const count = (f) => { let n = 0; for (let i = 3; i < f.data.length; i += 4) if (f.data[i] >= 128) n++; return n; };
+/** Another figure drawn at this one's size (BUILD's fitFigure). */
+function fitFigure(f, target) {
+  const k = Math.sqrt(target / count(f)), g = { width: f.width, height: f.height, data: new Uint8ClampedArray(f.data.length) }, c = f.width / 2;
+  for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
+    const sx = Math.floor(c + (x - c) / k), sy = Math.floor(c + (y - c) / k);
+    if (sx >= 0 && sy >= 0 && sx < f.width && sy < f.height) g.data.set(f.data.subarray((sy * f.width + sx) * 4, (sy * f.width + sx) * 4 + 4), (y * f.width + x) * 4);
+  }
+  return g;
+}
+const swapIdle = restIdle.map((f, i) => (i >= 4 ? fitFigure(sword[i], count(hero[2])) : f));
 
 /** What the panel does for one press: the typed rule, then the library, then the view. */
 function panel(rows, { hints = null, style = null, styleKey = null, asIdle = new Set(), dismissed = new Set(), opts = {} } = {}) {
@@ -118,16 +131,16 @@ check('1d: no hints, another type, or a style whose Idle is a stand-in (any_anim
 check('1e: the default type is Idle', V.DEFAULT_TYPE === 'idle');
 
 // ── 2. DESIGN's test 1: a sheet with no hints, every row left at Idle ──
-// Read as idles, a walk lifting its feet would get feet drift.
-check('2a: (why) a walk read as an idle gets feet drift', S.checkAnimation({ id: 'w', name: 'w', type: 'idle', frames: hero }).some((f) => f.id === 'feet-drift'));
-const t1 = panel([{ id: 'walk', name: 'Idle', type: 'idle', frames: hero }, { id: 'idle', name: 'Idle 2', type: 'idle', frames: dropIdle }]);
-check('2b: no hints, every row at Idle: the walk gets no feet drift, and nothing else', flagsOf(t1.view, 'walk').length === 0, t1.view.rows[0]);
+// A row left at Idle with no hint says nothing typed, even where check 2 would.
+check('2a: (why) the idle that turns into another figure, typed, gets "a different character"', S.checkAnimation({ id: 'i', name: 'i', type: 'idle', frames: swapIdle }).some((f) => f.id === 'changed'));
+const t1 = panel([{ id: 'walk', name: 'Idle', type: 'idle', frames: hero }, { id: 'idle', name: 'Idle 2', type: 'idle', frames: swapIdle }]);
+check('2b: no hints, every row at Idle: neither row gets a typed line', flagsOf(t1.view, 'walk').length === 0 && flagsOf(t1.view, 'idle').length === 0, t1.view.rows);
 check('2c: each row is unknown, and carries the line', t1.view.rows.every((r) => r.unknown) && W.unknownRow === 'This row\'s type was not given, so its motion was not checked. Set its type to check it, or check it as idle.');
 check('2d: the heading counts the rows: "Nothing flagged · 2 rows not checked for motion"', t1.view.heading === 'Nothing flagged · 2 rows not checked for motion' && t1.view.count === 0 && t1.view.unknownRows === 2, t1.view.heading);
 
 // ── 3. DESIGN's test 2: "Check as idle" on the real idle ──
-const t2 = panel([{ id: 'walk', name: 'Idle', type: 'idle', frames: hero }, { id: 'idle', name: 'Idle 2', type: 'idle', frames: dropIdle }], { asIdle: new Set(['idle']) });
-check('3a: checked as idle, feet drift runs on it (3 px, frames 4 and 5)', same(flagsOf(t2.view, 'idle'), ['feet-drift']) && t2.view.rows[1].lines[0].text === 'The feet move up and down by 3 px across this loop.', t2.view.rows[1]);
+const t2 = panel([{ id: 'walk', name: 'Idle', type: 'idle', frames: hero }, { id: 'idle', name: 'Idle 2', type: 'idle', frames: swapIdle }], { asIdle: new Set(['idle']) });
+check('3a: checked as idle, check 2 runs on it (frames 5 to 8), and nothing else', same(flagsOf(t2.view, 'idle'), ['changed']) && t2.view.rows[1].lines[0].text === 'Frames 5 to 8 may show a different character.', t2.view.rows[1]);
 check('3b: its line and its heading count go: "1 to look at · 1 row not checked for motion"', !t2.view.rows[1].unknown && t2.view.rows[0].unknown && t2.view.heading === '1 to look at · 1 row not checked for motion', t2.view.heading);
 check('3c: "Check as idle" is the button\'s word', W.checkAsIdle === 'Check as idle');
 
@@ -139,8 +152,8 @@ check('4a: a still row at Idle: unknown, no flag', t3a.view.rows[0].unknown && t
 check('4b: changed to Walk, it checks as a walk ("barely moves") and the line goes', !t3b.view.rows[0].unknown && same(flagsOf(t3b.view, 'r'), ['barely-moves']) && t3b.view.rows[0].lines[0].text === W.barelyMoves('walk') && t3b.view.heading === '1 to look at', t3b.view);
 
 // ── 5. With hints, Idle is typed ──
-const t4 = panel([{ id: 'idle', name: 'Idle', type: 'idle', frames: dropIdle }], { hints: { animationType: 'idle' } });
-check('5a: an idle sheet sent from the result card: typed, feet drift runs, no unknown count', !t4.view.rows[0].unknown && same(flagsOf(t4.view, 'idle'), ['feet-drift']) && t4.view.heading === '1 to look at');
+const t4 = panel([{ id: 'idle', name: 'Idle', type: 'idle', frames: swapIdle }], { hints: { animationType: 'idle' } });
+check('5a: an idle sheet sent from the result card: typed, check 2 runs, no unknown count', !t4.view.rows[0].unknown && same(flagsOf(t4.view, 'idle'), ['changed']) && t4.view.heading === '1 to look at');
 
 // ── 6. HQ's check: every row unknown still gives the rest ──
 const resWalk = hero.map((f, i) => (i >= 2 && i <= 9 ? residue(f) : f));
@@ -165,15 +178,14 @@ check('7b: size jump opens the editor at its frame, with DESIGN\'s line', l6[0].
 check('7c: leftover cleans, off palette snaps; their lines name frames by the card\'s rule', l6[1].fix === 'clean' && l6[1].text === 'Frames 3 to 10 still have bits of the old background.' && l6[2].fix === 'snap' && /^Frames .* have \d+ colors? outside the project palette\.$/.test(l6[2].text), l6);
 const fakeResult = (rows, set = []) => ({ rows, set });
 const vr = V.buildView([{ id: 'r', name: 'Walk', frames: 8, unknown: false }], fakeResult([{ id: 'r', flags: [
-  { id: 'off-palette', frames: [1], colors: 1 }, { id: 'changed', frames: [1, 2, 3] }, { id: 'added', frames: [4] },
+  { id: 'off-palette', frames: [1], colors: 1 }, { id: 'changed', frames: [1, 2, 3] },
   { id: 'barely-moves', frames: [], motion: 0.1, type: 'walk' }, { id: 'feet-drift', frames: [6], px: 2 },
 ] }]), new Set());
-check('7d: changed, added, barely moves, feet drift, off palette: order, fixes and words',
-  same(vr.rows[0].lines.map((l) => [l.flag, l.fix]), [['changed', 'editor'], ['added', 'editor'], ['barely-moves', null], ['feet-drift', 'align'], ['off-palette', 'snap']])
+check('7d: changed, barely moves, feet drift, off palette: order, fixes and words',
+  same(vr.rows[0].lines.map((l) => [l.flag, l.fix]), [['changed', 'editor'], ['barely-moves', null], ['feet-drift', 'align'], ['off-palette', 'snap']])
   && vr.rows[0].lines[0].text === 'Frames 2 to 4 may show a different character.' && vr.rows[0].lines[0].at === 1
-  && vr.rows[0].lines[1].text === 'Frame 5 may show something that is not in your character, such as a glow or a ring.'
-  && vr.rows[0].lines[3].scope === 'r' && vr.rows[0].lines[4].text === 'Frame 2 has 1 color outside the project palette.', vr.rows[0].lines);
-check('7e: the tile marks: short names per frame, in order, and the label joins them', same(vr.rows[0].marks[1], ['different character', 'off palette']) && W.tile(1, vr.rows[0].marks[1]) === 'Frame 2, different character and off palette' && W.tile(0, []) === 'Frame 1' && W.tile(4, vr.rows[0].marks[4]) === 'Frame 5, something added');
+  && vr.rows[0].lines[2].scope === 'r' && vr.rows[0].lines[3].text === 'Frame 2 has 1 color outside the project palette.', vr.rows[0].lines);
+check('7e: the tile marks: short names per frame, in order, and the label joins them', same(vr.rows[0].marks[1], ['different character', 'off palette']) && W.tile(1, vr.rows[0].marks[1]) === 'Frame 2, different character and off palette' && W.tile(0, []) === 'Frame 1' && (vr.rows[0].marks[4] ?? []).length === 0 && !('added' in W.short) && !('added' in W));
 const vs = V.buildView([{ id: 'a', name: 'Attack', frames: 4, unknown: false }, { id: 'd', name: 'Death', frames: 4, unknown: false }], fakeResult([], [
   { id: 'feet-row', rows: [{ id: 'a', px: 3, lower: true }] }, { id: 'height', limit: 48, rows: [{ id: 'a', frames: [1, 2, 3] }, { id: 'd', frames: [5] }], frames: 4 },
 ]), new Set());

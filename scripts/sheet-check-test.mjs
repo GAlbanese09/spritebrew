@@ -127,13 +127,13 @@ const row = (id, type, frames, name = id) => ({ id, name, type, frames });
 
 // ── 1. The rules as pinned ──
 check('1a: SHEET_CHECK is the first guess, frozen', same({ ...S.SHEET_CHECK }, { sizeJumpPx: 2, sizeJumpShare: 0.08, neighboursAgreePx: 1, feetDriftPx: 1, feetRowPx: 2, backgroundNear: 24 }));
-check('1b: the order on screen is DESIGN\'s', same([...S.FLAG_ORDER], ['changed', 'added', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'off-palette']));
-check('1c: where each flag runs: check 1 off on attack and cast; no result check on hurt and death; feet drift on idle; size jump on walk, run and idle; the feet row leaves out jump, death and destroy',
-  same(S.NO_ADDED_TYPES, ['attack', 'cast']) && same(S.NO_RESULT_CHECK_TYPES, ['hurt', 'death']) && same(S.FEET_DRIFT_TYPES, ['idle']) && same(S.SIZE_JUMP_TYPES, ['walk', 'run', 'idle']) && same(S.FEET_ROW_LEFT_OUT, ['jump', 'death', 'destroy']));
+check('1b: the order on screen is DESIGN\'s, without "something added" (HQ 2026-12-27-054)', same([...S.FLAG_ORDER], ['changed', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'off-palette']));
+check('1c: where each flag runs: no result check on hurt and death; feet drift nowhere and size jump on walk and run only (the gate, HQ 2026-12-27-054); the feet row leaves out jump, death and destroy',
+  S.NO_ADDED_TYPES === undefined && same(S.NO_RESULT_CHECK_TYPES, ['hurt', 'death']) && same(S.FEET_DRIFT_TYPES, []) && same(S.SIZE_JUMP_TYPES, ['walk', 'run']) && same(S.FEET_ROW_LEFT_OUT, ['jump', 'death', 'destroy']));
 const rcSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'src/lib/resultCheck.ts'))).digest('hex');
-check('1d: resultCheck.ts is byte for byte BUILD\'s accepted tree da9c64cd (blob 90770046), not changed here', rcSha === '88802e05c3c80422f12d7178bdd00004e7896d6b9c2246870a2ecf973e7eb761', rcSha);
+check('1d: resultCheck.ts is byte for byte BUILD\'s accepted narrower card, tree 4ce3a1f1 (blob 45f1fe1a), not changed here', rcSha === 'fff28bc1b8043d8166a5f78748775fa462c41cbbcaf9bf03d3006796d389563b', rcSha);
 const lib = fs.readFileSync(path.join(ROOT, 'src/lib/sheetCheck.ts'), 'utf8');
-check('1e: checkResult is called with frame 1 as the start, and no threshold of its own', /checkResult\(\{ frames, start: frames\[0\], background: bg, checkAdded: !\(type && NO_ADDED_TYPES\.includes\(type\)\) \}\)/.test(lib) && !/THRESHOLDS/.test(lib));
+check('1e: checkResult is called with frame 1 as the start, its leftover check off (the sheet\'s own is keyResidue\'s), and no threshold of its own', /checkResult\(\{ frames, start: frames\[0\], background: bg, checkLeftover: false \}\)/.test(lib) && !/THRESHOLDS/.test(lib) && !/checkAdded|\.added\b/.test(lib));
 
 // ── 2. Quiet on the repo's good strips, with their types ──
 for (const [name, type, frames] of [['hero wizard walk', 'walk', hero], ['wizard side walk', 'walk', side], ['turning walk', 'walk', turning], ['sword attack with slash arcs', 'attack', sword]]) {
@@ -149,9 +149,8 @@ const fc = S.checkAnimation(row('w', 'walk', changedRow));
 check('3a: another figure in frames 7 to 12: "the character changed" on those frames', same(ids(fc), ['changed']) && same(fc[0].frames, [6, 7, 8, 9, 10, 11]), fc);
 const discRow = hero.map((f, i) => (i >= 1 && i <= 2 ? disc(f) : f));
 const fa = S.checkAnimation(row('w', 'walk', discRow));
-check('3b: a pale disc in frames 2 and 3: "something added" on those frames', same(ids(fa), ['added']) && same(fa[0].frames, [1, 2]), fa);
-check('3c: the same disc on an attack row says nothing (check 1 off)', S.checkAnimation(row('a', 'attack', discRow)).length === 0);
-check('3d: a disc in frame 1 is the start, so it is not caught (the known limit)', S.checkAnimation(row('w', 'walk', hero.map((f, i) => (i === 0 ? disc(f) : f)))).every((f) => f.id !== 'added'));
+check('3b: a pale disc in frames 2 and 3 says nothing now: the card\'s "something added" rule and its pale half are gone, and the sheet\'s line with them (HQ 2026-12-27-054)', fa.length === 0, fa);
+check('3c: nor on an attack row', S.checkAnimation(row('a', 'attack', discRow)).length === 0);
 check('3e2: nor on a row of unknown type (an attack\'s slash, a hit\'s flash)', S.checkAnimation(row('u', null, changedRow)).length === 0 && S.checkAnimation(row('u', null, discRow)).length === 0);
 check('3e: on a hurt or death row the result check does not run', S.checkAnimation(row('h', 'hurt', changedRow)).length === 0 && S.checkAnimation(row('d', 'death', changedRow)).length === 0);
 const still = Array.from({ length: 8 }, () => clone(hero[0]));
@@ -165,7 +164,16 @@ check('3g2: four rows taller (under 8% of 52 px) is not a size jump', S.checkAni
 check('3h: the same frame on an attack or jump row says nothing (a raised weapon, a landing)', S.checkAnimation(row('a', 'attack', tallRow)).every((f) => f.id !== 'size-jump') && S.checkAnimation(row('j', 'jump', tallRow)).every((f) => f.id !== 'size-jump'));
 const idle = Array.from({ length: 8 }, (_, i) => (i === 3 || i === 4 ? down(hero[0], 3) : clone(hero[0])));
 const fd = S.checkAnimation(row('i', 'idle', idle));
-check('3i: an idle whose feet drop 3 px in frames 4 and 5: "feet drift", 3 px, those frames', same(ids(fd), ['feet-drift']) && fd[0].px === 3 && same(fd[0].frames, [3, 4]), fd);
+const feetAt = (rows) => rows.map((r) => ({ feetRow: r, centerCol: 30, topRow: r - 50, upperCol: 30, headCol: 30 }));
+check('3i: feet drift is off: an idle whose feet drop 3 px in frames 4 and 5 says nothing; the measure kept for wave 2 still finds 3 px on those frames', fd.length === 0 && S.feetDrift(feetAt([60, 60, 60, 63, 63, 60, 60, 60]))?.px === 3 && same(S.feetDrift(feetAt([60, 60, 60, 63, 63, 60, 60, 60])).frames, [3, 4]), fd);
+check('3i2: size jump is off on idle: the frame six rows taller says nothing there', S.checkAnimation(row('i', 'idle', tallRow)).length === 0);
+// The gate's ghost, in the repo's own art: an idle that floats up and down by 6 px, with a 2 px sparkle 2 px below the feet in two frames.
+const upBy = (f, dy) => { const g = { width: f.width, height: f.height, data: new Uint8ClampedArray(f.data.length) }; for (let y = dy; y < f.height; y++) g.data.set(f.data.subarray(y * f.width * 4, (y + 1) * f.width * 4), (y - dy) * f.width * 4); return g; };
+const bob = [4, 6, 8, 10, 10, 8, 6, 4];
+const sparkle = (f, y) => { const g = clone(f); for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) g.data.set([255, 255, 255, 255], ((y + dy) * f.width + 20 + dx) * 4); return g; };
+const lowest = (f) => { for (let y = f.height - 1; y >= 0; y--) for (let x = 0; x < f.width; x++) if (f.data[(y * f.width + x) * 4 + 3] >= 128) return y; return -1; };
+const floater = bob.map((d, i) => { const g = upBy(hero[2], d); return i === 3 || i === 6 ? sparkle(g, lowest(g) + 3) : g; });
+check('3i3: a floating idle with sparkles below (the gate\'s ghost) says nothing as Idle', S.checkAnimation(row('i', 'idle', floater)).length === 0, S.checkAnimation(row('i', 'idle', floater)));
 check('3j: feet drift never runs on a walk (they lift their feet)', S.checkAnimation(row('w', 'walk', hero.map((f, i) => (i % 2 ? down(f, 3) : f)))).every((f) => f.id !== 'feet-drift'));
 const colorsOf = (f) => { const s = new Set(); for (let i = 0; i < f.data.length; i += 4) if (f.data[i + 3] > 0) s.add('#' + [0, 1, 2].map((k) => f.data[i + k].toString(16).padStart(2, '0')).join('')); return s; };
 const all = new Set(hero.flatMap((f) => [...colorsOf(f)]));
@@ -195,7 +203,7 @@ function residue(f) {
 }
 const resRow = hero.map((f, i) => (i >= 2 && i <= 9 ? residue(f) : f));
 const fl = S.checkAnimation(row('w', 'walk', resRow), { knownKeys: ['magenta'] });
-check('4a: bits of a known magenta background in frames 3 to 10: "leftover background" on exactly those frames, and nothing else (no "something added")', same(ids(fl), ['leftover']) && same(fl[0].frames, [2, 3, 4, 5, 6, 7, 8, 9]), fl);
+check('4a: bits of a known magenta background in frames 3 to 10: "leftover background" on exactly those frames, and nothing else (not also "a different character")', same(ids(fl), ['leftover']) && same(fl[0].frames, [2, 3, 4, 5, 6, 7, 8, 9]), fl);
 const heroColors = [...new Set(hero.flatMap((f) => [...colorsOf(f)]))];
 check('4a2: those bits are taken out of what the other flags read: with the hero\'s full palette, no "off palette" for the magenta', same(ids(S.checkAnimation(row('w', 'walk', resRow), { knownKeys: ['magenta'], projectPalette: heroColors })), ['leftover']));
 check('4b: the same frames with no known key: no leftover flag, as the page\'s strip would not take them by default', S.checkAnimation(row('w', 'walk', resRow)).every((f) => f.id !== 'leftover'));
@@ -266,8 +274,8 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
   const lp = S.checkSheet([walk(withPocket)], { knownKeys: ['magenta'] }).rows[0].flags.find((f) => f.id === 'leftover');
   check('8g: a bit of old background inside the figure alone is leftover too (frame 7)', same(lp?.frames, [0, 1, 2, 3, 6]), lp);
   const idleOf = (dy) => ({ id: 'i', name: 'Idle', type: 'idle', frames: Array.from({ length: 8 }, (_, i) => (i === 3 || i === 4 ? down(hero[2], dy) : clone(hero[2]))) });
-  const driftOf = (dy) => S.checkAnimation(idleOf(dy)).find((f) => f.id === 'feet-drift');
-  check('8e: L4: feet drift at exactly 1 px is quiet; at 2 px it flags, 2 px', !driftOf(1) && driftOf(2)?.px === 2, [driftOf(1), driftOf(2)]);
+  const driftOf = (dy) => S.feetDrift(feetAt([40, 40, 40, 40 + dy, 40 + dy, 40, 40, 40]));
+  check('8e: L4: the feet drift measure (off, kept for wave 2): exactly 1 px is quiet; at 2 px it flags, 2 px', !driftOf(1) && driftOf(2)?.px === 2 && S.checkAnimation(idleOf(2)).every((f) => f.id !== 'feet-drift'), [driftOf(1), driftOf(2)]);
   const rest = { id: 'a', name: 'Idle', type: 'idle', frames: Array.from({ length: 4 }, () => clone(hero[2])) };
   const lowBy = (dy) => ({ id: 'b', name: 'Idle 2', type: 'idle', frames: Array.from({ length: 4 }, () => down(hero[2], dy)) });
   const rowOf = (dy) => S.checkSet([rest, lowBy(dy)]).find((f) => f.id === 'feet-row');

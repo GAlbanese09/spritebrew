@@ -104,8 +104,6 @@ function rowLine(rowId: string, f: RowFlag, offset: number): ViewLine {
   switch (f.id) {
     case 'changed':
       return { key, flag: f.id, text: W.changed(shown), fix: 'editor', at: f.frames[0] };
-    case 'added':
-      return { key, flag: f.id, text: W.added(shown), fix: 'editor', at: f.frames[0] };
     case 'barely-moves':
       return { key, flag: f.id, text: W.barelyMoves(f.type), fix: null };
     case 'size-jump':

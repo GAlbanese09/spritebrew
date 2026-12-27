@@ -4,7 +4,11 @@
 // 8-direction set's grid later, and with the result card for "barely moves".
 // The card's two lines and its frame list are reused word for word.
 
-import { ADDED_TILE, CHANGED_TILE, frameListWords } from '@/lib/resultCheckCard';
+import { frameListWords } from '@/lib/resultCheckCard';
+
+/** The card's words for check 2, kept here since the narrower card no longer
+ *  shows it (HQ 2026-12-27-018 item 2); the same words DESIGN wrote. */
+const CHANGED_TILE = 'may show a different character';
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
@@ -15,7 +19,7 @@ const framesOf = (places: readonly number[]) => frameListWords(places.map((p) =>
 /** "has" for one frame, "have" for more: DESIGN's "{Frames} have" read for one frame. */
 const has = (places: readonly number[]) => (new Set(places).size === 1 ? 'has' : 'have');
 
-export type SheetFlagId = 'changed' | 'added' | 'barely-moves' | 'size-jump' | 'feet-drift' | 'leftover' | 'off-palette';
+export type SheetFlagId = 'changed' | 'barely-moves' | 'size-jump' | 'feet-drift' | 'leftover' | 'off-palette';
 
 export const SHEET_CHECK_WORDS = {
   button: 'Check this sheet',
@@ -51,7 +55,6 @@ export const SHEET_CHECK_WORDS = {
   tile: (place: number, shortNames: readonly string[]) => (shortNames.length ? `Frame ${place + 1}, ${andList(shortNames)}` : `Frame ${place + 1}`),
   short: {
     changed: 'different character',
-    added: 'something added',
     'barely-moves': 'barely moves',
     'size-jump': 'size jump',
     'feet-drift': 'feet drift',
@@ -66,7 +69,6 @@ export const SHEET_CHECK_WORDS = {
   barelyMovesShort: 'barely moves',
   barelyMoves: (type: string) => `This ${type} hardly changes from frame to frame, so it may not read as a ${type} in your game.`,
   changed: (places: readonly number[]) => `${capital(framesOf(places))} ${CHANGED_TILE}.`,
-  added: (places: readonly number[]) => `${capital(framesOf(places))} ${ADDED_TILE}, such as a glow or a ring.`,
   sizeJump: (place: number, px: number, taller: boolean) => `Frame ${place + 1} is ${px} px ${taller ? 'taller' : 'shorter'} than the frames beside it.`,
   feetDrift: (px: number) => `The feet move up and down by ${px} px across this loop.`,
   leftover: (places: readonly number[]) => `${capital(framesOf(places))} still ${has(places)} bits of the old background.`,

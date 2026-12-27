@@ -5,9 +5,12 @@
 // will use the same ones later, with S as the set rules' reference.
 //
 // Each flag uses a tool the page already has, with that tool's own rule:
-//   - the character changed and something added: BUILD's checkResult, as it
-//     is (tree da9c64cd, thresholds frozen), frame 1 as the start, check 1
-//     off on Attack and Cast;
+//   - the character changed: BUILD's checkResult (check 2), as it is in the
+//     narrower card (tree 4ce3a1f1, thresholds frozen), frame 1 as the start;
+//     its leftover check stays off, as the sheet's own is keyResidue's. The
+//     card's "something added" rule (far colors, over-full shades) and its
+//     pale half are gone (HQ 2026-12-27-018, -054), and the sheet's line that
+//     rested on them with them;
 //   - barely moves: motionCheck;
 //   - leftover background: keyResidue, the rows Clean would take;
 //   - off palette: projectPalette's own count;
@@ -44,22 +47,26 @@ export const SHEET_CHECK = {
 } as const;
 
 /** The order of a row's flags on screen (DESIGN). */
-export const FLAG_ORDER = ['changed', 'added', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'off-palette'] as const;
+export const FLAG_ORDER = ['changed', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'off-palette'] as const;
 export type RowFlagId = (typeof FLAG_ORDER)[number];
 
-/** Check 1 is off on these, as the card passes it off on Attack. */
-export const NO_ADDED_TYPES: readonly string[] = ['attack', 'cast'];
 /** The result check does not run on these at all: a hit flashes and a death
  *  falls or fades, and the CC0 characters' Hit and Dead Hit both read as
  *  another character (the private harness, Dec 26). */
 export const NO_RESULT_CHECK_TYPES: readonly string[] = ['hurt', 'death'];
-/** Feet drift runs only on Idle: a standing figure's feet stay put. Walks
- *  and runs lift their feet and bob (our spartan walk 4 px, the CC0 runs 5
- *  to 6 px), so they wait for a planted-foot measure (wave 2). */
-export const FEET_DRIFT_TYPES: readonly string[] = ['idle'];
+/** Feet drift is off until it can tell a float from a drift. It ran on Idle
+ *  only (walks and runs lift their feet and bob: our spartan walk 4 px, the
+ *  CC0 runs 5 to 6 px), but on AUDIT's blind set a floating ghost's Idle
+ *  bobs 12 px by design, with sparkles below that add 15 more: the line
+ *  called the float a fault, and Align frames would flatten it (the gate,
+ *  HQ 2026-12-27-054). It waits for a planted-foot measure (wave 2). */
+export const FEET_DRIFT_TYPES: readonly string[] = [];
 /** Size jump runs only where the size is meant to stay: an attack raises a
- *  weapon (our slash attack, 10 px in one frame) and a jump lands. */
-export const SIZE_JUMP_TYPES: readonly string[] = ['walk', 'run', 'idle'];
+ *  weapon (our slash attack, 10 px in one frame) and a jump lands. Idle is
+ *  left out too: an idle's sparkles, wisps or steam can sit close enough to
+ *  count as the body (AUDIT's ghost: "27 px taller" for two sparkles; the
+ *  gate, HQ 2026-12-27-054). */
+export const SIZE_JUMP_TYPES: readonly string[] = ['walk', 'run'];
 /** Left out of the set's feet row, as Align frames leaves them out. */
 export const FEET_ROW_LEFT_OUT: readonly string[] = ['jump', 'death', 'destroy'];
 
@@ -90,7 +97,7 @@ export interface SheetCheckOptions {
 }
 
 export type RowFlag =
-  | { id: 'changed' | 'added' | 'leftover'; frames: number[] }
+  | { id: 'changed' | 'leftover'; frames: number[] }
   | { id: 'barely-moves'; frames: number[]; motion: number; type: string }
   | { id: 'size-jump'; frames: [number]; px: number; taller: boolean }
   | { id: 'feet-drift'; frames: number[]; px: number }
@@ -170,7 +177,7 @@ export function feetDrift(bs: readonly (BodyMeasure | null)[]): { px: number; fr
 /**
  * The frames as the flags read them: the rows Clean would take by default (no
  * art reason, with the page's known keys) taken out, so one bit of old
- * background is one flag, not also "something added" or a taller frame. And
+ * background is one flag, not also "a different character" or a taller frame. And
  * the strip places that had any.
  */
 export function withoutLeftover(anim: CheckAnimation, opts: SheetCheckOptions = {}): { frames: RgbaImage[]; leftover: number[] } {
@@ -202,14 +209,13 @@ export function checkAnimation(anim: CheckAnimation, opts: SheetCheckOptions = {
   // Leftover background first; the other flags read the frames without it.
   const { frames, leftover } = cleaned ?? withoutLeftover(anim, opts);
 
-  // The character changed, something added: the result check as it is,
-  // frame 1 standing in for the start.
+  // The character changed: the result check's check 2 as it is, frame 1
+  // standing in for the start.
   // An unknown type says nothing here: it could be an attack's slash or a
   // hit's flash (the harness, with every type taken away, Dec 26).
   if (frames.length >= 2 && type && !NO_RESULT_CHECK_TYPES.includes(type)) {
-    const rc = checkResult({ frames, start: frames[0], background: bg, checkAdded: !(type && NO_ADDED_TYPES.includes(type)) });
+    const rc = checkResult({ frames, start: frames[0], background: bg, checkLeftover: false });
     if (rc.changed.length) flags.push({ id: 'changed', frames: [...rc.changed] });
-    if (rc.added.length) flags.push({ id: 'added', frames: [...rc.added] });
   }
 
   const bm = barelyMoves({ frames, type, background: bg });

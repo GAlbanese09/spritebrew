@@ -3,7 +3,8 @@
 // Offline tests for the result check's library, src/lib/resultCheck.ts
 // (design/tickets/result-check.md, draft 2; HQ 2026-12-23-015, -018, -022,
 // -034; HQ 2026-12-27-018: leftover background, and check 2 kept for the
-// sheet check). Run from the repo root: `node scripts/result-check-test.mjs`. Bundles
+// sheet check; HQ 2026-12-27-023 and AUDIT 2026-12-27-028: the fill's pink
+// only, the pale half out, and the clean). Run from the repo root: `node scripts/result-check-test.mjs`. Bundles
 // the library with esbuild into local/.result-check-test/ (gitignored). The
 // strips are the repo's own animation pictures (public/ and showcase/), with
 // faults painted onto copies here; no customer's or partner's picture is used.
@@ -206,13 +207,14 @@ const loaded = STRIPS.map(([name, file, cols, rows, attack]) => ({ name, attack,
 
 // ── 1. The thresholds are frozen: the values the ten runs were judged at (build/background-card-gate.md) ──
 check('1a: the thresholds are the frozen values', JSON.stringify(rc.THRESHOLDS) === JSON.stringify({
-  near: 48, figureAlpha: 128, backgroundNear: 24, paleMin: 180, paleSpread: 50, paleBlock: 5, paleMinPixels: 10, paleShare: 0.0005,
+  near: 48, figureAlpha: 128, backgroundNear: 24,
   fillOver: 60, fillRedBlue: 90, fillMinPixels: 60, fillShare: 0.004,
   changedNearShare: 0.5, growMax: 2.5, fadeMin: 0.6, runMin: 2, groupNear: 24, mixMax: 0.5,
   maxReferenceColors: 1024, maxFrameColors: 16384, keptMin: 0.6,
 }), rc.THRESHOLDS);
 check('1b: the library is pure: no import at all, no DOM, no network', !/^\s*import /m.test(src) && !/\b(document|window|fetch|XMLHttpRequest|HTMLCanvasElement)\b/.test(src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')));
 check('1c: the rule that marked a redrawn cape is gone: no over-full shades, no far-color area, no box', !/excess|farArea|boxGrow|addedShare|solidRadius/.test(src));
+check('1d: the pale half is gone (AUDIT 2026-12-27-028 M1: it marked a white beard and dust, and Clean cut into them)', !/paleOutside|paleMin|paleBlock|paleShare|\bpale:/.test(src));
 
 // ── 2. Good strips stay quiet ──
 for (const { name, attack, frames } of loaded) {
@@ -241,8 +243,7 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const cases = [
     ['a fringe of the fill\'s pink around the figure in frames 1 and 2', frames.map((f, i) => (i < 2 ? halo(f) : f)), [1, 2]],
     ['60 sparks of the fill\'s pink in frame 5', frames.map((f, i) => (i === 4 ? dots(f, 60) : f)), [5]],
-    ['an 8 px square in the start\'s lightest pale color, on clear ground in frame 7', frames.map((f, i) => (i === 6 ? square(f, 8, light) : f)), [7]],
-    ['a disc in the start\'s lightest pale color behind the figure in frames 1 and 2', frames.map((f, i) => (i < 2 ? disc(f, light) : f)), [1, 2]],
+    ['a fill-pink square on clear ground in frame 7', frames.map((f, i) => (i === 6 ? square(f, 8, FILL_PINK) : f)), [7]],
   ];
   for (const [label, fr, want] of cases) {
     const r = rc.checkResult({ frames: fr, start });
@@ -261,7 +262,10 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   quiet('4b: a blue-gray disc, a glow ring and a red slash (not background, and not looked for)', frames.map((f, i) => (i === 1 ? disc(f, [158, 163, 192]) : i === 2 ? ring(f) : i === 3 ? slash(f) : f)));
   quiet('4c: 59 sparks of the fill\'s pink (one under the floor)', frames.map((f, i) => (i === 4 ? dots(f, 59) : f)));
   const light = lightPale(start);
-  quiet('4d: a 7 px square in the start\'s lightest pale color (its whole 5 px squares, 9, one under the floor)', frames.map((f, i) => (i === 6 ? square(f, 7, light) : f)));
+  // Pale is not looked for (AUDIT 2026-12-27-028 M1): a character's own pale art, its beard, its dust, its hat.
+  quiet('4r: an 8 px square in the start\'s lightest pale color on the outside (pale is not looked for)', frames.map((f, i) => (i === 6 ? square(f, 8, light) : f)));
+  quiet('4s: a disc in that color behind the figure in frames 1 and 2', frames.map((f, i) => (i < 2 ? disc(f, light) : f)));
+  quiet('4d: a 7 px square in the start\'s lightest pale color', frames.map((f, i) => (i === 6 ? square(f, 7, light) : f)));
   quiet('4e: a thin line of that color two pixels wide, like a blade', frames.map((f, i) => (i === 4 ? square(square(f, 2, light, 2, 1), 2, light, 2, 3) : f)));
   // A pale square walled in by a dark one: not on the outside.
   const walled = (f) => square(square(f, 12, [30, 30, 40], 1, 1), 8, light, 3, 3);
@@ -288,7 +292,7 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const rbg = rc.checkResult({ frames: frames.map(onFill), start: onFill(start), background: bg });
   check('4l: an opaque sheet on the fill is quiet: the fill is the background', flagged(rbg).length === 0, flagged(rbg));
   const rsq = rc.checkResult({ frames: frames.map((f, i) => onFill(i === 6 ? square(f, 8, light) : f)), start: onFill(start), background: bg });
-  check('4m: on the fill, an 8 px square in the start\'s lightest pale color is still found', same(left(rsq), [7]), left(rsq));
+  check('4m: on the fill, an 8 px pale square is quiet (pale is not looked for)', rsq.leftover.length === 0, left(rsq));
   const rfr = rc.checkResult({ frames: frames.map((f, i) => onFill(i < 2 ? halo(f) : f)), start: onFill(start), background: bg });
   check('4n: on the fill, a pink fringe reads as the figure\'s edge mixing into it, so it is not counted (a limit, in the header)', rfr.leftover.length === 0, left(rfr));
 }
@@ -364,11 +368,11 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const alpha = (f, x, y) => f.data[(y * f.width + x) * 4 + 3];
   const rgbAt = (f, x, y) => Array.from(f.data.subarray((y * f.width + x) * 4, (y * f.width + x) * 4 + 3));
   const diff = (a, b) => { let n = 0; for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2] || a.data[i + 3] !== b.data[i + 3]) n++; return n; };
-  // A fringe in frame 2, sparks in frame 5, a pale square in frame 7.
-  const dirty = frames.map((f, i) => (i === 1 ? halo(f) : i === 4 ? dots(f, 60) : i === 6 ? square(f, 8, light) : f));
+  // A fringe in frame 2, sparks in frame 5, a fill-pink square in frame 7.
+  const dirty = frames.map((f, i) => (i === 1 ? halo(f) : i === 4 ? dots(f, 60) : i === 6 ? square(f, 8, FILL_PINK) : f));
   const work = dirty.map(clone);
   const r = rc.cleanLeftover({ frames: work, start }, [1, 4, 6]);
-  check('7a: the clean takes the pink fringe, the sparks and the pale square, so the check is quiet after it',
+  check('7a: the clean takes the pink fringe, the sparks and the pink square, so the check is quiet after it',
     rc.checkResult({ frames: work, start }).leftover.length === 0 && r.cleared > 0, { r, after: left(rc.checkResult({ frames: work, start })) });
   check('7b: what it clears is see-through, and every other pixel is as it was (the frames match the clean ones)',
     [1, 4, 6].every((i) => diff(work[i], frames[i]) === 0) && alpha(work[4], 1, 1) === 0, [1, 4, 6].map((i) => diff(work[i], frames[i])));
@@ -403,18 +407,23 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const pw = pinkFrames.map(clone);
   const pr = rc.cleanLeftover({ frames: pw, start: recolor(start, main, FILL_PINK) }, range(0, 15));
   check('7g: a character drawn in the fill\'s pink: the clean changes nothing', pr.cleared === 0 && pr.despilled === 0 && pw.every((f, i) => diff(f, pinkFrames[i]) === 0), pr);
-  // A white highlight inside the outline stays.
+  // The clean walk, and a pale square on the outside in its own pale color: nothing changes.
   const pale = rc.cleanLeftover({ frames: frames.map(clone), start }, range(0, 15));
-  check('7h: on the clean walk the clean changes nothing (its pale colors are inside its outline)', pale.cleared === 0 && pale.despilled === 0, pale);
+  check('7h: on the clean walk the clean changes nothing', pale.cleared === 0 && pale.despilled === 0, pale);
+  const own = frames.map((f, i) => (i === 6 ? square(f, 8, light) : f));
+  const ow = own.map(clone);
+  const orr = rc.cleanLeftover({ frames: ow, start }, [6]);
+  check('7k: a pale square in the start\'s own color is never cleaned (AUDIT 2026-12-27-028 M1, L1)', orr.cleared === 0 && orr.despilled === 0 && diff(ow[6], own[6]) === 0, orr);
   const off = dirty.map(clone);
   const ro = rc.cleanLeftover({ frames: off }, [1, 4, 6]);
   check('7i: with no start, nothing is cleaned (nothing was looked for)', ro.cleared === 0 && ro.despilled === 0 && off.every((f, i) => diff(f, dirty[i]) === 0), ro);
   // On an opaque sheet a cleared pixel takes the background color.
   const bg = [255, 0, 255];
-  const onFill = (f) => { const g = clone(f); for (let i = 0; i < g.data.length; i += 4) if (g.data[i + 3] < 128) g.data.set([...bg, 255], i); return g; };
-  const ob = frames.map((f, i) => onFill(i === 6 ? square(f, 8, light) : f));
-  rc.cleanLeftover({ frames: ob, start: onFill(start), background: bg }, [6]);
-  check('7j: on an opaque sheet, the cleared square takes the background color', rgbAt(ob[6], 5, 5).join() === bg.join() && alpha(ob[6], 5, 5) === 255, rgbAt(ob[6], 5, 5));
+  // A green square on the fill as an opaque background, with 60 sparks of a pink no fade of green into the fill comes near.
+  const green = () => { const g = blank(32, 32); for (let i = 0; i < g.data.length; i += 4) g.data.set([...bg, 255], i); return square(g, 10, [0, 200, 0], 11, 11); };
+  const ob = [green(), dots(green(), 60, [200, 60, 120])];
+  rc.cleanLeftover({ frames: ob, start: green(), background: bg }, [1]);
+  check('7j: on an opaque sheet, cleared sparks take the background color', rgbAt(ob[1], 1, 1).join() === bg.join() && alpha(ob[1], 1, 1) === 255 && diff(ob[1], green()) === 0, rgbAt(ob[1], 1, 1));
 }
 
 // ── 6. Speed: a 16-frame, 256 px strip in under 150 ms (ticket section 5) ──

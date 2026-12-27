@@ -14,8 +14,9 @@
 //   - barely moves: motionCheck;
 //   - leftover background: keyResidue, the rows Clean would take; and the
 //     card's own leftover rule (the fill's pink in colors frame 1 does not
-//     have), on typed rows but Attack, Cast and Destroy (HQ 2026-12-27-065
-//     item 2, DESIGN -086), on the frames after keyResidue's clean;
+//     have), on typed rows but Attack, Cast, Destroy, Hurt and Death (HQ
+//     2026-12-27-065 item 2, DESIGN -086, REV -088), on the frames after
+//     keyResidue's clean;
 //   - off palette: projectPalette's own count;
 //   - size jump, feet drift and the set rules: Align frames' body measure.
 // SHEET_CHECK holds this file's own first guesses (the 8-direction spec's,
@@ -59,8 +60,11 @@ export type RowFlagId = (typeof FLAG_ORDER)[number];
 export const NO_RESULT_CHECK_TYPES: readonly string[] = ['hurt', 'death'];
 /** The card's leftover rule does not run on these: a slash, a spell or a
  *  Destroy's pieces can be the fill's pink on purpose (the card passes it
- *  off on Attack and Destroy). A row with no type could be any of them. */
-export const NO_FILL_TYPES: readonly string[] = ['attack', 'cast', 'destroy'];
+ *  off on Attack and Destroy), and a hit's red flash over a blue or purple
+ *  coat makes the fill's pink too (REV 2026-12-27-088 SC13-M1), as check 2
+ *  stays off on Hurt and Death for the flash. A row with no type could be
+ *  any of them. */
+export const NO_FILL_TYPES: readonly string[] = ['attack', 'cast', 'destroy', 'hurt', 'death'];
 /** Feet drift is off until it can tell a float from a drift. It ran on Idle
  *  only (walks and runs lift their feet and bob: our spartan walk 4 px, the
  *  CC0 runs 5 to 6 px), but on AUDIT's blind set a floating ghost's Idle

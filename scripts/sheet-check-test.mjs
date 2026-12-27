@@ -129,7 +129,7 @@ const row = (id, type, frames, name = id) => ({ id, name, type, frames });
 check('1a: SHEET_CHECK is the first guess, frozen', same({ ...S.SHEET_CHECK }, { sizeJumpPx: 2, sizeJumpShare: 0.08, neighboursAgreePx: 1, feetDriftPx: 1, feetRowPx: 2, backgroundNear: 24 }));
 check('1b: the order on screen is DESIGN\'s, without "something added" (HQ 2026-12-27-054)', same([...S.FLAG_ORDER], ['changed', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'fill', 'off-palette']));
 check('1c: where each flag runs: no result check on hurt and death; feet drift nowhere and size jump on walk and run only (the gate, HQ 2026-12-27-054); the feet row leaves out jump, death and destroy',
-  S.NO_ADDED_TYPES === undefined && same(S.NO_FILL_TYPES, ['attack', 'cast', 'destroy']) && same(S.NO_RESULT_CHECK_TYPES, ['hurt', 'death']) && same(S.FEET_DRIFT_TYPES, []) && same(S.SIZE_JUMP_TYPES, ['walk', 'run']) && same(S.FEET_ROW_LEFT_OUT, ['jump', 'death', 'destroy']));
+  S.NO_ADDED_TYPES === undefined && same(S.NO_FILL_TYPES, ['attack', 'cast', 'destroy', 'hurt', 'death']) && same(S.NO_RESULT_CHECK_TYPES, ['hurt', 'death']) && same(S.FEET_DRIFT_TYPES, []) && same(S.SIZE_JUMP_TYPES, ['walk', 'run']) && same(S.FEET_ROW_LEFT_OUT, ['jump', 'death', 'destroy']));
 const rcSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'src/lib/resultCheck.ts'))).digest('hex');
 check('1d: resultCheck.ts is byte for byte BUILD\'s accepted narrower card, tree 4ce3a1f1 (blob 45f1fe1a), not changed here', rcSha === 'fff28bc1b8043d8166a5f78748775fa462c41cbbcaf9bf03d3006796d389563b', rcSha);
 const lib = fs.readFileSync(path.join(ROOT, 'src/lib/sheetCheck.ts'), 'utf8');
@@ -358,7 +358,7 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
     same(ranOf([row('u', null, hero)], { knownKeys: ['magenta'], projectPalette: first, heightLimit: 40 }), ['leftover', 'off-palette', 'height'])
     && same(ranOf([row('u', null, hero)], { knownKeys: [], projectPalette: [], heightLimit: 0 }), []));
   check('10f: an idle: a different character and leftover (no motion check, no size jump since the gate)', same(ranOf([row('i', 'idle', hero)]), ['changed', 'leftover']), ranOf([row('i', 'idle', hero)]));
-  check('10g: a hurt: leftover by the card\'s rule only (no check 2, no motion check)', same(ranOf([row('h', 'hurt', hero)]), ['leftover']), ranOf([row('h', 'hurt', hero)]));
+  check('10g: a hurt: nothing (no check 2, no leftover rule, no motion check: a hit flashes)', same(ranOf([row('h', 'hurt', hero)]), []), ranOf([row('h', 'hurt', hero)]));
   check('10h: a jump and a walk: the feet row leaves the jump out, so it did not run', !ranOf([row('j', 'jump', hero), row('w', 'walk', side)]).includes('feet-row'));
   check('10i: a walk of two frames: check 2 and the leftover rule ran; no size jump (it needs three) and no motion check (too few frames)', same(ranOf([row('w', 'walk', hero.slice(0, 2))]), ['changed', 'leftover']), ranOf([row('w', 'walk', hero.slice(0, 2))]));
   const noisy = hero.map((f) => { const g = clone(f); for (let p = 0, k = 0; p < g.data.length; p += 4, k++) if (g.data[p + 3] >= 128 || k % 2 === 0) { g.data[p] = k & 255; g.data[p + 1] = (k >> 8) & 255; g.data[p + 2] = 77; g.data[p + 3] = 255; } return g; });
@@ -387,9 +387,14 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
   const both = pinkRow.map((f, i) => (i === 1 || i === 2 ? residue(f, [0, 255, 0]) : f));
   const fb = S.checkAnimation(row('w', 'walk', both), { knownKeys: ['green'] });
   check('11b: with keyResidue\'s finds in frames 2 and 3 (a known green key): both lines, each on its own frames', same(ids(fb), ['leftover', 'fill']) && same(fb[0].frames, [1, 2]) && same(fb[1].frames, [4, 5, 6, 7]), fb);
-  check('11c: off on Attack, Cast and Destroy, and on a row without a type; on Hurt and Death it runs',
-    ['attack', 'cast', 'destroy', null].every((t) => S.checkAnimation(row('x', t, pinkRow)).every((f) => f.id !== 'fill'))
-    && ['hurt', 'death', 'idle', 'jump', 'custom'].every((t) => S.checkAnimation(row('x', t, pinkRow)).some((f) => f.id === 'fill')));
+  check('11c: off on Attack, Cast, Destroy, Hurt and Death, and on a row without a type; on the rest it runs',
+    ['attack', 'cast', 'destroy', 'hurt', 'death', null].every((t) => S.checkAnimation(row('x', t, pinkRow)).every((f) => f.id !== 'fill'))
+    && ['idle', 'walk', 'run', 'jump', 'custom'].every((t) => S.checkAnimation(row('x', t, pinkRow)).some((f) => f.id === 'fill')));
+  // REV 2026-12-27-088 SC13-M1: a crimson hit flash over the wizard's blue robe makes the fill's pink, in colors frame 1 does not have.
+  const flash = (f) => { const g = clone(f); for (let i = 0; i < g.data.length; i += 4) if (g.data[i + 3] >= 128) { g.data[i] = Math.round(g.data[i] / 2 + 127.5); g.data[i + 1] = Math.round(g.data[i + 1] / 2); g.data[i + 2] = Math.round(g.data[i + 2] / 2 + 40); } return g; };
+  const hit = Array.from({ length: 8 }, (_, i) => (i === 1 || i === 2 ? flash(hero[2]) : clone(hero[2])));
+  check('11i: REV SC13-M1: a Hurt or Death row with a crimson hit flash over blue says nothing (the same flash on an Idle would read as the fill)',
+    S.checkAnimation(row('h', 'hurt', hit)).length === 0 && S.checkAnimation(row('d', 'death', hit)).length === 0 && S.checkAnimation(row('i', 'idle', hit)).some((f) => f.id === 'fill'), [S.checkAnimation(row('h', 'hurt', hit)), S.checkAnimation(row('i', 'idle', hit))]);
   const ownPink = hero.map((f) => patch(f));
   check('11d: pink the character has in frame 1 is its own: not marked', S.checkAnimation(row('w', 'walk', ownPink)).every((f) => f.id !== 'fill'));
   check('11e: pink in frame 1 alone is the stand-in start\'s, so it is not caught (the known limit)', S.checkAnimation(row('w', 'walk', hero.map((f, i) => (i === 0 ? patch(f) : f)))).every((f) => f.id !== 'fill'));

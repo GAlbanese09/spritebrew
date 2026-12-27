@@ -189,6 +189,10 @@ function colorsOf(f) {
   for (let i = 0; i < f.data.length; i += 4) if (f.data[i + 3] >= 128) { const k = (f.data[i] << 16) | (f.data[i + 1] << 8) | f.data[i + 2]; m.set(k, (m.get(k) ?? 0) + 1); }
   return [...m.entries()].sort((x, y) => y[1] - x[1]).map(([k]) => [(k >> 16) & 255, (k >> 8) & 255, k & 255]);
 }
+/** The start's lightest pale color: leftover background in our renders is snapped to the character's own palette. */
+function lightPale(f) {
+  return colorsOf(f).filter((c) => Math.min(...c) >= 180 && Math.max(...c) - Math.min(...c) <= 50).sort((a, b) => b[0] + b[1] + b[2] - a[0] - a[1] - a[2])[0];
+}
 const clearAt = (f, x0, y0, n) => { for (let y = y0; y < y0 + n; y++) for (let x = x0; x < x0 + n; x++) if (isFig(f, x, y)) return false; return true; };
 
 // The repo's strips: [name, file, cols, rows, attack]
@@ -202,7 +206,7 @@ const loaded = STRIPS.map(([name, file, cols, rows, attack]) => ({ name, attack,
 
 // ── 1. The thresholds are frozen: the values the ten runs were judged at (build/background-card-gate.md) ──
 check('1a: the thresholds are the frozen values', JSON.stringify(rc.THRESHOLDS) === JSON.stringify({
-  near: 48, figureAlpha: 128, backgroundNear: 24, paleMin: 180, paleSpread: 50, paleBlock: 5, paleFactor: 2, paleMinPixels: 10, paleShare: 0.0005,
+  near: 48, figureAlpha: 128, backgroundNear: 24, paleMin: 180, paleSpread: 50, paleBlock: 5, paleMinPixels: 10, paleShare: 0.0005,
   fillOver: 60, fillRedBlue: 90, fillMinPixels: 60, fillShare: 0.004,
   changedNearShare: 0.5, growMax: 2.5, fadeMin: 0.6, runMin: 2, groupNear: 24, mixMax: 0.5,
   maxReferenceColors: 1024, maxFrameColors: 16384, keptMin: 0.6,
@@ -231,13 +235,14 @@ for (const { name, attack, frames } of loaded) {
 // ── 3. Leftover background is found (on the walks, with a clean frame kept aside as the start) ──
 for (const { name, frames } of loaded.slice(0, 2)) {
   const start = clone(frames[0]);
+  const light = lightPale(start);
   const corner = clearAt(frames[6], 1, 1, 10);
-  check(`3: ${name}: frame 7's top left corner is clear ground for the squares below`, corner);
+  check(`3: ${name}: frame 7's top left corner is clear ground, and the start has a pale color of its own`, corner && !!light, light);
   const cases = [
     ['a fringe of the fill\'s pink around the figure in frames 1 and 2', frames.map((f, i) => (i < 2 ? halo(f) : f)), [1, 2]],
     ['60 sparks of the fill\'s pink in frame 5', frames.map((f, i) => (i === 4 ? dots(f, 60) : f)), [5]],
-    ['an 8 px white square on clear ground in frame 7', frames.map((f, i) => (i === 6 ? square(f, 8) : f)), [7]],
-    ['the pale disc behind the figure in frames 1 and 2', frames.map((f, i) => (i < 2 ? disc(f) : f)), [1, 2]],
+    ['an 8 px square in the start\'s lightest pale color, on clear ground in frame 7', frames.map((f, i) => (i === 6 ? square(f, 8, light) : f)), [7]],
+    ['a disc in the start\'s lightest pale color behind the figure in frames 1 and 2', frames.map((f, i) => (i < 2 ? disc(f, light) : f)), [1, 2]],
   ];
   for (const [label, fr, want] of cases) {
     const r = rc.checkResult({ frames: fr, start });
@@ -255,18 +260,23 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   quiet('4a: the most used shade spread over the next one in frames 6 to 9 (a cape redrawn in one red)', frames.map((f, i) => (i >= 5 && i <= 8 ? recolor(f, c2, c1) : f)));
   quiet('4b: a blue-gray disc, a glow ring and a red slash (not background, and not looked for)', frames.map((f, i) => (i === 1 ? disc(f, [158, 163, 192]) : i === 2 ? ring(f) : i === 3 ? slash(f) : f)));
   quiet('4c: 59 sparks of the fill\'s pink (one under the floor)', frames.map((f, i) => (i === 4 ? dots(f, 59) : f)));
-  quiet('4d: a 7 px white square (its whole 5 px squares, 9, one under the floor)', frames.map((f, i) => (i === 6 ? square(f, 7) : f)));
-  quiet('4e: a thin white line two pixels wide, like a blade', frames.map((f, i) => (i === 4 ? square(square(f, 2, WHITE, 2, 1), 2, WHITE, 2, 3) : f)));
-  // A white square walled in by a dark one: not on the outside.
-  const walled = (f) => square(square(f, 12, [30, 30, 40], 1, 1), 8, WHITE, 3, 3);
-  quiet('4f: a white square walled in by a dark one (not on the outside)', frames.map((f, i) => (i === 6 ? walled(f) : f)), walled(start));
+  const light = lightPale(start);
+  quiet('4d: a 7 px square in the start\'s lightest pale color (its whole 5 px squares, 9, one under the floor)', frames.map((f, i) => (i === 6 ? square(f, 7, light) : f)));
+  quiet('4e: a thin line of that color two pixels wide, like a blade', frames.map((f, i) => (i === 4 ? square(square(f, 2, light, 2, 1), 2, light, 2, 3) : f)));
+  // A pale square walled in by a dark one: not on the outside.
+  const walled = (f) => square(square(f, 12, [30, 30, 40], 1, 1), 8, light, 3, 3);
+  quiet('4f: a square of that color walled in by a dark one (not on the outside)', frames.map((f, i) => (i === 6 ? walled(f) : f)), walled(start));
+  // A pale thing in a color the character does not have is new to it (steam, a glow, a prop), not background.
+  quiet('4p: the ticket\'s pale disc, in a color the start does not have', frames.map((f, i) => (i < 2 ? disc(f) : f)));
+  quiet('4q: an 8 px pale square in a color the start does not have', frames.map((f, i) => (i === 6 ? square(f, 8, [222, 210, 240]) : f)));
   // A character that is itself the fill's pink, or white.
   const main = colorsOf(start)[0];
   quiet('4g: a character drawn in the fill\'s pink, start and frames', frames.map((f) => recolor(f, main, FILL_PINK)), recolor(start, main, FILL_PINK));
   quiet('4h: a character drawn in white, start and frames', frames.map((f) => recolor(f, main, WHITE)), recolor(start, main, WHITE));
   // A white figure with no outline, moving: its flat white is the start's own.
-  const box = (dx) => square(blank(64, 64), 20, WHITE, 20 + dx, 22);
+  const box = (dx, n = 20) => square(blank(64, 64), n, WHITE, 20 + dx, 22 - (n - 20) / 2);
   quiet('4i: a white square figure with no outline, moving a pixel a frame', Array.from({ length: 8 }, (_, k) => box(k - 4)), box(0));
+  quiet('4o: the same figure growing to over twice its area: its flat white is the start\'s own color there', Array.from({ length: 4 }, (_, k) => box(-10, 20 + 4 * k)), box(0));
   // Off, or with no start.
   const marked = frames.map((f, i) => (i < 2 ? halo(f) : f));
   quiet('4j: the check off (Attack and Destroy): a pink fringe is not looked for', marked, start, { checkLeftover: false });
@@ -277,8 +287,8 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const onFill = (f) => { const g = clone(f); for (let i = 0; i < g.data.length; i += 4) if (g.data[i + 3] < 128) g.data.set([...bg, 255], i); return g; };
   const rbg = rc.checkResult({ frames: frames.map(onFill), start: onFill(start), background: bg });
   check('4l: an opaque sheet on the fill is quiet: the fill is the background', flagged(rbg).length === 0, flagged(rbg));
-  const rsq = rc.checkResult({ frames: frames.map((f, i) => onFill(i === 6 ? square(f, 8) : f)), start: onFill(start), background: bg });
-  check('4m: on the fill, an 8 px white square is still found', same(left(rsq), [7]), left(rsq));
+  const rsq = rc.checkResult({ frames: frames.map((f, i) => onFill(i === 6 ? square(f, 8, light) : f)), start: onFill(start), background: bg });
+  check('4m: on the fill, an 8 px square in the start\'s lightest pale color is still found', same(left(rsq), [7]), left(rsq));
   const rfr = rc.checkResult({ frames: frames.map((f, i) => onFill(i < 2 ? halo(f) : f)), start: onFill(start), background: bg });
   check('4n: on the fill, a pink fringe reads as the figure\'s edge mixing into it, so it is not counted (a limit, in the header)', rfr.leftover.length === 0, left(rfr));
 }

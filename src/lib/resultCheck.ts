@@ -1,57 +1,53 @@
 // The result check (design/tickets/result-check.md, draft 2; HQ 2026-12-23-015,
-// -018, -022, -034): two checks on the frames of an Animate My Character result.
-//   Check 1, something added: a large area the starting picture cannot explain.
-//   Check 2, the character changed: a frame that no longer looks like the start.
+// -018, -022, -034; HQ 2026-12-27-018): checks on the frames of an Animate My
+// Character result.
+//   Leftover background, the card's one check (HQ 2026-12-27-018): background
+//   left around the figure, the kind a person sees on the card. Two kinds:
+//     - the fill's pink-magenta (the Animate fill is #ff00ff): fringes, halos,
+//       sparks, in colors the start does not have;
+//     - pale flat areas on the figure's outside: a pale color (near white or a
+//       pale gray) that fills a whole square of paleBlock pixels, in an area of
+//       that color touching the outside, beyond what the start has of the same
+//       color the same way. Our renders snap leftover background to the
+//       character's own palette, so it is told apart by where and how it sits,
+//       not by its color alone.
+//   Check 2, the character changed: a frame that no longer looks like the
+//   start. Kept for the full sheet check; the card does not show it (HQ
+//   2026-12-27-018 item 2: it never fired on the ten runs).
 // Pure: no import, no DOM, no network, and none of the card's types, so the
 // full sheet check (BUILD-2, after L4) can reuse it. It works on sheet frames,
 // in sheet order; the card turns them into places in its strip.
 //
-// Thresholds (THRESHOLDS below) are frozen (HQ -034) at the values checked on
-// our own strips (build/harness/result-check/results.txt): the ticket's, but
-// check 1's area at 4.5% of the figure. A missed flag costs nothing new; a
-// false flag costs a line and a "Not a problem", so when unsure it flags less.
+// The leftover thresholds were set on PILOT's ten Custom Action runs (Dec 27)
+// and judged on the strips the first version was judged on
+// (build/background-card-gate.md). The rule before them (something added: far
+// colors, over-full shades, an area outside the start's box) marked a cape
+// redrawn in one red, nine wrong frames in ten runs, and is gone. A missed
+// flag costs nothing new; a wrong one costs good frames and trust, so when
+// unsure it says nothing.
 //
-// Beyond the ticket's rules, measured against the reference's shades (its
-// colors, in groups of near shades):
-//   - check 1 also counts the over-full shades (more than twice their share
-//     of the reference, plus 1% slack), but only their pixels that make a
-//     solid area (every pixel next to them also over-full): a pale disc in
-//     the shade of a small white highlight counts; a change of pose (a body
-//     lying down, a raised sword) does not (AUDIT 2026-12-23-036 M1);
-//   - check 2 also flags a frame whose mix of shades is far from the
-//     reference's: another figure whose colors sit near the first one's.
-//     The ticket's "under half near" rule is kept as written, though the mix
-//     rule implies it (the mix is never less than the share of far pixels);
-//   - a frame far from the reference (few near pixels, a far mix, or over 2.5
-//     times the size) is "the character changed" only if it has lost the
-//     character's own shades (it holds under 60% of them, each counted up to
-//     its share of the character's size). With them still there, it is
-//     "something added" (HQ -037): the real disc reads as check 1.
-// The size compared with is the larger of the start's figure and the frames'
-// median: on our strips the model drew the figure 1.2 and 2.1 times the
-// start's pixel count at the same frame size (HQ -034).
-//
-// One odd frame that check 2 would flag but the run rule drops (a hit flash) is
-// quiet for both checks (HQ -037). A reference with more than 1024 colors, or
+// Check 2 (unchanged): a frame far from the reference (few near pixels, a far
+// mix of shades, or over 2.5 times the size) is "the character changed" only
+// if it has lost the character's own shades (it holds under 60% of them, each
+// counted up to its share of the character's size), and only in runs of two
+// or more frames. The size compared with is the larger of the start's figure
+// and the frames' median (HQ -034). A reference with more than 1024 colors, or
 // frames with more than 16384 together, are not pixel art, and nothing is said.
 //
-// Known limits, for the full sheet check:
-//   - check 1 is off on Attack (the card passes checkAdded: false), since a
-//     slash arc is part of an attack, so on an Attack nothing is said of an
-//     unwanted glow, a disc, or a figure drawn far too big in its own colors
-//     (HQ -022 point 3; AUDIT -039 R2-L3);
-//   - a different figure in the same colors and at the same size is not
-//     caught (on our two wizard walks, one in the other's frames);
-//   - a smaller different figure (under 60% of the size) is quiet for check 2
-//     by the fade rule; check 1 catches it only by far colors or a solid area,
-//     and only with a start (one of our painted cases, a third of the size, is
-//     not caught);
-//   - without a start, something added on top of the character (a disc) is
-//     check 1's, which does not run, so nothing is said;
-//   - a start drawn at another size than the run (a sibling run's frame 1 in
-//     AUDIT's round) can make one solid over-full area: 1 false flag in 30;
-//   - thin margins on our strips: an attack's slash reached 2.31 of the 2.5
-//     growth limit, and a turning walk a shade mix of 0.41 of 0.5.
+// Known limits:
+//   - leftover background is not looked for without a start, nor on Attack or
+//     Destroy (the card passes checkLeftover: false): a slash arc or a
+//     Destroy's pieces can sit on the outside like leftover background;
+//   - a pale area drawn in a color the start also fills flat on its outside
+//     (a white cape) counts only past paleFactor times the start's share;
+//   - leftover background that is not pale and not the fill's pink (a dark or
+//     colored patch) is not looked for, and neither is anything added that is
+//     not background (a second sword, a glow in the character's colors);
+//   - leftover background inside the figure, away from its outside, is not
+//     looked for, and small specks (under a flat square) are quiet;
+//   - on an opaque sheet, a pink fringe between a start color and the
+//     background reads as the figure's edge mixing into it (as a fade does),
+//     so it is not counted; our renders come with a clear background.
 
 /** An RGBA picture, straight (not premultiplied) alpha, as a canvas gives it. */
 export interface RgbaImage {
@@ -68,13 +64,14 @@ export interface ResultCheckInput {
   /** An opaque background color left in the frames, if any; transparent
    *  pixels are background anyway. */
   background?: readonly [number, number, number] | null;
-  /** Check 1; off on Attack results. Default on. */
-  checkAdded?: boolean;
+  /** The leftover background check; off on Attack and Destroy results, and
+   *  without a start. Default on. */
+  checkLeftover?: boolean;
 }
 
 export interface ResultCheckResult {
-  /** Sheet frames (0-based) flagged by check 1, less those check 2 flags. */
-  added: number[];
+  /** Sheet frames (0-based) with leftover background. */
+  leftover: number[];
   /** Sheet frames (0-based) flagged by check 2. */
   changed: number[];
   /** What the frames were compared with. */
@@ -93,10 +90,10 @@ export interface FrameMeasures {
   nearShare: number;
   /** How far the mix of shades is from the reference's (0 to 1). */
   mix: number;
-  /** The largest area of far colors, in pixels. */
-  farArea: number;
-  /** Over-full shades' pixels that make a solid area. */
-  excess: number;
+  /** Pixels in the fill's pink-magenta, far from every start color. */
+  fill: number;
+  /** Pale flat-area pixels on the outside, beyond the start's (see paleOutside). */
+  pale: number;
   /** The part of the character's own shades the frame holds (0 to 1). */
   kept: number;
   /** Whether that is enough to call it the same character. */
@@ -110,12 +107,26 @@ export const THRESHOLDS = {
   figureAlpha: 128,
   /** Within this RGB distance of `background`, a pixel is background. */
   backgroundNear: 24,
-  /** Check 1: an area at least this share of the figure (ticket: 4%; 4.5% keeps a turning walk of ours quiet)... */
-  addedShare: 0.045,
-  /** ...and never fewer pixels than this. */
-  addedMinPixels: 12,
-  /** Check 1: the start's box grown by this share of the frame on each side. */
-  boxGrow: 0.25,
+  /** Leftover: a pixel is pale when its darkest channel is at least this... */
+  paleMin: 180,
+  /** ...and its channels differ by at most this (near white or a pale gray). */
+  paleSpread: 50,
+  /** Leftover: a pale pixel counts when the whole square this many pixels wide around it is its color. */
+  paleBlock: 5,
+  /** Leftover: a pale color counts past this many times the start's, for the figure's size. */
+  paleFactor: 2,
+  /** Leftover: a frame is marked at this many pale pixels... */
+  paleMinPixels: 10,
+  /** ...or this share of the figure, if more. */
+  paleShare: 0.0005,
+  /** Leftover: a pixel is the fill's pink-magenta when red and blue each top green by this... */
+  fillOver: 60,
+  /** ...and red and blue differ by at most this. */
+  fillRedBlue: 90,
+  /** Leftover: a frame is marked at this many fill pixels far from every start color... */
+  fillMinPixels: 60,
+  /** ...or this share of the figure, if more. */
+  fillShare: 0.004,
   /** Check 2: flagged when fewer than this share of a frame's figure is near a start color. */
   changedNearShare: 0.5,
   /** Check 2: flagged when the figure is over this many times the start's. */
@@ -126,15 +137,9 @@ export const THRESHOLDS = {
   runMin: 2,
   /** Start colors closer than this are one shade group. */
   groupNear: 24,
-  /** Check 1: a shade group may hold up to this many times its share of the start... */
-  excessFactor: 2,
-  /** ...plus this share of the start's figure, before its extra pixels count as added. */
-  excessSlack: 0.01,
   /** Check 2: flagged when the frame's mix of shade groups differs from the
    *  start's by more than this (half the sum of the share differences, 0 to 1). */
   mixMax: 0.5,
-  /** Check 1: an over-full shade's pixel counts only with every pixel this near also in over-full shades. */
-  solidRadius: 1,
   /** With more colors than this in the reference, it is not pixel art and the check says nothing. */
   maxReferenceColors: 1024,
   /** With more distinct colors than this in all the frames together, they are not pixel art either. */
@@ -146,10 +151,9 @@ export const THRESHOLDS = {
 type Rgb = readonly [number, number, number];
 
 interface Figure {
-  /** Figure pixel indices (y * width + x). */
+  /** How many figure pixels, and which (y * width + x). */
   count: number;
   mask: Uint8Array;
-  box: { x0: number; y0: number; x1: number; y1: number } | null;
 }
 
 function isBackground(d: RgbaImage['data'], i: number, bg: Rgb | null | undefined): boolean {
@@ -162,16 +166,12 @@ function isBackground(d: RgbaImage['data'], i: number, bg: Rgb | null | undefine
 function figureOf(img: RgbaImage, bg: Rgb | null | undefined): Figure {
   const { width: w, height: h, data: d } = img;
   const mask = new Uint8Array(w * h);
-  let count = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const p = y * w + x;
-      if (isBackground(d, p * 4, bg)) continue;
-      mask[p] = 1; count++;
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-    }
+  let count = 0;
+  for (let p = 0; p < w * h; p++) {
+    if (isBackground(d, p * 4, bg)) continue;
+    mask[p] = 1; count++;
   }
-  return { count, mask, box: count ? { x0, y0, x1, y1 } : null };
+  return { count, mask };
 }
 
 /** A figure's colors, as 0xRRGGBB, with how many pixels have each. */
@@ -263,20 +263,44 @@ function shadesOf(ref: Map<number, number>, bg: Rgb | null | undefined): { group
   return { groupCounts, groupOf };
 }
 
-/** Calls `visit` with each 8-connected area of `on` pixels: its size and
- *  whether any of its pixels lies inside `box`. */
-function eachArea(on: Uint8Array, w: number, h: number, box: Figure['box'], visit: (size: number, touchesBox: boolean) => void): void {
-  const seen = new Uint8Array(w * h);
+/** Whether a pixel's color is the fill's pink-magenta. */
+function isFill(r: number, g: number, b: number): boolean {
+  return r - g >= THRESHOLDS.fillOver && b - g >= THRESHOLDS.fillOver && Math.abs(r - b) <= THRESHOLDS.fillRedBlue;
+}
+
+/**
+ * The figure's pale flat areas on its outside, by color: for each pale color
+ * (THRESHOLDS.paleMin, paleSpread), how many of its pixels have the whole
+ * paleBlock square around them in that color, counting only areas of that
+ * color (8-connected) with a pixel next to the outside (a pixel left, right,
+ * above or below that is not figure, or the frame's edge). A highlight inside
+ * an outline never touches the outside; a thin blade or a speck has no whole
+ * square; leftover background around the figure has both.
+ */
+function paleOutside(img: RgbaImage, fig: Figure): Map<number, number> {
+  const { width: w, height: h, data: d } = img;
+  const n = w * h;
+  const key = new Int32Array(n).fill(-1);
+  for (let p = 0; p < n; p++) {
+    if (!fig.mask[p]) continue;
+    const r = d[p * 4], g = d[p * 4 + 1], b = d[p * 4 + 2];
+    const hi = Math.max(r, g, b), lo = Math.min(r, g, b);
+    if (lo >= THRESHOLDS.paleMin && hi - lo <= THRESHOLDS.paleSpread) key[p] = (r << 16) | (g << 8) | b;
+  }
+  const outside = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h || !fig.mask[y * w + x];
+  // Areas of one pale color, and whether each touches the outside.
+  const area = new Int32Array(n).fill(-1);
+  const touches: boolean[] = [];
   const stack: number[] = [];
-  for (let first = 0; first < on.length; first++) {
-    if (!on[first] || seen[first]) continue;
-    let size = 0, touches = false;
-    seen[first] = 1; stack.push(first);
+  for (let first = 0; first < n; first++) {
+    if (key[first] < 0 || area[first] >= 0) continue;
+    const id = touches.length;
+    let touch = false;
+    area[first] = id; stack.push(first);
     while (stack.length) {
       const p = stack.pop() as number;
-      size++;
       const x = p % w, y = (p - x) / w;
-      if (box && x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1) touches = true;
+      if (!touch && (outside(x - 1, y) || outside(x + 1, y) || outside(x, y - 1) || outside(x, y + 1))) touch = true;
       for (let dy = -1; dy <= 1; dy++) {
         const yy = y + dy;
         if (yy < 0 || yy >= h) continue;
@@ -284,12 +308,24 @@ function eachArea(on: Uint8Array, w: number, h: number, box: Figure['box'], visi
           const xx = x + dx;
           if (xx < 0 || xx >= w || (dx === 0 && dy === 0)) continue;
           const q = yy * w + xx;
-          if (on[q] && !seen[q]) { seen[q] = 1; stack.push(q); }
+          if (area[q] < 0 && key[q] === key[first]) { area[q] = id; stack.push(q); }
         }
       }
     }
-    visit(size, touches);
+    touches.push(touch);
   }
+  const R = (THRESHOLDS.paleBlock - 1) >> 1;
+  const out = new Map<number, number>();
+  for (let y = R; y < h - R; y++) {
+    for (let x = R; x < w - R; x++) {
+      const p = y * w + x, k = key[p];
+      if (k < 0 || !touches[area[p]]) continue;
+      let whole = true;
+      for (let dy = -R; dy <= R && whole; dy++) for (let dx = -R; dx <= R; dx++) if (key[p + dy * w + dx] !== k) { whole = false; break; }
+      if (whole) out.set(k, (out.get(k) ?? 0) + 1);
+    }
+  }
+  return out;
 }
 
 function median(values: number[]): number {
@@ -311,10 +347,10 @@ function runsOnly(frames: number[], min: number): number[] {
   return out;
 }
 
-/** Both checks on a result's frames. */
+/** The leftover background check and check 2 on a result's frames. */
 export function checkResult(input: ResultCheckInput): ResultCheckResult {
   const { frames, background } = input;
-  if (!frames.length) return { added: [], changed: [], reference: 'none', measures: [] };
+  if (!frames.length) return { leftover: [], changed: [], reference: 'none', measures: [] };
   const fw = frames[0].width, fh = frames[0].height;
   const figs = frames.map((f) => figureOf(f, background));
   const start = input.start ?? null;
@@ -324,14 +360,14 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
   // another size only its colors are used, and sizes come from the frames.
   const sameSize = !!usableStart && usableStart.width === fw && usableStart.height === fh;
   const reference: ResultCheckResult['reference'] = usableStart ? (sameSize ? 'start' : 'start-colors') : figs[0].count ? 'frame-1' : 'none';
-  if (reference === 'none') return { added: [], changed: [], reference, measures: [] };
+  if (reference === 'none') return { leftover: [], changed: [], reference, measures: [] };
 
   const refImg = usableStart ?? frames[0];
   const refFig = usableStart ? (startFig as Figure) : figs[0];
   const refColors = colorCounts(refImg, refFig);
   // A smooth picture with thousands of colors is not what these checks were
   // measured on, and would take seconds (AUDIT 2026-12-23-036 L3): say nothing.
-  if (refColors.size > THRESHOLDS.maxReferenceColors) return { added: [], changed: [], reference: 'none', measures: [] };
+  if (refColors.size > THRESHOLDS.maxReferenceColors) return { leftover: [], changed: [], reference: 'none', measures: [] };
   // The same for the frames, which bounds the time with a background too
   // (AUDIT 2026-12-23-039 R2-L2).
   const frameColors = new Set<number>();
@@ -339,7 +375,7 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
     const d = frames[i].data, mask = figs[i].mask;
     for (let p = 0; p < mask.length; p++) if (mask[p]) frameColors.add((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]);
   }
-  if (frameColors.size > THRESHOLDS.maxFrameColors) return { added: [], changed: [], reference: 'none', measures: [] };
+  if (frameColors.size > THRESHOLDS.maxFrameColors) return { leftover: [], changed: [], reference: 'none', measures: [] };
   const { groupCounts, groupOf } = shadesOf(refColors, background);
   const groups = groupCounts.length;
   const refTotal = refFig.count;
@@ -354,101 +390,67 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
   // added (a disc in half of them) do not raise it.
   const lowerQuarter = [...nonEmpty].sort((a, b) => a - b)[Math.floor((nonEmpty.length - 1) / 4)];
   const ownArea = sameSize || !usableStart ? Math.min(refFig.count, lowerQuarter) : lowerQuarter;
-  // The box for check 1: the larger of the start's box and the frames' median
-  // box (the model may draw the figure bigger than the start: AUDIT
-  // 2026-12-23-039 R2-L1); the median box alone for a start of another size.
-  const boxes = figs.map((f) => f.box).filter((b): b is NonNullable<Figure['box']> => b !== null);
-  const medianBox = boxes.length ? { x0: median(boxes.map((b) => b.x0)), y0: median(boxes.map((b) => b.y0)), x1: median(boxes.map((b) => b.x1)), y1: median(boxes.map((b) => b.y1)) } : null;
-  const ownBox = sameSize || !usableStart ? refFig.box : null;
-  const refBox = ownBox && medianBox
-    ? { x0: Math.min(ownBox.x0, medianBox.x0), y0: Math.min(ownBox.y0, medianBox.y0), x1: Math.max(ownBox.x1, medianBox.x1), y1: Math.max(ownBox.y1, medianBox.y1) }
-    : ownBox ?? medianBox;
+  // Leftover background needs a start: its pale flat areas on the outside are
+  // what the character itself has there, by color.
+  const leftoverOn = !!usableStart && input.checkLeftover !== false;
+  const startPale = leftoverOn ? paleOutside(refImg, refFig) : new Map<number, number>();
 
-  // Each frame's pixels by shade group, and its far pixels (no group).
+  // Each frame's pixels by shade group, and how many are far (no group).
   const per = figs.map((fig, i) => {
     const d = frames[i].data;
     const counts = new Array<number>(groups).fill(0);
-    const far = new Uint8Array(fig.mask.length);
     let farCount = 0;
     for (let p = 0; p < fig.mask.length; p++) {
       if (!fig.mask[p]) continue;
       const g = groupOf((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]);
-      if (g < 0) { far[p] = 1; farCount++; } else counts[g]++;
+      if (g < 0) farCount++; else counts[g]++;
     }
-    return { counts, far, farCount };
+    return { counts, farCount };
   });
 
   const measures: FrameMeasures[] = figs.map((fig, i) => {
-    const { counts, far, farCount } = per[i];
-    if (!fig.count) return { count: 0, size: 0, nearShare: 0, mix: 0, farArea: 0, excess: 0, kept: 0, shadesKept: false };
+    const { counts, farCount } = per[i];
+    if (!fig.count) return { count: 0, size: 0, nearShare: 0, mix: 0, fill: 0, pale: 0, kept: 0, shadesKept: false };
     // How far the frame's mix of shades is from the reference's (0 to 1).
     let mix = farCount / fig.count;
     for (let g = 0; g < groups; g++) mix += Math.abs(counts[g] / fig.count - groupCounts[g] / refTotal);
-    let farArea = 0;
-    eachArea(far, fw, fh, null, (size) => { if (size > farArea) farArea = size; });
-    // The over-full shades: more than twice their share of the reference (plus
-    // slack). Their pixels count only where they make a solid area, so a thin
-    // sword or a body's scattered shading does not count, and a disc does.
-    const over = new Uint8Array(groups);
-    for (let g = 0; g < groups; g++) {
-      if (counts[g] - THRESHOLDS.excessFactor * (groupCounts[g] / refTotal) * fig.count - THRESHOLDS.excessSlack * refArea > 0) over[g] = 1;
-    }
-    const inOver = new Uint8Array(fig.mask.length);
-    const d = frames[i].data;
-    for (let p = 0; p < fig.mask.length; p++) {
-      if (!fig.mask[p]) continue;
-      const g = groupOf((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]);
-      if (g >= 0 && over[g]) inOver[p] = 1;
-    }
-    let excess = 0;
-    const R = THRESHOLDS.solidRadius;
-    for (let y = R; y < fh - R; y++) {
-      for (let x = R; x < fw - R; x++) {
-        if (!inOver[y * fw + x]) continue;
-        let solid = true;
-        for (let dy = -R; dy <= R && solid; dy++) for (let dx = -R; dx <= R; dx++) if (!inOver[(y + dy) * fw + x + dx]) { solid = false; break; }
-        if (solid) excess++;
+    // Leftover background: the fill's pink-magenta in colors the start does
+    // not have (nor their fades into the background), and pale flat areas on
+    // the outside past the start's own, color by color, for the figure's size.
+    let fill = 0, pale = 0;
+    if (leftoverOn) {
+      const d = frames[i].data;
+      for (let p = 0; p < fig.mask.length; p++) {
+        if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2])) continue;
+        if (groupOf((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]) < 0) fill++;
       }
+      const ratio = fig.count / refFig.count;
+      for (const [c, k] of paleOutside(frames[i], fig)) pale += Math.max(0, k - THRESHOLDS.paleFactor * (startPale.get(c) ?? 0) * ratio);
     }
-    // Every large shade of the reference still there: then whatever else is
-    // in the frame was added to the character, not someone else (HQ -037).
     // How much of the character's own shades the frame holds: each shade up
     // to its share of the character's size (so pixels added on top do not
     // count), as a part of that size.
     let kept = 0;
     for (let g = 0; g < groups; g++) kept += Math.min(counts[g], (groupCounts[g] / refTotal) * ownArea);
     kept /= ownArea;
-    return { count: fig.count, size: fig.count / refArea, nearShare: 1 - farCount / fig.count, mix: mix / 2, farArea, excess, kept, shadesKept: kept >= THRESHOLDS.keptMin };
+    return { count: fig.count, size: fig.count / refArea, nearShare: 1 - farCount / fig.count, mix: mix / 2, fill, pale, kept, shadesKept: kept >= THRESHOLDS.keptMin };
   });
 
   // Check 2: the character changed. A frame far from the reference (few
   // pixels near its colors, a far mix of shades, or much bigger) is someone
-  // else only if one of the reference's large shades is gone; with them all
-  // still there, it is something added (HQ -037), for check 1 below.
+  // else only if one of the reference's large shades is gone (HQ -037).
   const far = measures.map((m) => m.count > 0 && m.size >= THRESHOLDS.fadeMin
     && (m.nearShare < THRESHOLDS.changedNearShare || m.size > THRESHOLDS.growMax || m.mix > THRESHOLDS.mixMax));
   const changedRaw: number[] = [];
   measures.forEach((m, i) => { if (far[i] && !m.shadesKept) changedRaw.push(i); });
   const changed = runsOnly(changedRaw, THRESHOLDS.runMin);
 
-  // Check 1: something added. Only with a start, and not on Attack.
-  const added: number[] = [];
-  if (usableStart && input.checkAdded !== false) {
-    const min = Math.max(THRESHOLDS.addedMinPixels, THRESHOLDS.addedShare * refArea);
-    const gx = THRESHOLDS.boxGrow * fw, gy = THRESHOLDS.boxGrow * fh;
-    const grown = refBox ? { x0: refBox.x0 - gx, y0: refBox.y0 - gy, x1: refBox.x1 + gx, y1: refBox.y1 + gy } : null;
-    figs.forEach((fig, i) => {
-      // Check 2's frames, and one odd frame it would flag but the run rule
-      // drops (a hit flash), are never check 1 (HQ -037; AUDIT -036 L1).
-      if (!fig.count || changedRaw.includes(i)) return;
-      // Far from the reference with all its large shades still there; or a
-      // large area of colors the start cannot explain; or a solid area of
-      // over-full shades (a pale disc in the shade of a small highlight)...
-      let hit = far[i] || measures[i].farArea >= min || measures[i].excess >= min;
-      // ...or a large area of the figure wholly outside the start's box, grown.
-      if (!hit && grown) eachArea(fig.mask, fw, fh, grown, (size, touches) => { if (!touches && size >= min) hit = true; });
-      if (hit) added.push(i);
-    });
+  // Leftover background: a frame with enough of either kind.
+  const leftover: number[] = [];
+  if (leftoverOn) {
+    const fillMin = Math.max(THRESHOLDS.fillMinPixels, THRESHOLDS.fillShare * refArea);
+    const paleMin = Math.max(THRESHOLDS.paleMinPixels, THRESHOLDS.paleShare * refArea);
+    measures.forEach((m, i) => { if (m.count > 0 && (m.fill >= fillMin || m.pale >= paleMin)) leftover.push(i); });
   }
-  return { added, changed, reference, measures };
+  return { leftover, changed, reference, measures };
 }

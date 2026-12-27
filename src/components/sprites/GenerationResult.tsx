@@ -28,7 +28,7 @@ import { outlineOfPicture } from '@/lib/outlinePicture';
 import { ORIGINAL_LINE, SNAP_BUTTON, TOGGLE_LABEL, paletteKey, snapOffer, snappedLine } from '@/lib/snapNewArt';
 import { snapPicture, useNewArtSetting } from '@/lib/snapPicture';
 import { deliveredOf, resultKeyOf, shownOf, type CardImage, type CardVersion } from '@/lib/cardImage';
-import { ATTACK_STYLE } from '@/lib/resultCheckCard';
+import { leftoverCheckOn } from '@/lib/resultCheckCard';
 import { tipsFor, type GenerateTab } from '@/lib/generateTabs';
 import { mirrorX } from '@/lib/mirrorImage';
 import {
@@ -637,10 +637,11 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // The card's kind (G3, g3-ticket.md 1.1; src/lib/resultKind.ts): what the
   // Next row offers and what sits under it. F is today's card.
   const kind = resultKind(resultStyle, resultMode, playedSheetReady);
-  // The result check (design/tickets/result-check.md, draft 2): on an Animate
-  // My Character result with a loop, the sheet as delivered against the
-  // character it was made from, as kept with the result (frame 1 without
-  // one); check 1 is off on Attack. Its marks go on the strip, its block under it, and Take out and
+  // The result check (design/tickets/result-check.md, draft 2; HQ
+  // 2026-12-27-018): on an Animate My Character result with a loop, leftover
+  // background in the sheet as delivered, against the character it was made
+  // from, as kept with the result (nothing is said without one); off on
+  // Attack and Destroy. Its marks go on the strip, its block under it, and Take out and
   // Put them back change the loop the way the strip does, so Download, the
   // GIF, Download for and Send to Slicer follow.
   const resultCheck = useResultCheck({
@@ -649,7 +650,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     sheetUrl: deliveredOf(card),
     startUrl: cardStartDataUrl,
     geometry: loopGeometry,
-    checkAdded: resultStyle !== ATTACK_STYLE,
+    checkLeftover: leftoverCheckOn(resultStyle),
     sequence: loopSeq,
     onChange: handleLoopChange,
   });

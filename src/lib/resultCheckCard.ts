@@ -1,5 +1,6 @@
 // The result check on the Animate card (design/tickets/result-check.md,
-// draft 2, sections 2 and 3; HQ 2026-12-23-018, -041): the library's flags
+// draft 2, sections 2 and 3; HQ 2026-12-23-018, -041; since HQ 2026-12-27-018
+// one check only, leftover background, the words DESIGN's): the library's flags
 // on sheet frames turned into places in the strip as it stands, the words,
 // the marks on the tiles, and Take out with its way back. Pure: no React, no
 // DOM, no store. The card holds the state (what was answered, what was taken
@@ -8,21 +9,29 @@
 
 import type { LoopSequence } from '@/lib/loopSequence';
 
-/** The Attack style, where check 1 is off (a slash arc is part of an attack). */
+/** The Attack style: a slash arc sits on the outside like leftover background. */
 export const ATTACK_STYLE = 'rd_advanced_animation__attack';
+/** The Destroy style: its pieces sit on the outside like leftover background. */
+export const DESTROY_STYLE = 'rd_advanced_animation__destroy';
 
-export type FlagReason = 'added' | 'changed';
+/** Whether the card looks for leftover background on a result of this style:
+ *  every style but Attack and Destroy (HQ 2026-12-27-018 item 3). */
+export function leftoverCheckOn(style: string | null | undefined): boolean {
+  return style !== ATTACK_STYLE && style !== DESTROY_STYLE;
+}
+
+/** The card's one check (HQ 2026-12-27-018): the library's "the character
+ *  changed" is not shown. */
+export type FlagReason = 'leftover';
 
 /** The library's flags, as sheet frames (0-based). */
 export interface CheckFlags {
-  added: readonly number[];
-  changed: readonly number[];
+  leftover: readonly number[];
 }
 
 /** The lines answered with "Not a problem", for this result. */
 export interface CheckDismissed {
-  added: boolean;
-  changed: boolean;
+  leftover: boolean;
 }
 
 /** One press of Take out, and what it needs to put the frames back. */
@@ -53,19 +62,17 @@ export interface CheckView {
   marks: (FlagReason | null)[];
 }
 
-export const ADDED_TILE = 'may show something that is not in your character';
-export const CHANGED_TILE = 'may show a different character';
+export const LEFTOVER_TILE = 'may show leftover background';
 export const NOT_A_PROBLEM = 'Not a problem';
 export const PUT_BACK = 'Put them back';
 export const TAKE_OUT_FALLBACK = 'Take out these frames';
 /** A longer button label reads TAKE_OUT_FALLBACK. */
 export const TAKE_OUT_MAX = 40;
 export const MOST_FLAGGED_LINE =
-  'Most frames may show something that is not in your character, so taking them out would leave too little to play. Check the frames in the strip before you use this result.';
+  'Most frames may show leftover background, so taking them out would leave too little to play. Check the frames in the strip before you use this result.';
 
 const LINE_TAIL: Record<FlagReason, string> = {
-  added: `${ADDED_TILE}, such as a glow or a ring.`,
-  changed: `${CHANGED_TILE}.`,
+  leftover: `${LEFTOVER_TILE}, such as white or pink patches around your character.`,
 };
 
 /**
@@ -116,7 +123,7 @@ function tookOutText(words: string): string {
 export function tileLabel(pos: number, reason: FlagReason | null): string {
   const place = `Frame ${pos + 1}`;
   if (reason === null) return place;
-  return `${place}, ${reason === 'added' ? ADDED_TILE : CHANGED_TILE}`;
+  return `${place}, ${LEFTOVER_TILE}`;
 }
 
 /** The places (0-based) in `order` that hold any of `frames`. */
@@ -196,8 +203,7 @@ export function checkView(
   taken: TakenOut | null
 ): CheckView {
   const reasonOf = new Map<number, FlagReason>();
-  if (!dismissed.added) for (const f of flags.added) reasonOf.set(f, 'added');
-  if (!dismissed.changed) for (const f of flags.changed) reasonOf.set(f, 'changed');
+  if (!dismissed.leftover) for (const f of flags.leftover) reasonOf.set(f, 'leftover');
   const marks = seq.order.map((f) => reasonOf.get(f) ?? null);
 
   if (taken && takenOutHolds(taken, seq)) {
@@ -207,7 +213,7 @@ export function checkView(
   const lines: { reason: FlagReason; text: string }[] = [];
   const places: number[] = [];
   const frames: number[] = [];
-  for (const reason of ['added', 'changed'] as const) {
+  for (const reason of ['leftover'] as const) {
     if (dismissed[reason]) continue;
     const own = flags[reason].filter((f) => reasonOf.get(f) === reason);
     const at = placesOf(seq.order, own);

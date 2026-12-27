@@ -23,7 +23,7 @@ import {
 import { runResultCheck, type CheckGeometry } from '@/lib/resultCheckImage';
 
 const NOTHING: CheckView = { block: { kind: 'none' }, marks: [] };
-const NONE_DISMISSED: CheckDismissed = { added: false, changed: false };
+const NONE_DISMISSED: CheckDismissed = { leftover: false };
 
 export interface ResultCheckOptions {
   /** An Animate My Character result with a loop. */
@@ -34,8 +34,8 @@ export interface ResultCheckOptions {
   /** The character the animation was made from, when the store has it. */
   startUrl: string | null;
   geometry: CheckGeometry | null;
-  /** Check 1; off on Attack. */
-  checkAdded: boolean;
+  /** The leftover background check; off on Attack and Destroy. */
+  checkLeftover: boolean;
   /** The loop as it stands, and the card's own way to change it. */
   sequence: LoopSequence;
   onChange: (next: LoopSequence) => void;
@@ -52,7 +52,7 @@ export interface ResultCheck {
 }
 
 export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
-  const { enabled, resultKey, sheetUrl, startUrl, geometry, checkAdded, sequence, onChange } = opts;
+  const { enabled, resultKey, sheetUrl, startUrl, geometry, checkLeftover, sequence, onChange } = opts;
   const [found, setFound] = useState<{ key: string; flags: CheckFlags } | null>(null);
   const [answered, setAnswered] = useState<{ key: string; dismissed: CheckDismissed } | null>(null);
   const [taken, setTaken] = useState<{ key: string; taken: TakenOut } | null>(null);
@@ -70,16 +70,16 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     if (!enabled || !resultKey || !sheetUrl || frames < 1) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void runResultCheck({ sheetUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkAdded }).then((r) => {
+      void runResultCheck({ sheetUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkLeftover }).then((r) => {
         if (cancelled || !r) return;
-        setFound({ key: resultKey, flags: { added: r.added, changed: r.changed } });
+        setFound({ key: resultKey, flags: { leftover: r.leftover } });
       });
     }, 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, resultKey, sheetUrl, startUrl, frameW, frameH, cols, rows, frames, checkAdded]);
+  }, [enabled, resultKey, sheetUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover]);
 
   const flagsNow = enabled && found !== null && found.key === resultKey ? found.flags : null;
   const dismissed = answered !== null && answered.key === resultKey ? answered.dismissed : NONE_DISMISSED;
@@ -99,7 +99,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
       if (!resultKey) return;
       setAnswered((prev) => {
         const was = prev !== null && prev.key === resultKey ? prev.dismissed : NONE_DISMISSED;
-        const next = which === 'all' ? { added: true, changed: true } : { ...was, [which]: true };
+        const next = which === 'all' ? { leftover: true } : { ...was, [which]: true };
         return { key: resultKey, dismissed: next };
       });
     },

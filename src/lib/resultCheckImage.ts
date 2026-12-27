@@ -110,7 +110,7 @@ export async function runResultCheck(opts: {
   sheetUrl: string;
   startUrl: string | null;
   geometry: CheckGeometry;
-  checkAdded: boolean;
+  checkLeftover: boolean;
 }): Promise<ResultCheckResult | null> {
   try {
     const sheet = pixelsOf(await decode(opts.sheetUrl));
@@ -128,7 +128,7 @@ export async function runResultCheck(opts: {
       frames,
       start,
       background: sheetBackground(sheet.data, sheet.width, sheet.height),
-      checkAdded: opts.checkAdded,
+      checkLeftover: opts.checkLeftover,
     });
   } catch {
     return null;

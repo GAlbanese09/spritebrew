@@ -385,6 +385,8 @@ check('6b: with one see-through pixel on an opaque background, the named backgro
   check('11a: a Walk with the fill\'s pink in frames 5 to 8, magenta known: the card\'s rule marks those frames, and nothing else', same(ids(fp), ['fill']) && same(fp[0].frames, [4, 5, 6, 7]), fp);
   // AUDIT 2026-12-27-096 SC14-M1: on a sheet that never had the fill (no key known), pink art that first shows after frame 1 is not "the old background".
   check('11j: AUDIT SC14-M1: with no key known, the rule does not run: the same pink says nothing', S.checkAnimation(row('w', 'walk', pinkRow)).length === 0 && !S.checkSheet([row('w', 'walk', pinkRow)]).ran.includes('leftover'));
+  // REV 2026-12-27-102 REV-SC15-L1: the key that turns the rule on is magenta, not any key.
+  check('11l: REV-SC15-L1: with green or blue known but not magenta, the rule does not run on the same pink', ['green', 'blue'].every((k) => S.checkAnimation(row('w', 'walk', pinkRow), { knownKeys: [k] }).every((f) => f.id !== 'fill')));
   // keyResidue reads each key across the sheet, and the thick pink makes magenta "thick" there, so its finds here are a green key's.
   const both = pinkRow.map((f, i) => (i === 1 || i === 2 ? residue(f, [0, 255, 0]) : f));
   const fb = S.checkAnimation(row('w', 'walk', both), { knownKeys: ['green', 'magenta'] });

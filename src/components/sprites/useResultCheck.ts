@@ -14,8 +14,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoopSequence } from '@/lib/loopSequence';
 import {
-  CLEAN_MISSED,
+  CLEAN_MISSED_MOST,
   checkView,
+  cleanMissedLine,
   frameListWords,
   placesOf,
   putBack,
@@ -84,7 +85,8 @@ export interface ResultCheck {
 export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   const { enabled, resultKey, pictureUrl, startUrl, geometry, checkLeftover, sequence, onChange, cleaned, onCleaned } = opts;
   const [found, setFound] = useState<{ key: string; src: string; flags: CheckFlags } | null>(null);
-  const [missed, setMissed] = useState<{ key: string; src: string } | null>(null);
+  // A Clean that changed nothing, and its line, until the next press.
+  const [missed, setMissed] = useState<{ key: string; src: string; text: string } | null>(null);
   const [answered, setAnswered] = useState<{ key: string; dismissed: CheckDismissed } | null>(null);
   const [taken, setTaken] = useState<{ key: string; taken: TakenOut } | null>(null);
 
@@ -128,6 +130,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   const dismiss = useCallback(
     (which: FlagReason | 'all') => {
       if (!resultKey) return;
+      setMissed(null);
       setAnswered((prev) => {
         const was = prev !== null && prev.key === resultKey ? prev.dismissed : NONE_DISMISSED;
         const next = which === 'all' ? { leftover: true } : { ...was, [which]: true };
@@ -143,6 +146,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     const b = view.block;
     const button = b.kind === 'lines' ? b.button : b.kind === 'cleaned' ? b.left?.button ?? null : null;
     if (!resultKey || !button) return;
+    setMissed(null);
     const t = takeOut(sequence, button.frames);
     if (t.removed.length === 0) return;
     onChange(t.after);
@@ -151,6 +155,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
 
   const putBackNow = useCallback(() => {
     if (!takenNow) return;
+    setMissed(null);
     onChange(putBack(takenNow, sequence));
     setTaken(null);
   }, [takenNow, sequence, onChange]);
@@ -164,12 +169,15 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     if (!resultKey || !pictureUrl || !geometry || cleaning.current || (b.kind !== 'lines' && b.kind !== 'most')) return;
     const src = pictureUrl;
     const key = resultKey;
-    const words = frameListWords(placesOf(sequence.order, b.clean.frames).map((p) => p + 1));
+    const nums = placesOf(sequence.order, b.clean.frames).map((p) => p + 1);
+    const words = frameListWords(nums);
+    const missedText = b.kind === 'most' ? CLEAN_MISSED_MOST : cleanMissedLine(nums);
+    setMissed(null);
     cleaning.current = true;
     void runLeftoverClean({ sheetUrl: src, startUrl, geometry, frames: b.clean.frames, checkLeftover }).then((r) => {
       cleaning.current = false;
       if (r) onCleaned({ src, key, url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0 });
-      else setMissed({ key, src });
+      else setMissed({ key, src, text: missedText });
     });
   }, [view, resultKey, pictureUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
 
@@ -177,11 +185,12 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   // and its buttons back, so a Not a problem given after the clean goes too
   // (none can come before it: the first line's Not a problem hides Clean).
   const undoCleanNow = useCallback(() => {
+    setMissed(null);
     setAnswered(null);
     onCleaned(null);
   }, [onCleaned]);
 
-  const cleanNote = missed !== null && missed.key === resultKey && missed.src === pictureUrl && (view.block.kind === 'lines' || view.block.kind === 'most') ? CLEAN_MISSED : null;
+  const cleanNote = missed !== null && missed.key === resultKey && missed.src === pictureUrl && (view.block.kind === 'lines' || view.block.kind === 'most') ? missed.text : null;
 
   return { view, flags, dismiss, takeOutNow, putBackNow, cleanNow, undoCleanNow, cleanNote };
 }

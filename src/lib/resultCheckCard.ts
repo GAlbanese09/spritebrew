@@ -88,9 +88,9 @@ export const TAKE_OUT_FALLBACK = 'Take out these frames';
 export const CLEAN = 'Clean leftover background';
 /** The way back after Clean. */
 export const UNDO_CLEAN = 'Undo cleaning';
-/** Under the line when a Clean changed nothing (REV 2026-12-27-042 H1): a
- *  stand-in until DESIGN words it. */
-export const CLEAN_MISSED = 'Clean did not change these frames.';
+/** Under the "Most frames" line when a Clean changed nothing (DESIGN
+ *  2026-12-27-046). */
+export const CLEAN_MISSED_MOST = 'Cleaning changed nothing in most frames.';
 /** A longer button label reads TAKE_OUT_FALLBACK. */
 export const TAKE_OUT_MAX = 40;
 /** What the leftover looks like: the card finds the fill's pink only. */
@@ -154,6 +154,12 @@ export function cleanedLine(nums: readonly number[]): string {
 function cleanedText(words: string, heldBack = false, asDelivered = false): string {
   const more = [heldBack ? HELD_BACK : '', asDelivered ? AS_DELIVERED : ''].filter(Boolean);
   return [`Cleaned the pink the check found in ${words}. Download saves the cleaned frames.`, ...more].join(' ');
+}
+
+/** Under the line when a Clean changed nothing, for the places it named
+ *  (from 1): REV 2026-12-27-042 H1, DESIGN 2026-12-27-046. */
+export function cleanMissedLine(nums: readonly number[]): string {
+  return `Cleaning changed nothing in ${frameListWords(nums)}.`;
 }
 
 /** The line for frames the check still marks after a clean (from 1). */

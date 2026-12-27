@@ -54,12 +54,14 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const seqOf = (order, fps = 8, pingPong = false) => ({ order: [...order], fps, pingPong });
 const NONE = { leftover: false };
-// DESIGN 2026-12-27-024's words, magenta only ("white or" dropped); the
-// cleaned line is a stand-in that does not promise clear (AUDIT -028 L2),
-// until DESIGN words it.
-const LINE = (w) => `${w} may still have bits of the old background, such as pink patches near your character.`;
-const MOST = 'Most frames may still have bits of the old background, such as pink patches near your character.';
-const CLEANED = (w) => `Cleaned what the check found in ${w}. Download saves the cleaned frames.`;
+// DESIGN 2026-12-27-024's words, magenta only as DESIGN -036 words it; the
+// cleaned line says what was done, not that the frames are clear (AUDIT
+// -028 L2), with a sentence when pink close to the character's own colors
+// was held back.
+const LINE = (w) => `${w} may still have bits of the old background, such as a pink fringe or pink specks near your character.`;
+const MOST = 'Most frames may still have bits of the old background, such as a pink fringe or pink specks near your character.';
+const CLEANED = (w) => `Cleaned the pink the check found in ${w}. Download saves the cleaned frames.`;
+const HELD = ' Pink close to your character\'s own colors was left alone.';
 const DELIVERED = ' Download as delivered keeps them as they came.';
 const NOT_REACHED = (w) => `Cleaning did not reach ${w}.`;
 
@@ -179,6 +181,10 @@ check('1m: the card has one reason only: "a different character" and "something 
   const vcd = c.checkView(flags, seq, NONE, null, { words: W12, left: [], asDelivered: true });
   check('3u2: with Download as delivered on the card, the cleaned line adds that it keeps the frames as they came (DESIGN -024)',
     vcd.block.kind === 'cleaned' && vcd.block.text === CLEANED(W12) + DELIVERED, vcd.block);
+  const vch = c.checkView(flags, seq, NONE, null, { words: W12, left: [], heldBack: true, asDelivered: true });
+  check('3u3: when the clean held back pink close to the character\'s own colors, and only then, the line says so, before the Download as delivered sentence (DESIGN -036)',
+    vch.block.kind === 'cleaned' && vch.block.text === CLEANED(W12) + HELD + DELIVERED
+    && c.checkView(flags, seq, { leftover: true }, null, { words: W12, left: [7, 8], heldBack: true }).block.text === CLEANED(W12) + HELD, vch.block);
   const vl = c.checkView(flags, seq, NONE, null, { words: W12, left: [7, 8], asDelivered: true });
   check('3x: frames the check still marks after the clean keep their marks; the line says cleaning did not reach them, with Take out for them and no second Clean (AUDIT -028 L2, DESIGN -024)',
     vl.block.kind === 'cleaned' && vl.block.text === NOT_REACHED('frames 8 and 9') && vl.block.left !== null
@@ -302,7 +308,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /pasteFrames\(/.test(image) && /toDataURL\('image\/png'\)/.test(image));
   check('5q: after the clean it checks the cleaned frames again, and hands back the ones still marked (AUDIT 2026-12-27-028 L2)',
     /const left = checkResult\(input\)\.leftover\.filter\(\(f\) => opts\.frames\.includes\(f\)\);/.test(image) && /left,/.test(image)
-    && /left: r\.left/.test(hook) && /cleaned: leftoverHeld \? \{ words: leftoverHeld\.words, left: leftoverHeld\.left, asDelivered: playedSheetReady \} : null,/.test(card));
+    && /if \(r\) onCleaned\(\{ src, key, url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);/.test(hook) && /cleaned: leftoverHeld \? \{ words: leftoverHeld\.words, left: leftoverHeld\.left, heldBack: leftoverHeld\.heldBack, asDelivered: playedSheetReady \} : null,/.test(card));
   check('5r: after a hand-on with the snap comes back, a Clean starts from the picture it was made from and is the one shown (AUDIT 2026-12-27-028, a lead)',
     /const handedOrigin = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : null;/.test(card)
     && /const snapBaseUrl = leftoverCleanedUrl \?\? handedOrigin \?\? snapRawUrl;/.test(card));

@@ -407,6 +407,15 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const pw = pinkFrames.map(clone);
   const pr = rc.cleanLeftover({ frames: pw, start: recolor(start, main, FILL_PINK) }, range(0, 15));
   check('7g: a character drawn in the fill\'s pink: the clean changes nothing', pr.cleared === 0 && pr.despilled === 0 && pw.every((f, i) => diff(f, pinkFrames[i]) === 0), pr);
+  // Pink close to the character's own pink is left alone, and the clean says
+  // so for that frame, so the card can tell the person (DESIGN 2026-12-27-036).
+  const near = [240, 130, 244];
+  const nearFrames = pinkFrames.map((f, i) => (i === 4 ? dots(f, 120, near) : f));
+  const nw = nearFrames.map(clone);
+  const nr = rc.cleanLeftover({ frames: nw, start: recolor(start, main, FILL_PINK) }, [1, 4]);
+  check('7m: pink close to the character\'s own pink (not its exact color) is left alone, and the clean names that frame as held back',
+    nr.cleared === 0 && diff(nw[4], nearFrames[4]) === 0 && JSON.stringify(nr.heldBack) === '[4]', nr);
+  check('7n: the character\'s own exact pink is not held back; far pink cleaned is not held back either', JSON.stringify(pr.heldBack) === '[]' && JSON.stringify(r.heldBack) === '[]', [pr.heldBack, r.heldBack]);
   // The clean walk, and a pale square on the outside in its own pale color: nothing changes.
   const pale = rc.cleanLeftover({ frames: frames.map(clone), start }, range(0, 15));
   check('7h: on the clean walk the clean changes nothing', pale.cleared === 0 && pale.despilled === 0, pale);

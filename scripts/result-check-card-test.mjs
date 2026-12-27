@@ -304,6 +304,8 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /const missedText = b\.kind === 'most' \? CLEAN_MISSED_MOST : cleanMissedLine\(nums\);/.test(hook)
     && /const cleanNote = missed !== null && missed\.key === resultKey && missed\.src === pictureUrl && \(view\.block\.kind === 'lines' \|\| view\.block\.kind === 'most'\) \? missed\.text : null;/.test(hook)
     && /note=\{resultCheck\.cleanNote\}/.test(cardRaw) && /\{note && <p className=\{LINE\} data-check-note>\{note\}<\/p>\}/.test(block));
+  check('5z: a clean that changes no pixel hands back nothing, so the card never says "Cleaned" for it (REV 2026-12-27-047 L2, break c9)',
+    /const done = cleanLeftover\(input, opts\.frames\);\s*if \(done\.cleared \+ done\.despilled === 0\) return null;/.test(image));
   check('5y: the line goes on the next press of any button: Not a problem, Take out, Put them back, Clean and Undo cleaning each clear it (DESIGN -046)',
     (hook.match(/setMissed\(null\);/g) ?? []).length === 5);
   check('5x: Clean moves focus to Undo cleaning from both blocks, works on the "Most frames" block, and a double press runs one clean (REV 2026-12-27-042 L2: c14, c21, c24)',

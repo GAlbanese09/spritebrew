@@ -3310,8 +3310,12 @@ export default function PixelEditorBody({
               seed = null;
               if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
               // Every frame: the count line says where, so no number here
-              // (DESIGN 2026-12-27-100).
-              const everyOn = eraseEveryRef.current && useEditorStore.getState().frames.length > 1;
+              // (DESIGN 2026-12-27-100); only while a plan shows there. A
+              // layer with no plan (locked, hidden, reference, equipment)
+              // keeps the number (REV 2026-12-27-102 REV-EF4-L1).
+              const st0 = useEditorStore.getState();
+              const plan0 = run > 0 && eraseEveryRef.current && st0.frames.length > 1 ? st0.eraseAreaPlan(at.x, at.y, tol, [...everyLeftOutRef.current]) : null;
+              const everyOn = !!plan0 && plan0.picked.count > 0;
               setBrushToast(run > 0 ? (everyOn ? EVERY_FRAME_WORDS.tapAgain : tapAgainLine(run)) : null);
               if (run > 0) brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 4000);
             }

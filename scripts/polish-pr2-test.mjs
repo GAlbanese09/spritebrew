@@ -914,7 +914,8 @@ const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'
   // L (audit L12 and L5) and M (DESIGN 010 item 1).
   const result = stripComments(read('src/components/sprites/GenerationResult.tsx'));
   check('8: the GIF error is text-xs, like the sheet error beside it',
-    result.includes('<p className="text-xs font-mono text-red-400" role="alert">{gifError.message}</p>')
+    // With the help page's "What to do" after it (DESIGN help-page section 4).
+    result.includes('<p className="text-xs font-mono text-red-400" role="alert">{gifError.message}{\' \'}<WhatToDo to={HELP_LINKS.export} /></p>')
     && !/text-\[10px\][^\n]*\{gifError\.message\}/.test(result));
   const landing = stripComments(read('src/app/page.tsx'));
   // Since HQ 2026-12-11-001 the note names the start, not the daily figure

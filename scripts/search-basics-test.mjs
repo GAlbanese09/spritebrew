@@ -79,8 +79,9 @@ check('5f: /editor and /export stay in search (HQ 2026-12-14-016 ruling 3)', ['e
 check('5d: NOINDEX is index false, follow true', /NOINDEX[^=]*=\s*\{\s*index: false, follow: true\s*\}/.test(seo));
 
 const paths = (seo.match(/SITEMAP_PATHS = \[([^\]]*)\]/) || [])[1];
-const PUBLIC = ['/', '/upload', '/generate', '/resize', '/updates', '/terms', '/privacy', '/refund-policy', '/editor', '/export'];
-check('6a: the sitemap lists the ten public pages (with /editor and /export), no others', paths && JSON.stringify(paths.split(',').map((s) => s.trim().replace(/'/g, ''))) === JSON.stringify(PUBLIC));
+// /help since Dec 29 (DESIGN design/tickets/help-page.md section 2, approved HQ 2026-12-29-150).
+const PUBLIC = ['/', '/upload', '/generate', '/resize', '/updates', '/terms', '/privacy', '/refund-policy', '/editor', '/export', '/help'];
+check('6a: the sitemap lists the eleven public pages (with /editor, /export and /help), no others', paths && JSON.stringify(paths.split(',').map((s) => s.trim().replace(/'/g, ''))) === JSON.stringify(PUBLIC));
 
 // 6c to 6f: every sitemap entry carries the newest dated release's day, worked
 // out here on its own from the changelog's text ("DEC 13, 2026" is 2026-12-13;

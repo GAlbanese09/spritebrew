@@ -1,0 +1,76 @@
+// The asset pack builder, the pure part (DESIGN design/tickets/asset-pack.md,
+// draft 2, section 9's tests in words; HQ 2026-12-29-071 item 6, -083).
+// Made-up names only. Run: node scripts/asset-pack-test.mjs
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const ROOT = process.cwd();
+const OUT = path.join(ROOT, 'local', '.asset-pack-test');
+await build({ entryPoints: { ap: path.join(ROOT, 'src/lib/assetPack.ts') }, bundle: true, format: 'esm', platform: 'node', outdir: OUT, outExtension: { '.js': '.mjs' }, logLevel: 'silent', tsconfig: path.join(ROOT, 'tsconfig.json') });
+const A = await import(pathToFileURL(path.join(OUT, 'ap.mjs')).href);
+let failed = 0;
+function check(name, ok, note) {
+  console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${ok || note === undefined ? '' : ` (${JSON.stringify(note).slice(0, 500)})`}`);
+  if (!ok) failed++;
+}
+const FIXED = 'Not for training AI: you may not use these sprites to train, fine-tune,\nevaluate or improve any AI or machine-learning model, or put them in a\ndataset for that.';
+
+// ── Test 3: names from prompts.
+check('3a: the prompt\'s first three words, then the action', A.defaultSpriteName('Armored knight with a blue cape', 'walk') === 'armored-knight-with-walk' && A.defaultSpriteName('Slime, green and wobbly', 'idle') === 'slime-green-and-idle' && A.defaultSpriteName('A tree') === 'a-tree');
+check('3b: actions with underscores, accents and symbols come out plain', A.defaultSpriteName('Café sign!!', 'custom_action') === 'cafe-sign-custom-action' && A.defaultSpriteName('   ') === 'sprite');
+check('3c: duplicates get "-2", "-3" in order; an edited name is used as typed, hyphenated', JSON.stringify(A.uniqueNames(['slime-idle', 'slime-idle', 'Slime Idle', 'My Hero!'])) === JSON.stringify(['slime-idle', 'slime-idle-2', 'slime-idle-3', 'my-hero']));
+check('3d: an empty name becomes "sprite"; a long one is cut at 60 without a trailing hyphen', JSON.stringify(A.uniqueNames(['', '!!!'])) === JSON.stringify(['sprite', 'sprite-2']) && A.hyphenate('a'.repeat(59) + ' b').length <= 60 && !A.hyphenate('a'.repeat(59) + ' b').endsWith('-'));
+check('3e: the zip\'s name from the pack name', A.packSlug('My Pixel Pack') === 'my-pixel-pack' && A.packSlug('') === 'my-pixel-pack');
+
+// ── Test 2 and 2b: the licenses.
+for (const c of ['any', 'credit', 'own']) {
+  check(`2b ${c}: LICENSE.txt holds the fixed line word for word`, A.licenseText(c, 'Pack', 'Ana').includes(FIXED) && A.NO_TRAINING_LINE === FIXED);
+}
+check('1b: "Free for any project" word for word', A.licenseText('any', 'My pixel pack', 'Ana') === `My pixel pack by Ana\n\nYou may use, change and share these sprites for any project, free,\nincluding in commercial games. Credit is welcome but not required.\n\n${FIXED}\n\nThe sprites are provided as they are, with no warranty.\n`);
+check('2c: "Free with credit" names who to credit', A.licenseText('credit', 'P', 'Pixel Pals').includes('if you credit Pixel Pals wherever your\nproject lists its credits.'));
+check('2d: "I\'ll write my own" leaves the place for the terms and says why the line stays', /\[Write your terms for these sprites here before you publish\.\]/.test(A.licenseText('own', 'P')) && A.licenseText('own', 'P').endsWith('models, do not allow AI training on them.\n') && A.licenseText('own', 'P').startsWith('P\n'));
+check('2e: no Creative Commons anywhere, and no term of art', ['any', 'credit', 'own'].every((c) => !/creative commons|CC0|CC BY|royalty-free|perpetual/i.test(A.licenseText(c, 'P', 'N'))));
+check('2f: Download is held with no license or the rights box unticked', !A.canDownload(null, true, 3) && !A.canDownload('any', false, 3) && A.canDownload('any', true, 3) && A.canDownload('own', true, 1));
+check('2g: "Free with credit" with no name is held, and has its line', !A.canDownload('credit', true, 3, '') && !A.canDownload('credit', true, 3, '  ') && A.canDownload('credit', true, 3, 'Ana') && A.CREDIT_NEEDS_NAME === 'Add your name or studio above for the credit line.');
+check('5: at most 60 sprites; none is nothing to pack', A.PACK_MAX === 60 && !A.canDownload('any', true, 61) && A.canDownload('any', true, 60) && !A.canDownload('any', true, 0) && A.PACK_WORDS.atCap(60) === '60 chosen · the most is 60');
+
+// ── Tests 1 and 4: the zip.
+const sprites = [
+  { name: 'armored-knight-walk', columns: 4, rows: 1, frameWidth: 64, frameHeight: 64, animated: true },
+  { name: 'slime-idle', columns: 4, rows: 2, frameWidth: 64, frameHeight: 64, animated: true },
+  { name: 'oak-tree', columns: 1, rows: 1, frameWidth: 128, frameHeight: 128, animated: false },
+];
+check('1a: the zip: the sheets, a GIF per animation, the cover, the license, the AI note, the README, in that order', JSON.stringify(A.zipFiles({ packName: 'My pixel pack', sprites, aiNote: true })) === JSON.stringify(['my-pixel-pack/sprites/armored-knight-walk.png', 'my-pixel-pack/sprites/armored-knight-walk.gif', 'my-pixel-pack/sprites/slime-idle.png', 'my-pixel-pack/sprites/slime-idle.gif', 'my-pixel-pack/sprites/oak-tree.png', 'my-pixel-pack/my-pixel-pack_cover.png', 'my-pixel-pack/LICENSE.txt', 'my-pixel-pack/ai_disclosure.txt', 'my-pixel-pack/README.txt']));
+check('4: the AI note off: no ai_disclosure.txt', !A.zipFiles({ packName: 'P', sprites, aiNote: false }).some((f) => f.endsWith('ai_disclosure.txt')));
+const readme = A.readmeText({ packName: 'My pixel pack', sprites, aiNote: true });
+check('1c: README lists each sheet\'s layout and frame size, and the one line', readme.includes('- sprites/slime-idle.png: 4 × 2, frames 64 × 64') && readme.includes('- sprites/oak-tree.png: 1 × 1, frames 128 × 128') && readme.includes('Made with SpriteBrew (spritebrew.com).'));
+check('1d: the line after the download', A.PACK_WORDS.done('my-pixel-pack.zip', 12, true) === 'Downloaded my-pixel-pack.zip: 12 sprites, a cover, a license and an AI note.' && A.PACK_WORDS.done('p.zip', 1, false) === 'Downloaded p.zip: 1 sprite, a cover and a license.');
+const note = A.aiNoteText('My pixel pack', 12);
+check('1e: the AI note counts the pack: all generated, none drawn, none edited', note.includes('All 12 sprites were generated with SpriteBrew') && note.includes('None were drawn by hand, and none were edited in SpriteBrew.') && note.includes('It is not legal advice'));
+check('1f: the note never uses the spec\'s barred words (6.4)', A.NEVER_WORDS.every((w) => !new RegExp(`\\b${w}\\b`, 'i').test(note.replace('not legal advice', ''))) && !/\blegal\b/i.test(note.replace(/not legal advice/i, '')));
+
+// ── Test 7: the page text.
+const t = A.pageText({ packName: 'My pixel pack', sprites, choice: 'credit', name: 'Ana' });
+check('7a: counts, kinds, GIFs and the sizes the Gallery knows', t.includes('3 pixel art sprites: 2 animations and 1 still. Sheets are PNG, with a GIF preview for each animation. Frame sizes: 64 × 64 and 128 × 128.'), t);
+check('7b: the license line matches the choice; "Every sprite in this pack is AI-generated."', t.endsWith('License: free with credit to Ana. Not for training AI.') && t.includes('Every sprite in this pack is AI-generated.') && A.pageText({ packName: 'P', sprites, choice: 'any' }).endsWith('License: free for any project. Not for training AI.') && A.pageText({ packName: 'P', sprites, choice: 'own' }).endsWith('License: see LICENSE.txt. Not for training AI.'));
+const unknown = A.pageText({ packName: 'P', sprites: [{ name: 'x', columns: 4, rows: 1, animated: true }, sprites[2]], choice: 'any' });
+check('7c: no frame-size sentence when any size is unknown, never a guess', !/Frame size/.test(unknown), unknown);
+check('7d: stills only: no GIF sentence and no kinds', A.pageText({ packName: 'P', sprites: [sprites[2]], choice: 'any' }).includes('1 pixel art sprite. Sheets are PNG. Frame size: 128 × 128.'));
+check('7e: no claims', !/high quality|game-ready|perfect for/i.test(t));
+
+// ── Test 6: the cover.
+const many = Array.from({ length: 15 }, (_, i) => ({ w: 32 + (i % 3) * 32, h: 32 + (i % 2) * 32 }));
+const cov = A.coverLayout(many);
+check('6a: at most 12 sprites on the cover', cov.cells.length === 12 && cov.columns * cov.rows >= 12);
+check('6b: whole-number scales only, at least 1', cov.cells.every((c) => Number.isInteger(c.scale) && c.scale >= 1 && c.w === many[cov.cells.indexOf(c)].w * c.scale));
+check('6c: each sprite inside its cell and the cover, centred', cov.cells.every((c, i) => { const cw = Math.floor(630 / cov.columns), ch = Math.floor(500 / cov.rows); const col = i % cov.columns, row = Math.floor(i / cov.columns); return c.x >= col * cw && c.y >= row * ch && c.x + c.w <= (col + 1) * cw && c.y + c.h <= (row + 1) * ch && Math.abs((c.x - col * cw) - ((col + 1) * cw - c.x - c.w)) <= 1; }));
+check('6d: one sprite fills the cover as far as whole numbers go', (() => { const one = A.coverLayout([{ w: 64, h: 64 }]); return one.columns === 1 && one.cells[0].scale === 7 && one.cells[0].w === 448; })());
+check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVER_H === 500 && A.coverLayout([]).cells.length === 0);
+
+// ── Words and no em dash.
+check('8: DESIGN\'s words', A.PACK_WORDS.rights === 'I have the right to share every picture in this pack, including any I uploaded.' && A.PACK_WORDS.notAdvice === 'SpriteBrew does not give legal advice, and makes no promise that these sprites are unique or free of anyone else\'s rights.' && A.PACK_WORDS.licenses.own.label === 'I\'ll write my own' && A.PACK_WORDS.download === 'Download pack (.zip)');
+for (const f of ['src/lib/assetPack.ts', 'scripts/asset-pack-test.mjs']) check(`9: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));
+console.log(failed === 0 ? 'all passed' : `${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

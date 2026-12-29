@@ -49,9 +49,18 @@ export function otherToolLine(creatorTool: string | undefined): string {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "29 Dec 2026, 14:02" in the viewer's own time, or null when the file's
- *  date cannot be read. */
+ *  date cannot be read. A date with no time shows as the date it is ("29
+ *  Dec 2026", "Dec 2026", "2026"), no time invented (AUDIT S4AIM-L7). */
 export function shownDate(xmpDate: string | undefined): string | null {
   if (!xmpDate) return null;
+  const only = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(xmpDate.trim());
+  if (only) {
+    const [, y, m, d] = only;
+    const month = m ? Number(m) : 0;
+    if (m && (month < 1 || month > 12)) return null;
+    if (!m) return y;
+    return d ? `${Number(d)} ${MONTHS[month - 1]} ${y}` : `${MONTHS[month - 1]} ${y}`;
+  }
   const t = Date.parse(xmpDate);
   if (!Number.isFinite(t)) return null;
   const d = new Date(t);

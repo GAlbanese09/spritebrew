@@ -79,7 +79,7 @@ export default function AiMarkReader() {
         />
       </label>
 
-      <div aria-live="polite" data-ai-mark-result={reading ? 'reading' : result?.kind ?? ''} className="text-sm font-mono text-text-secondary leading-relaxed">
+      <div aria-live="polite" data-ai-mark-result={reading ? 'reading' : result?.kind ?? ''} className="text-sm font-mono text-text-secondary leading-relaxed [overflow-wrap:anywhere]">
         {reading ? (
           <p>{W.reading}</p>
         ) : result?.kind === 'ours' || result?.kind === 'other' ? (

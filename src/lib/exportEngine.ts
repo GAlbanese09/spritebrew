@@ -60,8 +60,9 @@ export interface ExportOptions {
    *  (HQ room 2026-12-29-375, AUDIT S4AIM-H1). */
   aiMark: AiSource | null;
   /** The frames a person saved from the editor: a picture holding any of
-   *  them says edited (HQ room 2026-12-29-370, REV-AIM-L3). */
-  aiEdited?: readonly string[];
+   *  them says edited (HQ room 2026-12-29-370, REV-AIM-L3); [] for none.
+   *  Required with aiMark, for the same reason. */
+  aiEdited: readonly string[];
   /** A normal map beside each color PNG (specs/normal-maps.md). Absent: none.
    *  RPG Maker has no 2D lighting and never gets one. */
   normalMap?: NormalMapChoice;
@@ -174,7 +175,7 @@ async function paletteFiles(opts: ExportOptions, taken: readonly ExportFile[]): 
  *  own colors among `files` (Godot's palette swap texture), left as they
  *  are too, in their place. */
 async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set()): Promise<void> {
-  const art = await markFiles(files, (f) => (plain.has(f.name) ? null : framesSource(opts.aiMark, opts.aiEdited ?? [], f.frameIds ?? framesOf(opts.animations))));
+  const art = await markFiles(files, (f) => (plain.has(f.name) ? null : framesSource(opts.aiMark, opts.aiEdited, f.frameIds ?? framesOf(opts.animations))));
   const all = [...art, ...(await paletteFiles(opts, files))];
   if (all.length === 1 && !alwaysZip) downloadFile(all[0].data, all[0].name);
   else await downloadAsZip(all, zipName);

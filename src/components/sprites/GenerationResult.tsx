@@ -921,7 +921,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       const img = await loadImage(src);
       const frames = framesFromSheet(img, loopGeometry, loopPlayback);
       const urls = frames.map((f) => pixelsToPngDataUrl(f.data, f.width, f.height));
-      const opts = { ...loopExportOptions(urls, loopGeometry.frameW, loopGeometry.frameH, loopSeq.fps, currentSheetMetadata), aiMark: cardAi };
+      const opts = { ...loopExportOptions(urls, loopGeometry.frameW, loopGeometry.frameH, loopSeq.fps, currentSheetMetadata), aiMark: cardAi, aiEdited: [] };
       const { exportAseprite, exportGodot } = await import('@/lib/exportEngine');
       // Godot gets snake_case names and the starter scene, as the Export page's default (G1 to G3).
       if (target === 'godot') await exportGodot({ ...opts, snakeCaseNames: true });

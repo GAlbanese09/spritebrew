@@ -172,7 +172,7 @@ await attempt('u5 after an .aseprite import: "Use this file\'s palette as the pr
 // ---- The result card (GenerationResult.tsx), pinned on its source; driven in the browser by the look ----
 const card = has('src/components/sprites/GenerationResult.tsx') ? fs.readFileSync(path.join(ROOT, 'src/components/sprites/GenerationResult.tsx'), 'utf8') : '';
 await attempt('r1 the snap is the last step before every button: it takes the picture after Remove background and Clean outline, and the card shows and hands on the snapped one while the toggle is on', () =>
-  /const snapRawUrl = outlineCleanedUrl \?\? bgShownUrl;/.test(card)
+  /const snapRawUrl = leftoverCleanedUrl \?\? outlineCleanedUrl \?\? bgShownUrl;/.test(card)
   && /const displayImageDataUrl = snapShowing && snapReady \? snapReady\.url : snapBaseUrl;/.test(card));
 await attempt('r2 no button acts while the snapped picture is being made', () =>
   /const actionUrl = snapPending \? null : mirrored \? \(mirroredShown \?\? null\) : displayImageDataUrl;/.test(card));
@@ -188,7 +188,8 @@ await attempt('r6 the switch and the press are kept with the result (resultKeyOf
   /setSnapPick\(\{ key: resultKey, on: !snapWanted \}\)/.test(card) && /setSnapPressedFor\(resultKey\)/.test(card)
   && /snapPick !== null && snapPick\.key === resultKey && !snapPick\.on/.test(card) && /snapPressedFor !== null && snapPressedFor === resultKey/.test(card));
 await attempt('r7 a picture the card handed on while its switch was on starts its snap again from the picture it was made from, so Off shows the original colors (AUDIT -257, M1)', () =>
-  /const snapBaseUrl = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : snapRawUrl;/.test(card)
+  /const handedOrigin = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : null;/.test(card)
+  && /const snapBaseUrl = leftoverCleanedUrl \?\? handedOrigin \?\? snapRawUrl;/.test(card)
   && /const origin = mirrored \? mirroredBase : snapBaseUrl;/.test(card) && /setSnapHanded\(\{ key: resultKey, url: handed, origin \}\);/.test(card)
   && (card.match(/setWorkingImage\(handed\);\s*noteHanded\(handed\);/g) ?? []).length === 3);
 await attempt('r9 the switch, the press and the handoff\'s record are kept outside the card too, so they come back after Send to Slicer and Back (AUDIT -257, M1)', () =>

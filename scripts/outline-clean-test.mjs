@@ -573,8 +573,8 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 outlin
   check('W1: the card scans the picture it shows once its background is transparent',
     has(card, "const outlineBaseUrl = bgRemovalActive && bgRemovedDataUrl ? bgRemovedDataUrl : sheetIsTransparent === true ? generatedImageDataUrl : null;"));
   check('W2: the card\'s actions take the cleaned picture; Remove background off drops the clean',
-    // Project palette P3: the cleaned picture is what the snap starts from.
-    has(card, 'const snapRawUrl = outlineCleanedUrl ?? bgShownUrl;')
+    // Project palette P3: the cleaned picture is what the snap starts from (and the result check's Clean, HQ 2026-12-27-023, comes first).
+    has(card, 'const snapRawUrl = leftoverCleanedUrl ?? outlineCleanedUrl ?? bgShownUrl;')
     && has(card, 'const displayImageDataUrl = snapShowing && snapReady ? snapReady.url : snapBaseUrl;')
     && (card.match(/const handed = actionUrl;\s*if \(!handed(?: \|\| slicerPreparing)?\) return;/g) ?? []).length === 2
     && has(card, 'const actionUrl = snapPending ? null : mirrored ? (mirroredShown ?? null) : displayImageDataUrl;')

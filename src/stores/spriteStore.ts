@@ -136,6 +136,12 @@ interface SpriteStore {
    *  the loader's expectation line while set (S0). Null otherwise. */
   generationPausedMessage: string | null;
   originalCharacterDataUrl: string | null;
+  /** The character the result on the card was made from: the start as it
+   *  stood when the result arrived, so a later Generate with another
+   *  character, whose job fails, leaves the result on screen with its own
+   *  start (the result check, AUDIT 2026-12-23-051 M1). Null when no start
+   *  was set (a job resumed after a reload) and after clearGeneratedImage. */
+  cardStartDataUrl: string | null;
   /** Set by AnimateForm on rescued animate deliveries; cleared by any new
    *  generation or by clearGeneratedImage. Non-rescue and create-mode
    *  successes leave this null. */
@@ -407,6 +413,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   generationMode: null,
   generationPausedMessage: null,
   originalCharacterDataUrl: null,
+  cardStartDataUrl: null,
   rescueInfo: null,
   generationCount: 0,
   generationCountDate: '',
@@ -551,6 +558,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       ...loopAfter(s, dataUrl),
       generatedImageUrl: url,
       generationError: null,
+      cardStartDataUrl: s.originalCharacterDataUrl,
       resultStyle: null,
       resultMode: null,
       resultFacing: s.lastCreateFacing,
@@ -569,6 +577,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       ...loopAfter(state, null),
       cardLoopEdit: null,
       originalCharacterDataUrl: null,
+      cardStartDataUrl: null,
       rescueInfo: null,
       resultStyle: null,
       resultMode: null,
@@ -599,7 +608,10 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
 
   setAnimateMode: (mode) => set({ animateMode: mode }),
 
-  setOriginalCharacter: (dataUrl) => set({ originalCharacterDataUrl: dataUrl }),
+  // Clearing the start (the editor's own art, a job that is not Animate)
+  // clears the card's kept start too; a new start for the next job leaves it.
+  setOriginalCharacter: (dataUrl) =>
+    set(dataUrl === null ? { originalCharacterDataUrl: null, cardStartDataUrl: null } : { originalCharacterDataUrl: dataUrl }),
 
   setGenerationCount: (count, date) => set({ generationCount: count, generationCountDate: date }),
 

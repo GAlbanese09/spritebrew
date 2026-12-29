@@ -11,6 +11,8 @@ import BrewingLoader from './BrewingLoader';
 import PixelEditor from './PixelEditor';
 import SheetLoop from './SheetLoop';
 import LoopFrameStrip from './LoopFrameStrip';
+import ResultCheckBlock from './ResultCheckBlock';
+import { useResultCheck, type LeftoverCleanedPicture } from './useResultCheck';
 import EngineDownloadMenu from './EngineDownloadMenu';
 import { sheetGeometry } from '@/lib/animationGeometry';
 import { createSequence, playback, type LoopSequence } from '@/lib/loopSequence';
@@ -26,6 +28,7 @@ import { outlineOfPicture } from '@/lib/outlinePicture';
 import { ORIGINAL_LINE, SNAP_BUTTON, TOGGLE_LABEL, paletteKey, snapOffer, snappedLine } from '@/lib/snapNewArt';
 import { snapPicture, useNewArtSetting } from '@/lib/snapPicture';
 import { deliveredOf, resultKeyOf, shownOf, type CardImage, type CardVersion } from '@/lib/cardImage';
+import { leftoverCheckOn } from '@/lib/resultCheckCard';
 import { tipsFor, type GenerateTab } from '@/lib/generateTabs';
 import { mirrorX } from '@/lib/mirrorImage';
 import {
@@ -194,6 +197,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // edit" keep it. A new result has a new key.
   const resultKey = resultKeyOf(card);
   const originalCharacterDataUrl = useSpriteStore((s) => s.originalCharacterDataUrl);
+  const cardStartDataUrl = useSpriteStore((s) => s.cardStartDataUrl);
   const rescueInfo = useSpriteStore((s) => s.rescueInfo);
   // The card's own hints, also while the Slicer works on a loop sent from
   // this card (the store then holds the loop's; src/lib/loopExport.ts).
@@ -519,14 +523,25 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // person's Off stays Off (AUDIT 2026-12-22-257, M1); each snap is held with
   // the picture and palette it was made from.
   const newArt = useNewArtSetting(editorSnapshot === null);
-  const snapRawUrl = outlineCleanedUrl ?? bgShownUrl;
   // A picture this card handed on (Send to Slicer, Send to Animator) while
   // its switch was on comes back as the working picture. Its snap starts again
   // from the picture it was made from, so Off shows the original colors (M1).
   const [snapHanded, setSnapHanded] = useState<{ key: string; url: string; origin: string } | null>(
     () => (snapMemory?.handed ? { key: snapMemory.key, ...snapMemory.handed } : null),
   );
-  const snapBaseUrl = snapHanded !== null && snapHanded.key === resultKey && snapHanded.url === generatedImageDataUrl ? snapHanded.origin : snapRawUrl;
+  const handedOrigin = snapHanded !== null && snapHanded.key === resultKey && snapHanded.url === generatedImageDataUrl ? snapHanded.origin : null;
+  // The result check's Clean (HQ 2026-12-27-023): the cleaned picture, held
+  // with the picture it was made from and the result, as the outline clean's
+  // is, so a new picture or result never shows the last one's clean. Undo is
+  // dropping it. After a hand-on comes back it starts from the handed
+  // picture's origin, as the snap does, and is the picture the snap starts
+  // from (AUDIT 2026-12-27-028, a lead).
+  const leftoverSource = handedOrigin ?? outlineCleanedUrl ?? bgShownUrl;
+  const [leftoverCleaned, setLeftoverCleaned] = useState<LeftoverCleanedPicture | null>(null);
+  const leftoverHeld = leftoverCleaned !== null && leftoverCleaned.src === leftoverSource && leftoverCleaned.key === resultKey ? leftoverCleaned : null;
+  const leftoverCleanedUrl = leftoverHeld ? leftoverHeld.url : null;
+  const snapRawUrl = leftoverCleanedUrl ?? outlineCleanedUrl ?? bgShownUrl;
+  const snapBaseUrl = leftoverCleanedUrl ?? handedOrigin ?? snapRawUrl;
   const [snapPressedFor, setSnapPressedFor] = useState<string | null>(() => (snapMemory?.pressed ? snapMemory.key : null));
   const snapOffered = snapOffer(newArt, snapPressedFor !== null && snapPressedFor === resultKey);
   const snapKey = paletteKey(newArt.palette);
@@ -633,6 +648,25 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // The card's kind (G3, g3-ticket.md 1.1; src/lib/resultKind.ts): what the
   // Next row offers and what sits under it. F is today's card.
   const kind = resultKind(resultStyle, resultMode, playedSheetReady);
+  // The result check (design/tickets/result-check.md, draft 2; HQ
+  // 2026-12-27-018): on an Animate My Character result with a loop, leftover
+  // background in the sheet as delivered, against the character it was made
+  // from, as kept with the result (nothing is said without one); off on
+  // Attack and Destroy. Its marks go on the strip, its block under it, and Take out and
+  // Put them back change the loop the way the strip does, so Download, the
+  // GIF, Download for and Send to Slicer follow.
+  const resultCheck = useResultCheck({
+    enabled: kind === 'D',
+    resultKey,
+    pictureUrl: leftoverSource,
+    startUrl: cardStartDataUrl,
+    geometry: loopGeometry,
+    checkLeftover: leftoverCheckOn(resultStyle),
+    sequence: loopSeq,
+    onChange: handleLoopChange,
+    cleaned: leftoverHeld ? { words: leftoverHeld.words, left: leftoverHeld.left, heldBack: leftoverHeld.heldBack, asDelivered: playedSheetReady } : null,
+    onCleaned: setLeftoverCleaned,
+  });
   // An Animate card loads the writers for Download for when it shows, so a
   // press later needs nothing more from the server (AUDIT engine-downloads-1
   // r1 L1). A failure here is left to the press, which shows its line.
@@ -671,7 +705,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const mirroredDrawn = useMirrored(drawnImageUrl !== displayImageDataUrl ? drawnImageUrl : null, mirrorWanted, mirrorBoxes);
   // The Original and Animated pair turns with the sheet, so the input and
   // the result agree.
-  const mirroredOriginal = useMirrored(originalCharacterDataUrl, framesMirror && mirrorWanted);
+  const mirroredOriginal = useMirrored(cardStartDataUrl, framesMirror && mirrorWanted);
   const mirrored = mirrorWanted && mirroredShown !== null;
   // The unsnapped picture, mirrored as the snapped one is, for a handoff's
   // record (M1).
@@ -1275,8 +1309,8 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
 
   return (
     <div className="space-y-4">
-      {/* Original → Animated comparison */}
-      {originalCharacterDataUrl && (
+      {/* Original → Animated comparison: the start kept with this result (HQ 2026-12-23-060) */}
+      {cardStartDataUrl && (
         <div className={`flex items-center gap-3 justify-center${animateKind ? ' mb-3' : ''}`}>
           <div className="text-center">
             <p className="text-xs font-mono text-text-muted mb-1">Original</p>
@@ -1290,7 +1324,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
               }}
             >
               <img
-                src={(framesMirror && mirrorWanted ? mirroredOriginal : null) ?? originalCharacterDataUrl}
+                src={(framesMirror && mirrorWanted ? mirroredOriginal : null) ?? cardStartDataUrl}
                 alt="Original character"
                 className="block w-16 h-16 object-contain pixel-art-render"
                 style={{ imageRendering: 'pixelated' }}
@@ -1492,6 +1526,16 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             heldPos={loopHeld}
             onHold={handleLoopHold}
             steps={loopSteps}
+            flags={resultCheck.flags}
+          />
+          <ResultCheckBlock
+            block={resultCheck.view.block}
+            onDismiss={resultCheck.dismiss}
+            onTakeOut={resultCheck.takeOutNow}
+            onPutBack={resultCheck.putBackNow}
+            onClean={resultCheck.cleanNow}
+            onUndoClean={resultCheck.undoCleanNow}
+            note={resultCheck.cleanNote}
           />
         </div>
       )}

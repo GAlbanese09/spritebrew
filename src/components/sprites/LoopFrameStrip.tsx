@@ -45,6 +45,9 @@ interface LoopFrameStripProps {
   onHold?: (pos: number | null) => void;
   /** The loop's steps as it draws them ('step' events, detail = step). */
   steps?: EventTarget;
+  /** The result check's marks, one per place: a marked tile carries a red
+   *  badge, and its label (read and shown as its tooltip) gives the reason. */
+  flags?: readonly ({ label: string } | null)[];
 }
 
 /** One sheet frame on a canvas the size of the frame, scaled by CSS. */
@@ -77,7 +80,7 @@ function FrameTile({ img, geometry, index }: { img: HTMLImageElement | null; geo
  * remove frames, set the speed, turn on ping-pong. Local to the result
  * card; the parent holds the sequence and passes it to SheetLoop.
  */
-export default function LoopFrameStrip({ src, geometry, sequence, onChange, heldPos = null, onHold, steps }: LoopFrameStripProps) {
+export default function LoopFrameStrip({ src, geometry, sequence, onChange, heldPos = null, onHold, steps, flags }: LoopFrameStripProps) {
   const [loadedImg, setLoadedImg] = useState<{ src: string; img: HTMLImageElement } | null>(null);
   const img = loadedImg?.src === src ? loadedImg.img : null;
 
@@ -148,16 +151,19 @@ export default function LoopFrameStrip({ src, geometry, sequence, onChange, held
         {sequence.order.map((frame, pos) => {
           const isSelected = pos === selected;
           const isShown = onHold !== undefined && pos === shownPos;
+          const flag = flags?.[pos] ?? null;
           return (
             <button
               key={pos}
               type="button"
               onClick={() => setSelection(isSelected ? null : { seq: sequence, pos })}
               aria-pressed={isSelected}
-              aria-label={`Frame ${pos + 1}`}
+              aria-label={flag?.label ?? `Frame ${pos + 1}`}
+              title={flag?.label}
               aria-current={isShown && stopped ? 'true' : undefined}
               data-shown={isShown || undefined}
-              className={`${TAP} inline-flex items-center justify-center p-0.5 rounded border cursor-pointer transition-colors
+              data-flagged={flag ? true : undefined}
+              className={`${TAP} relative inline-flex items-center justify-center p-0.5 rounded border cursor-pointer transition-colors
                 ${isSelected
                   ? 'border-accent-amber bg-accent-amber/10'
                   : 'border-border-subtle hover:border-accent-amber/40'
@@ -165,6 +171,18 @@ export default function LoopFrameStrip({ src, geometry, sequence, onChange, held
                 ${isShown ? 'ring-2 ring-accent-amber' : ''}`}
             >
               <FrameTile img={img} geometry={geometry} index={frame} />
+              {flag && (
+                // The result check's mark: a 10 px red badge with a dark "!",
+                // over the tile's top right edge; unlike the amber outline
+                // and ring in shape and color. Its words are the tile's label.
+                <span aria-hidden="true" data-check-mark className="pointer-events-none absolute -top-1 -right-1 w-2.5 h-2.5 text-red-400">
+                  <svg viewBox="0 0 10 10" width="10" height="10" className="block">
+                    <circle cx="5" cy="5" r="5" fill="currentColor" />
+                    <rect x="4.25" y="1.75" width="1.5" height="4" rx="0.5" className="fill-bg-primary" />
+                    <rect x="4.25" y="6.75" width="1.5" height="1.5" rx="0.5" className="fill-bg-primary" />
+                  </svg>
+                </span>
+              )}
             </button>
           );
         })}

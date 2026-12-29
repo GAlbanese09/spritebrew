@@ -83,6 +83,19 @@ if (E && ES) {
   two();
   const added = typeof st().addLayer === 'function' ? st().addLayer() : false;
   check('1j an empty layer added changes no picture: as made (B2-AIM-L1)', added && E.editorMarkNow('sheet').editedByPerson === false && E.editorMarkNow('shown').editedByPerson === false, { added, sheet: E.editorMarkNow('sheet') });
+  // REV-AIM-L3 (HQ 2026-12-29-370): a group opened from the Slicer, where a
+  // person saved frame 1 before. Frame 2's own file says as made; frame 1's
+  // and the Sheet say edited.
+  const fromSlicer = (edited) => st().loadFrames([{ id: 'f1', pixels: px(10), durationMs: 100 }, { id: 'f2', pixels: px(20), durationMs: 100 }], 2, 1, { source: { kind: 'sheet-import', aiMark: made, ...(edited ? { editedFrames: edited } : {}) } });
+  fromSlicer(['f1']);
+  st().setActiveFrame(1);
+  check('1k REV-AIM-L3 a Slicer group, frame 1 saved before, frame 2 shown: frame 2\'s file as made, the Sheet edited', E.editorMarkNow('shown').editedByPerson === false && E.editorMarkNow('sheet').editedByPerson === true, { shown: E.editorMarkNow('shown'), sheet: E.editorMarkNow('sheet') });
+  st().setActiveFrame(0);
+  check('1l frame 1 shown: its file says edited, though unchanged since it opened', E.editorMarkNow('shown').editedByPerson === true);
+  fromSlicer(null);
+  check('1m a Slicer group with no frame saved before: as made', E.editorMarkNow('shown').editedByPerson === false && E.editorMarkNow('sheet').editedByPerson === false);
+  fromSlicer(['f9']);
+  check('1n a saved frame no longer in the editor counts for nothing', E.editorMarkNow('sheet').editedByPerson === false);
 }
 
 // ─── 2. The four lines ───

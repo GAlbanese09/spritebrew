@@ -90,7 +90,8 @@ const page = read('src/app/ai-mark/page.tsx');
 check('5a /ai-mark: public, its title and intro, the reader, the foot', page.includes("export const runtime = 'edge'") && /pageMetadata\(`\$\{W\.title\} \| SpriteBrew`, W\.intro\)/.test(page) &&
   page.includes('{W.title}') && page.includes('{W.intro}') && page.includes('<AiMarkReader />') && page.includes('{W.foot}') && !/auth\(|currentUser|useUser|SignedIn/.test(page));
 const reader = read('src/components/aiMark/AiMarkReader.tsx');
-check('5b the reader reads the file here and sends nothing', /readMark\(new Uint8Array\(await file\.arrayBuffer\(\)\)/.test(reader) && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|navigator\.share|action=|method=/.test(reader));
+// REV-AIM-L2: the size limit and the read live in readFileMark (aiMark.ts), tested offline in ai-mark-test 8h and 8i.
+check('5b the reader reads the file here, through readFileMark with its 64 MB limit, and sends nothing', /out = await readFileMark\(file\);/.test(reader) && !/arrayBuffer|MAX_BYTES/.test(reader) && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|navigator\.share|action=|method=/.test(reader));
 check('5c PNG and GIF chosen, dropped or picked', reader.includes('accept="image/png,image/gif,.png,.gif"') && reader.includes('onDrop={onDrop}') && reader.includes('e.dataTransfer.files?.[0]'));
 check('5d all five outcomes are shown', ["result.kind === 'ours'", "result?.kind === 'none'", "result?.kind === 'not-png-gif'", "result?.kind === 'unreadable'", 'otherToolLine('].every((w) => reader.includes(w)) && reader.includes('aria-live="polite"'));
 check('5e the sitemap lists /ai-mark', /SITEMAP_PATHS = \[[^\]]*'\/ai-mark'[^\]]*\]/.test(read('src/lib/seo.ts')));

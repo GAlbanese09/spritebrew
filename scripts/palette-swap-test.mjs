@@ -152,8 +152,8 @@ check('1i: a see-through pixel points at place 0', swap.indexed.data[(3 * W + 0)
   // The AI mark (specs/ai-mark.md; HQ 2026-12-29-364): the index sheet is the art in another form and carries the
   // art's mark; the palettes texture is the variants' colors, the person's own, and is left as it was, as the
   // palette files are.
-  check('7a: the Godot export marks the index sheet and leaves the palettes texture unmarked', /async function deliver\(files: ExportFile\[\], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set\(\)\): Promise<void> \{\n  const marked = await markFiles\(files\.filter\(\(f\) => !plain\.has\(f\.name\)\), opts\.aiMark\);/.test(eng)
-    && /const art = files\.map\(\(f\) => \(plain\.has\(f\.name\) \? f : marked\[k\+\+\]\)\);/.test(eng)
+  // REV-AIM-L3 (HQ 2026-12-29-370): deliver gives each file its own source, and none to a plain file.
+  check('7a: the Godot export marks the index sheet and leaves the palettes texture unmarked', /async function deliver\(files: ExportFile\[\], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set\(\)\): Promise<void> \{\n  const art = await markFiles\(files, \(f\) => \(plain\.has\(f\.name\) \? null : framesSource\(/.test(eng)
     && /swapPalettes = names\.palettes;/.test(eng)
     && /await deliver\(files, 'spritebrew_export_godot\.zip', opts, false, new Set\(swapPalettes \? \[swapPalettes\] : \[\]\)\);/.test(eng));
 }

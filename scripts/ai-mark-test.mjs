@@ -164,7 +164,7 @@ const RELS = [
 const vOn = typeof F.versionOn === 'function' ? F.versionOn : () => 'missing';
 const on = (y, m, d, h = 12) => vOn(Date.UTC(y, m, d, h, 0, 0), RELS);
 check('2i a picture made between two releases\' days: the older release', on(2026, 11, 20) === '0.6.6' && on(2026, 11, 24) === '0.7.0' && on(2026, 11, 30) === '0.7.1' && on(2026, 5, 15) === '0.5.12' && on(2026, 4, 20) === '0.5.0', [on(2026, 11, 20), on(2026, 11, 24), on(2026, 11, 30), on(2026, 5, 15), on(2026, 4, 20)]);
-check('2j a picture made on a release\'s own day cannot tell before from after: no number', on(2026, 11, 29) === null && on(2026, 11, 23, 0) === null && on(2026, 4, 31) === null);
+check('2j a picture made on a release\'s own day cannot tell before from after: no number', on(2026, 11, 29) === null && on(2026, 11, 23, 5) === null && on(2026, 4, 31) === null);
 check('2k before the releases with a day, or with no date at all: no number', on(2026, 3, 2) === null && on(2026, 4, 5) === null && vOn(undefined, RELS) === null && vOn(NaN, RELS) === null);
 const gap = [{ version: '1.0.0', date: 'DEC 1, 2026' }, { version: '0.9.0', date: 'Nov 2026' }, { version: '0.8.0', date: 'OCT 1, 2026' }];
 check('2k2 a release dated by month alone between them cannot tell, even with an older release dated to the day', vOn(Date.UTC(2026, 10, 10), gap) === null && vOn(Date.UTC(2026, 11, 5), gap) === '1.0.0');
@@ -359,6 +359,74 @@ const ff = M.fieldsOfXmp(forms);
 check('9e the one-pass reader still reads an attribute in single quotes, an element with an entity, and a resource', ff.createDate === '2026-01-02T03:04:05Z' && ff.creatorTool === 'Tool & Co' && ff.digitalSourceType === M.DST_TRAINED, ff);
 const twoPrefixes = M.fieldsOfXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreatorTool="First"/><rdf:Description xmlns:u="http://ns.adobe.com/xap/1.0/" u:ModifyDate="2026-01-01T00:00:00Z"/></rdf:RDF></x:xmpmeta>');
 check('9f a namespace given two prefixes is read by the first, as before', twoPrefixes.creatorTool === 'First' && !('modifyDate' in twoPrefixes), twoPrefixes);
+// ─── 8. Ship 5: REV-AIM-L1, L2 and L3 (HQ 2026-12-29-370) ───
+
+// REV-AIM-L1: RELEASES are dated by New York days, so the picture's day is
+// its New York day. A picture made in the New York evening of a release day
+// (after midnight UTC) cannot tell before from after either.
+check('8a REV-AIM-L1 a picture made on a release\'s New York evening, after midnight UTC: no number', on(2026, 11, 24, 0) === null && vOn(Date.UTC(2026, 11, 24, 4, 59), RELS) === null && vOn(Date.UTC(2026, 5, 1, 3, 30), RELS) === null,
+  [on(2026, 11, 24, 0), vOn(Date.UTC(2026, 11, 24, 4, 59), RELS), vOn(Date.UTC(2026, 5, 1, 3, 30), RELS)]);
+check('8b the next New York day takes that release, winter and summer', vOn(Date.UTC(2026, 11, 24, 5, 0), RELS) === '0.7.0' && vOn(Date.UTC(2026, 5, 1, 4, 0), RELS) === '0.5.12',
+  [vOn(Date.UTC(2026, 11, 24, 5, 0), RELS), vOn(Date.UTC(2026, 5, 1, 4, 0), RELS)]);
+check('8c the New York evening before a release day takes the release before', on(2026, 11, 23, 0) === '0.6.6' && vOn(Date.UTC(2026, 11, 29, 4, 30), RELS) === '0.7.0', [on(2026, 11, 23, 0), vOn(Date.UTC(2026, 11, 29, 4, 30), RELS)]);
+
+// REV-AIM-L2: five places the tests did not reach.
+const textChunk = chunk('tEXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0'), Buffer.from(M.xmpPacket(f1))]));
+const rt = await M.readMark(png(2, 2, () => [0, 0, 0, 255], [textChunk]));
+check('8d REV-AIM-L2 a tEXt XMP chunk is read', rt.kind === 'ours' && rt.fields.instanceId === f1.instanceId, rt);
+// A GIF with no global table whose image has a local one, and an XMP
+// extension after the image, as another tool writes it at the end.
+const lct = Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 2, 0, 1, 0, 0x00, 0, 0,
+  0x2c, 0, 0, 0, 0, 2, 0, 1, 0, 0x80, 0, 0, 0, 255, 255, 255,
+  0x02, 0x02, 0x44, 0x01, 0x00, 0x3b]);
+let lctMarked = null;
+try { lctMarked = Buffer.from(M.markGif(new Uint8Array(lct), f1)); } catch { lctMarked = null; }
+check('8e0 a GIF whose image has a local color table is marked', !!lctMarked);
+const ins = lctMarked ? lctMarked.subarray(13, 13 + lctMarked.length - lct.length) : Buffer.alloc(0);
+const atEnd = new Uint8Array(Buffer.concat([lct.subarray(0, lct.length - 1), ins, Buffer.from([0x3b])]));
+const rl = await M.readMark(atEnd, { type: 'image/gif' });
+check('8e a GIF image\'s local color table is stepped over: an XMP extension after it is read', rl.kind === 'ours' && rl.fields.instanceId === f1.instanceId, rl);
+let twiceL = null;
+try { twiceL = M.markGif(atEnd, f2); } catch { twiceL = null; }
+const rl2 = twiceL ? await M.readMark(twiceL) : { kind: 'could not mark' };
+check('8e2 and marked again, the old packet after the image goes, one packet stays', rl2.kind === 'ours' && rl2.fields.instanceId === f2.instanceId && Buffer.from(twiceL).toString('latin1').split('XMP DataXMP').length === 2, rl2);
+const broken = [pic.subarray(0, 40), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48]), g.subarray(0, 30)];
+const throwsInside = broken.map((b) => { try { M.markBytes(b, f1); return false; } catch { return true; } });
+let outs;
+try { outs = broken.map((b) => F.markedBytes(b, SRC)); } catch { outs = 'threw'; }
+check('8f a file the mark cannot be written into goes out as it was, the error kept inside', throwsInside.some(Boolean) && Array.isArray(outs) && outs.every((o, i) => o === broken[i]), { throwsInside, outs: Array.isArray(outs) ? outs.map((o, i) => o === broken[i]) : outs });
+const hasDs = typeof DecompressionStream === 'function';
+const smallZ = new Uint8Array(zlib.deflateSync(Buffer.alloc(1000, 0x20)));
+const bigZ = new Uint8Array(zlib.deflateSync(Buffer.alloc(300 * 1024, 0x20)));
+const small = hasDs ? await M.browserInflate(smallZ, 256 * 1024) : null;
+const over = hasDs ? await M.browserInflate(bigZ, 256 * 1024) : 'no DecompressionStream';
+check('8g the browser inflater stops past its bound and gives nothing', hasDs && small && small.length === 1000 && over === null, { hasDs, small: small && small.length, over: over && over.length });
+const MAXR = M.MAX_READ_BYTES;
+let pulled = false;
+const huge = { size: (MAXR || 0) + 1, type: 'image/png', name: 'huge.png', arrayBuffer: async () => { pulled = true; return marked.buffer.slice(marked.byteOffset, marked.byteOffset + marked.byteLength); } };
+const rh = typeof M.readFileMark === 'function' ? await M.readFileMark(huge) : { kind: 'missing' };
+check('8h the reader does not read a file over 64 MB, and says it cannot be read', MAXR === 64 * 1024 * 1024 && rh.kind === 'unreadable' && !pulled, { MAXR, rh, pulled });
+const okFile = { size: marked.length, type: 'image/png', name: 'a.png', arrayBuffer: async () => marked.buffer.slice(marked.byteOffset, marked.byteOffset + marked.byteLength) };
+const ro = typeof M.readFileMark === 'function' ? await M.readFileMark(okFile) : { kind: 'missing' };
+let rgone;
+try { rgone = typeof M.readFileMark === 'function' ? await M.readFileMark({ size: 10, name: 'gone.png', arrayBuffer: () => Promise.reject(new Error('gone')) }) : { kind: 'missing' }; } catch { rgone = 'threw'; }
+check('8i a file under the limit is read; one that cannot be read any more says so, never throws', ro.kind === 'ours' && rgone && rgone.kind === 'unreadable', { ro: ro.kind, rgone });
+
+// REV-AIM-L3: the per-file rule reaches the Slicer. A file is edited when a
+// person saved any frame it holds; the sheet's own word stays otherwise.
+const fsrc = typeof F.framesSource === 'function' ? F.framesSource : () => 'missing';
+const sheet = { createdAt: 5, action: 'created', editedByPerson: false };
+const e1 = fsrc(sheet, ['f2'], ['f1', 'f2']);
+check('8j REV-AIM-L3 a file holding a frame a person saved: edited, the rest of the source kept', e1 && e1.editedByPerson === true && e1.createdAt === 5 && sheet.editedByPerson === false, e1);
+check('8k a file holding only untouched frames: the sheet\'s own word, the same object', fsrc(sheet, ['f2'], ['f1', 'f3']) === sheet && fsrc(sheet, [], ['f1']) === sheet);
+check('8l a sheet that already said edited stays so; no source stays none; unknown stays unknown when untouched',
+  fsrc({ editedByPerson: true }, [], ['f1']).editedByPerson === true && fsrc(null, ['f1'], ['f1']) === null && !('editedByPerson' in fsrc({ createdAt: 1 }, ['f9'], ['f1'])) && fsrc({ createdAt: 1 }, ['f1'], ['f1']).editedByPerson === true);
+const perFile = await F.markFiles([{ name: 'walk_00.png', data: new Blob([pic]), ids: ['f1'] }, { name: 'walk_01.png', data: new Blob([pic]), ids: ['f2'] }, { name: 'm.json', data: '{}' }], (f) => fsrc(sheet, ['f2'], f.ids ?? []));
+const said = await Promise.all(perFile.map(async (f) => typeof f.data === 'string' ? 'text' : String((await M.readMark(new Uint8Array(await f.data.arrayBuffer()))).fields?.editedByPerson)));
+check('8m markFiles takes a source for each file', said.join() === 'false,true,text' && perFile[0].ids[0] === 'f1', said);
+const none2 = [{ name: 'a.png', data: new Blob([pic]) }];
+const kept = await F.markFiles(none2, () => null);
+check('8n a file whose source is none goes out as it was', kept[0].data === none2[0].data);
 
 // ─── 7. No em dash ───
 

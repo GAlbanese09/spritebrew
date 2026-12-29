@@ -39,7 +39,8 @@ const answers = content.groups.flatMap((g) => g.answers);
 
 // ── 1. The text, read as data ──
 check('1a four groups, in SUP\'s order', JSON.stringify(content.groups.map((g) => g.title)) === JSON.stringify(['Making a sprite', 'Animating', 'Fixing and editing', 'Tokens, payments and your account']), content.groups.map((g) => g.title));
-check('1b twenty answers, each with words', answers.length === 20 && answers.every((a) => a.paragraphs.length > 0 && H.answerText(a).length > 20), answers.length);
+// Twenty-one since the AI mark's answer (HQ 2026-12-29-346, -356 item 4).
+check('1b twenty-one answers, each with words', answers.length === 21 && answers.every((a) => a.paragraphs.length > 0 && H.answerText(a).length > 20), answers.length);
 const ids = H.helpAnchors(content);
 check('1c every link is unique and well formed', new Set(ids).size === ids.length && ids.every((id) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)), ids);
 check('1d named links keep their names; the rest come from the question', ['where-is-my-work', 'leftover-background', 'generation-failed', 'upload-formats', 'aseprite', 'download-frames', 'check-sheet', 'open-from-gallery', 'export', 'can-i-try-spritebrew-before-paying', 'fixing-and-editing'].every((id) => ids.includes(id)), ids);
@@ -53,12 +54,12 @@ check('1h no em dash, no backtick in the text', !C.HELP_MARKDOWN.includes('\u201
 const tok = H.filterHelp(content, 'token');
 check('2a "token" keeps only answers that say it', tok.size > 0 && tok.size < 20 && answers.filter((a) => tok.has(a.id)).every((a) => `${a.question} ${H.answerText(a)}`.toLowerCase().includes('token')));
 check('2b any case, every word', H.filterHelp(content, 'GODOT scene').size === 1 && H.filterHelp(content, 'godot unicorn').size === 0);
-check('2c an empty filter keeps all', H.filterHelp(content, '  ').size === 20);
+check('2c an empty filter keeps all', H.filterHelp(content, '  ').size === 21);
 check('2d the count line, DESIGN\'s words', H.matchLine('token', 2) === '2 answers match.' && H.matchLine('x', 1) === '1 answer matches.' && H.matchLine('x', 0) === 'No answer matches. Try another word, or write to us (below).' && H.matchLine('', 5) === null);
 
 // ── 3. Structured data, word for word ──
 const faq = H.faqStructuredData(content);
-check('3a FAQPage with every answer, word for word the page\'s', faq['@type'] === 'FAQPage' && faq.mainEntity.length === 20 && faq.mainEntity.every((q, i) => q.name === answers[i].question && q.acceptedAnswer.text === H.answerText(answers[i])));
+check('3a FAQPage with every answer, word for word the page\'s', faq['@type'] === 'FAQPage' && faq.mainEntity.length === 21 && faq.mainEntity.every((q, i) => q.name === answers[i].question && q.acceptedAnswer.text === H.answerText(answers[i])));
 
 // ── 4. "What to do" never points to an answer the page does not have ──
 check('4a every "What to do" link names an answer on the page', Object.values(W.HELP_LINKS).every((id) => ids.includes(id)), Object.values(W.HELP_LINKS).filter((id) => !ids.includes(id)));

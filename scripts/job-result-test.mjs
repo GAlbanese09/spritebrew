@@ -72,7 +72,8 @@ const rescued = (extra) => ({ resultBase64: B64, completedAt: 1, rescued: true, 
   await finishJob({ result: plain, mode: 'create', context: CREATE, jobId: 'job-1' }, fakeIO().io, sink);
   check('Create: the card clears the previous rescue notice and character, then shows the sheet, its style and its entry',
     same(log, [
-      ['rescue', null], ['original', null], ['image', DELIVERED, DELIVERED], ['style', 'plus-classic'], ['balance'],
+      // The third value is the AI mark's source (specs/ai-mark.md): the job's finish time and action.
+      ['rescue', null], ['original', null], ['image', DELIVERED, DELIVERED, { editedByPerson: false, createdAt: 1, action: 'created' }], ['style', 'plus-classic'], ['balance'],
       ['generated', DELIVERED, 'knight with sword', 'plus-classic', undefined, 'job-1'],
     ]), log);
   const odd = await prepareJobResult(rescued({ deliveredFrames: 4 }), 'create', CREATE, fakeIO().io);
@@ -90,7 +91,7 @@ const rescued = (extra) => ({ resultBase64: B64, completedAt: 1, rescued: true, 
   check('Animate: despilled with the fill its request used', same(calls.despill, ['#00ff00']), calls);
   check('Animate: no rescue notice, the character kept, the despilled sheet, its style, and its entry with the requested frames and cell size',
     same(log, [
-      ['rescue', null], ['image', shown, shown], ['style', 'any_animation_attack'], ['balance'],
+      ['rescue', null], ['image', shown, shown, { editedByPerson: false, createdAt: 1, action: 'altered' }], ['style', 'any_animation_attack'], ['balance'],
       ['generated', shown, 'attack', 'any_animation_attack', { frameCount: 6, frameSize: 128 }, 'job-2'],
     ]), log);
   const { io: io2, calls: calls2 } = fakeIO();

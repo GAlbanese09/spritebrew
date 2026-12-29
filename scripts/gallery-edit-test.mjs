@@ -117,7 +117,7 @@ check('3d sure, or a still sprite: the editor, with the read grid and the action
   /if \(edit && \(entry\.mode === 'animate' \? read !== null : entryKind\(entry\) === 'create'\)\) \{\s*sendGalleryToEditor\(\{/.test(gallery) &&
   /grid: entry\.mode === 'animate' && read \? \{ frameW: read\.frameSize, frameH: read\.frameSize, offsetX: 0, offsetY: 0, padding: 0, count: read\.frames \} : null,/.test(gallery) &&
   /router\.push\('\/editor'\);\s*return;/.test(gallery));
-check('3e not sure: the Slicer, asked to offer "Open in the editor"', /if \(edit\) askSlicerForEditor\(\{ name, tag: entry\.action \?\? null, jobId: entry\.jobId \}\);\s*router\.push\('\/upload'\);/.test(gallery));
+check('3e not sure: the Slicer, asked to offer "Open in the editor"', /if \(edit\) askSlicerForEditor\(\{ name, tag: editorTagOf\(entry\.action\), jobId: entry\.jobId \}\);\s*router\.push\('\/upload'\);/.test(gallery));
 check('3f "Opening in the editor…" in the card\'s live line', /<p role="status" className="sr-only">\{opening \? 'Opening in the editor…' : ''\}<\/p>/.test(gallery));
 // REV 2026-12-29-171: L1, a set-aside Edit is sent again as an Edit, with its read; the nit, the line goes when the act is refused.
 check('3g L1: a Send to Slicer or Edit set aside at a yes is sent again as it was pressed, with its read',
@@ -146,6 +146,18 @@ check('6b signed in: "Edit from your Gallery", "Open one of your sprites here.",
   /<Link\s+href="\/gallery"/.test(landing) && landing.includes('>Edit from your Gallery<') && landing.includes('>Open one of your sprites here.<'));
 check('6c signed out: "Sign in to edit sprites from your Gallery."', landing.includes('>Sign in to edit sprites from your Gallery.<'));
 check('6d nothing until Clerk has loaded, so the signed-out line never flashes for a signed-in person', /if \(!isLoaded\) return null;/.test(landing));
+
+
+// AUDIT 2026-12-29-293, ED1-L1 (HQ -296): the tag is named for the action with the Slicer's own map ("walk", not
+// "walking"), on both ways into the editor.
+{
+  const gallery = read('src/app/gallery/page.tsx');
+  const tagOf = typeof H.editorTagOf === 'function' ? H.editorTagOf : () => undefined;
+  check('7a the tag is the Slicer\'s name for the action: walk, subtle, custom; jump stays jump; an unknown action keeps its name; none, no tag',
+    tagOf('walking') === 'walk' && tagOf('subtle_motion') === 'subtle' && tagOf('custom_action') === 'custom' && tagOf('jump') === 'jump' && tagOf('spin') === 'spin' && tagOf(null) === null && tagOf(undefined) === null && tagOf('') === null);
+  check('7b both ways into the editor use it: a sure card, and the Slicer\'s Open in the editor',
+    gallery.includes("tag: entry.mode === 'animate' ? editorTagOf(entry.action) : null,") && gallery.includes('askSlicerForEditor({ name, tag: editorTagOf(entry.action), jobId: entry.jobId })') && !/tag: entry\.action/.test(gallery) && !/entry\.action \?\? null : null/.test(gallery));
+}
 
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -194,15 +194,16 @@ function gallery() {
   // it, which must also close the whenCurrent call and then the handler, so
   // nothing (an await, a then, a later write) runs after the check outside
   // it.
-  const actOf = (text, name, action) => {
-    if (!text.startsWith(`const ${name} = useCallback((entry: GalleryEntryV1) => ownership.whenCurrent( '${action}', `)) return '';
+  // Send to Slicer also takes the frame size the card read (HQ 2026-12-29-077).
+  const actOf = (text, name, action, params = 'entry: GalleryEntryV1') => {
+    if (!text.startsWith(`const ${name} = useCallback((${params}) => ownership.whenCurrent( '${action}', `)) return '';
     const arrow = text.indexOf('(url) => {');
     const close = text.indexOf('}, ), [');
     if (arrow < 0 || close < arrow || close !== text.lastIndexOf('}, ), [') || text.indexOf(']);') !== text.length - 3) return '';
     return text.slice(arrow, close);
   };
   const dlAct = actOf(dl, 'handleDownload', 'download');
-  const slAct = actOf(sl, 'handleSendToSlicer', 'slicer');
+  const slAct = actOf(sl, 'handleSendToSlicer', 'slicer', 'entry: GalleryEntryV1, read: SheetFrameSize | null = null');
   check('both handlers are one whenCurrent call each, with nothing awaited or run after it',
     dlAct !== '' && slAct !== '' && ![dl, sl].some((t) => t.includes('await') || t.includes('.then(')),
     { download: dl.slice(0, 160), slicer: sl.slice(0, 160) });

@@ -48,7 +48,7 @@ await build({
 const load = (name) => import(pathToFileURL(path.join(OUT, `${name}.mjs`)).href);
 const F = await load('mirrorFrames');
 const { useSpriteStore } = await load('spriteStore');
-const { sheetGeometry, galleryFrameSizeGuess } = await load('animationGeometry');
+const { sheetGeometry } = await load('animationGeometry');
 const { GENERATION_STYLES } = await load('styleRegistry');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const DASH = String.fromCharCode(0x2014);
@@ -107,7 +107,7 @@ check('2a: the frame walk\'s geometry, read row-major, the empty last cell left 
   [{ x: 0, y: 0, w: 32, h: 32 }, { x: 32, y: 0, w: 32, h: 32 }, { x: 64, y: 0, w: 32, h: 32 }, { x: 0, y: 32, w: 32, h: 32 }, { x: 32, y: 32, w: 32, h: 32 }]));
 check('2b: an Animate sheet with hints: the hinted size and count, as the slicer slices it',
   same(F.animateSheetBoxes(512, 128, { source: 'animate', frameSize: 128, frameCount: 4 }), F.boxesOfGeometry(sheetGeometry({ imageW: 512, imageH: 128, frameSize: 128, frameCount: 4 }))));
-check('2c: an Animate sheet without a size: the gallery guess, as the slicer', same(F.animateSheetBoxes(512, 128, { source: 'animate' }), F.boxesOfGeometry(sheetGeometry({ imageW: 512, imageH: 128, frameSize: galleryFrameSizeGuess(512, 128) }))));
+check('2c: an Animate sheet without a size: no boxes, so nothing is flipped (HQ 2026-12-29-077: a guess from the measurements cut 256 px frames into quarters)', F.animateSheetBoxes(512, 128, { source: 'animate' }) === null && F.animateSheetBoxes(1024, 512, { source: 'animate' }) === null);
 check('2d: hints that do not fit the picture give no boxes (no mirror), as the slicer', F.animateSheetBoxes(500, 128, { source: 'animate', frameSize: 128, frameCount: 4 }) === null
   && F.animateSheetBoxes(0, 0, null) === null);
 // A text animation: the frame size its style locks (AUDIT sm-mirror-r1 L2:

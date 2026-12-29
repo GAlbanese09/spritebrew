@@ -14,12 +14,13 @@ export default function AiMarkReader() {
   const [dragOver, setDragOver] = useState(false);
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<MarkReading | null>(null);
+  const [many, setMany] = useState(false);
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const turn = useRef(0);
   const inputId = useId();
 
-  const read = useCallback(async (file: File) => {
+  const read = useCallback(async (file: File, many: boolean) => {
     const mine = ++turn.current;
     setReading(true);
     setCopied(false);
@@ -30,6 +31,7 @@ export default function AiMarkReader() {
       out = { kind: 'unreadable' };
     }
     if (mine !== turn.current) return;
+    setMany(many);
     setResult(out);
     setReading(false);
   }, []);
@@ -38,7 +40,8 @@ export default function AiMarkReader() {
     e.preventDefault();
     setDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) void read(file);
+    const many = (e.dataTransfer.files?.length ?? 0) > 1;
+    if (file) void read(file, many);
   }, [read]);
 
   const id = result && (result.kind === 'ours' || result.kind === 'other') ? fullId(result.fields.instanceId) : null;
@@ -73,13 +76,14 @@ export default function AiMarkReader() {
           className="sr-only"
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) void read(file);
+            if (file) void read(file, false);
             e.target.value = '';
           }}
         />
       </label>
 
       <div aria-live="polite" data-ai-mark-result={reading ? 'reading' : result?.kind ?? ''} className="text-sm font-mono text-text-secondary leading-relaxed [overflow-wrap:anywhere]">
+        {!reading && many && result && <p className="mb-3" data-ai-mark-many="">{W.oneAtATime}</p>}
         {reading ? (
           <p>{W.reading}</p>
         ) : result?.kind === 'ours' || result?.kind === 'other' ? (

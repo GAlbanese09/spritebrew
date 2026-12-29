@@ -36,6 +36,8 @@ export const AI_MARK_WORDS = {
   none: 'This file carries no AI mark this page can read. That does not mean it was made without AI: marks are often lost when a file is re-saved, sliced or packed by a game engine.',
   notPngGif: 'This page reads PNG and GIF files only.',
   unreadable: 'This file could not be read as a PNG or GIF.',
+  /** Two or more files dropped at once (HQ room 2026-12-29-391); the first is read. */
+  oneAtATime: 'This page reads one file at a time. Here is the first.',
   foot: 'The mark is a few lines of text inside the file, in the IPTC format photo tools read. It holds no name, account or prompt. It is not a signature, so it can be removed or copied: it shows what a file says about itself, not proof of where it came from.',
 } as const;
 

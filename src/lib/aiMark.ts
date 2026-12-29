@@ -409,6 +409,13 @@ export type Inflate = (data: Uint8Array, maxBytes: number) => Promise<Uint8Array
  *  2026-12-29-375, AUDIT S4AIM-M1). */
 export const MAX_PACKET = 64 * 1024;
 
+/** One budget for all the packets in a file, so many small ones cannot add
+ *  up: each costs its length, and at least XMP_MIN_COST, counted before it
+ *  is inflated. A file past it reads as carrying no mark (HQ room
+ *  2026-12-29-394, REV-S5-M1). Ours is one packet under 2 KB. */
+export const MAX_XMP_FILE = 256 * 1024;
+export const XMP_MIN_COST = 4 * 1024;
+
 /** The browser's inflater, bounded: output past maxBytes stops it. */
 export const browserInflate: Inflate = async (data, maxBytes) => {
   if (typeof DecompressionStream !== 'function') return null;
@@ -496,15 +503,22 @@ const isSpaceCh = (c: number) => c === 32 || c === 9 || c === 10 || c === 13;
  *  in scope where they stand, a default namespace included (S4AIM-L10);
  *  comments, processing instructions and declarations are stepped over;
  *  CDATA is text. An element's text counts only when its own closing tag
- *  ends it. */
+ *  ends it. Each prefix keeps its bindings in a list, pushed where an
+ *  element declares it and popped where that element closes, so a lookup
+ *  reads the last one at once, however deep it stands (REV-S5-M1). */
 function scanXmp(xml: string): XmpScan {
   const out: XmpScan = { attrs: new Map(), elems: new Map(), res: new Map() };
   const n = xml.length;
-  type Scope = { ns: Map<string, string>; tag: string };
-  const stack: Scope[] = [{ ns: new Map([['xml', 'http://www.w3.org/XML/1998/namespace']]), tag: '' }];
+  type Scope = { tag: string; declared: string[] | null };
+  const bindings = new Map<string, string[]>([['xml', ['http://www.w3.org/XML/1998/namespace']]]);
+  const stack: Scope[] = [{ tag: '', declared: null }];
   const uriOf = (prefix: string): string | undefined => {
-    for (let k = stack.length - 1; k >= 0; k--) { const u = stack[k].ns.get(prefix); if (u !== undefined) return u; }
-    return undefined;
+    const b = bindings.get(prefix);
+    return b && b.length > 0 ? b[b.length - 1] : undefined;
+  };
+  const popScope = () => {
+    const s = stack.pop();
+    if (s?.declared) for (const p of s.declared) bindings.get(p)?.pop();
   };
   const key = (qname: string, isElement: boolean): string | null => {
     const colon = qname.indexOf(':');
@@ -556,7 +570,7 @@ function scanXmp(xml: string): XmpScan {
           const k = key(name, true);
           if (k && !out.elems.has(k)) out.elems.set(k, text);
         }
-        stack.pop();
+        popScope();
       }
       open = null;
       text = '';
@@ -603,7 +617,17 @@ function scanXmp(xml: string): XmpScan {
         if (name === 'xmlns') ns.set('', unesc(value));
         else if (name.startsWith('xmlns:')) ns.set(name.slice(6), unesc(value));
       }
-      stack.push({ ns, tag });
+      let declared: string[] | null = null;
+      if (ns.size > 0) {
+        declared = [];
+        for (const [prefix, uri] of ns) {
+          let b = bindings.get(prefix);
+          if (!b) { b = []; bindings.set(prefix, b); }
+          b.push(uri);
+          declared.push(prefix);
+        }
+      }
+      stack.push({ tag, declared });
       const tk = key(tag, true);
       for (const [name, value] of attrs) {
         if (name === 'xmlns' || name.startsWith('xmlns:')) continue;
@@ -612,7 +636,7 @@ function scanXmp(xml: string): XmpScan {
         if (ak === `${RDF_NS} resource`) { if (tk && !out.res.has(tk)) out.res.set(tk, value); }
         else if (!out.attrs.has(ak)) out.attrs.set(ak, value);
       }
-      if (selfClosed) stack.pop();
+      if (selfClosed) popScope();
       else open = tag;
     }
     i = j > lt ? j : lt + 1;
@@ -696,10 +720,16 @@ export async function readMark(
     const chunks = pngChunks(bytes);
     if (!chunks || !chunks.some((c) => c.type === 'IHDR')) return { kind: 'unreadable' };
     const xmps: string[] = [];
+    let left = MAX_XMP_FILE;
     for (const c of chunks) {
       if (!isXmpChunk(c) || c.data.length > MAX_PACKET + 1024) continue;
+      left -= XMP_MIN_COST;
+      if (left < 0) return { kind: 'none' };
       const x = await pngChunkXmp(c, inflate);
-      if (x) xmps.push(x);
+      if (!x) continue;
+      left -= Math.max(0, x.length - XMP_MIN_COST);
+      if (left < 0) return { kind: 'none' };
+      xmps.push(x);
     }
     return verdict(xmps);
   }
@@ -708,7 +738,15 @@ export async function readMark(
     if (!g) return { kind: 'unreadable' };
     // A GIF's packet is capped as a PNG's is (AUDIT S4AIM-M1): the
     // extension holds its 14-byte name, the packet and the 258-byte trailer.
-    const xmps = g.blocks.filter((blk) => isXmpAppExt(bytes, blk) && blk.end - blk.start <= MAX_PACKET + 300).map((blk) => gifExtXmp(bytes, blk)).filter((x): x is string => !!x);
+    const xmps: string[] = [];
+    let left = MAX_XMP_FILE;
+    for (const blk of g.blocks) {
+      if (!isXmpAppExt(bytes, blk) || blk.end - blk.start > MAX_PACKET + 300) continue;
+      left -= Math.max(XMP_MIN_COST, blk.end - blk.start);
+      if (left < 0) return { kind: 'none' };
+      const x = gifExtXmp(bytes, blk);
+      if (x) xmps.push(x);
+    }
     return verdict(xmps);
   }
   return claims ? { kind: 'unreadable' } : { kind: 'not-png-gif' };

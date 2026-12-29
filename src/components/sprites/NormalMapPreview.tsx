@@ -162,8 +162,8 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
     setLight((prev) => (sameLight(prev, next) ? prev : next));
   };
 
-  // Whole-pixel steps that fit the box, at least 200 px tall where that fits;
-  // frames wider than the box are drawn down to fit it.
+  // The largest whole-pixel step that fits the box and PREVIEW_MAX_DRAWN on
+  // each side; frames larger than that are drawn down to fit (drawnSize).
   const drawn = drawnSize(boxW, w, h);
   const count = normals.length;
 

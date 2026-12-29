@@ -226,10 +226,8 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
             <a href="/refund-policy" onClick={close} className="text-text-muted hover:text-text-primary transition-colors">
               Refunds
             </a>
-            <span className="text-text-muted/40">&middot;</span>
-            <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer" className="text-text-muted hover:text-text-primary transition-colors">
-              Feedback
-            </a>
+            {/* "Feedback" once, in the menu's list with its icon (DESIGN
+                design/editor-panel.md section 4, item 5). */}
           </div>
         </div>
       </aside>

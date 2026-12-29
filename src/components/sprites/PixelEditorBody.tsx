@@ -43,7 +43,7 @@ import type { EditorRefusalPlace } from '@/lib/editorConstants';
 import { residueOverlay } from '@/lib/residueCleanup';
 import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
 import { FIX_LABEL, LOOP_MIN, MAGIC_FIX_LABEL, MAGIC_FIX_PHONE_HINT, NOTHING_TO_FIX, NO_SPECKS, artTickLine, fixAnnouncement, fixBarLine, fixedLine, holeTickLine, loopMask, magicOverlay, noSpecksAnnouncement, type LoopPoint, type MagicPlan } from '@/lib/magicFix';
-import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
+import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, CLEAN_WHITE_EDGE, SHOW_WHITE_EDGE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
 import type { EveryFramePlan } from '@/lib/eraseEveryFrame';
 import { EVERY_FRAME_WORDS } from '@/lib/eraseEveryFrameWords';
 import EveryFrameStrip from '@/components/sprites/EveryFrameStrip';
@@ -248,7 +248,7 @@ import { extractPaletteFromImageData } from '@/lib/imagePalette';
 import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
-import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
+import { sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
 import { blockedReason, celsOf, compositePixel, cutName, nowDrawingOnLine, snapOfferLayer, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
@@ -265,7 +265,10 @@ import EditorRefusalText from './EditorRefusalText';
 import { isDevHost } from '@/lib/isDevHost';
 import { devRecoverySelfTest } from '@/lib/editorRecovery';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
-import EditorAsepriteDialog, { ASEPRITE_DOWNLOAD_LABEL, ASEPRITE_DOWNLOAD_SHORT } from './EditorAsepriteDialog';
+import { assembleSheet, DOWNLOAD_WORDS, frameFileName, sheetAcross, sheetFileName } from '@/lib/editorDownload';
+import { isAppleAgent, redoTitle, undoTitle } from '@/lib/editorKeys';
+import EditorDownloadMenu from './EditorDownloadMenu';
+import EditorAsepriteDialog from './EditorAsepriteDialog';
 import { useEditorSheetCheck } from './EditorSheetCheck';
 import { SHEET_CHECK_WORDS } from '@/lib/sheetCheckWords';
 import type { EditorGroup } from '@/lib/sheetCheckView';
@@ -619,6 +622,8 @@ export default function PixelEditorBody({
     },
   }), [rampNow]);
   const [paletteUiOpen, setPaletteUiOpen] = useState(false);
+  // The header's Download menu is open: the one-key tools wait.
+  const [downloadOpen, setDownloadOpen] = useState(false);
   // The palette dialogs open here, beside the keys list, outside the Colors
   // sheet whose slide would hold them (AUDIT ED-09 r1 M2).
   const [paletteDialogHost, setPaletteDialogHost] = useState<HTMLDivElement | null>(null);
@@ -3423,8 +3428,6 @@ export default function PixelEditorBody({
   // While Remap colors is open, the line that says why Save and the rest
   // wait describes each of them (DESIGN 2026-12-01-201).
   const holdLineId = useId();
-  // The Aseprite download's description and tooltip (DESIGN 2026-12-24-027).
-  const keepsLineId = useId();
   const downloadHint = downloadPngHint(source);
 
   // Serialize current store pixels to a PNG dataURL (Layers L1: the
@@ -3535,6 +3538,40 @@ export default function PixelEditorBody({
     a.click();
     document.body.removeChild(a);
   }, [renderToDataUrl]);
+  // The Download menu's "Sheet (PNG)" (DESIGN pick 1, room 2026-12-29-104):
+  // every frame as Save writes it, in rows, one row that wraps before 4,096
+  // px.
+  const doSheetDownload = useCallback(() => {
+    const st = useEditorStore.getState();
+    if (!st.pixels) return;
+    const saved = st.getFramesForSave();
+    const frames = saved.length > 0 ? saved.map((f) => f.pixels) : [st.getShownPixels() ?? st.pixels];
+    const sheet = assembleSheet(frames, st.width, st.height, sheetAcross(frames.length, st.width));
+    const a = document.createElement('a');
+    a.href = pixelsToPngDataUrl(sheet.data, sheet.width, sheet.height);
+    a.download = sheetFileName(st.projectName);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }, []);
+  // The Download menu's "This frame (PNG)": {name}_frame-3.png (DESIGN
+  // 2026-12-29-129). Modal mode's Download PNG keeps its own name.
+  const doFrameDownload = useCallback(() => {
+    const st = useEditorStore.getState();
+    const dataUrl = renderToDataUrl();
+    if (!dataUrl) return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = frameFileName(st.projectName, st.activeFrame + 1);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }, [renderToDataUrl]);
+  // Keys named for the machine (HQ 2026-12-29-086): Cmd on Apple devices.
+  // Read after the first paint, so the server's page and the first render
+  // agree.
+  const [apple, setApple] = useState(false);
+  useEffect(() => { setApple(typeof navigator !== 'undefined' && isAppleAgent(navigator.userAgent)); }, []);
 
   // Layers L4 (2.2): the Aseprite download, every layer with its tags and
   // frame timing; asked in a dialog that names what the save drops from
@@ -3794,9 +3831,9 @@ export default function PixelEditorBody({
   // at the editor (or at nothing), never while the zoom menu, the Colors
   // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
   useLayoutEffect(() => {
-    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen;
+    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen || downloadOpen;
     leaveAskOpenRef.current = leaveAsk !== null;
-  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, leaveAsk]);
+  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, downloadOpen, leaveAsk]);
   // A sheet that opens takes the one-line hint away, so it never sits
   // behind one (DESIGN 2026-11-30-049).
   useEffect(() => {
@@ -4365,16 +4402,16 @@ export default function PixelEditorBody({
     switch (id) {
       case 'mirror': return info('mirror', toolTitle(MIRROR_LABEL, MIRROR_KEY), MIRROR_LABEL, MIRROR_KEY, false, 'right');
       case 'showleftover': return info('showleftover', SHOW_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL, null, !hasPixels, 'right');
-      case 'showoutline': return info('showoutline', 'Show outline', 'Show outline', null, !hasPixels, 'right');
+      case 'showoutline': return info('showoutline', SHOW_WHITE_EDGE, SHOW_WHITE_EDGE, null, !hasPixels, 'right');
       case 'onion': return info('onion', 'Onion skin (O)', 'Onion skin', 'O', false, 'right');
-      case 'undo': return info('undo', 'Undo (Ctrl+Z)', 'Undo', 'Ctrl+Z', !canUndo, 'right');
-      case 'redo': return info('redo', 'Redo (Ctrl+Shift+Z)', 'Redo', 'Ctrl+Shift+Z', !canRedo, 'right');
+      case 'undo': return info('undo', undoTitle(apple), 'Undo', undoTitle(apple).slice(6, -1), !canUndo, 'right');
+      case 'redo': return info('redo', redoTitle(apple), 'Redo', redoTitle(apple).slice(6, -1), !canRedo, 'right');
       case 'revert': return info('revert', 'Revert to original (undoable)', 'Revert to original', null, !isDirty || noOriginal, 'left');
       case 'flip': return info('flip', 'Flip image', 'Flip image', null, !hasPixels, 'left');
       case 'replace': return info('replace', REPLACE_COLOR_LABEL, REPLACE_COLOR_LABEL, null, !hasPixels, 'left');
       case 'remap': return info('remap', REMAP_COLORS_LABEL, REMAP_COLORS_LABEL, null, !hasPixels, 'left');
       case 'cleanleftover': return info('cleanleftover', CLEAN_LEFTOVER_LABEL, CLEAN_LEFTOVER_LABEL, null, !hasPixels, 'left');
-      case 'cleanoutline': return info('cleanoutline', cleanOutlineOn ? 'Clean outline' : NO_OUTLINE_TITLE, 'Clean outline', null, !cleanOutlineOn, 'left');
+      case 'cleanoutline': return info('cleanoutline', cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE, CLEAN_WHITE_EDGE, null, !cleanOutlineOn, 'left');
       case 'showoffpalette': return info('showoffpalette', SHOW_OFF_PALETTE_LABEL, SHOW_OFF_PALETTE_LABEL, null, false, 'left');
       default: return null;
     }
@@ -4471,9 +4508,17 @@ export default function PixelEditorBody({
               heading reads "Pixel Editor 32 × 32" (AUDIT r1 L2); the space is
               the gap the margin made. */}
           <span className="sr-only md:not-sr-only">Pixel Editor</span>{' '}
-          <span className="sr-only md:not-sr-only text-text-muted font-normal">
+          <span className={`${layout === 'page' ? '' : 'sr-only md:not-sr-only '}text-text-muted font-normal`}>
             {frameWidth} × {frameHeight}
+            {layout === 'page' && storeFrames.length > 1 && (
+              <>
+                <span className="hidden md:inline">{DOWNLOAD_WORDS.framesTitle(storeFrames.length)}</span>
+                <span className="md:hidden">{DOWNLOAD_WORDS.framesShort(storeFrames.length)}</span>
+              </>
+            )}
           </span>
+          {/* The work is kept in this browser's draft, and now it says so. */}
+          {layout === 'page' && <span data-kept-line="" className="hidden md:inline ml-3 text-[11px] text-text-muted font-normal">{DOWNLOAD_WORDS.kept}</span>}
         </EditorHeading>
 
         {layout === 'modal' ? (
@@ -4530,31 +4575,32 @@ export default function PixelEditorBody({
             {layout === 'page' && (
               <Button variant="secondary" size="sm" onClick={heldWhileRemap(handleSendToAnimator)} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? holdLineId : undefined} className={remapOpen ? HELD : ''}>
                 <Film size={14} />
-                Send to Animator
+                {/* On a phone the icon alone, so the heading's size and
+                    frames fit beside "Download" (DESIGN editor-panel.md 2). */}
+                <span className="sr-only md:not-sr-only">Send to Animator</span>
               </Button>
             )}
-            {/* Layers L4: the Aseprite download (2.2), asked in a dialog. */}
-            {layout === 'page' && (
-              // From 768 px in the header; on phones the header is full, so it
-              // sits in More tools, beside the image actions.
-              <span className="hidden md:contents">
-                <Button variant="ghost" size="sm" onClick={heldWhileRemap(askAseprite)} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? `${holdLineId} ${keepsLineId}` : keepsLineId} title={ASE_LAYERS_WORDS.download} className={`shrink-0 whitespace-nowrap ${remapOpen ? HELD : ''}`} data-aseprite-button="">
-                  <Download size={14} />
-                  {ASEPRITE_DOWNLOAD_LABEL}
-                </Button>
-              </span>
-            )}
-            {/* With several frames it names the frame it downloads (DESIGN
-                2026-12-01-044, item 4). */}
-            <Button variant="primary" size="sm" onClick={heldWhileRemap(doSaveAsDownload)} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? holdLineId : undefined} className={remapOpen ? HELD : ''} aria-label={storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : undefined}>
-              <Save size={14} />
-              <span className="md:hidden">PNG</span>
-              <span className="hidden md:inline">{storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : 'Save (download PNG)'}</span>
-            </Button>
+            {/* The Download menu (DESIGN pick 1; HQ 2026-12-29-083): the
+                sheet first, then the frame showing and the Aseprite file.
+                "Save" gave one frame of twelve. */}
+            <EditorDownloadMenu
+              onOpenChange={setDownloadOpen}
+              frames={storeFrames.length}
+              frame={storeActive + 1}
+              across={sheetAcross(storeFrames.length, frameWidth)}
+              width={frameWidth}
+              height={frameHeight}
+              onSheet={heldWhileRemap(doSheetDownload)}
+              onFrame={heldWhileRemap(doFrameDownload)}
+              onAseprite={heldWhileRemap(askAseprite)}
+              held={remapOpen}
+              heldClass={HELD}
+              onHeld={heldWhileRemap(() => {})}
+              describedBy={remapOpen ? holdLineId : undefined}
+            />
           </div>
         )}
         <span id={holdLineId} hidden>{REMAP_HOLD_LINE}</span>
-        <span id={keepsLineId} hidden>{ASE_LAYERS_WORDS.download}</span>
       </header>
       {/* Only once the file has opened (AUDIT p2 L1). */}
       {openedNotice && noticeOpen && !loadError && (
@@ -4649,7 +4695,7 @@ export default function PixelEditorBody({
                   <button
                     type="button"
                     onClick={toggleShowOutline}
-                    aria-label="Show outline"
+                    aria-label={SHOW_WHITE_EDGE}
                     aria-pressed={showOutline}
                     aria-describedby={cards.describedBy('showoutline')}
                     disabled={!hasPixels}
@@ -4751,7 +4797,7 @@ export default function PixelEditorBody({
         <button
           type="button"
           onClick={undo}
-          title="Undo (Ctrl+Z)"
+          title={undoTitle(apple)}
           aria-label="Undo"
           disabled={!canUndo}
           className={`${BAR_BUTTON} ${RAIL_OFF}`}
@@ -5668,12 +5714,12 @@ export default function PixelEditorBody({
             <button
               type="button"
               onClick={handleCleanOutline}
-              aria-label="Clean outline"
+              aria-label={CLEAN_WHITE_EDGE}
               aria-disabled={!cleanOutlineOn || undefined}
               aria-describedby={cards.describedBy('cleanoutline', cleanOutlineOn ? undefined : noOutlineId)}
               className={`${PANEL_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed hover:bg-transparent'}`}
             >
-              <WandSparkles size={14} /> Clean outline
+              <WandSparkles size={14} /> {CLEAN_WHITE_EDGE}
             </button>
           </span>
           {imageLine('cleanoutline', !cleanOutlineOn)}
@@ -5940,19 +5986,19 @@ export default function PixelEditorBody({
         <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} className={SHEET_BUTTON}>
           <Sparkles size={18} /><span>{CLEAN_LEFTOVER_LABEL}</span>
         </button>
-        <button type="button" onClick={fromMore(toggleShowOutline)} disabled={!hasPixels} aria-label="Show outline" aria-pressed={showOutline} className={`${SHEET_BUTTON} ${showOutline ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
-          <Scan size={18} /><span>Show outline</span>
+        <button type="button" onClick={fromMore(toggleShowOutline)} disabled={!hasPixels} aria-label={SHOW_WHITE_EDGE} aria-pressed={showOutline} className={`${SHEET_BUTTON} ${showOutline ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
+          <Scan size={18} /><span>{SHOW_WHITE_EDGE}</span>
         </button>
         <button
           type="button"
           onClick={() => { if (cleanOutlineOn) fromMore(handleCleanOutline)(); }}
-          aria-label="Clean outline"
+          aria-label={CLEAN_WHITE_EDGE}
           aria-disabled={!cleanOutlineOn || undefined}
           aria-describedby={cleanOutlineOn ? undefined : noOutlineId}
-          title={cleanOutlineOn ? 'Clean outline' : NO_OUTLINE_TITLE}
+          title={cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE}
           className={`${SHEET_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed'}`}
         >
-          <WandSparkles size={18} /><span>Clean outline</span>
+          <WandSparkles size={18} /><span>{CLEAN_WHITE_EDGE}</span>
         </button>
         {onionAvailable && (
           <button type="button" onClick={fromMore(toggleOnion)} aria-label="Onion skin" aria-pressed={onionOn} className={`${SHEET_BUTTON} ${onionOn ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
@@ -5965,12 +6011,8 @@ export default function PixelEditorBody({
         <button type="button" onClick={fromMore(() => sheetCheck.open(() => moreTriggerRef.current))} disabled={!hasPixels} className={SHEET_BUTTON} data-sheet-check-sheet-button="">
           <ListChecks size={18} /><span>{SHEET_CHECK_WORDS.button}</span>
         </button>
-        {/* Layers L4: the Aseprite download, on phones (2.2). */}
-        {layout === 'page' && (
-          <button type="button" onClick={fromMore(heldWhileRemap(askAseprite))} disabled={!hasPixels} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? `${holdLineId} ${keepsLineId}` : keepsLineId} title={ASE_LAYERS_WORDS.download} aria-label={ASEPRITE_DOWNLOAD_LABEL} className={`${SHEET_BUTTON} ${remapOpen ? HELD : ''}`} data-aseprite-sheet-button="">
-            <Download size={18} /><span>{ASEPRITE_DOWNLOAD_SHORT}</span>
-          </button>
-        )}
+        {/* The Aseprite download left More tools: it is in the header's
+            Download menu, at every width (DESIGN design/editor-panel.md). */}
       </div>
     </EditorSheet>
     {/* A bar tool's options on a phone: press the tool in use again (A5). */}

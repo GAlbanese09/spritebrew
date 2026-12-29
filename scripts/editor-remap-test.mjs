@@ -434,8 +434,11 @@ attempt('d15: (M1) while the panel is open, Save, Download PNG, "Save (download 
     ? P.REMAP_HOLD_LINE === 'Apply or cancel Remap colors first.'
       && /const heldWhileRemap = useCallback\(/.test(body)
       && /if \(remapOpenRef\.current\) \{ say\(REMAP_HOLD_LINE, PALETTE_LINE_MS\); return; \}/.test(body)
-      && (body.match(/onClick=\{heldWhileRemap\((?:doSaveAsDownload|doSaveAndDismiss|handleSendToAnimator)\)\}/g) || []).length === 4
-      && (body.match(/aria-disabled=\{remapOpen \|\| undefined\}/g) || []).length >= 4
+      // The page's Save became the Download menu (HQ 2026-12-29-083): its
+      // items are held the same way, and so is its button.
+      && (body.match(/onClick=\{heldWhileRemap\((?:doSaveAsDownload|doSaveAndDismiss|handleSendToAnimator)\)\}/g) || []).length === 3
+      && /onSheet=\{heldWhileRemap\(doSheetDownload\)\}/.test(body) && /onFrame=\{heldWhileRemap\(doFrameDownload\)\}/.test(body) && /held=\{remapOpen\}/.test(body)
+      && (body.match(/aria-disabled=\{remapOpen \|\| undefined\}/g) || []).length >= 3
     : false,
 }));
 
@@ -462,10 +465,10 @@ attempt('d18: (M1) leaving while the panel is open (the X, the backdrop, the bro
 attempt('d19: (DESIGN -201) while the panel is open, each held button is described by "Apply or cancel Remap colors first."', () => ({
   ok: /const holdLineId = useId\(\);/.test(body) && /<span id=\{holdLineId\} hidden>\{REMAP_HOLD_LINE\}<\/span>/.test(body)
     && /aria-describedby=\{remapOpen \? `\$\{downloadHintId\} \$\{holdLineId\}` : downloadHintId\}/.test(body)
-    && (body.match(/aria-describedby=\{remapOpen \? holdLineId : undefined\}/g) || []).length === 3
-    // Layers L4: the Aseprite download is held too, in the header and in More
-    // tools, beside its own description (DESIGN 2026-12-24-027).
-    && (body.match(/aria-describedby=\{remapOpen \? `\$\{holdLineId\} \$\{keepsLineId\}` : keepsLineId\}/g) || []).length === 2,
+    && (body.match(/aria-describedby=\{remapOpen \? holdLineId : undefined\}/g) || []).length === 2
+    // The Download menu's button (HQ 2026-12-29-083), which holds the
+    // Aseprite file too.
+    && /describedBy=\{remapOpen \? holdLineId : undefined\}/.test(body),
 }));
 
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);

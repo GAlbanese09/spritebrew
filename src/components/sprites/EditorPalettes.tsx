@@ -454,6 +454,9 @@ export default function EditorPalettes({
   // closes it and gives the focus back to the swatch.
   useEffect(() => {
     if (removeAt === null) return;
+    // On a phone the menu can open at the screen's bottom edge: it comes
+    // into view (BUILD-2 2026-12-29-115).
+    removeRef.current?.scrollIntoView?.({ block: 'nearest' });
     removeRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     const back = () => { swatchRefs.current[removeAt]?.focus(); setRemoveAt(null); };
     const onKey = (e: KeyboardEvent) => {

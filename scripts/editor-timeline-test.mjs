@@ -350,7 +350,7 @@ attempt('c9: onion skin reads the editor\'s own neighbouring frames when frames 
   && /const frames = framesMode\s*\? \{ back: \[own\(-1\), own\(-2\), own\(-3\)\], ahead: \[own\(1\), own\(2\), own\(3\)\] \}/.test(body));
 attempt('c10: the strip\'s keys and sheet: Enter on the strip plays or pauses; the Frames sheet holds the editor\'s keys and traps the focus', () =>
   /if \(e\.key === 'Enter'\) \{ e\.preventDefault\(\); onPlayingChange\(!playing\); \}/.test(strip)
-  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen \|\| paletteUiOpen \|\| framesUiOpen;/.test(body)
+  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen \|\| paletteUiOpen \|\| framesUiOpen( \|\| downloadOpen)?;/.test(body)
   && /onSheetChange=\{setFramesUiOpen\}/.test(body) && /nextTrapIndex\(items\.length/.test(strip) && /inert=\{!sheetOpen\}/.test(strip));
 attempt('c11: no em dash in the new files', () => ![strip, read('src/lib/editorFrames.ts')].some((t) => t.includes('\u2014')));
 
@@ -816,10 +816,10 @@ attempt('i12 (DESIGN 2, 3): the one-speed lines: one per group, led by the name 
 attempt('i13 (DESIGN 2): on a phone the line sits directly under the chosen format\'s card; from 768 px under the list', () =>
   /\{active && oneSpeedLines\.length > 0 && \(\s*<div className="md:hidden col-span-full space-y-1">/.test(exportCfg)
   && /\{oneSpeedLines\.length > 0 && \(\s*<div className="hidden md:block mt-3 space-y-1">/.test(exportCfg));
-attempt('i14 (DESIGN 4): with several frames the Editor page\'s Save names the frame it downloads', () =>
-  F.saveFrameLabel(3) === 'Save frame 3 (download PNG)'
-  && /aria-label=\{storeFrames\.length > 1 \? saveFrameLabel\(storeActive \+ 1\) : undefined\}/.test(body)
-  && /\{storeFrames\.length > 1 \? saveFrameLabel\(storeActive \+ 1\) : 'Save \(download PNG\)'\}/.test(body));
+// The page's Save became the Download menu (HQ 2026-12-29-083): with
+// several frames, "This frame (PNG)" names the frame it downloads.
+attempt('i14 (DESIGN 4): with several frames the Editor page\'s Download menu names the frame "This frame (PNG)" gives', () =>
+  /frame=\{storeActive \+ 1\}/.test(body) && /item\('frame', W\.frame, W\.frameLine\(frame\), onFrame\)/.test(fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorDownloadMenu.tsx'), 'utf8')));
 attempt('i15 (DESIGN 5): with more than one frame the Frame group sits straight after Color, above Image and Onion skin', () => {
   const color = body.indexOf('<div role="group" aria-label="Color"');
   const image = body.indexOf('<div role="group" aria-label="Image"');

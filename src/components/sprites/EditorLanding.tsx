@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { UploadCloud, FilePlus, FolderOpen, Image as ImageIcon, AlertCircle, RotateCcw } from 'lucide-react';
+import { UploadCloud, FilePlus, Image as ImageIcon, AlertCircle, RotateCcw } from 'lucide-react';
 import UploadZone from './UploadZone';
 import EditorRefusalText from './EditorRefusalText';
 import DraftDiscardDialog from './DraftDiscardDialog';
@@ -330,26 +330,9 @@ export default function EditorLanding({
             )}
           </div>
 
-          {/* CARD 3: Open project (disabled — coming soon) */}
-          <div
-            className="rounded-lg border border-dashed border-border-default bg-bg-surface p-6 opacity-50 cursor-not-allowed flex flex-col gap-3"
-            title="Coming soon"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded bg-bg-elevated flex items-center justify-center text-text-muted">
-                <FolderOpen size={20} />
-              </div>
-              <div>
-                <h2 className="text-sm font-mono font-semibold text-text-muted">
-                  Open project
-                </h2>
-                <p className="text-[11px] font-mono text-text-muted">
-                  Resume a saved project. Coming soon.
-                </p>
-              </div>
-            </div>
-          </div>
-
+          {/* The "Open project" card went (DESIGN design/editor-panel.md
+              section 4; HQ 2026-12-29-094, -100): "Continue your last edit?"
+              already resumes a project. */}
           {/* CARD 4: Edit from your Gallery (DESIGN 2026-12-29-103 part 2,
               approved HQ -107): a card's "Edit" opens it here. Signed out,
               the line says how. */}

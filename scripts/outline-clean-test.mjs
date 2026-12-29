@@ -564,8 +564,9 @@ check('N2: the constants as set', OUTLINE_MATCH === 8 && OUTLINE_EDGE_SHARE === 
 check('G1: the card\'s words', outlineFoundLine(2834) === 'A white outline is left around the sprite: 2,834 pixels.'
   && outlineFoundLine(1) === 'A white outline is left around the sprite: 1 pixel.'
   && outlineCleanedLine(1428) === 'Outline cleaned: 1,428 pixels.' && OUTLINE_RESTORED === 'Outline restored.');
-check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 outline pixels.' && editorOutlineCleaned(1) === 'Cleaned 1 outline pixel.'
-  && erasedLine(40) === 'Erased 40 pixels.' && erasedLine(1) === 'Erased 1 pixel.' && NO_OUTLINE_TITLE === 'No white outline found.'
+// "White edge" in the editor (DESIGN pick 2, HQ 2026-12-29-083).
+check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Removed 12 pixels of white edge.' && editorOutlineCleaned(1) === 'Removed 1 pixel of white edge.' && editorOutlineCleaned(1402) === 'Removed 1,402 pixels of white edge.'
+  && erasedLine(40) === 'Erased 40 pixels.' && erasedLine(1) === 'Erased 1 pixel.' && NO_OUTLINE_TITLE === 'No white edge found.'
   && tapAgainLine(1402) === 'Tap again to erase 1,402 pixels.' && tapAgainLine(1) === 'Tap again to erase 1 pixel.');
 {
   const card = fs.readFileSync(path.join(ROOT, 'src/components/sprites/GenerationResult.tsx'), 'utf8');
@@ -584,8 +585,9 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 outlin
     has(card, '{outlineCleanedUrl ? outlineCleanedLine(outlineFound.n) : outlineFoundLine(outlineFound.n)}')
     && has(card, 'setOutlineSaid(outlineCleanedLine(outlineFound.n));') && has(card, 'setOutlineSaid(OUTLINE_RESTORED);'));
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
-  check('W4: the editor\'s buttons and tool are named', has(ed, 'aria-label="Show outline"') && has(ed, 'aria-label="Clean outline"')
-    && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }") && (has(ed, 'title={outlineAvailable ? \'Clean outline\' : NO_OUTLINE_TITLE}') || has(ed, 'title={cleanOutlineOn ? \'Clean outline\' : NO_OUTLINE_TITLE}')));
+  // "White edge" in the editor (DESIGN pick 2, HQ 2026-12-29-083).
+  check('W4: the editor\'s buttons and tool are named', has(ed, 'aria-label={SHOW_WHITE_EDGE}') && has(ed, 'aria-label={CLEAN_WHITE_EDGE}')
+    && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }") && has(ed, 'title={cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE}'));
   check('W5: the editor\'s status lines come from the module', has(ed, 'editorOutlineCleaned(n)') && has(ed, 'erasedLine(n)'));
   check('W6: on a touch screen, a first tap with Erase area marks the run and says how many; a tap inside the mark erases it',
     has(ed, "pendingEraseRef.current = { ...coords, touch: e.pointerType !== 'mouse' };") && has(ed, 'if (mark && inMark) {')

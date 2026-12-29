@@ -63,7 +63,8 @@ const APPROVED = {
   magicfix: ['Draw a loop around specks to fix them.'],
   mirror: ['Mirrors what you draw, erase or fill onto the other side.'],
   showleftover: ['Marks leftover background pixels so you can see them.', 'Available once the image has pixels.'],
-  showoutline: ['Marks the white outline around the art, if it has one.', 'Available once the image has pixels.'],
+  // "White edge" (DESIGN pick 2, HQ 2026-12-29-083).
+  showoutline: ['Marks any white edge left around the art when a background was removed.', 'Available once the image has pixels.'],
   onion: ['Shows the frames before and after this one, faintly, to line up a motion.'],
   undo: ['Takes back your last change.'],
   redo: ['Puts back a change you took back.'],
@@ -72,7 +73,7 @@ const APPROVED = {
   replace: ['Swaps one color for another, in the frames or selection you choose.', 'Available once the image has pixels.'],
   remap: ["Matches the image's colors to a palette you choose.", 'Available once the image has pixels.'],
   cleanleftover: ['Removes stray background pixels left around the sprite.', 'Available once the image has pixels.'],
-  cleanoutline: ['Removes a white outline from around the art.', 'No white outline found, so there is nothing to clean.'],
+  cleanoutline: ['Removes the white edge left around the art when a background was removed.', 'No white edge found, so there is nothing to clean.'],
   // Project palette P4 (DESIGN's spec, section 3).
   showoffpalette: ['Marks pixels whose colors are not in your project palette.'],
 };
@@ -404,7 +405,8 @@ attempt("7a: the editor's own heading is an h1 on the page, h2 in the dialog (AU
 attempt("7b: \"Pixel Editor\" is read on a phone too, not display:none", () =>
   /<span className="sr-only md:not-sr-only">Pixel Editor<\/span>/.test(body));
 attempt('7b2: the heading\'s name and size are apart in its text, not just by a margin (AUDIT r1 L2)', () =>
-  /<span className="sr-only md:not-sr-only">Pixel Editor<\/span>\{' '\}\s*<span className="sr-only md:not-sr-only text-text-muted/.test(body));
+  // On the page the size shows on a phone too, with the frame count (DESIGN design/editor-panel.md).
+  /<span className="sr-only md:not-sr-only">Pixel Editor<\/span>\{' '\}\s*<span className=\{`\$\{layout === 'page' \? '' : 'sr-only md:not-sr-only '\}text-text-muted/.test(body));
 attempt('7c: the rail and the IMAGE buttons have no native title any more', () => {
   const rail = body.slice(body.indexOf('aria-label="Tools"'), body.indexOf('aria-label="Tools"', body.indexOf('aria-label="Tools"') + 20));
   const image = body.slice(body.indexOf('role="group" aria-label="Image"'), body.indexOf('Onion skin settings'));

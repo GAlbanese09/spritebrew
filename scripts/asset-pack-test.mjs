@@ -94,8 +94,24 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
   }
 }
 
+// ── Step 2 of the flow, the pack page (read from the component; the browser check is BUILD-2's live probe).
+{
+  const f = path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx');
+  const c = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  if (c) {
+    const g = fs.readFileSync(path.join(ROOT, 'src/app/gallery/page.tsx'), 'utf8');
+    check('11a: Download pack only with a license, the rights box, a sprite and, for credit, a name; and once the sheets are read', /const allowed = canDownload\(choice, rights, items\.length, author\) && ready && !busy;/.test(c) && /disabled=\{!allowed\}/.test(c));
+    check('11b: no license picked to start; the AI note on to start', /useState<LicenseChoice \| null>\(null\)/.test(c) && /const \[aiNote, setAiNote\] = useState\(true\);/.test(c));
+    check('11c: the zip is built in the browser; the only read is each chosen sheet the Gallery already holds', (c.match(/fetch\(/g) || []).length === 1 && /await fetch\(it\.url\)/.test(c) && /new JSZip\(\)/.test(c) && /packEntries\(\{ packName, name: author, choice, aiNote, sprites: withBytes, cover: /.test(c));
+    check('11d: a GIF for each animation at scale 1 and the Gallery\'s speed; first frames for the cover', /encodeGif\(frames, \{ scale: 1, fps: GALLERY_FPS \}\)/.test(c) && /coverPixels\(firsts\)/.test(c));
+    check('11e: the name or studio kept in this browser only', /const AUTHOR_KEY = 'spritebrew_pack_author';/.test(c) && /window\.localStorage\.setItem\(AUTHOR_KEY, author\)/.test(c));
+    check('11f: Make pack opens the page with the cleaned sheet for an animation, the picture for a still', /disabled=\{chosen\.length === 0\}/.test(g) && /entry\.mode === 'animate' \? await cleanedUrl\(id\) : imageUrls\[id\]/.test(g) && /<AssetPackPanel/.test(g));
+    check('11g: after the download, the line and the Gallery as it was', /onDone=\{\(line\) => \{ setPackItems\(null\); stopChoosing\(\); setPackLine\(line\); \}\}/.test(g) && /onDone\(PACK_WORDS\.done\(file, items\.length, aiNote\)\)/.test(c));
+  }
+}
+
 // ── Words and no em dash.
 check('8: DESIGN\'s words', A.PACK_WORDS.rights === 'I have the right to share every picture in this pack, including any I uploaded.' && A.PACK_WORDS.notAdvice === 'SpriteBrew does not give legal advice, and makes no promise that these sprites are unique or free of anyone else\'s rights.' && A.PACK_WORDS.licenses.own.label === 'I\'ll write my own' && A.PACK_WORDS.download === 'Download pack (.zip)');
-for (const f of ['src/lib/assetPack.ts', 'scripts/asset-pack-test.mjs']) check(`9: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));
+for (const f of ['src/lib/assetPack.ts', 'scripts/asset-pack-test.mjs', 'src/components/gallery/AssetPackPanel.tsx']) check(`9: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

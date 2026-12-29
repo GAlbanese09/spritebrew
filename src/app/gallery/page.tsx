@@ -63,6 +63,7 @@ import {
 } from '@/lib/galleryPaging';
 import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
 import { PACK_MAX, PACK_WORDS } from '@/lib/assetPack';
+import AssetPackPanel, { type PackItem } from '@/components/gallery/AssetPackPanel';
 
 type FilterMode = GalleryFilter;
 
@@ -171,6 +172,10 @@ export default function GalleryPage() {
     setChosen((c) => (c.includes(jobId) ? c.filter((x) => x !== jobId) : c.length >= PACK_MAX ? c : [...c, jobId]));
   }, []);
   const stopChoosing = useCallback(() => { setChoosing(false); setChosen([]); }, []);
+  // The pack page (step 2), with each chosen sheet as the Gallery downloads
+  // it (cleaned for an animation); the line after the download.
+  const [packItems, setPackItems] = useState<PackItem[] | null>(null);
+  const [packLine, setPackLine] = useState('');
   // Paging (HQ room 2026-11-11-013; DESIGN 2026-11-14-074). The list API
   // answers 50 at a time: cursor is where the next page starts, null once
   // the last page is in. A pass reads one page or more (galleryPaging.ts).
@@ -1598,6 +1603,8 @@ export default function GalleryPage() {
             <SurveyLink />
             {/* In the top bar; here only if the bar has no slot. */}
             {showNewButton && (headerSlot ? createPortal(showNewButton, headerSlot) : showNewButton)}
+            {/* The line after an asset pack's download; always there, so it is announced once. */}
+            <p role="status" className={packLine ? 'text-sm text-text-secondary mt-1' : undefined} data-pack-done="">{packLine}</p>
           </div>
           {/* "Make an asset pack": not shown with nothing to pack. */}
           {entries.length > 0 && !choosing && (
@@ -1747,15 +1754,36 @@ export default function GalleryPage() {
         )}
       </div>
       {/* Choosing for an asset pack: the bar at the foot (DESIGN's ticket,
-          step 1). "Make pack" opens the pack page, which comes in the next
-          step; until then it stays disabled. */}
+          step 1). "Make pack" opens the pack page (step 2). */}
+      {packItems && packItems.length > 0 && (
+        <AssetPackPanel
+          items={packItems}
+          onClose={() => setPackItems(null)}
+          onDone={(line) => { setPackItems(null); stopChoosing(); setPackLine(line); }}
+        />
+      )}
       {choosing && (
         <div role="group" aria-label={PACK_WORDS.title} data-pack-bar="" className="sticky bottom-0 z-30 mt-4 flex flex-wrap items-center gap-3 border-t border-border-default bg-bg-secondary/95 backdrop-blur-sm px-4 py-3">
           <p aria-live="polite" className="text-sm font-mono text-text-primary">
             {chosen.length >= PACK_MAX ? PACK_WORDS.atCap(chosen.length) : PACK_WORDS.chosen(chosen.length)}
           </p>
           <div className="ml-auto flex gap-2">
-            <Button variant="primary" disabled className="pointer-coarse:min-h-11" data-pack-make="">{PACK_WORDS.makePack}</Button>
+            <Button
+              variant="primary"
+              disabled={chosen.length === 0}
+              className="pointer-coarse:min-h-11"
+              data-pack-make=""
+              onClick={() => {
+                void Promise.all(chosen.map(async (id): Promise<PackItem | null> => {
+                  const entry = entries.find((e) => e.jobId === id);
+                  if (!entry) return null;
+                  const url = entry.mode === 'animate' ? await cleanedUrl(id) : imageUrls[id];
+                  return url ? { entry, url, known: knownFrames.get(id) } : null;
+                })).then((list) => setPackItems(list.filter((x): x is PackItem => x !== null)));
+              }}
+            >
+              {PACK_WORDS.makePack}
+            </Button>
             <Button variant="ghost" onClick={stopChoosing} className="pointer-coarse:min-h-11">{PACK_WORDS.cancel}</Button>
           </div>
         </div>

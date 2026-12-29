@@ -845,7 +845,7 @@ check('when the list ends under a focused "Load more", the end line takes the fo
   /\} else if \(next === null && focusCardRef\.current === null && document\.activeElement === moreRef\.current\) \{\s*focusEndRef\.current = true;\s*\}/.test(pass) &&
   /if \(cursor === null && focusEndRef\.current\) \{\s*focusEndRef\.current = false;\s*endLineRef\.current\?\.focus\(\);/.test(gallery));
 check('G2-2: the empty screen carries Clear\'s line when there is one (a reload that found nothing still says why it reloaded)',
-  /\{clearNote && <p role="status" className="text-\[13px\] text-text-secondary max-w-md">\{clearNote\}<\/p>\}/.test(gallery) && gallery.match(/role="status"/g)?.length === 6);
+  /\{clearNote && <p role="status" className="text-\[13px\] text-text-secondary max-w-md">\{clearNote\}<\/p>\}/.test(gallery) && gallery.match(/role="status"/g)?.length === 7 /* 7 with the asset pack's line after a download (BUILD-2, asset pack step 4) */);
 check('M4: the empty screen shows only when nothing is loaded and nothing is unread; a counted total of 0 is not trusted while pages remain (G2-5)',
   /if \(entries\.length === 0 && cursor === null\) \{/.test(gallery) && !/if \(entries\.length === 0\) \{/.test(gallery) && !/total === 0/.test(gallery));
 check('L5: a press of "Load more" or "Try again", or a page that arrives while the button holds the focus (G2-8), hands the focus to the first new card itself, never a control in it; loading by scrolling with the focus elsewhere never does (DESIGN 2026-11-14-126, -134, -147)',
@@ -924,7 +924,7 @@ check('Clear\'s label never wraps, under 640 px the button has its own row under
 check('Clear\'s lines are the module\'s, for the filter the Clear was pressed on, said once in a row of their own under the title',
   /const clearLine = clearing \? \(clearing\.phase === 'reading' \? clearCountingLine\(clearing\.filter\) : clearDeletingLine\(clearing\.filter, clearing\.count\)\) : clearNote;/.test(gallery) &&
   /<p role="status" className=\{`text-\[13px\] text-text-secondary sm:text-right sm:text-balance \$\{clearLine \? 'mt-1 sm:mt-2' : ''\}`\}>\s*\{clearLine\}\s*<\/p>/.test(gallery) &&
-  gallery.match(/role="status"/g)?.length === 6);
+  gallery.match(/role="status"/g)?.length === 7 /* 7 with the asset pack's line after a download (BUILD-2, asset pack step 4) */);
 check('Clear all that empties the Gallery: "Gallery cleared" and the deleted line in place of the usual words, the more line when the server deleted more (DESIGN 2026-11-14-243)',
   CLEARED_HEADING === 'Gallery cleared' && clearedLine(178, 178) === 'Deleted 178 generations.' && clearedLine(1, 1) === 'Deleted 1 generation.' &&
   clearedLine(180, 178) === 'Deleted 180 generations, including 2 made after you pressed Clear all.' && clearedLine(176, 178) === 'Deleted 176 generations.' &&

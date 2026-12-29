@@ -1,0 +1,305 @@
+'use client';
+
+/**
+ * The asset pack page (DESIGN design/tickets/asset-pack.md, section 3, step
+ * 2; HQ 2026-12-29-071 item 6, -083, -205): opened over the Gallery from the
+ * choosing bar's "Make pack", a panel at 1280 and a full sheet at 390. Pack
+ * name, your name or studio (kept in this browser), the sprites with their
+ * file names, the license (none picked to start), the AI note, the cover
+ * with Shuffle, the page text, the rights box and the not-advice line, then
+ * "Download pack (.zip)".
+ *
+ * The zip is built here, in the browser, from the Gallery's own images;
+ * nothing is sent anywhere. The words and texts are drafts in
+ * src/lib/assetPack.ts; the license texts go to George before this ships.
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import JSZip from 'jszip';
+import Button from '@/components/ui/Button';
+import type { GalleryEntryV1 } from '@/lib/galleryTypes';
+import { animateSheetFrameSize, type KnownFrames } from '@/lib/sheetFrameSize';
+import { encodeGif, framesFromSheet } from '@/lib/gifExport';
+import { GALLERY_FPS } from '@/lib/galleryEditorHandoff';
+import {
+  COVER_H,
+  COVER_W,
+  CREDIT_NEEDS_NAME,
+  PACK_WORDS,
+  aiNoteText,
+  canDownload,
+  coverPixels,
+  defaultSpriteName,
+  packEntries,
+  packSlug,
+  pageText,
+  uniqueNames,
+  type LicenseChoice,
+  type PackSprite,
+} from '@/lib/assetPack';
+
+const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
+const FIELD = `w-full min-h-11 md:min-h-9 px-2 rounded border border-border-default bg-bg-elevated text-sm font-mono text-text-primary ${FOCUS_RING}`;
+const AUTHOR_KEY = 'spritebrew_pack_author';
+const LICENSES: LicenseChoice[] = ['any', 'credit', 'own'];
+
+export interface PackItem {
+  entry: GalleryEntryV1;
+  /** The sheet, cleaned as the Gallery cleans it for download. */
+  url: string;
+  known?: KnownFrames | undefined;
+}
+
+interface Read {
+  img: HTMLImageElement;
+  columns: number;
+  rows: number;
+  frameW: number;
+  frameH: number;
+  frames: number;
+  animated: boolean;
+  first: { w: number; h: number; data: Uint8ClampedArray };
+  /** The frame size is known from the sheet's geometry, not a guess. */
+  sure: boolean;
+}
+
+async function readItem(item: PackItem): Promise<Read | null> {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = item.url;
+  try { await img.decode(); } catch { return null; }
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const size = item.entry.mode === 'animate' ? animateSheetFrameSize({ width: w, height: h, data }, item.known ?? null) : null;
+  const fw = size ? size.frameSize : w;
+  const fh = size ? size.frameSize : h;
+  const first = ctx.getImageData(0, 0, fw, fh);
+  return {
+    img,
+    columns: size ? w / fw : 1,
+    rows: size ? h / fh : 1,
+    frameW: fw,
+    frameH: fh,
+    frames: size ? size.frames : 1,
+    animated: !!size && size.frames > 1,
+    first: { w: fw, h: fh, data: first.data },
+    sure: !!size || item.entry.mode !== 'animate',
+  };
+}
+
+/** A sprite's first frame (a sheet shows only its first), the picture
+ *  itself until the sheet is read. */
+function Thumb({ url, first }: { url: string; first?: Read['first'] }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d');
+    if (ctx && first) ctx.putImageData(new ImageData(new Uint8ClampedArray(first.data), first.w, first.h), 0, 0);
+  }, [first]);
+  const box = 'w-11 h-11 object-contain bg-bg-primary rounded flex-shrink-0';
+  if (!first) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={url} alt="" className={box} style={{ imageRendering: 'pixelated' }} />;
+  }
+  return <canvas ref={ref} width={first.w} height={first.h} className={box} style={{ imageRendering: 'pixelated' }} aria-hidden="true" />;
+}
+
+function safeGet(key: string): string {
+  try { return window.localStorage.getItem(key) ?? ''; } catch { return ''; }
+}
+
+export default function AssetPackPanel({ items: chosen, onClose, onDone }: { items: PackItem[]; onClose: () => void; onDone: (line: string) => void }) {
+  // One pack page at a time, so fixed ids.
+  const titleId = 'asset-pack-title';
+  const [items, setItems] = useState(chosen);
+  const [packName, setPackName] = useState('My pixel pack');
+  const [author, setAuthor] = useState(() => (typeof window === 'undefined' ? '' : safeGet(AUTHOR_KEY)));
+  const [names, setNames] = useState<string[]>(() => uniqueNames(chosen.map((it) => defaultSpriteName(it.entry.prompt, it.entry.action))));
+  const [choice, setChoice] = useState<LicenseChoice | null>(null);
+  const [aiNote, setAiNote] = useState(true);
+  const [rights, setRights] = useState(false);
+  const [order, setOrder] = useState<number[]>(() => chosen.map((_, i) => i));
+  const [reads, setReads] = useState<Map<string, Read | null>>(new Map());
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+  const coverRef = useRef<HTMLCanvasElement>(null);
+  const firstRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { firstRef.current?.focus(); }, []);
+  useEffect(() => { try { window.localStorage.setItem(AUTHOR_KEY, author); } catch { /* kept for this visit */ } }, [author]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) { e.preventDefault(); onClose(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, busy]);
+  // Each sheet read once: its frames, its first frame for the cover.
+  useEffect(() => {
+    let alive = true;
+    for (const it of chosen) {
+      void readItem(it).then((r) => { if (alive) setReads((m) => new Map(m).set(it.entry.jobId, r)); });
+    }
+    return () => { alive = false; };
+  }, [chosen]);
+
+  const sprites: PackSprite[] = useMemo(() => items.map((it, k) => {
+    const r = reads.get(it.entry.jobId);
+    return { name: names[k] ?? 'sprite', columns: r?.columns ?? 1, rows: r?.rows ?? 1, frameWidth: r?.sure ? r.frameW : undefined, frameHeight: r?.sure ? r.frameH : undefined, animated: !!r?.animated };
+  }), [items, names, reads]);
+  const finalNames = useMemo(() => uniqueNames(names), [names]);
+  const ready = items.every((it) => reads.has(it.entry.jobId));
+
+  // The cover: the first frames in the shown order, 12 at most.
+  useEffect(() => {
+    const c = coverRef.current;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
+    const firsts = order.map((i) => items[i] && reads.get(items[i].entry.jobId)?.first).filter((f): f is Read['first'] => !!f);
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(coverPixels(firsts)), COVER_W, COVER_H), 0, 0);
+  }, [order, items, reads]);
+
+  const remove = (k: number) => {
+    setItems((list) => list.filter((_, i) => i !== k));
+    setNames((list) => list.filter((_, i) => i !== k));
+    setOrder((o) => o.filter((i) => i !== k).map((i) => (i > k ? i - 1 : i)));
+  };
+  const shuffle = () => setOrder((o) => {
+    const next = [...o];
+    for (let i = next.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [next[i], next[j]] = [next[j], next[i]]; }
+    return next;
+  });
+  const copy = (text: string, line: string) => {
+    void navigator.clipboard?.writeText(text).then(() => setSaid(line), () => setSaid(''));
+  };
+
+  const text = pageText({ packName, sprites, choice: choice ?? 'own', name: author });
+  const allowed = canDownload(choice, rights, items.length, author) && ready && !busy;
+
+  const download = async () => {
+    if (!allowed || !choice) return;
+    setBusy(true);
+    setSaid('');
+    try {
+      const withBytes: (PackSprite & { png: Uint8Array; gif?: Uint8Array })[] = [];
+      for (let k = 0; k < items.length; k++) {
+        const it = items[k];
+        const r = reads.get(it.entry.jobId);
+        const png = new Uint8Array(await (await fetch(it.url)).arrayBuffer());
+        let gif: Uint8Array | undefined;
+        if (r && r.animated) {
+          const frames = framesFromSheet(r.img, { frameW: r.frameW, frameH: r.frameH, cols: r.columns, frames: r.frames }, Array.from({ length: r.frames }, (_, i) => i));
+          gif = new Uint8Array(await encodeGif(frames, { scale: 1, fps: GALLERY_FPS }).arrayBuffer());
+        }
+        withBytes.push({ ...sprites[k], name: finalNames[k], png, gif });
+      }
+      const cover = await new Promise<Blob | null>((res) => {
+        const c = coverRef.current;
+        if (c) c.toBlob(res, 'image/png');
+        else res(null);
+      });
+      if (!cover) throw new Error('cover');
+      const zip = new JSZip();
+      for (const e of packEntries({ packName, name: author, choice, aiNote, sprites: withBytes, cover: new Uint8Array(await cover.arrayBuffer()) })) zip.file(e.path, e.data);
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const file = `${packSlug(packName)}.zip`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      onDone(PACK_WORDS.done(file, items.length, aiNote));
+    } catch {
+      setSaid('Could not build the pack. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[120] flex justify-end bg-black/50" data-pack-page="">
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="h-full w-full md:w-[640px] overflow-y-auto overscroll-contain bg-bg-secondary border-l border-border-default p-4 md:p-6 flex flex-col gap-5">
+        <h2 id={titleId} className="text-lg font-bold text-text-primary">{PACK_WORDS.title}</h2>
+
+        <label className="flex flex-col gap-1 text-xs font-mono text-text-secondary">Pack name
+          <input ref={firstRef} value={packName} onChange={(e) => setPackName(e.target.value)} className={FIELD} data-pack-name="" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-mono text-text-secondary">Your name or studio (optional)
+          <input value={author} onChange={(e) => setAuthor(e.target.value)} className={FIELD} data-pack-author="" />
+        </label>
+
+        <section className="flex flex-col gap-2" aria-label="Sprites">
+          <ul className="flex flex-col gap-2">
+            {items.map((it, k) => (
+              <li key={it.entry.jobId} className="flex items-center gap-2" data-pack-sprite={it.entry.jobId}>
+                <Thumb url={it.url} first={reads.get(it.entry.jobId)?.first} />
+                <label className="flex-1 flex flex-col gap-0.5 text-[11px] font-mono text-text-muted">File name
+                  <input value={names[k] ?? ''} onChange={(e) => setNames((n) => n.map((x, i) => (i === k ? e.target.value : x)))} className={FIELD} />
+                </label>
+                <Button variant="ghost" size="sm" onClick={() => remove(k)} className="min-h-11">Remove</Button>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11px] font-mono text-text-muted">{PACK_WORDS.fileHint}</p>
+        </section>
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-mono text-text-primary">License</legend>
+          <p className="text-[11px] font-mono text-text-muted">{PACK_WORDS.licenseHint}</p>
+          {LICENSES.map((c) => (
+            <label key={c} className="flex items-start gap-2 min-h-11 cursor-pointer">
+              <input type="radio" name="asset-pack-license" checked={choice === c} onChange={() => setChoice(c)} className="mt-1 w-4 h-4 accent-[var(--accent-amber)]" data-pack-license={c} />
+              <span className="flex flex-col">
+                <span className="text-sm font-mono text-text-primary">{PACK_WORDS.licenses[c].label}</span>
+                <span className="text-[11px] font-mono text-text-muted">{PACK_WORDS.licenses[c].line}</span>
+              </span>
+            </label>
+          ))}
+          {choice === 'credit' && !author.trim() && <p className="text-[11px] font-mono text-accent-amber" data-pack-credit-line="">{CREDIT_NEEDS_NAME}</p>}
+        </fieldset>
+
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-2 min-h-11 text-sm font-mono text-text-primary cursor-pointer">
+            <input type="checkbox" checked={aiNote} onChange={(e) => setAiNote(e.target.checked)} className="w-4 h-4 accent-[var(--accent-amber)]" data-pack-ai-note="" />
+            {PACK_WORDS.aiNote}
+          </label>
+          <p className="text-[11px] font-mono text-text-muted">{PACK_WORDS.aiNoteHint}</p>
+          <Button variant="ghost" size="sm" className="self-start min-h-11" onClick={() => copy(aiNoteText(packName, items.length), 'Note copied')}>Copy note</Button>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-mono text-text-primary">Cover</span>
+          <canvas ref={coverRef} width={COVER_W} height={COVER_H} className="w-full h-auto rounded border border-border-subtle" style={{ imageRendering: 'pixelated' }} role="img" aria-label="Cover" data-pack-cover="" />
+          <Button variant="ghost" size="sm" className="self-start min-h-11" onClick={shuffle}>Shuffle</Button>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-mono text-text-primary">Page text</span>
+          <textarea readOnly value={text} rows={9} className={`${FIELD} py-2 text-xs`} data-pack-text="" />
+          <Button variant="ghost" size="sm" className="self-start min-h-11" onClick={() => copy(text, 'Text copied')}>Copy text</Button>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="flex items-start gap-2 min-h-11 text-sm font-mono text-text-primary cursor-pointer">
+            <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-1 w-4 h-4 accent-[var(--accent-amber)]" data-pack-rights="" />
+            {PACK_WORDS.rights}
+          </label>
+          <p className="text-[11px] font-mono text-text-muted">{PACK_WORDS.notAdvice}</p>
+        </div>
+
+        <p role="status" aria-live="polite" className="text-xs font-mono text-accent-amber min-h-4">{said}</p>
+        <div className="flex flex-wrap gap-2 pb-4">
+          <Button variant="primary" disabled={!allowed} onClick={() => void download()} className="min-h-11" data-pack-download="">{PACK_WORDS.download}</Button>
+          <Button variant="ghost" onClick={onClose} className="min-h-11">{PACK_WORDS.back}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}

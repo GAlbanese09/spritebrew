@@ -360,5 +360,83 @@ check('6h American spelling in the library', !/colour/i.test(src('src/lib/sheetF
   check('8e pixels that do not say it clearly: nothing, so the general detection runs', read({ imageW: 512, imageH: 256, pixels: blank(512, 256) }) === null);
 }
 
+// ── 9. Small figures play again (AUDIT 2026-12-29-307, GF2-L1 and GF2-L2; HQ -308) ──
+// A figure shorter than half its cell, standing on its floor, leaves the top
+// half of every cell empty: that half line reads clear, but it is no gap
+// between two frames. A clear half line speaks for two frames only when art
+// lies on both sides of it inside one cell (a Jump's does; a slime's does not).
+{
+  const put = (sh, x, y, rgba) => { if (x >= 0 && y >= 0 && x < sh.width && y < sh.height) sh.data.set(rgba, (y * sh.width + x) * 4); };
+  // An oval of wf by hf of the cell, on the cell's floor or at its center (AUDIT's probe4 shapes, our own drawing).
+  const blob = (sh, ox, oy, n, wf, hf, anchor, dx, dy) => {
+    const hw = Math.max(1, Math.round((wf * n) / 2)), hh = Math.max(1, Math.round((hf * n) / 2));
+    const cx = Math.round(n / 2) + dx, cy = (anchor === 'bottom' ? n - 1 - hh : Math.round(n / 2)) + dy;
+    for (let y = -hh; y <= hh; y++) for (let x = -hw; x <= hw; x++) if ((x * x) / (hw * hw) + (y * y) / (hh * hh) <= 1) put(sh, ox + cx + x, oy + cy + y, [150, 90, 60, 255]);
+  };
+  const blobs = (count, cols, n, wf, hf, anchor) => {
+    const sh = blank(cols * n, Math.ceil(count / cols) * n);
+    for (let i = 0; i < count; i++) blob(sh, (i % cols) * n, Math.floor(i / cols) * n, n, wf, hf, anchor, (i % 3) - 1, anchor === 'bottom' ? 0 : i % 2);
+    return sh;
+  };
+  const notRight = [];
+  let nS = 0, floorS = 0;
+  for (const [count, cols] of [[8, 4], [16, 4], [8, 8], [6, 3]]) for (const n of [64, 128, 256]) for (const [wf, hf] of [[0.4, 0.3], [0.5, 0.45], [0.6, 0.55], [0.3, 0.3]]) for (const anchor of ['bottom', 'center']) {
+    const got = F.animateSheetFrameSize(blobs(count, cols, n, wf, hf, anchor));
+    nS++;
+    if (anchor === 'bottom') floorS++;
+    if (got === null || got.frameSize !== n || got.frames !== count) notRight.push(`${count}/${cols} ${n}px ${wf}x${hf} ${anchor}: ${got ? `${got.frameSize}px x${got.frames}` : 'still'}`);
+  }
+  check(`9a AUDIT's small figures (a slime, a chick, a coin), ${nS} sheets, ${floorS} standing on their floor: every one plays at its own size and count`, nS === 96 && notRight.length === 0, notRight.slice(0, 8));
+  // AUDIT's g128blob8: a creature 0.5 by 0.45 of its 128 px cell, on the floor, 8 frames in 4 columns.
+  const g128blob8 = blank(512, 256);
+  for (let i = 0; i < 8; i++) {
+    const ox = (i % 4) * 128, oy = Math.floor(i / 4) * 128, hw = 32, hh = 29, cx = 64 + (i % 3) - 1, cy = 127 - hh;
+    for (let y = -hh; y <= hh; y++) for (let x = -hw; x <= hw; x++) if ((x * x) / (hw * hw) + (y * y) / (hh * hh) <= 1) put(g128blob8, ox + cx + x, oy + cy + y, [60 + i * 20, 160, 90, 255]);
+  }
+  const b = F.animateSheetFrameSize(g128blob8);
+  check('9b a small creature on the floor of each 128 px cell, 8 frames: 128 px, 8 frames, as production plays it today', b?.frameSize === 128 && b?.frames === 8, b);
+  const two = typeof F.mayHoldTwoFrames === 'function' ? F.mayHoldTwoFrames : () => undefined;
+  check('9c the same sheet in the Slicer: its general detection\'s 128 stands (one frame a cell, not two)', two(g128blob8, 128) === false);
+  // Inside one cell, not along the whole line: bats hanging from the ceiling
+  // and slimes on the floor in turn. Along each half line there is art above
+  // (a bat) and below (a slime), but never in the same cell.
+  const turns = blank(512, 256);
+  for (let i = 0; i < 8; i++) {
+    const ox = (i % 4) * 128, oy = Math.floor(i / 4) * 128, hw = 32, hh = 29, cx = 64 + (i % 3) - 1, cy = i % 2 === 0 ? 127 - hh : hh;
+    for (let y = -hh; y <= hh; y++) for (let x = -hw; x <= hw; x++) if ((x * x) / (hw * hw) + (y * y) / (hh * hh) <= 1) put(turns, ox + cx + x, oy + cy + y, [90, 60, 150, 255]);
+  }
+  const t = F.animateSheetFrameSize(turns);
+  check('9d art on both sides of a half line counts only inside one cell: bats on the ceiling and slimes on the floor in turn play at 128 px, 8 frames', t?.frameSize === 128 && t?.frames === 8, t);
+
+  // GF2-L2: one sheet per guard of round 1 on which the half check does not
+  // fire, so each guard answers on its own.
+  // The empty-cell guard (REV-GFS-M1): a figure kept to the lower right quarter
+  // of each 128 px cell, crossing the 64 px grid's half lines. At 64 px every
+  // line reads clear and the half check finds no cell with art on both sides
+  // of a clear half line; only the empty cells before the last say "not sure".
+  const quarter = blank(512, 256);
+  for (let i = 0; i < 8; i++) for (let y = 76; y <= 115; y++) for (let x = 76; x <= 115; x++) put(quarter, (i % 4) * 128 + x, Math.floor(i / 4) * 128 + y, [40, 120, 200, 255]);
+  check('9e the empty-cell guard answers on its own: a figure in one quarter of each 128 px cell is "not sure", and the half check does not fire at 64 px',
+    F.animateSheetFrameSize(quarter) === null && two(quarter, 64) === false, { got: F.animateSheetFrameSize(quarter), half: two(quarter, 64) });
+  // The unsure guard: 16 frames of 64 px in 8 columns whose neighbours touch
+  // across the 64 px lines in some rows and not others, so those lines read
+  // neither cut nor clear. Not sure at 64 px means the still sheet, not the
+  // next size: at 128 px no line is clear, and no half line is either.
+  const touching = blank(512, 128);
+  for (let i = 0; i < 16; i++) {
+    const c = i % 8, r = Math.floor(i / 8), even = c % 2 === 0;
+    const [x0, x1] = r === 0 ? (even ? [16, 63] : [0, 48]) : (even ? [40, 63] : [0, 23]);
+    const [y0, y1] = r === 0 ? (even ? [10, 63] : [30, 63]) : (even ? [0, 50] : [0, 30]);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(touching, c * 64 + x, r * 64 + y, [200, 150, 40, 255]);
+  }
+  check('9f the unsure guard answers on its own: lines neither cut nor clear at 64 px give the still sheet, never 128 px, and the half check does not fire at 128 px',
+    F.animateSheetFrameSize(touching) === null && two(touching, 128) === false, { got: F.animateSheetFrameSize(touching), half: two(touching, 128) });
+  // The one-frame guard: one figure in the first of four 128 px cells. The
+  // empty cells' half lines are clear, but no cell has art on both sides.
+  const one = sheet(SOURCES.wizard, 128, 1, 4);
+  check('9g the one-frame guard answers on its own: one figure in four cells is no animation, and the half check does not fire at 128 px',
+    F.animateSheetFrameSize(one) === null && two(one, 128) === false, { got: F.animateSheetFrameSize(one), half: two(one, 128) });
+}
+
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

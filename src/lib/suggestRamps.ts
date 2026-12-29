@@ -44,6 +44,9 @@ export const MAX_RAMP = 8;
 /** A chroma step splits a long group only when it is at least this many
  *  times the group's mean step (REV-SR-L1). */
 export const CHROMA_BREAK = 2;
+/** ...and at least this much in chroma, so a step of 8-bit rounding noise
+ *  never splits a smooth run (AUDIT SR-L1). */
+export const CHROMA_BREAK_MIN = 0.02;
 /** The button shows while "Not in a ramp" holds this many colors or more. */
 export const SUGGEST_MIN_LOOSE = 3;
 
@@ -61,17 +64,25 @@ function lchOf(hex: string, i: number): Lch | null {
 /** Dark to light; among equals, the palette's order. */
 const byLight = (x: Lch, y: Lch) => x.L - y.L || x.i - y.i;
 
-/** A ramp's colors with no two of one lightness: walking dark to light, a
- *  color too close to the last kept one keeps only the more colorful of
- *  the two. */
+/** A ramp's colors with no two of one lightness. Walking dark to light in
+ *  windows of SAME_LIGHT, each anchored on its darkest color, the most
+ *  colorful color of a window is kept and the next window starts past the
+ *  one kept. A color is never dropped only for being close to one that was
+ *  itself replaced, so a run of small steps never collapses to one color
+ *  (AUDIT SR-M1). */
 function distinctLight(group: Lch[]): { kept: Lch[]; out: Lch[] } {
+  const s = [...group].sort(byLight);
   const kept: Lch[] = [];
   const out: Lch[] = [];
-  for (const c of [...group].sort(byLight)) {
-    const last = kept[kept.length - 1];
-    if (last && c.L - last.L < SAME_LIGHT) {
-      if (c.C > last.C) { out.push(last); kept[kept.length - 1] = c; } else out.push(c);
-    } else kept.push(c);
+  let i = 0;
+  while (i < s.length) {
+    const anchor = s[i];
+    let pick = anchor;
+    for (let j = i; j < s.length && s[j].L - anchor.L < SAME_LIGHT; j++) if (s[j].C > pick.C) pick = s[j];
+    kept.push(pick);
+    let k = i;
+    for (; k < s.length && s[k].L - pick.L < SAME_LIGHT; k++) if (s[k] !== pick) out.push(s[k]);
+    i = k;
   }
   return { kept, out };
 }
@@ -90,7 +101,7 @@ function byChroma(group: Lch[]): Lch[][] {
     const gap = s[k].C - s[k - 1].C;
     if (gap > widest) { widest = gap; at = k; }
   }
-  if (at > 0 && widest >= CHROMA_BREAK * mean) return [...byChroma(s.slice(0, at)), ...byChroma(s.slice(at))];
+  if (at > 0 && widest >= CHROMA_BREAK * mean && widest >= CHROMA_BREAK_MIN) return [...byChroma(s.slice(0, at)), ...byChroma(s.slice(at))];
   return lightParts(s);
 }
 
@@ -143,6 +154,11 @@ export interface Suggestion {
   left: number;
   /** The palette had ramps before the press. */
   hadRamps: boolean;
+  /** With none made, why (DESIGN 2026-12-29-313): 'close' when every group
+   *  of two or more fell under two only for colors of one lightness,
+   *  'apart' when every color was alone in its group, null when neither or
+   *  both. */
+  why?: 'close' | 'apart' | null;
 }
 
 /** The suggestion for `p`'s loose colors; `made` is 0 when nothing groups,
@@ -154,15 +170,19 @@ export function suggestRamps(p: SavedPalette): Suggestion {
   const hued = all.filter((c) => c.C >= GREY_CHROMA);
   const candidates = [greys, ...hueGroups(hued)].filter((g) => g.length > 0);
   const made: number[][] = [];
+  let close = false;
+  let apart = false;
   for (const g of candidates) {
+    if (g.length < MIN_RAMP) { apart = true; continue; }
     for (const part of byChroma(g)) {
       const { kept } = distinctLight(part);
       if (kept.length >= MIN_RAMP) made.push(kept.map((c) => c.i));
+      else close = true;
     }
   }
   // Greys first, then the ramps around the wheel, each dark to light.
   const used = made.reduce((n, r) => n + r.length, 0);
-  if (made.length === 0) return { palette: p, made: 0, used: 0, left: loose.length, hadRamps: rows.length > 0 };
+  if (made.length === 0) return { palette: p, made: 0, used: 0, left: loose.length, hadRamps: rows.length > 0, why: close && !apart ? 'close' : apart && !close ? 'apart' : null };
   return {
     palette: { ...p, rows: [...rows, ...made] },
     made: made.length,
@@ -201,6 +221,11 @@ export const SUGGEST_WORDS = {
   button: 'Suggest ramps',
   hint: 'Sorts these colors into ramps by color, dark to light. You can move any color after.',
   none: 'No ramps found: these colors are too far apart to group. Move them into ramps one by one.',
+  /** DESIGN 2026-12-29-313 (AUDIT SR-M1), approved in HQ -316: a line names
+   *  a reason only when that reason is why nothing was made. */
+  noneClose: 'No ramps found: these colors are too close to each other to sort from dark to light. Move them into ramps one by one.',
+  nonePlain: 'No ramps found among these colors. Move them into ramps one by one.',
+  noneLine: (why: 'close' | 'apart' | null): string => (why === 'close' ? SUGGEST_WORDS.noneClose : why === 'apart' ? SUGGEST_WORDS.none : SUGGEST_WORDS.nonePlain),
   undo: 'Undo',
   /** "Made 4 ramps from 14 colors. 2 colors fit no ramp and stayed out." */
   made: (s: Pick<Suggestion, 'made' | 'used' | 'left' | 'hadRamps'>) =>

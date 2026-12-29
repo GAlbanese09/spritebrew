@@ -173,8 +173,63 @@ for (const f of ['src/lib/suggestRamps.ts', 'scripts/suggest-ramps-test.mjs']) {
   const ep = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
   const rv = fs.readFileSync(path.join(ROOT, 'src/components/sprites/RecolorVariants.tsx'), 'utf8');
   check('7a: under "Not in a ramp", while 3 colors or more are there', /\{canSuggest\(p\) && \(\s*<div className="flex flex-col gap-1 pt-1" data-suggest-ramps="">/.test(ep) && ep.indexOf('data-suggest-ramps') > ep.indexOf('{NOT_IN_RAMP_LABEL}</span>'));
-  check('7b: nothing groups: the "No ramps found" line and no Undo; else the palette, the line and one Undo', /if \(s\.made === 0\) \{ setSuggested\(null\); sayLine\(SUGGEST_WORDS\.none\); return; \}/.test(ep) && /\{suggested && suggestUndoStands\(p, suggested\.after\) && \(/.test(ep));
-  check('7c: the way in from "Make variants": its line, then "Suggest ramps"; with under 3 colors the other line and no button', /state === 'no-ramps' && onSuggest \? \(few \? SUGGEST_WORDS\.variantsFew : SUGGEST_WORDS\.variantsNone\)/.test(rv) && /state === 'no-ramps' && onSuggest && !few && \(/.test(rv) && /if \(!book\.ramps\) book\.setRamps\(true\); runSuggest\(pr\);/.test(ep));
+  check('7b: nothing groups: the "No ramps found" line and no Undo; else the palette, the line and one Undo', /* the line names its reason now, and the last Undo stays (11l, 11m) */ /if \(s\.made === 0\) \{ sayLine\(SUGGEST_WORDS\.noneLine\(s\.why \?\? null\)\); return; \}/.test(ep) && /\{suggested && suggested\.from === 'ramps' && suggestUndoStands\(p, suggested\.after\) && suggestLine\(p, suggested\)\}/.test(ep));
+  check('7c: the way in from "Make variants": its line, then "Suggest ramps"; with under 3 colors the other line and no button', /state === 'no-ramps' && onSuggest \? \(few \? SUGGEST_WORDS\.variantsFew : SUGGEST_WORDS\.variantsNone\)/.test(rv) && /state === 'no-ramps' && onSuggest && !few && \(/.test(rv) && /if \(!book\.ramps\) book\.setRamps\(true\); runSuggest\(pr, 'variants'\);/.test(ep));
 }
+// ── AUDIT 2026-12-29-309 (ship 3, round 1): SR-M1, SR-L1, SR-L2, SR-M2.
+{
+  const hx2 = (r, g, b) => '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  const brownRun = (n, top) => Array.from({ length: n }, (_, k) => { const f = 1 + ((top - 1) * k) / (n - 1); return hx2(0x6e * f, 0x46 * f, 0x23 * f); });
+  const spaced = (p, row) => row.every((i, k) => k === 0 || R.lightness(p.colors[i]) - R.lightness(p.colors[row[k - 1]]) >= S.SAME_LIGHT);
+  const five = ['#6e4623', '#744a25', '#794d27', '#7e5128', '#84542a'];
+  const s5 = S.suggestRamps(pal(five));
+  check('11a: SR-M1: AUDIT\'s five browns make a ramp (they made none, "too far apart")', s5.made === 1 && s5.used >= 2 && spaced(s5.palette, s5.palette.rows[0]), s5);
+  const s3 = S.suggestRamps(pal([five[0], five[2], five[4]]));
+  check('11b: three of the same five still make one', s3.made === 1, s3);
+  let bad = null;
+  for (const top of [1.3, 1.6]) for (const n of [9, 10, 12, 16, 20, 30]) {
+    const p = pal(brownRun(n, top)); const r = S.suggestRamps(p);
+    if (r.made === 0 || !r.palette.rows.every((row) => row.length >= S.MIN_RAMP && row.length <= S.MAX_RAMP && spaced(r.palette, row) && darkToLight(r.palette, row))) { bad = { top, n, made: r.made, rows: r.palette.rows }; break; }
+  }
+  check('11c: browns x1 to x1.3 and x1 to x1.6, at 9 to 30 colors: ramps every time, each dark to light with no two within 0.02', bad === null, bad);
+  // A run with small steps and rising chroma never collapses into one color: more is kept than one per 0.02 of the span would drop.
+  const run = brownRun(12, 1.3); const pr = pal(run); const rr = S.suggestRamps(pr);
+  const span = R.lightness(run[run.length - 1]) - R.lightness(run[0]);
+  check('11d: kept colors cover the run: at least one per two windows of 0.02', rr.used >= Math.floor(span / S.SAME_LIGHT / 2), { used: rr.used, span });
+  // DESIGN 2026-12-29-313, approved in HQ -316: a line names a reason only when that reason is why nothing was made.
+  check('11e: the three empty lines, word for word', S.SUGGEST_WORDS.noneLine('close') === 'No ramps found: these colors are too close to each other to sort from dark to light. Move them into ramps one by one.' && S.SUGGEST_WORDS.noneLine('apart') === 'No ramps found: these colors are too far apart to group. Move them into ramps one by one.' && S.SUGGEST_WORDS.noneLine(null) === 'No ramps found among these colors. Move them into ramps one by one.');
+  const nearCopies = S.suggestRamps(pal(['#7a4a26', '#7b4a26', '#7a4b27']));
+  check('11f: near-copies make none, and the reason is "too close"', nearCopies.made === 0 && nearCopies.why === 'close', nearCopies);
+  const apart = S.suggestRamps(pal(['#d02020', '#20d020', '#2020d0']));
+  check('11g: one color in each of three hues: none, and the reason is "too far apart"', apart.made === 0 && apart.why === 'apart', apart);
+  const both = S.suggestRamps(pal(['#7a4a26', '#7b4a26', '#20d020', '#2020d0']));
+  check('11h: both reasons in one palette: none, and no reason named', both.made === 0 && both.why === null, both);
+  check('11i: a press that makes ramps names no reason', s5.why === null || s5.why === undefined);
+  // SR-L1: the chroma split never fires on 8-bit rounding: smooth runs from one color to a lighter one are cut every n-th.
+  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  let split = 0; let runs = 0; const firstBad = [];
+  for (let t = 0; t < 128; t++) {
+    const n = 9 + Math.floor(rnd() * 24);
+    const a = [40 + rnd() * 60, 30 + rnd() * 50, 20 + rnd() * 40]; const f = 1.4 + rnd() * 0.9;
+    const cols = [...new Set(Array.from({ length: n }, (_, k) => { const m = 1 + ((f - 1) * k) / (n - 1); return hx2(a[0] * m, a[1] * m, a[2] * m); }))];
+    if (cols.length < 9) continue;
+    const r = S.suggestRamps(pal(cols)); runs++;
+    // every-n-th parts overlap in the run; a split by chroma gives ramps that do not (one darker block, one lighter).
+    const rs = r.palette.rows || [];
+    const blocky = rs.length > 1 && rs.every((a, x) => rs.every((b, y) => x === y || Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a)));
+    if (r.made > 1 && blocky) { split++; if (firstBad.length < 2) firstBad.push({ n: cols.length, rows: r.palette.rows }); }
+  }
+  check('11j: SR-L1: 128 smooth runs: none is cut into blocks by a chroma step made of rounding noise', split === 0 && runs > 100, { split, runs, firstBad });
+  check('11k: the chroma step must also be at least CHROMA_BREAK_MIN', S.CHROMA_BREAK_MIN === 0.02);
+  // Even chroma steps of about 0.02 each are no break either: the step must also stand out against the mean.
+  const even = ['#4a5b46', '#4e6948', '#527749', '#55864a', '#58954b', '#5ba44a', '#5db349', '#5fc347', '#60d244', '#61e23f'];
+  const ev = S.suggestRamps(pal(even)); const er = ev.palette.rows || [];
+  const overlap = er.length > 1 && er.some((a, x) => er.some((b, y) => x !== y && !(Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a))));
+  check('11n: ten greens in even steps of lightness and chroma: two ramps taking every other color, not a darker and a lighter block', ev.made === 2 && ev.used === 10 && overlap, er);
+  const ui = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
+  check('11l: SR-L2: a press that makes nothing says why and leaves the last press\'s Undo as it was', /if \(s\.made === 0\) \{ sayLine\(SUGGEST_WORDS\.noneLine\(s\.why \?\? null\)\); return; \}/.test(ui));
+  check('11m: SR-M2: the line and its Undo stand where the press came from: under "Not in a ramp", or under "Make variants" (the phone\'s Colors sheet too)', /setSuggested\(\{ before: p, after: s\.palette, line, from \}\);/.test(ui) && /suggested\.from === 'ramps' && suggestUndoStands\(p, suggested\.after\)/.test(ui) && /suggested\.from === 'variants' && book\.project && suggestUndoStands\(book\.project, suggested\.after\)/.test(ui) && /runSuggest\(pr, 'variants'\)/.test(ui) && /runSuggest\(p, 'ramps'\)/.test(ui));
+}
+
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

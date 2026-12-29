@@ -344,7 +344,8 @@ attempt('c8: the strip sits above the zoom pill (bottom-11 from 768 px, above th
   /className="absolute inset-x-2 bottom-\[3\.75rem\] md:bottom-11 md:pointer-coarse:bottom-\[3\.75rem\]/.test(strip)
   && !/text-\[(?:[0-9]|1[01])px\]/.test(strip) && /min-h-11 min-w-11 md:min-h-8 md:min-w-8 md:pointer-coarse:min-h-11 md:pointer-coarse:min-w-11/.test(strip)
   && /<div className=\{framesMode \? 'hidden' : 'flex flex-col gap-2'\}>\s*<div className="text-\[9px\] font-mono text-text-muted uppercase tracking-wider">\s*1× preview/.test(body)
-  && /<div role="group" aria-label="Frame" className="flex flex-col gap-2">[\s\S]{0,200}<FrameTimingFields \/>/.test(body));
+  // The timing left the side panel for the strip's "Timing" (DESIGN 2026-12-29-165, 2).
+  && /data-timing-panel=""[\s\S]{0,200}<FrameTimingFields \/>/.test(strip) && !/<FrameTimingFields/.test(body));
 attempt('c9: onion skin reads the editor\'s own neighbouring frames when frames are open', () =>
   /const onionAvailable = framesMode \? storeFrames\.length > 1 :/.test(body)
   && /const frames = framesMode\s*\? \{ back: \[own\(-1\), own\(-2\), own\(-3\)\], ahead: \[own\(1\), own\(2\), own\(3\)\] \}/.test(body));
@@ -820,13 +821,13 @@ attempt('i13 (DESIGN 2): on a phone the line sits directly under the chosen form
 // several frames, "This frame (PNG)" names the frame it downloads.
 attempt('i14 (DESIGN 4): with several frames the Editor page\'s Download menu names the frame "This frame (PNG)" gives', () =>
   /frame=\{storeActive \+ 1\}/.test(body) && /item\('frame', W\.frame, W\.frameLine\(frame\), onFrame\)/.test(fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorDownloadMenu.tsx'), 'utf8')));
-attempt('i15 (DESIGN 5): with more than one frame the Frame group sits straight after Color, above Image and Onion skin', () => {
-  const color = body.indexOf('<div role="group" aria-label="Color"');
-  // The Image group became Fix and check, Recolor and Image (DESIGN design/editor-panel.md).
-  const image = body.indexOf("{panelSection('fix'");
-  const early = body.indexOf('{framesMode && storeFrames.length > 1 && frameGroup}');
-  const late = body.indexOf('{framesMode && storeFrames.length <= 1 && frameGroup}');
-  return color > 0 && early > color && early < image && late > image;
+// DESIGN 2026-12-29-165, 2 (HQ -168): the timing moved from the side panel to
+// the strip's "Timing" from 1024 px; below that the Frames sheet holds it, as before.
+attempt('i15: the frames\' timing sits on the strip: "Timing" beside Play and Loop from 1024 px, opening the same fields; the Frames sheet keeps them below', () => {
+  const t = strip.indexOf('data-timing-button=""'), loop = strip.indexOf('aria-label={PING_PONG_LABEL}'), add = strip.indexOf('aria-label={ADD_FRAME_LABEL}');
+  return loop > 0 && t > loop && t < add && /\{!inSheet && \(/.test(strip) && /<span>\{TIMING_LABEL\}<\/span>/.test(strip)
+    && /aria-expanded=\{timingOpen\}/.test(strip) && /<div className="grid grid-cols-2 gap-1">\{buttons\(true\)\}<\/div>[\s\S]{0,200}<FrameTimingFields \/>/.test(strip)
+    && !/frameGroup/.test(body);
 });
 
 attempt('i16 (AUDIT r2 L1): Remove Background runs the same removal (colour and tolerance) on frames of their own', () =>

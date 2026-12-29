@@ -20,7 +20,6 @@ import {
   IMAGE_LINES_LABEL,
   cardLine,
   cardParts,
-  demoScale,
   hasCard,
   imageLinesFirstOpen,
   markImageLinesSeen,
@@ -251,7 +250,7 @@ function clamp(v: number, lo: number, hi: number): number {
 import { useSpriteStore } from '@/stores/spriteStore';
 import { extractPaletteFromImageData } from '@/lib/imagePalette';
 import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
-import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
+import EditorFrameStrip from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
 import { blockedReason, celsOf, compositePixel, cutName, nowDrawingOnLine, snapOfferLayer, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
@@ -485,7 +484,9 @@ export default function PixelEditorBody({
       return next;
     });
   }, []);
-  const panelSection = (id: PanelSectionId, children: React.ReactNode, extra?: { count?: number; bodyProps?: Record<string, unknown> }) => (
+  // Where the Layers section's "Layer menu" goes: its heading row.
+  const [layerMenuHost, setLayerMenuHost] = useState<HTMLSpanElement | null>(null);
+  const panelSection = (id: PanelSectionId, children: React.ReactNode, extra?: { count?: number; bodyProps?: Record<string, unknown>; action?: React.ReactNode }) => (
     <EditorPanelSection
       id={id}
       title={sectionTitle(id)}
@@ -493,6 +494,7 @@ export default function PixelEditorBody({
       onToggle={id === 'draw' ? undefined : () => flipSection(id)}
       count={extra?.count}
       bodyProps={extra?.bodyProps}
+      action={extra?.action}
     >
       {children}
     </EditorPanelSection>
@@ -865,15 +867,10 @@ export default function PixelEditorBody({
     writeCardsOn(on, safeStorage());
   }, []);
   const cards = useToolCards(cardsOn && !coarse);
-  const [demoAsked, setDemoAsked] = useState(false);
-  useEffect(() => useEditorStore.subscribe((st, prev) => {
-    if (st.activeTool !== prev.activeTool) setDemoAsked(true);
-  }), []);
   const [imageLinesOpen, setImageLinesOpen] = useState(() => typeof window !== 'undefined' && imageLinesFirstOpen(window.matchMedia('(pointer: coarse)').matches, safeStorage()));
   useEffect(() => {
     if (imageLinesOpen && coarse) markImageLinesSeen(safeStorage());
   }, [imageLinesOpen, coarse]);
-  const [panelDemoWidth, setPanelDemoWidth] = useState(192);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const optionsReturnRef = useRef<HTMLElement | null>(null);
   // Mirror drawing's first-time note (A4).
@@ -962,13 +959,6 @@ export default function PixelEditorBody({
     return o.x === 0 && o.y === 0 ? '' : `${o.x},${o.y}`;
   });
   const storeActive = useEditorStore((s) => s.activeFrame);
-  // ED-12: the frames' timing in the side panel (placed by frame count below).
-  const frameGroup = (
-    <div role="group" aria-label="Frame" className="flex flex-col gap-2">
-      <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">Frame</div>
-      <FrameTimingFields />
-    </div>
-  );
   const onionAvailable = framesMode ? storeFrames.length > 1 : !!onion && onion.back.length + onion.ahead.length > 0;
   const [onionOn, setOnionOn] = useState(false);
   // Neighbours are decoded only once the person first turns onion skin on,
@@ -4436,17 +4426,6 @@ export default function PixelEditorBody({
   const activeDef = toolDef(tool);
   const EditorHeading = layout === 'page' ? 'h1' : 'h2';
 
-  // The panel's demo fits its room by whole pixels: 192, then 96.
-  useEffect(() => {
-    const el = panelRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const fit = () => setPanelDemoWidth(demoScale(el.clientWidth - 24 - 2));
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
   // What the tip and the card say for each rail and IMAGE button: the tip is
   // what the native title said; the card adds the line, and while a button
   // is greyed, when it becomes available.
@@ -5623,23 +5602,13 @@ export default function PixelEditorBody({
           {activeDef && (
             <div className="text-xs font-mono text-text-primary">{toolTitle(activeDef.label, activeDef.key)}</div>
           )}
-          {/* The tool's line and its demo (DESIGN's tool cards, section 4):
-              the demo plays twice when a tool is picked, then stops; a
-              press plays it twice again. It loads only once a tool has
-              been picked, or its box pressed. */}
+          {/* The tool's line (DESIGN's tool cards, section 4). Its demo plays
+              only in the rail's hover card now (DESIGN 2026-12-29-165, 1; HQ
+              -168): a tool's little film should not cost the column 146 px. */}
           {activeDef && (
             <>
               <p className="text-[11px] font-mono leading-snug text-text-secondary">{CARD_WORDS[activeDef.id].line}</p>
               {activeDef.id === 'magicfix' && fixLayerName && <p data-magic-layer="" className="text-[11px] font-mono leading-snug text-text-primary [overflow-wrap:anywhere]">{magicFixLayerLine(fixLayerName)}</p>}
-              <EditorToolDemo
-                key={activeDef.id}
-                id={activeDef.id}
-                name={activeDef.label}
-                width={panelDemoWidth}
-                mode="twice"
-                load={wide && demoAsked}
-                onAskLoad={() => setDemoAsked(true)}
-              />
             </>
           )}
           {toolOptions('panel')}
@@ -5722,9 +5691,9 @@ export default function PixelEditorBody({
         </div>
         </>))}
 
-        {/* ED-12: with more than one frame, the frames' timing comes straight
-            after Color (DESIGN 2026-12-01-044): timing is the timeline's job. */}
-        {framesMode && storeFrames.length > 1 && frameGroup}
+        {/* ED-12: the frames' timing left the column for the frame strip's
+            "Timing" (DESIGN 2026-12-29-165, 2; HQ -168), and the Frames sheet
+            below 1024 px: timing sits where the frames are. */}
 
         {/* Layers L1: the sprite's layers, below Color and the palette, so
             Color keeps its place (DESIGN 2026-12-21-084, AUDIT layers-l1 r1
@@ -5732,7 +5701,7 @@ export default function PixelEditorBody({
             straight after Color. */}
         {/* Layers folds; with one layer it starts folded, never gone (HQ
             -100 item 2), so "Add layer" is a press away. */}
-        {panelSection('layers', <EditorLayersPanel where="panel" bare />, { count: layerCount })}
+        {panelSection('layers', <EditorLayersPanel where="panel" bare menuHost={layerMenuHost} />, { count: layerCount, action: <span ref={setLayerMenuHost} className="flex" /> })}
 
         {/* Fix and check, Recolor and Image (DESIGN design/editor-panel.md,
             picks 5 and 6): what was one "Image" group, in three sections.
@@ -5878,9 +5847,6 @@ export default function PixelEditorBody({
           </div>
         )}
 
-        {/* ED-12: the frames' timing (the 1x preview moves to the strip); with
-            one frame it stays down here. */}
-        {framesMode && storeFrames.length <= 1 && frameGroup}
 
         {/* 1× preview — sidepanel placement (Phase 1.5: was below the canvas
             grid, now lives alongside the palette so it's visible without

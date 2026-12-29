@@ -81,8 +81,18 @@ check('5i: "Layers (2)"', P.PANEL_WORDS.layersBar(2) === 'Layers (2)' && P.PANEL
 check('5j: in the bar with two layers or more, from 360 px', P.layersInBar(2, false) && P.layersInBar(9, false));
 check('5k: one layer, or under 360 px: Layers stays in More', !P.layersInBar(1, false) && !P.layersInBar(0, false) && !P.layersInBar(3, true));
 
+// ── 5c. DESIGN 2026-12-29-165's words (HQ -168), read from their modules.
+{
+  const layersLib = fs.readFileSync(path.join(ROOT, 'src/lib/editorLayers.ts'), 'utf8');
+  const framesLib = fs.readFileSync(path.join(ROOT, 'src/lib/editorFrames.ts'), 'utf8');
+  check('5l: "Layer menu", and the line under the list ends "more in the layer menu"', layersLib.includes("export const LAYER_MENU_LABEL = 'Layer menu';") && layersLib.includes("export const LAYER_MENU_LINE = 'more in the layer menu';"));
+  check('5m: the strip\'s "Timing"', framesLib.includes("export const TIMING_LABEL = 'Timing';"));
+  const sheet = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorSheet.tsx'), 'utf8');
+  check('5n: an Escape inside a menu in a sheet closes the menu, not the sheet', /if \(e\.key === 'Escape'\) \{[\s\S]{0,200}?if \(target instanceof Element && target\.closest\('\[role="menu"\]'\)\) return;/.test(sheet));
+}
+
 // ── 6. No em dash in the new files.
-for (const f of ['src/lib/editorPanel.ts', 'scripts/editor-panel-test.mjs']) {
+for (const f of ['src/lib/editorPanel.ts', 'scripts/editor-panel-test.mjs', 'src/components/sprites/EditorPanelSection.tsx', 'src/components/sprites/EditorMarksMenu.tsx', 'src/components/sprites/EditorLayersPanel.tsx', 'src/components/sprites/EditorFrameStrip.tsx']) {
   check(`6: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));
 }
 

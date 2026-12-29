@@ -16,6 +16,10 @@ import { DEFAULT_LAYER_NAME, isDefaultLayer, type SpriteLayerRole } from './spri
 
 // ---- Words (DESIGN 2026-12-21-035) ----
 export const LAYERS_LABEL = 'Layers';
+/** The layers' foot behind one menu (DESIGN 2026-12-29-165, 3; HQ -168). */
+export const LAYER_MENU_LABEL = 'Layer menu';
+/** Under the list, after "+ Add layer". */
+export const LAYER_MENU_LINE = 'more in the layer menu';
 export const ADD_LAYER_LABEL = 'Add layer';
 export const DELETE_LAYER_LABEL = 'Delete layer';
 export const MOVE_LAYER_UP_LABEL = 'Move layer up';

@@ -434,11 +434,12 @@ attempt('7j: a pressable demo box is a button with its name, reachable by keyboa
   && /tabIndex=\{pressable \? 0 : undefined\}/.test(cardsUi) && /e\.key === 'Enter' \|\| e\.key === ' '/.test(cardsUi));
 attempt('7k: Enter and Space on the box replay it and stop the key from scrolling the page (AUDIT r2 N1)', () =>
   /if \(e\.key === 'Enter' \|\| e\.key === ' '\) \{\s*e\.preventDefault\(\);\s*replay\(\);\s*\}/.test(cardsUi));
-attempt('7l: the panel\'s and the sheets\' boxes take the tool\'s own name, not its id (AUDIT r2 N1)', () => {
-  const panel = /<EditorToolDemo\s+key=\{activeDef\.id\}\s+id=\{activeDef\.id\}\s+name=\{activeDef\.label\}/.test(body);
+// Since DESIGN 2026-12-29-165, 1 (HQ -168) the side panel shows no demo: it
+// plays only in the rail's hover card, and on a phone in the tool's sheet.
+attempt('7l: the sheets\' box takes the tool\'s own name, not its id (AUDIT r2 N1); the side panel has no box of its own', () => {
   const sheet = /<EditorToolDemo key=\{id\} id=\{id\} name=\{toolDef\(id\)\?\.label \?\? id\}/.test(body);
   const boxes = (body.match(/<EditorToolDemo\b/g) || []).length;
-  return { ok: panel && sheet && boxes === 2, detail: { panel, sheet, boxes } };
+  return { ok: sheet && boxes === 1 && !/panelDemoWidth/.test(body), detail: { sheet, boxes } };
 });
 // ---------------------------------------------------------------------------
 // 8. REV-L1 (REV 2026-12-15-053, placed by HQ 2026-12-20-082): the Escape

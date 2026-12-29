@@ -22,6 +22,7 @@ export default function EditorPanelSection({
   count,
   children,
   bodyProps,
+  action,
 }: {
   id: string;
   title: string;
@@ -33,6 +34,10 @@ export default function EditorPanelSection({
   children: ReactNode;
   /** Spread on the body, as the tool cards' hover handling needs. */
   bodyProps?: Record<string, unknown>;
+  /** Beside the heading, while the section is open: the Layers section's
+   *  "Layer menu" (DESIGN 2026-12-29-165, 3). Outside the heading, so the
+   *  heading stays one button. */
+  action?: ReactNode;
 }) {
   const uid = useId();
   const headId = `${uid}-head`;
@@ -46,7 +51,8 @@ export default function EditorPanelSection({
       className="flex flex-col rounded border border-border-subtle"
     >
       {onToggle ? (
-        <h2 className="m-0">
+        <div className="relative flex items-center">
+        <h2 className="m-0 flex-1 min-w-0">
           <button
             id={headId}
             type="button"
@@ -62,6 +68,8 @@ export default function EditorPanelSection({
             </span>
           </button>
         </h2>
+        {open && action && <div className="flex shrink-0 pr-1">{action}</div>}
+        </div>
       ) : (
         <h2 id={headId} className={`m-0 flex items-center justify-between gap-2 px-2.5 pt-2 pb-1 ${HEADING} text-text-secondary`}>
           <span>{title}</span>

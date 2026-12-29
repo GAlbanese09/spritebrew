@@ -898,12 +898,13 @@ await attempt('e4: a refused press says why in the status toast', () =>
   /useEditorStore\.subscribe\(\(st\) => st\.drawRefused, \(\) => \{\s*const st = useEditorStore\.getState\(\);\s*const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) say\(why, 3000\);/.test(body));
 await attempt('e5: the Layers group: below Color in the panel (DESIGN -084) and a section of More tools; Delete and Add stay pressable when refused and say why in the group', () => {
   // In its own section since the editor panel (DESIGN design/editor-panel.md), before Fix and check.
-  const panelAt = body.indexOf('<EditorLayersPanel where="panel" bare />'), colorAt = body.indexOf('<div role="group" aria-label="Color"');
+  const panelAt = body.indexOf('<EditorLayersPanel where="panel" bare menuHost={layerMenuHost} />'), colorAt = body.indexOf('<div role="group" aria-label="Color"');
   const imageAt = body.indexOf("{panelSection('fix'");
   const sheetAt = body.indexOf('<EditorSheet open={moreOpen}') > 0 ? body.indexOf('<EditorLayersPanel where="sheet" />') : -1, moreAt = body.indexOf('<EditorSheet open={moreOpen}');
   return panelAt > colorAt && colorAt > 0 && panelAt < imageAt && sheetAt > moreAt && moreAt > 0
     && /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}/.test(panelSrc) && /if \(last\) \{ say\(LAST_LAYER_REASON\); return; \}/.test(panelSrc)
-    && /aria-disabled=\{!room\}/.test(panelSrc) && /aria-disabled=\{last \|\| lockedHere\}/.test(panelSrc)
+    // Since the layer menu (DESIGN 2026-12-29-165, 3), Delete is a menu item, held the same way.
+    && /aria-disabled=\{!room\}/.test(panelSrc) && /menuItem\(DELETE_LAYER_LABEL, Trash2, 'delete', \{ held: last \|\| lockedHere, title: last \? LAST_LAYER_REASON : lockedHere \? LOCKED_DELETE_LINE : undefined \}\)/.test(panelSrc)
     && /aria-label=\{visibilityLabel\(l\.name, l\.visible\)\}/.test(panelSrc) && /aria-label=\{lockLabel\(l\.name, l\.locked\)\}/.test(panelSrc)
     && /<p ref=\{lineRef\} role="status" aria-live="polite"/.test(panelSrc);
 });
@@ -1084,7 +1085,8 @@ await attempt('k5: wiring: the row mark and its label; Reference layer is presse
   const mark = /\{l\.role !== 'art' && <span data-layer-mark="" aria-hidden="true"[^>]*>\{l\.role === 'reference' \? REFERENCE_MARK : l\.role === 'equipment' \? EQUIPMENT_MARK : GENERATED_MARK\}<\/span>\}/.test(panelL2)
     && /aria-label=\{layerRowLabel\(l\) \?\? undefined\}/.test(panelL2);
   const toggle = /const isRef = layers\[active\]\?\.role === 'reference';\s*const toggleReference = \(\) => \{ if \(isEquipment\) \{ say\(EQUIPMENT_NOT_REFERENCE_TITLE\); return; \} if \(st\(\)\.setLayerReference\(active, !isRef\)\) setLine\(null\); \};/.test(panelL2)
-    && /<button type="button" onClick=\{toggleReference\} aria-pressed=\{isRef\} aria-label=\{REFERENCE_LAYER_LABEL\}/.test(panelL2);
+    // In the layer menu since DESIGN 2026-12-29-165, 3: checked for a reference layer.
+    && /menuItem\(REFERENCE_LAYER_LABEL, ScanEye, 'reference', \{ checked: isRef, held: isEquipment, title: isEquipment \? EQUIPMENT_NOT_REFERENCE_TITLE : undefined \}\)/.test(panelL2) && /else if \(key === 'reference'\) toggleReference\(\);/.test(panelL2);
   const add = /if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*fileInput\.current\?\.click\(\);/.test(panelL2)
     && /if \(file\.size > REFERENCE_IMAGE_MAX_MB \* 1024 \* 1024\) \{ say\(REFERENCE_TOO_LARGE_LINE\); return; \}/.test(panelL2)
     && /try \{ bitmap = await createImageBitmap\(file\); \} catch \{ if \(alive\.current && st\(\)\.loadedFrames === session\) say\(REFERENCE_UNREADABLE_LINE\); return; \}/.test(panelL2)
@@ -1236,9 +1238,9 @@ await attempt('o3: Merge down refuses, with its line and no step: the bottom lay
 });
 await attempt('o4: wiring: Duplicate layer checks room and says "Duplicated NAME."; Merge down says its refusal or "Merged NAME into NAME BELOW." in the group\'s line; a refusal known before the press is the dimmed button\'s title', () => {
   const dup = /const duplicate = \(\) => \{\s*if \(!room\) \{ say\(LAYER_LIMIT_LINE\); return; \}\s*const name = layers\[active\]\?\.name \?\? '';\s*if \(st\(\)\.duplicateLayer\(\)\) say\(duplicatedLine\(name\)\);/.test(panelL3)
-    && /onClick=\{duplicate\} aria-disabled=\{!room\} aria-label=\{DUPLICATE_LAYER_LABEL\} title=\{room \? undefined : LAYER_LIMIT_LINE\}/.test(panelL3);
+    && /menuItem\(DUPLICATE_LAYER_LABEL, Copy, 'duplicate', \{ held: !room, title: room \? undefined : LAYER_LIMIT_LINE \}\)/.test(panelL3) && /if \(key === 'duplicate'\) duplicate\(\);/.test(panelL3);
   const merge = /const mergeHeld = mergeDownRefusal\(layers, active\);/.test(panelL3) && /const why = st\(\)\.mergeDown\(\);[\s\S]{0,120}if \(why === ''\) return;\s*say\(why \?\? mergedLine\(name, below\)\);/.test(panelL3)
-    && /onClick=\{mergeDown\} aria-disabled=\{mergeHeld !== null\} aria-label=\{MERGE_DOWN_LABEL\} title=\{mergeHeld \?\? undefined\}/.test(panelL3);
+    && /menuItem\(MERGE_DOWN_LABEL, ArrowDownToLine, 'merge', \{ held: mergeHeld !== null, title: mergeHeld \?\? undefined \}\)/.test(panelL3) && /else if \(key === 'merge'\) mergeDown\(\);/.test(panelL3);
   return { ok: dup && merge, detail: { dup, merge } };
 });
 await attempt('o5: DESIGN -047 words: the status lines, the equipment merge line, and copy names counting up', () => {
@@ -1366,7 +1368,7 @@ await attempt('p10: DESIGN -047 words and wiring: the mark, the block, the nudge
   const panel = /l\.role === 'equipment' \? EQUIPMENT_MARK/.test(panelL3) && /\{eq && \(\s*<div data-equipment-block=""/.test(panelL3)
     && /aria-label=\{n\.heard\} title=\{stopped \? EQUIPMENT_OFF_CANVAS_TITLE : n\.label\}/.test(panelL3)
     && /aria-disabled=\{\(off\.x === 0 && off\.y === 0\) \|\| undefined\} aria-label=\{RESET_OFFSET_LABEL\}/.test(panelL3)
-    && /aria-disabled=\{isEquipment \|\| undefined\} title=\{isEquipment \? EQUIPMENT_NOT_REFERENCE_TITLE : undefined\}/.test(panelL3);
+    && /held: isEquipment, title: isEquipment \? EQUIPMENT_NOT_REFERENCE_TITLE : undefined/.test(panelL3);
   const notice = /useEditorStore\.subscribe\(\(st\) => st\.equipmentNotices, \(n\) => \{\s*if \(n > 0\) say\(EQUIPMENT_EVERY_FRAME_LINE, 5000\);/.test(body);
   return { ok: words && panel && notice, detail: { words, panel, notice } };
 });

@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } fr
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Download, Scissors, Trash2, Images, Sparkles, Play, Loader2 } from 'lucide-react';
-import { useAuth } from '@clerk/react';
+import { Download, Scissors, Trash2, Images, Sparkles, Play, Loader2, LogIn } from 'lucide-react';
+import { SignInButton, useAuth } from '@clerk/react';
 import JSZip from 'jszip';
 import { type GalleryEntryV1, deriveSlicerHints } from '@/lib/galleryTypes';
 import { loadHistory, type GenerationHistoryEntry } from '@/lib/generationHistory';
@@ -60,6 +60,9 @@ import {
 } from '@/lib/galleryPaging';
 
 type FilterMode = GalleryFilter;
+
+/** The signed-out line (DESIGN 2026-12-29-103 part 1). */
+const SIGNED_OUT = 'Sign in to see your gallery.';
 
 /** One page of the list: the first for a null cursor. Rejects when the read
  *  fails. */
@@ -522,7 +525,7 @@ export default function GalleryPage() {
         pendingRef.current = [];
         setPending([]);
         setImageUrls({});
-        setError('Please sign in to view your gallery.');
+        setError(SIGNED_OUT);
         setLoading(false);
         return;
       }
@@ -602,7 +605,7 @@ export default function GalleryPage() {
         const raw = await getToken();
         if (!raw) {
           if (!cancelled) {
-            setError('Please sign in to view your gallery.');
+            setError(SIGNED_OUT);
             setLoading(false);
           }
           return;
@@ -1416,6 +1419,27 @@ export default function GalleryPage() {
             </div>
           ))}
         </div>
+      </div>
+    );
+  }
+
+  // Render: signed out (DESIGN 2026-12-29-103 part 1, approved HQ -107):
+  // a way in, not an error, so no "Try again" here. The sign-in is the
+  // sidebar's (Clerk's modal); the page is still /gallery after it.
+  if (error === SIGNED_OUT) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3 text-center text-text-secondary">
+        <p className="text-sm">{SIGNED_OUT}</p>
+        <SignInButton mode="modal">
+          <button className="inline-flex items-center justify-center gap-2 min-h-11 px-6 rounded-md
+            bg-accent-amber text-bg-primary text-sm font-mono font-semibold
+            hover:bg-accent-amber-strong cursor-pointer transition-colors
+            focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber">
+            <LogIn size={16} aria-hidden="true" />
+            Sign in
+          </button>
+        </SignInButton>
+        <p className="text-[11px] font-mono text-text-muted">Everything you make while signed in is kept here.</p>
       </div>
     );
   }

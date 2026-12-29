@@ -70,6 +70,31 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    // The Privacy Policy corrected (support/drafts/privacy-rd-training-fix.md,
+    // SUP draft 3, 4b21c221; HQ 2026-12-29-089, -094) and the Gallery's loops
+    // (HQ 2026-12-29-107: its own entry, with HQ's words). The Gallery fix
+    // ships first, so this line is never up before it.
+    version: '0.7.1',
+    date: 'DEC 29, 2026',
+    title: 'PRIVACY AND GALLERY',
+    entries: [
+      {
+        emoji: '\u{1F4DC}',
+        title: 'Privacy Policy corrected',
+        description:
+          'Our Privacy Policy said the service that makes our art does not train AI on your prompts or uploaded images. Its terms, as updated on December 22, 2026, say otherwise: it may train its models on prompts and uploads that are anonymized and cannot identify a person, as well as on the art it makes, and its license to them is lasting. Our Privacy Policy now says so. SpriteBrew itself still does not train AI on anything you make or upload.',
+        links: [{ label: 'Privacy Policy', href: '/privacy' }],
+      },
+      {
+        emoji: '\u{1F39E}\u{FE0F}',
+        title: 'Gallery animations fixed',
+        description:
+          'Animations in your Gallery play as they should. Some jumped between pieces of the picture; that is fixed, at every size. Send to Slicer cuts them right too.',
+        links: [{ label: 'Gallery', href: '/gallery' }],
+      },
+    ],
+  },
+  {
     // Layers, the project palette, Aseprite files and the Godot starter scene
     // (words DESIGN 2026-12-22-185; HQ 2026-12-22-186: "bottom center" in
     // entry 5; HQ -199: entry 6's color-pick sentence). Entry 6's last two

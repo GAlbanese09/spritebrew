@@ -33,6 +33,24 @@ void fragment() {
 }
 `;
 
+/** With the palette swap too, one shader does both (HQ 2026-12-29-252):
+ *  the swap's shader, which also hands NORMAL_MAP the normal sheet at the
+ *  same UV. Its modulate stays as the swap keeps it. */
+export const GODOT_LIT_SWAP_SHADER_FILE = 'palette_swap_lit.gdshader';
+
+/** The palette swap's shader with the normal sheet added. Throws when the
+ *  swap's shader no longer has the two places it goes, so a change there
+ *  cannot silently drop the light. */
+export function litSwapShader(swap: string): string {
+  const uniformAt = 'uniform int palette_bands = 1;\n';
+  const colorAt = /(\tCOLOR = [^\n]*\n)(\})/;
+  if (!swap.includes(uniformAt) || !colorAt.test(swap)) throw new Error('the palette swap shader changed: the normal map has no place in it');
+  return swap
+    .replace('// SpriteBrew\'s palette swap, for Godot 4.', '// SpriteBrew\'s palette swap with a normal map, for Godot 4. Add a PointLight2D to see the light.')
+    .replace(uniformAt, `${uniformAt}uniform sampler2D normal_sheet : filter_nearest;\n`)
+    .replace(colorAt, '$1\tNORMAL_MAP = texture(normal_sheet, UV).rgb;\n$2');
+}
+
 function pixelsOf(canvas: HTMLCanvasElement): { width: number; height: number; data: Uint8ClampedArray } {
   const img = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
   return { width: canvas.width, height: canvas.height, data: img.data };

@@ -20,10 +20,13 @@ import { RPG_COLS, RPG_ROWS, rpgCutNote, rpgRows } from '@/lib/rpgDirections';
 import { exportDurations } from '@/lib/groupEditing';
 import { markFiles } from '@/lib/aiMarkFile';
 import type { AiSource } from '@/lib/aiMark';
+import { NORMAL_FAILED } from '@/lib/normalMapWords';
 import {
+  GODOT_LIT_SWAP_SHADER_FILE,
   GODOT_NORMAL_SHADER,
   GODOT_NORMAL_SHADER_FILE,
   exportSlope,
+  litSwapShader,
   gridCells,
   normalCanvas,
   normalFrameName,
@@ -168,10 +171,26 @@ async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions
   else await downloadAsZip(all, zipName);
 }
 
+/** A normal map that cannot be made (a canvas past the browser's limit,
+ *  say) never costs the color files: they go as they would without one,
+ *  with one line (REV 2026-12-29-233). Null when it failed. */
+async function normalOrNone<T>(warnings: string[], make: () => Promise<T>): Promise<T | null> {
+  try {
+    return await make();
+  } catch (err) {
+    console.warn('[export] normal map skipped:', err);
+    // An exporter stops making normal maps at the first failure, so the
+    // line is pushed once.
+    warnings.push(NORMAL_FAILED);
+    return null;
+  }
+}
+
 /** A grid sheet's normal map file, from the sheet as written, at one slope
- *  for the export: none unless asked. */
+ *  for the export: none unless asked, and none if it cannot be made. */
 async function normalSheetFile(
   opts: ExportOptions,
+  warnings: string[],
   sheet: HTMLCanvasElement,
   frames: readonly HTMLCanvasElement[],
   columns: number,
@@ -179,9 +198,13 @@ async function normalSheetFile(
   fh: number,
   fileStem: string
 ): Promise<ExportFile[]> {
-  if (!opts.normalMap) return [];
-  const normal = normalCanvas(sheet, gridCells(frames.length, columns, fw, fh, opts.padding), exportSlope(frames), opts.normalMap);
-  return [{ name: normalSheetName(fileStem), data: await canvasToBlob(normal) }];
+  const choice = opts.normalMap;
+  if (!choice) return [];
+  const made = await normalOrNone(warnings, async () => {
+    const normal = normalCanvas(sheet, gridCells(frames.length, columns, fw, fh, opts.padding), exportSlope(frames), choice);
+    return [{ name: normalSheetName(fileStem), data: await canvasToBlob(normal) }];
+  });
+  return made ?? [];
 }
 
 // ─── The scan before an indexed export (P2) ───
@@ -248,7 +271,7 @@ function optimalColumns(totalFrames: number): number {
 
 // ─── TexturePacker JSON Hash ───
 
-export async function exportTexturePacker(opts: ExportOptions): Promise<void> {
+export async function exportTexturePacker(opts: ExportOptions): Promise<{ warnings: string[] }> {
   const { animations, frameDataUrls, padding, powerOfTwo, includeMetadata, sheetName } = opts;
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
   const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
@@ -266,7 +289,7 @@ export async function exportTexturePacker(opts: ExportOptions): Promise<void> {
     }
   }
 
-  if (allFrames.length === 0) return;
+  if (allFrames.length === 0) return { warnings: [] };
 
   const columns = optimalColumns(allFrames.length);
   const sheet = assembleGridSheet(
@@ -324,14 +347,16 @@ export async function exportTexturePacker(opts: ExportOptions): Promise<void> {
   const pngBlob = await pngOf(sheet, opts);
 
   const files: ExportFile[] = [{ name: pngFilename, data: pngBlob }];
-  files.push(...(await normalSheetFile(opts, sheet, allFrames.map((f) => f.canvas), columns, fw, fh, fileStem)));
+  const warnings: string[] = [];
+  files.push(...(await normalSheetFile(opts, warnings, sheet, allFrames.map((f) => f.canvas), columns, fw, fh, fileStem)));
   if (includeMetadata) files.push({ name: jsonFilename, data: jsonData });
   await deliver(files, 'spritebrew_export_texturepacker.zip', opts);
+  return { warnings };
 }
 
 // ─── Aseprite JSON ───
 
-export async function exportAseprite(opts: ExportOptions): Promise<void> {
+export async function exportAseprite(opts: ExportOptions): Promise<{ warnings: string[] }> {
   const { animations, frameDataUrls, padding, powerOfTwo, includeMetadata, sheetName } = opts;
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
   const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
@@ -347,7 +372,7 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
     }
   }
 
-  if (allFrames.length === 0) return;
+  if (allFrames.length === 0) return { warnings: [] };
 
   const columns = optimalColumns(allFrames.length);
   const sheet = assembleGridSheet(
@@ -427,7 +452,8 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
   const files: ExportFile[] = [{ name: pngFilename, data: pngBlob }];
   // The .aseprite file re-packs frames and cannot carry the normal map; the
   // PNG sheet's _normal file can (DESIGN room 2026-12-29-014 part 2).
-  files.push(...(await normalSheetFile(opts, sheet, allFrames.map((f) => f.canvas), columns, fw, fh, fileStem)));
+  const warnings: string[] = [];
+  files.push(...(await normalSheetFile(opts, warnings, sheet, allFrames.map((f) => f.canvas), columns, fw, fh, fileStem)));
   if (includeMetadata) files.push({ name: jsonFilename, data: jsonData });
   try {
     // Whole pixels, as a canvas holds them: a typed 32.5 makes 32 px frames.
@@ -443,6 +469,7 @@ export async function exportAseprite(opts: ExportOptions): Promise<void> {
   }
 
   await deliver(files, 'spritebrew_export_aseprite.zip', opts);
+  return { warnings };
 }
 
 /** Groups the exported frames by animation for the .aseprite file, each
@@ -485,7 +512,7 @@ function asepriteInputs(
 
 // ─── GameMaker Strip ───
 
-export async function exportGameMaker(opts: ExportOptions): Promise<void> {
+export async function exportGameMaker(opts: ExportOptions): Promise<{ warnings: string[] }> {
   const { animations, frameDataUrls } = opts;
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
   const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
@@ -493,28 +520,46 @@ export async function exportGameMaker(opts: ExportOptions): Promise<void> {
   const files: ExportFile[] = [];
   const names = exportNames(animations.map((a) => a.name), (i) => animations[i].frames.length === 0);
 
-  // Every strip's frames first, so a normal map has one slope for the export.
-  const strips: { animIdx: number; canvases: HTMLCanvasElement[] }[] = [];
+  // With a normal map, every strip's frames first, for one slope across the
+  // export. Without one, one strip at a time as before, so no more frames
+  // are held at once than before (REV-NM2-L1).
+  const load = (anim: SpriteAnimation) => loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts));
+  const warnings: string[] = [];
+  const choice = opts.normalMap;
+  const loaded = new Map<number, HTMLCanvasElement[]>();
+  let slope: number | null = null;
+  if (choice) {
+    for (const [animIdx, anim] of animations.entries()) if (anim.frames.length > 0) loaded.set(animIdx, await load(anim));
+    const all = [...loaded.values()].flat();
+    slope = await normalOrNone(warnings, async () => exportSlope(all));
+  }
+  // All the normal maps or none, so the line is true.
+  let normals: ExportFile[] | null = choice && slope !== null ? [] : null;
+
   for (const [animIdx, anim] of animations.entries()) {
     if (anim.frames.length === 0) continue;
-    strips.push({ animIdx, canvases: await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts)) });
-  }
-  const slope = opts.normalMap ? exportSlope(strips.flatMap((s) => s.canvases)) : 0;
-
-  for (const { animIdx, canvases } of strips) {
+    const canvases = loaded.get(animIdx) ?? (await load(anim));
+    loaded.delete(animIdx);
     const strip = assembleStripSheet(canvases);
     const blob = await pngOf(strip, opts);
     const name = `${names[animIdx].file}_strip${canvases.length}.png`;
     files.push({ name, data: blob });
-    if (opts.normalMap && canvases.length > 0) {
-      const normal = normalCanvas(strip, stripCells(canvases.length, canvases[0].width, canvases[0].height), slope, opts.normalMap);
-      files.push({ name: normalStripName(names[animIdx].file, canvases.length), data: await canvasToBlob(normal) });
+    if (choice && slope !== null && normals && canvases.length > 0) {
+      const s = slope;
+      const made = await normalOrNone(warnings, async () => {
+        const normal = normalCanvas(strip, stripCells(canvases.length, canvases[0].width, canvases[0].height), s, choice);
+        return { name: normalStripName(names[animIdx].file, canvases.length), data: await canvasToBlob(normal) };
+      });
+      if (made) normals.push(made);
+      else normals = null;
     }
   }
+  if (normals) files.push(...normals);
 
-  if (files.length === 0) return;
+  if (files.length === 0) return { warnings };
 
   await deliver(files, 'spritebrew_export_gamemaker.zip', opts);
+  return { warnings };
 }
 
 // ─── RPG Maker MV/MZ ───
@@ -703,19 +748,26 @@ animations = [${animEntries.join(', ')}]
   const pngBlob = await pngOf(sheet, opts);
 
   const files: ExportFile[] = [{ name: pngFilename, data: pngBlob }];
-  const normalFiles = await normalSheetFile(opts, sheet, allCanvases, columns, fw, fh, fileStem);
+  const normalFiles = await normalSheetFile(opts, warnings, sheet, allCanvases, columns, fw, fh, fileStem);
   files.push(...normalFiles);
   if (includeMetadata) {
     // With a normal map, one scene, not two: the starter scene itself gets
     // the shader and the normal sheet (DESIGN room 2026-12-29-014 part 1).
     const normal = normalFiles.length > 0 ? { shaderFile: GODOT_NORMAL_SHADER_FILE, sheetFile: normalFiles[0].name } : undefined;
+    // With the palette swap too, one shader does both (HQ 2026-12-29-252):
+    // the swap's colors, and NORMAL_MAP from the normal sheet at the same UV.
+    if (normal && swapScene) {
+      const at = swapFiles.findIndex((f) => f.data === PALETTE_SWAP_SHADER);
+      swapFiles[at] = { name: GODOT_LIT_SWAP_SHADER_FILE, data: litSwapShader(PALETTE_SWAP_SHADER) };
+      swapScene = { ...swapScene, shaderFile: GODOT_LIT_SWAP_SHADER_FILE };
+    }
     files.push(
       { name: tresFilename, data: tres },
       // The starter scene: nearest filtering and a bottom pivot (G2, G3).
       { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: fileStem, animation: animMeta[0]?.name ?? null, animations: animMeta.map((am) => am.name), frameWidth: fw, frameHeight: fh, swap: swapScene, normal }) },
       ...swapFiles,
     );
-    if (normal) files.push({ name: GODOT_NORMAL_SHADER_FILE, data: GODOT_NORMAL_SHADER });
+    if (normal && !swapScene) files.push({ name: GODOT_NORMAL_SHADER_FILE, data: GODOT_NORMAL_SHADER });
   }
   await deliver(files, 'spritebrew_export_godot.zip', opts, false, new Set(swapPalettes ? [swapPalettes] : []));
   return { warnings };
@@ -723,7 +775,7 @@ animations = [${animEntries.join(', ')}]
 
 // ─── Raw Individual Frames ───
 
-export async function exportRawFrames(opts: ExportOptions & { includeManifest: boolean }): Promise<void> {
+export async function exportRawFrames(opts: ExportOptions & { includeManifest: boolean }): Promise<{ warnings: string[] }> {
   const { animations, frameDataUrls, includeManifest } = opts;
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
   const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
@@ -732,15 +784,25 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
   const manifestAnimations: unknown[] = [];
   const names = exportNames(animations.map((a) => a.name), (i) => animations[i].frames.length === 0);
 
-  // Every frame first, so a normal map has one slope for the export.
-  const groups: { animIdx: number; anim: SpriteAnimation; canvases: HTMLCanvasElement[] }[] = [];
+  // With a normal map, every frame first, for one slope across the export.
+  // Without one, one animation at a time as before (REV-NM2-L1).
+  const load = (anim: SpriteAnimation) => loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts));
+  const warnings: string[] = [];
+  const choice = opts.normalMap;
+  const loaded = new Map<number, HTMLCanvasElement[]>();
+  let slope: number | null = null;
+  if (choice) {
+    for (const [animIdx, anim] of animations.entries()) if (anim.frames.length > 0) loaded.set(animIdx, await load(anim));
+    const all = [...loaded.values()].flat();
+    slope = await normalOrNone(warnings, async () => exportSlope(all));
+  }
+  // All the normal maps or none, so the line is true.
+  let normals: ExportFile[] | null = choice && slope !== null ? [] : null;
+
   for (const [animIdx, anim] of animations.entries()) {
     if (anim.frames.length === 0) continue;
-    groups.push({ animIdx, anim, canvases: await loadFrameCanvases(anim.frames, frameDataUrls, fw, fh, snapTo(opts)) });
-  }
-  const slope = opts.normalMap ? exportSlope(groups.flatMap((g) => g.canvases)) : 0;
-
-  for (const { animIdx, anim, canvases } of groups) {
+    const canvases = loaded.get(animIdx) ?? (await load(anim));
+    loaded.delete(animIdx);
     const animName = names[animIdx].file;
     const frameFiles: string[] = [];
 
@@ -749,10 +811,14 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
       const blob = await pngOf(canvases[i], opts);
       files.push({ name: filename, data: blob });
       frameFiles.push(filename);
-      if (opts.normalMap) {
-        const c = canvases[i];
-        const normal = normalCanvas(c, [{ x: 0, y: 0, w: c.width, h: c.height }], slope, opts.normalMap);
-        files.push({ name: normalFrameName(animName, i), data: await canvasToBlob(normal) });
+      if (choice && slope !== null && normals) {
+        const c = canvases[i], s = slope;
+        const made = await normalOrNone(warnings, async () => {
+          const normal = normalCanvas(c, [{ x: 0, y: 0, w: c.width, h: c.height }], s, choice);
+          return { name: normalFrameName(animName, i), data: await canvasToBlob(normal) };
+        });
+        if (made) normals.push(made);
+        else normals = null;
       }
     }
 
@@ -770,7 +836,8 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
     });
   }
 
-  if (files.length === 0) return;
+  if (normals) files.push(...normals);
+  if (files.length === 0) return { warnings };
 
   if (includeManifest) {
     const manifest = JSON.stringify(
@@ -787,4 +854,5 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
   }
 
   await deliver(files, 'spritebrew_export_raw_frames.zip', opts, true);
+  return { warnings };
 }

@@ -44,7 +44,10 @@ export interface StarterSceneInput {
   };
   /** With a normal map (specs/normal-maps.md, DESIGN room 2026-12-29-014
    *  part 1): the shader's and the normal sheet's file names. The starter
-   *  scene itself is then set up for light; add a PointLight2D to see it. */
+   *  scene itself is then set up for light; add a PointLight2D to see it.
+   *  With the palette swap too, one shader does both (HQ 2026-12-29-252):
+   *  the swap's shader file is then the one that also reads the normal
+   *  sheet, and `shaderFile` here is not used. */
   normal?: { shaderFile: string; sheetFile: string };
 }
 
@@ -60,14 +63,18 @@ export function godotStarterScene(input: StarterSceneInput): string {
   const n = input.normal;
   let lines: string[];
   if (sw) {
-    // The palette swap's scene (recolor variants slice 2).
+    // The palette swap's scene; with a normal map, its one shader also reads
+    // the normal sheet, handed to it as a fifth resource.
     lines = [
-      '[gd_scene load_steps=6 format=3]',
+      `[gd_scene load_steps=${n ? 7 : 6} format=3]`,
       '',
       `[ext_resource type="SpriteFrames" path="res://${godotString(input.tresFile)}" id="1"]`,
       `[ext_resource type="Shader" path="res://${godotString(sw.shaderFile)}" id="2"]`,
       `[ext_resource type="Texture2D" path="res://${godotString(sw.indexedFile)}" id="3"]`,
       `[ext_resource type="Texture2D" path="res://${godotString(sw.palettesFile)}" id="4"]`,
+    ];
+    if (n) lines.push(`[ext_resource type="Texture2D" path="res://${godotString(n.sheetFile)}" id="5"]`);
+    lines.push(
       '',
       '[sub_resource type="ShaderMaterial" id="palette_swap"]',
       'shader = ExtResource("2")',
@@ -75,12 +82,15 @@ export function godotStarterScene(input: StarterSceneInput): string {
       'shader_parameter/palette = ExtResource("4")',
       'shader_parameter/palette_row = 0',
       `shader_parameter/palette_bands = ${Math.max(1, Math.trunc(sw.bands))}`,
+    );
+    if (n) lines.push('shader_parameter/normal_sheet = ExtResource("5")');
+    lines.push(
       '',
       `[node name="${godotString(godotNodeName(input.nodeName))}" type="AnimatedSprite2D"]`,
       'material = SubResource("palette_swap")',
       `texture_filter = ${GODOT_TEXTURE_FILTER_NEAREST}`,
       'sprite_frames = ExtResource("1")',
-    ];
+    );
   } else {
     lines = [
       `[gd_scene load_steps=${n ? 5 : 2} format=3]`,

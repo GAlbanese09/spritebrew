@@ -470,15 +470,22 @@ export default function ExportConfig() {
       baseOpts.palette = plan.palette;
 
       switch (selectedEngine) {
-        case 'texturepacker':
-          await exportTexturePacker(baseOpts);
+        // A normal map that could not be made says so (REV 2026-12-29-233).
+        case 'texturepacker': {
+          const result = await exportTexturePacker(baseOpts);
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
-        case 'aseprite':
-          await exportAseprite(baseOpts);
+        }
+        case 'aseprite': {
+          const result = await exportAseprite(baseOpts);
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
-        case 'gamemaker':
-          await exportGameMaker(baseOpts);
+        }
+        case 'gamemaker': {
+          const result = await exportGameMaker(baseOpts);
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
+        }
         case 'rpgmaker': {
           const rpgOpts: RPGMakerOptions = {
             ...baseOpts,
@@ -496,9 +503,11 @@ export default function ExportConfig() {
           if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
         }
-        case 'raw-frames':
-          await exportRawFrames({ ...baseOpts, includeManifest });
+        case 'raw-frames': {
+          const result = await exportRawFrames({ ...baseOpts, includeManifest });
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
+        }
         case 'animated-gif':
           // Padding, power of two and metadata do not apply; resize does,
           // before the scale.

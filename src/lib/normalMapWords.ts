@@ -18,6 +18,8 @@ export const VIEW_LIT = 'Lit';
 export const VIEW_NORMAL = 'Normal map';
 export const PREVIEW_HINT = 'Drag on the preview or use the arrow keys to move the light.';
 export const NORMAL_READY = 'Normal map ready.';
+/** After a download whose normal map could not be made (REV 2026-12-29-233). Draft words, for DESIGN. */
+export const NORMAL_FAILED = 'Could not make the normal map, so this download has the color files only.';
 export const DEFAULT_STRENGTH_PERCENT = 50;
 
 /** The preview's accessible name: "Lit preview of walk". */

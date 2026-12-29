@@ -75,7 +75,7 @@ const group = content.groups.find((g) => g.title === 'Fixing and editing');
 const ans = group?.answers.find((a) => a.id === 'ai-mark');
 check('3a under "Fixing and editing", after the export answer, link #ai-mark', !!ans && group.answers[group.answers.indexOf(ans) - 1]?.id === 'export');
 check('3b DESIGN\'s question and answer, word for word', ans?.question === 'Do the files I download say they were made with AI?' &&
-  H.answerText(ans) === "Yes. Every PNG and GIF with AI-made pixels carries a short hidden mark saying it was made with AI in SpriteBrew, when, and a random file id. It never holds your name, your account or your words. Sprites you start blank or bring in from a file get no mark. Game engines and some editors drop the mark when they re-pack a file. You can check any file on Check a file's AI mark.", ans && H.answerText(ans));
+  H.answerText(ans) === "Yes. Every PNG and GIF with AI-made pixels carries a short hidden mark saying it was made with AI in SpriteBrew, when, and a random file id. It never holds your name, your account or your words. Sprites you start blank or bring in from a file get no mark, unless the file already carries ours: then it keeps it. Game engines and some editors drop the mark when they re-pack a file. You can check any file on Check a file's AI mark.", ans && H.answerText(ans));
 check('3c the last words link to the page', JSON.stringify(ans?.paragraphs.flat().filter((s) => s.href)) === JSON.stringify([{ text: "Check a file's AI mark", href: '/ai-mark' }]));
 
 // ─── 4. Claims nothing ───

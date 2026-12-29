@@ -96,7 +96,7 @@ const dayOf = (d) => {
 const firstDay = [...read('src/lib/changelog.ts').matchAll(/date: '([^']*)'/g)].map((m) => dayOf(m[1])).find(Boolean);
 let siteMap = [];
 try { siteMap = (await bundle('src/app/sitemap.ts', 'sitemap')).default(); } catch (e) { console.log(String(e)); }
-check('6c: the newest dated release in the changelog is found (DEC 29, 2026 today, release 0.7.1)', firstDay === '2026-12-29');
+check('6c: the newest dated release in the changelog is found (DEC 31, 2026, release 0.8.0, the day ship 5 goes live)', firstDay === '2026-12-31');
 check('6d: every sitemap entry has that day as its lastModified', siteMap.length === PUBLIC.length && siteMap.every((e) => e.lastModified === firstDay));
 check('6e: the sitemap\'s addresses are the public pages on the bare domain', JSON.stringify(siteMap.map((e) => e.url)) === JSON.stringify(PUBLIC.map((p) => (p === '/' ? 'https://spritebrew.com' : 'https://spritebrew.com' + p))));
 let lib = {};

@@ -85,7 +85,7 @@ On export, choose the Godot 4 preset. You get the sheet, a SpriteFrames file wit
 
 ### Do the files I download say they were made with AI? {#ai-mark}
 
-Yes. Every PNG and GIF with AI-made pixels carries a short hidden mark saying it was made with AI in SpriteBrew, when, and a random file id. It never holds your name, your account or your words. Sprites you start blank or bring in from a file get no mark. Game engines and some editors drop the mark when they re-pack a file. You can check any file on [Check a file's AI mark](/ai-mark).
+Yes. Every PNG and GIF with AI-made pixels carries a short hidden mark saying it was made with AI in SpriteBrew, when, and a random file id. It never holds your name, your account or your words. Sprites you start blank or bring in from a file get no mark, unless the file already carries ours: then it keeps it. Game engines and some editors drop the mark when they re-pack a file. You can check any file on [Check a file's AI mark](/ai-mark).
 
 ## Tokens, payments and your account
 

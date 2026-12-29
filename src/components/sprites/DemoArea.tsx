@@ -493,6 +493,9 @@ export default function DemoArea({ frameDataUrls }: DemoAreaProps) {
             img.onload = () => r();
             img.onerror = () => r();
           });
+          // Left while the pictures load: the cleanup has destroyed this
+          // app, so stop before its ticker (HQ room 2026-12-29-375).
+          if (destroyed) return;
           const tex = Texture.from(img);
           textures.push(tex);
         }

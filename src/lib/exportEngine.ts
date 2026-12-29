@@ -34,8 +34,10 @@ export interface ExportOptions {
   /** The project palette's options (slice P2). Absent: full color, as before. */
   palette?: ExportPalette;
   /** Where the art came from, for the AI mark on each picture written
-   *  (specs/ai-mark.md). Absent or null: no mark. */
-  aiMark?: AiSource | null;
+   *  (specs/ai-mark.md); null: no mark. Required, so every export call
+   *  states its mark, even none, and the type check refuses one that forgets
+   *  (HQ room 2026-12-29-375, AUDIT S4AIM-H1). */
+  aiMark: AiSource | null;
 }
 
 /** The project palette at export (spec specs/project-palette.md section 4). */

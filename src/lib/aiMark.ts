@@ -399,7 +399,9 @@ export type MarkReading =
 /** Inflates zlib data, giving up past maxBytes; null on failure. */
 export type Inflate = (data: Uint8Array, maxBytes: number) => Promise<Uint8Array | null>;
 
-const MAX_XMP = 256 * 1024;
+/** A packet longer than this is not read; ours is under 2 KB (HQ room
+ *  2026-12-29-375, AUDIT S4AIM-M1). */
+export const MAX_PACKET = 64 * 1024;
 
 /** The browser's inflater, bounded: output past maxBytes stops it. */
 export const browserInflate: Inflate = async (data, maxBytes) => {
@@ -437,7 +439,7 @@ async function pngChunkXmp(c: PngChunk, inflate: Inflate | null): Promise<string
   if (c.type === 'tEXt') return dec.decode(d.subarray(z + 1));
   if (c.type === 'zTXt') {
     if (!inflate) return null;
-    const out = await inflate(d.subarray(z + 2), MAX_XMP);
+    const out = await inflate(d.subarray(z + 2), MAX_PACKET);
     return out ? dec.decode(out) : null;
   }
   // iTXt: keyword 0 flag method language 0 translated 0 text
@@ -448,7 +450,7 @@ async function pngChunkXmp(c: PngChunk, inflate: Inflate | null): Promise<string
   const text = d.subarray(tk + 1);
   if (flag === 0) return dec.decode(text);
   if (!inflate) return null;
-  const out = await inflate(text, MAX_XMP);
+  const out = await inflate(text, MAX_PACKET);
   return out ? dec.decode(out) : null;
 }
 
@@ -462,34 +464,109 @@ function gifExtXmp(b: Uint8Array, blk: GifBlock): string | null {
   return null;
 }
 
-/** The prefix a packet gives a namespace, or null. */
-function prefixFor(xml: string, uri: string): string | null {
-  const re = /xmlns:([A-Za-z_][\w.-]*)\s*=\s*["']([^"']*)["']/g;
-  for (let m = re.exec(xml); m; m = re.exec(xml)) if (m[2] === uri) return m[1];
-  return null;
+/** What one pass over a packet finds: the first prefix each namespace is
+ *  given, and the first of each name written as an attribute, as a simple
+ *  element's text and as an rdf:resource. */
+interface XmpScan {
+  ns: Map<string, string>;
+  attrs: Map<string, string>;
+  elems: Map<string, string>;
+  res: Map<string, string>;
+}
+
+const isNameCh = (c: number) => (c >= 48 && c <= 58) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 45 || c === 46;
+const isSpaceCh = (c: number) => c === 32 || c === 9 || c === 10 || c === 13;
+
+/** Reads a packet in one pass, always moving forward, so its time grows with
+ *  its length and no more (AUDIT S4AIM-M1: the patterns before backtracked
+ *  over the rest of the packet at every tag). */
+function scanXmp(xml: string): XmpScan {
+  const out: XmpScan = { ns: new Map(), attrs: new Map(), elems: new Map(), res: new Map() };
+  const n = xml.length;
+  let open: string | null = null;
+  let textFrom = 0;
+  let i = 0;
+  while (i < n) {
+    const lt = xml.indexOf('<', i);
+    if (lt < 0) break;
+    const c1 = xml.charCodeAt(lt + 1);
+    if (c1 === 47) {
+      // A closing tag: the text since its own opening tag is a simple element's.
+      let j = lt + 2;
+      while (j < n && isNameCh(xml.charCodeAt(j))) j++;
+      const name = xml.slice(lt + 2, j);
+      if (open !== null && name === open && !out.elems.has(name)) out.elems.set(name, xml.slice(textFrom, lt));
+      open = null;
+      i = j;
+      continue;
+    }
+    open = null;
+    if (c1 === 63 || c1 === 33) {
+      i = lt + 2;
+      continue;
+    }
+    let j = lt + 1;
+    while (j < n && isNameCh(xml.charCodeAt(j))) j++;
+    const tag = xml.slice(lt + 1, j);
+    if (!tag) {
+      i = lt + 1;
+      continue;
+    }
+    let closed = false;
+    let selfClosed = false;
+    for (;;) {
+      while (j < n && isSpaceCh(xml.charCodeAt(j))) j++;
+      if (j >= n) break;
+      const c = xml.charCodeAt(j);
+      if (c === 62) { closed = true; j++; break; }
+      if (c === 47 && xml.charCodeAt(j + 1) === 62) { closed = true; selfClosed = true; j += 2; break; }
+      const a0 = j;
+      while (j < n && isNameCh(xml.charCodeAt(j))) j++;
+      if (j === a0) break;
+      const name = xml.slice(a0, j);
+      while (j < n && isSpaceCh(xml.charCodeAt(j))) j++;
+      if (xml.charCodeAt(j) !== 61) break;
+      j++;
+      while (j < n && isSpaceCh(xml.charCodeAt(j))) j++;
+      const q = xml.charCodeAt(j);
+      if (q !== 34 && q !== 39) break;
+      const end = xml.indexOf(q === 34 ? '"' : "'", j + 1);
+      if (end < 0) { j = n; break; }
+      const value = xml.slice(j + 1, end);
+      j = end + 1;
+      if (name.startsWith('xmlns:')) { if (!out.ns.has(value)) out.ns.set(value, name.slice(6)); }
+      else if (name === 'rdf:resource') { if (!out.res.has(tag)) out.res.set(tag, value); }
+      else if (!out.attrs.has(name)) out.attrs.set(name, value);
+    }
+    if (closed && !selfClosed) {
+      open = tag;
+      textFrom = j;
+    }
+    i = j > lt ? j : lt + 1;
+  }
+  return out;
 }
 
 function unesc(s: string): string {
   return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 }
 
-/** A simple property's value, written as an attribute or as an element. */
-function propOf(xml: string, uri: string, name: string): string | undefined {
-  const p = prefixFor(xml, uri);
+/** A simple property's value, written as an attribute, as an element or as
+ *  an rdf:resource, in that order. */
+function propOf(x: XmpScan, uri: string, name: string): string | undefined {
+  const p = x.ns.get(uri);
   if (!p) return undefined;
-  const q = `${p}:${name}`.replace(/[.]/g, '\\.');
-  const attr = new RegExp(`\\s${q}\\s*=\\s*"([^"]*)"|\\s${q}\\s*=\\s*'([^']*)'`).exec(xml);
-  if (attr) return unesc((attr[1] ?? attr[2]).trim());
-  const el = new RegExp(`<${q}(?:\\s[^>]*)?>([^<]*)</${q}>`).exec(xml);
-  if (el) return unesc(el[1].trim());
-  const res = new RegExp(`<${q}\\s[^>]*rdf:resource\\s*=\\s*"([^"]*)"`).exec(xml);
-  return res ? unesc(res[1].trim()) : undefined;
+  const q = `${p}:${name}`;
+  const v = x.attrs.get(q) ?? x.elems.get(q) ?? x.res.get(q);
+  return v === undefined ? undefined : unesc(v.trim());
 }
 
 /** The fields a packet holds; unknown words for action and edited are
- *  dropped. */
-export function fieldsOfXmp(xml: string): ReadFields {
+ *  dropped. A packet over MAX_PACKET is not read. */
+export function fieldsOfXmp(packet: string): ReadFields {
   const f: ReadFields = {};
+  if (packet.length > MAX_PACKET) return f;
+  const xml = scanXmp(packet);
   const dst = propOf(xml, NS.Iptc4xmpExt, 'DigitalSourceType');
   if (dst) f.digitalSourceType = dst;
   const tool = propOf(xml, NS.xmp, 'CreatorTool');
@@ -541,7 +618,7 @@ export async function readMark(
     if (!chunks || !chunks.some((c) => c.type === 'IHDR')) return { kind: 'unreadable' };
     const xmps: string[] = [];
     for (const c of chunks) {
-      if (!isXmpChunk(c) || c.data.length > MAX_XMP * 4) continue;
+      if (!isXmpChunk(c) || c.data.length > MAX_PACKET + 1024) continue;
       const x = await pngChunkXmp(c, inflate);
       if (x) xmps.push(x);
     }
@@ -550,7 +627,9 @@ export async function readMark(
   if (isGif(bytes)) {
     const g = gifBlocks(bytes);
     if (!g) return { kind: 'unreadable' };
-    const xmps = g.blocks.filter((blk) => isXmpAppExt(bytes, blk)).map((blk) => gifExtXmp(bytes, blk)).filter((x): x is string => !!x);
+    // A GIF's packet is capped as a PNG's is (AUDIT S4AIM-M1): the
+    // extension holds its 14-byte name, the packet and the 258-byte trailer.
+    const xmps = g.blocks.filter((blk) => isXmpAppExt(bytes, blk) && blk.end - blk.start <= MAX_PACKET + 300).map((blk) => gifExtXmp(bytes, blk)).filter((x): x is string => !!x);
     return verdict(xmps);
   }
   return claims ? { kind: 'unreadable' } : { kind: 'not-png-gif' };

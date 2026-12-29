@@ -116,6 +116,8 @@ export default function UploadPage() {
   const spriteSheet = useSpriteStore((s) => s.spriteSheet);
   const animations = useSpriteStore((s) => s.animations);
   const frameDataUrls = useSpriteStore((s) => s.frameDataUrls);
+  // The sheet's AI mark source, for "Download all frames" (AUDIT S4AIM-H1).
+  const sheetAi = useSpriteStore((s) => s.sheetAi);
   const setSpriteSheet = useSpriteStore((s) => s.setSpriteSheet);
   const clearSpriteSheet = useSpriteStore((s) => s.clearSpriteSheet);
   const restoreSheetSession = useSpriteStore((s) => s.restoreSheetSession);
@@ -821,11 +823,12 @@ export default function UploadPage() {
         includeMetadata: false,
         sheetName: spriteSheet.name,
         includeManifest: false,
+        aiMark: sheetAi,
       });
     } finally {
       setDownloadingZip(false);
     }
-  }, [animations, frameDataUrls, spriteSheet, canContinue, downloadingZip]);
+  }, [animations, frameDataUrls, spriteSheet, canContinue, downloadingZip, sheetAi]);
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">

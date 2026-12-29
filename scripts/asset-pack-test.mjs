@@ -49,28 +49,50 @@ check('1c: README lists each sheet\'s layout and frame size, and the one line', 
 check('1d: the line after the download', A.PACK_WORDS.done('my-pixel-pack.zip', 12, true) === 'Downloaded my-pixel-pack.zip: 12 sprites, a cover, a license and an AI note.' && A.PACK_WORDS.done('p.zip', 1, false) === 'Downloaded p.zip: 1 sprite, a cover and a license.');
 const note = A.aiNoteText([...Array(4)].map(() => ({ fromPicture: true })).concat([...Array(8)].map(() => ({ fromPicture: false }))));
 // DESIGN 2026-12-29-259, item 1 (REV-AP-L2): what we know, and what we do not.
-check('1e: the AI note, DESIGN\'s words with the pack\'s counts', note === [
-  'About the AI in this pack', '',
-  'All 12 sprites in this pack were made with AI in SpriteBrew, using',
-  "Retro Diffusion's image models.", '',
-  '4 were animated from a picture supplied by the person who made this',
-  'pack. SpriteBrew does not know how that picture was made.', '',
-  '8 were made from a written description, and may also have used a',
-  'reference picture that person supplied.', '',
-  'The files are as SpriteBrew made them. If anyone changed them after',
-  'this pack was downloaded, this note does not show it.', '',
-  'This note states facts SpriteBrew recorded. It is not legal advice.', '',
-].join('\n'), note);
+check('1e: the AI note, DESIGN\'s words with the pack\'s counts (DESIGN -341)', note.replace(/\n(?!\n)/g, ' ').split('\n').map((x) => x.trim()).filter(Boolean).join('|') === [
+  'About the AI in this pack',
+  "All 12 sprites in this pack were made with AI in SpriteBrew, using Retro Diffusion's image models.",
+  '4 were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.',
+  '8 were made from written descriptions, and may also have used reference pictures supplied by the person who made this pack.',
+  'The files are as SpriteBrew made them. If anyone changed them after this pack was downloaded, this note does not show it.',
+  'This note states facts SpriteBrew recorded. It is not legal advice.',
+].join('|'), note);
 {
   const none = A.aiNoteText([{ fromPicture: false }, { fromPicture: false }]);
   const all = A.aiNoteText([{ fromPicture: true }, { fromPicture: true }, { fromPicture: true }]);
-  check('13a: a line with a zero count is dropped', !/animated from a picture/.test(none) && /2 were made from a written description/.test(none) && !/written description/.test(all) && /3 were animated from a picture/.test(all));
-  const one = A.aiNoteText([{ fromPicture: true }]);
-  check('13b: one sprite reads in the singular', one.includes('The sprite in this pack was made with AI in SpriteBrew, using') && one.includes('1 was animated from a picture supplied by the person who made this'), one);
+  // DESIGN 2026-12-29-341, approved in HQ -345: every row of the table, word for word (each paragraph read whole).
+  const paras = (t) => t.split('\n\n').map((x) => x.replace(/\n/g, ' ').trim()).filter(Boolean);
+  const kinds = (a, c) => [...Array(a)].map(() => ({ fromPicture: true })).concat([...Array(c)].map(() => ({ fromPicture: false })));
+  const rows = [
+    [1, 0, "The sprite in this pack was made with AI in SpriteBrew, using Retro Diffusion's image models.", 'It was animated from a picture supplied by the person who made this pack. SpriteBrew does not know how that picture was made.', null],
+    [2, 0, "Both sprites in this pack were made with AI in SpriteBrew, using Retro Diffusion's image models.", 'Both were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.', null],
+    [3, 0, "All 3 sprites in this pack were made with AI in SpriteBrew, using Retro Diffusion's image models.", 'All of them were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.', null],
+    [0, 1, null, null, 'It was made from a written description, and may also have used a reference picture supplied by the person who made this pack.'],
+    [0, 2, null, null, 'Both were made from written descriptions, and may also have used reference pictures supplied by the person who made this pack.'],
+    [0, 5, null, null, 'All of them were made from written descriptions, and may also have used reference pictures supplied by the person who made this pack.'],
+    [1, 4, null, '1 was animated from a picture supplied by the person who made this pack. SpriteBrew does not know how that picture was made.', '4 were made from written descriptions, and may also have used reference pictures supplied by the person who made this pack.'],
+    [3, 1, null, '3 were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.', '1 was made from a written description, and may also have used a reference picture supplied by the person who made this pack.'],
+  ];
+  const badRows = [];
+  for (const [a, c, l1, l2, l3] of rows) {
+    const ps = paras(A.aiNoteText(kinds(a, c)));
+    const want = ['About the AI in this pack', l1 ?? ps[1], ...(l2 ? [l2] : []), ...(l3 ? [l3] : []), 'The files are as SpriteBrew made them. If anyone changed them after this pack was downloaded, this note does not show it.', 'This note states facts SpriteBrew recorded. It is not legal advice.'];
+    if (JSON.stringify(ps) !== JSON.stringify(want)) badRows.push({ a, c, ps });
+  }
+  check('13a: the note by count: every row of DESIGN\'s table, a zero count dropped, "the person who made this pack" in full in every line', badRows.length === 0, badRows);
+  const pt = (a, n) => A.pageText({ packName: 'P', sprites: kinds(a, n - a).map((k, i) => ({ name: `s${i}`, columns: 1, rows: 1, animated: false, ...k })), choice: 'any' });
+  const sent = [[1, 1, "The sprite in this pack is AI-generated. It was animated from the maker's own picture."], [0, 1, 'The sprite in this pack is AI-generated.'], [2, 2, "Both sprites in this pack are AI-generated. They were animated from the maker's own pictures."], [1, 2, "Both sprites in this pack are AI-generated. One was animated from the maker's own picture."], [5, 5, "Every sprite in this pack is AI-generated. They were animated from the maker's own pictures."], [2, 5, "Every sprite in this pack is AI-generated. Some were animated from the maker's own pictures."], [0, 5, 'Every sprite in this pack is AI-generated.']];
+  const badSent = sent.filter(([a, n, w]) => !pt(a, n).includes(`image models. ${w}\n`) && !pt(a, n).endsWith(`image models. ${w}`));
+  check('13b: the page text\'s AI sentences by count: "Some" only when it is some (AUDIT S4AP-L5)', badSent.length === 0, badSent.map(([a, n]) => pt(a, n)));
   const sixty = A.aiNoteText([...Array(60)].map((_, k) => ({ fromPicture: k % 2 === 0 })));
-  check('13c: never "drawn by hand" in any form, and every line under 76 characters', [note, none, all, one, sixty].every((x) => !/by hand|hand-drawn|hand drawn/i.test(x) && x.split('\n').every((l) => l.length < 76)));
-  const sp = [{ name: 'a', columns: 1, rows: 1, animated: false }, { name: 'b', columns: 4, rows: 1, frameWidth: 32, frameHeight: 32, animated: true, fromPicture: true }];
-  check('13d: the page text adds "Some were animated from the maker\'s own pictures." only when some were', A.pageText({ packName: 'P', sprites: sp, choice: 'any' }).includes("Every sprite in this pack is AI-generated. Some were animated from the maker's own pictures.") && !A.pageText({ packName: 'P', sprites: [sp[0]], choice: 'any' }).includes('Some were animated'));
+  const one = A.aiNoteText([{ fromPicture: true }]);
+  const allCounts = [];
+  for (let n = 1; n <= 60; n++) for (const a of [0, 1, Math.floor(n / 2), n - 1, n]) if (a >= 0 && a <= n) allCounts.push(A.aiNoteText(kinds(a, n - a)));
+  check('13c: never "drawn by hand" in any form, and every line under 76 characters, at every mix up to 60', [note, none, all, one, sixty, ...allCounts].every((x) => !/by hand|hand-drawn|hand drawn/i.test(x) && x.split('\n').every((l) => l.length < 76)));
+  const sweep = [];
+  for (let n = 1; n <= 60; n++) for (const a of new Set([0, 1, Math.floor(n / 2), n - 1, n])) if (a >= 0 && a <= n) sweep.push([a, n]);
+  const badSweep = sweep.filter(([a, n]) => { const t = pt(a, n); return !t.includes(`image models. ${A.aiSentences(n, a)}`) || /by hand|hand-drawn|hand drawn/i.test(t) || ((a === 0 || a === n) && /\bSome\b/.test(t)); });
+  check('13d: the page text at every mix up to 60: its AI sentences are aiSentences(n, a), never "by hand", and never "Some" when none or all came from pictures', badSweep.length === 0, badSweep.slice(0, 3).map(([a, n]) => [a, n, A.aiSentences(n, a)]));
 }
 check('1f: the note never uses the spec\'s barred words (6.4)', A.NEVER_WORDS.every((w) => !new RegExp(`\\b${w}\\b`, 'i').test(note.replace('not legal advice', ''))) && !/\blegal\b/i.test(note.replace(/not legal advice/i, '')));
 
@@ -129,7 +151,7 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
     check('11d: a GIF for each animation at scale 1 and the Gallery\'s speed; first frames for the cover', /encodeGif\(frames, \{ scale: 1, fps: GALLERY_FPS \}\)/.test(c) && /coverPixels\(firsts\)/.test(c));
     check('11e: the name or studio kept in this browser only', /const AUTHOR_KEY = 'spritebrew_pack_author';/.test(c) && /window\.localStorage\.setItem\(AUTHOR_KEY, author\)/.test(c));
     check('11f: Make pack opens the page with the cleaned sheet for an animation, the picture for a still', /disabled=\{chosen\.length === 0\}/.test(g) && /entry\.mode === 'animate' \? await cleanedUrl\(id\) : imageUrls\[id\]/.test(g) && /<AssetPackPanel/.test(g));
-    check('11g: after the download, the line and the Gallery as it was', /onDone=\{\(line\) => \{ setPackItems\(null\); stopChoosing\(\); setPackLine\(line\); \}\}/.test(g) && /onDone\(PACK_WORDS\.done\(file, items\.length, aiNote\)\)/.test(c));
+    check('11g: after the download, the line and the Gallery as it was', /onDone=\{\(line\) => \{ setPackItems\(null\); stopChoosing\(\); setPackLine\(line\); refocus\('\[data-make-pack\]'\); \}\}/.test(g) && /onDone\(PACK_WORDS\.done\(file, items\.length, aiNote\)\)/.test(c));
   }
 }
 
@@ -156,9 +178,47 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
     check('12h: the page sits on the page\'s body through a portal, with everything else inert while it is open', /createPortal\(/.test(c) && /setAttribute\('inert', ''\)/.test(c) && /removeAttribute\('inert'\)/.test(c));
     check('12i: "Back to Gallery" waits while the zip builds', /disabled=\{busy\} onClick=\{onClose\}/.test(c));
     check('12j: the choice counts only sprites still in the Gallery; the cap is checked on those', /const chosen = useMemo\(\(\) => \{ const live = new Set\(entries\.map\(\(e\) => e\.jobId\)\); return chosenIds\.filter\(\(id\) => live\.has\(id\)\); \}, \[chosenIds, entries\]\);/.test(g) && /const c = all\.filter\(\(x\) => live\.has\(x\)\);/.test(g));
-    check('12k: sprites that could not be read are named on the pack page; with none read, the page says so and Download stays held', /missing=\{packMissing\}/.test(g) && /\{packItems !== null && \(/.test(g) && /\{missing\.length > 0 && <p[^>]*data-pack-missing=""[^>]*>\{chosen\.length === 0 \? PACK_WORDS\.noneRead : PACK_WORDS\.missing\(missing\)\}<\/p>\}/.test(c) && /const allowed = canDownload\(choice, rights, items\.length, author\)/.test(c));
+    check('12k: sprites that could not be read are named on the pack page; with none read, the page says so and Download stays held', /missing=\{packMissing\}/.test(g) && /\{packItems !== null && \(/.test(g) && /\{unread\.length > 0 && <p[^>]*data-pack-missing=""[^>]*>\{noneRead \? PACK_WORDS\.noneRead : PACK_WORDS\.missing\(unread\)\}<\/p>\}/.test(c) && /const allowed = canDownload\(choice, rights, items\.length, author\)/.test(c));
     check('13e: the AI note and its Copy note use the sprites\' kinds: Animate My Character is from a picture', /aiNoteText\(sprites\)/.test(c) && /fromPicture: it\.entry\.mode === 'animate'/.test(c));
   }
+}
+
+// ── AUDIT 2026-12-29-338 (ship 4, round 1): S4AP-M2, the cover at 256 px; and the nits.
+{
+  const inside = (L) => L.cells.every((c) => c.x >= 0 && c.y >= 0 && c.x + c.w <= A.COVER_W && c.y + c.h <= A.COVER_H);
+  const apart = (L) => L.cells.every((a, i) => L.cells.every((b, j) => i >= j || a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y));
+  const big = (n) => Array.from({ length: n }, () => ({ w: 256, h: 256 }));
+  const res = [1, 2, 3, 6, 12].map((n) => { const L = A.coverLayout(big(n)); return { n, shown: L.cells.length, inside: inside(L), apart: apart(L), scale: L.cells.every((c) => c.scale >= 1 && (c.divisor ?? 1) === 1) }; });
+  check('6h: S4AP-M2: sprites of 256 never overlap and never run off the cover; fewer are shown rather than shrunk', res.every((r) => r.inside && r.apart && r.scale && r.shown >= 1 && r.shown <= r.n), res);
+  check('6i: two 256 px sprites fit side by side; three or more show two', res.map((r) => r.shown).join() === '1,2,2,2,2', res.map((r) => r.shown));
+  const mixed = A.coverLayout([{ w: 256, h: 256 }, ...Array.from({ length: 11 }, () => ({ w: 64, h: 64 }))]);
+  check('6j: one 256 among eleven 64s: the eleven that fit are shown, in order, and the cells say which sprite', mixed.cells.length === 11 && mixed.cells.every((c, k) => c.i === k + 1) && inside(mixed) && apart(mixed), mixed.cells.map((c) => c.i));
+  const huge = A.coverLayout([{ w: 1024, h: 1024 }]);
+  check('6k: a frame larger than the cover is shrunk by a whole divisor, and only then', huge.cells.length === 1 && huge.cells[0].divisor === 3 && huge.cells[0].scale === 1 && huge.cells[0].w === Math.floor(1024 / 3) && inside(huge), huge.cells);
+  const small = A.coverLayout(Array.from({ length: 12 }, (_, k) => ({ w: 32 + 8 * (k % 4), h: 32 + 8 * (k % 3) })));
+  check('6l: small sprites as before: all twelve, whole scales', small.cells.length === 12 && inside(small) && apart(small) && small.cells.every((c) => c.scale >= 1));
+  // The pixels follow the cell's sprite and divisor.
+  // Top half white, bottom half blue, right half's top row red: the shrunk picture keeps where each part is.
+  const tall = { w: 1024, h: 1024, data: new Uint8ClampedArray(1024 * 1024 * 4) };
+  for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) tall.data.set(y < 512 ? (x >= 512 && y < 8 ? [255, 0, 0, 255] : [255, 255, 255, 255]) : [0, 0, 255, 255], (y * 1024 + x) * 4);
+  const px = A.coverPixels([tall]); const cell = huge.cells[0];
+  const at = (x, y) => [...px.slice((y * A.COVER_W + x) * 4, (y * A.COVER_W + x) * 4 + 4)].join();
+  check('6m: a shrunk sprite is drawn inside its cell, each part where it was, and nothing outside it', at(cell.x + 5, cell.y + 5) === '255,255,255,255' && at(cell.x + 5, cell.y + cell.h - 3) === '0,0,255,255' && at(cell.x + cell.w - 3, cell.y + 1) === '255,0,0,255' && at(cell.x - 2, cell.y + 5) !== '255,255,255,255');
+  check('14a: nit: a name Windows keeps for itself gets "-sprite"', JSON.stringify(A.uniqueNames(['con', 'AUX', 'com1', 'lpt9', 'console'])) === JSON.stringify(['con-sprite', 'aux-sprite', 'com1-sprite', 'lpt9-sprite', 'console']) && A.packSlug('nul') === 'nul-pack');
+  check('14b: nit: ß becomes ss, as other letters lose only their marks', A.hyphenate('Straße Größe') === 'strasse-grosse');
+  const pt0 = A.pageText({ packName: 'P', sprites: [{ name: 'a', columns: 1, rows: 1, animated: false }], choice: null });
+  check('14c: nit: no license line until a license is picked', !/License:/.test(pt0) && /License: free for any project/.test(A.pageText({ packName: 'P', sprites: [{ name: 'a', columns: 1, rows: 1, animated: false }], choice: 'any' })), pt0);
+}
+
+// ── AUDIT 2026-12-29-338: S4AP-M1, L1, L2, L3 and the empty-pack nit, read from the files (the browser checks them too).
+{
+  const c = fs.readFileSync(path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx'), 'utf8');
+  const g = fs.readFileSync(path.join(ROOT, 'src/app/gallery/page.tsx'), 'utf8');
+  check('15a: S4AP-M1: a picture that did not decode is unread: out of the list, the text and the zip, and named with the others; with none read, the page says so', /const failed = useMemo\(\(\) => chosen\.filter\(\(it\) => reads\.get\(it\.entry\.jobId\) === null\)/.test(c) && /const unread = useMemo\(\(\) => \[\.\.\.missing, \.\.\.failed\.map\(\(it\) => it\.name\)\]/.test(c) && /const noneRead = failed\.length === chosen\.length;/.test(c) && /chosen\.filter\(\(it\) => !removed\.has\(it\.entry\.jobId\) && reads\.get\(it\.entry\.jobId\) !== null\)/.test(c));
+  check('15b: S4AP-L1: every chosen sprite\'s file name comes from one list, made before the pictures are read', /const names = uniqueNames\(chosen\.map\(/.test(g) && /name: names\[k\] \} : null;/.test(g) && /it\.name\]\)\)\);/.test(c));
+  check('15c: S4AP-L2: the focus goes back to the opening button, to "Make an asset pack" after a download, and to the next sprite after Remove', /onClose=\{\(\) => \{ setPackItems\(null\); refocus\('\[data-pack-make\]'\); \}\}/.test(g) && /\(b \?\? firstRef\.current\)\?\.focus\(\);/.test(c));
+  check('15d: S4AP-L3: each row\'s field and Remove are named for their sprite', /aria-label=\{`File name for \$\{it\.entry\.prompt\}`\}/.test(c) && /aria-label=\{`Remove \$\{names\[id\] \|\| it\.entry\.prompt\}`\}/.test(c));
+  check('15e: nit: no page text for a pack with nothing in it', /const text = items\.length > 0 \? pageText\(\{ packName, sprites, choice, name: author \}\) : '';/.test(c));
 }
 
 // ── Words and no em dash.

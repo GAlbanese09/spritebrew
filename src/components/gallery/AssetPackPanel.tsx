@@ -30,7 +30,6 @@ import {
   aiNoteText,
   canDownload,
   coverPixels,
-  defaultSpriteName,
   packEntries,
   packSlug,
   pageText,
@@ -49,6 +48,9 @@ export interface PackItem {
   /** The sheet, cleaned as the Gallery cleans it for download. */
   url: string;
   known?: KnownFrames | undefined;
+  /** Its file name, from one list with every chosen sprite's, so an unread
+   *  one is never named as one still listed (AUDIT S4AP-L1). */
+  name: string;
 }
 
 interface Read {
@@ -125,14 +127,15 @@ function safeGet(key: string): string {
 export default function AssetPackPanel({ items: chosen, missing, onClose, onDone }: { items: PackItem[]; missing: readonly string[]; onClose: () => void; onDone: (line: string) => void }) {
   // One pack page at a time, so fixed ids.
   const titleId = 'asset-pack-title';
-  const [items, setItems] = useState(chosen);
+  // Sprites by id: those the person removed, and their file names.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [packName, setPackName] = useState('My pixel pack');
   const [author, setAuthor] = useState(() => (typeof window === 'undefined' ? '' : safeGet(AUTHOR_KEY)));
-  const [names, setNames] = useState<string[]>(() => uniqueNames(chosen.map((it) => defaultSpriteName(it.entry.prompt, it.entry.action))));
+  const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(chosen.map((it) => [it.entry.jobId, it.name])));
   const [choice, setChoice] = useState<LicenseChoice | null>(null);
   const [aiNote, setAiNote] = useState(true);
   const [rights, setRights] = useState(false);
-  const [order, setOrder] = useState<number[]>(() => chosen.map((_, i) => i));
+  const [order, setOrder] = useState<string[]>(() => chosen.map((it) => it.entry.jobId));
   const [reads, setReads] = useState<Map<string, Read | null>>(new Map());
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
@@ -166,12 +169,18 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
     return () => { alive = false; };
   }, [chosen]);
 
-  const sprites: PackSprite[] = useMemo(() => items.map((it, k) => {
+  // A picture that did not decode is not read: it is left out and named
+  // with the others that could not be read, never zipped (AUDIT S4AP-M1).
+  const failed = useMemo(() => chosen.filter((it) => reads.get(it.entry.jobId) === null), [chosen, reads]);
+  const unread = useMemo(() => [...missing, ...failed.map((it) => it.name)], [missing, failed]);
+  const noneRead = failed.length === chosen.length;
+  const items = useMemo(() => chosen.filter((it) => !removed.has(it.entry.jobId) && reads.get(it.entry.jobId) !== null), [chosen, removed, reads]);
+  const sprites: PackSprite[] = useMemo(() => items.map((it) => {
     const r = reads.get(it.entry.jobId);
     const known = !!r && !r.unknown;
-    return { name: names[k] ?? 'sprite', columns: known ? r.columns : undefined, rows: known ? r.rows : undefined, frameWidth: r?.sure ? r.frameW : undefined, frameHeight: r?.sure ? r.frameH : undefined, animated: r ? r.animated : entryKind(it.entry) === 'animate', framesKnown: r ? !r.unknown : undefined, fromPicture: it.entry.mode === 'animate' };
+    return { name: names[it.entry.jobId] ?? 'sprite', columns: known ? r.columns : undefined, rows: known ? r.rows : undefined, frameWidth: r?.sure ? r.frameW : undefined, frameHeight: r?.sure ? r.frameH : undefined, animated: r ? r.animated : entryKind(it.entry) === 'animate', framesKnown: r ? !r.unknown : undefined, fromPicture: it.entry.mode === 'animate' };
   }), [items, names, reads]);
-  const finalNames = useMemo(() => uniqueNames(names), [names]);
+  const finalNames = useMemo(() => uniqueNames(items.map((it) => names[it.entry.jobId] ?? 'sprite')), [items, names]);
   const ready = items.every((it) => reads.has(it.entry.jobId));
 
   // The cover: the first frames in the shown order, 12 at most.
@@ -179,14 +188,22 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
     const c = coverRef.current;
     const ctx = c?.getContext('2d');
     if (!c || !ctx) return;
-    const firsts = order.map((i) => items[i] && reads.get(items[i].entry.jobId)?.first).filter((f): f is Read['first'] => !!f);
+    const listed = new Set(items.map((it) => it.entry.jobId));
+    const firsts = order.filter((id) => listed.has(id)).map((id) => reads.get(id)?.first).filter((f): f is Read['first'] => !!f);
     ctx.putImageData(new ImageData(new Uint8ClampedArray(coverPixels(firsts)), COVER_W, COVER_H), 0, 0);
   }, [order, items, reads]);
 
-  const remove = (k: number) => {
-    setItems((list) => list.filter((_, i) => i !== k));
-    setNames((list) => list.filter((_, i) => i !== k));
-    setOrder((o) => o.filter((i) => i !== k).map((i) => (i > k ? i - 1 : i)));
+  // Remove: the focus goes to the next sprite's Remove, or the one before,
+  // or the pack name when none is left (AUDIT S4AP-L2).
+  const listRef = useRef<HTMLUListElement>(null);
+  const remove = (id: string) => {
+    const at = items.findIndex((it) => it.entry.jobId === id);
+    const next = items[at + 1] ?? items[at - 1];
+    setRemoved((r) => new Set(r).add(id));
+    requestAnimationFrame(() => {
+      const b = next ? listRef.current?.querySelector<HTMLButtonElement>(`[data-pack-sprite="${CSS.escape(next.entry.jobId)}"] button`) : null;
+      (b ?? firstRef.current)?.focus();
+    });
   };
   const shuffle = () => setOrder((o) => {
     const next = [...o];
@@ -197,7 +214,8 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
     void navigator.clipboard?.writeText(text).then(() => setSaid(line), () => setSaid(''));
   };
 
-  const text = pageText({ packName, sprites, choice: choice ?? 'own', name: author });
+  // No text and no note for a pack with nothing in it (AUDIT S4AP nit).
+  const text = items.length > 0 ? pageText({ packName, sprites, choice, name: author }) : '';
   const allowed = canDownload(choice, rights, items.length, author) && ready && !busy;
 
   const download = async () => {
@@ -247,7 +265,7 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
     <div ref={rootRef} className="fixed inset-0 z-[120] flex justify-end bg-black/50" data-pack-page="">
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="h-full w-full md:w-[640px] overflow-y-auto overscroll-contain bg-bg-secondary border-l border-border-default p-4 md:p-6 flex flex-col gap-5">
         <h2 id={titleId} className="text-lg font-bold text-text-primary">{PACK_WORDS.title}</h2>
-        {missing.length > 0 && <p className="text-xs font-mono text-accent-amber" data-pack-missing="">{chosen.length === 0 ? PACK_WORDS.noneRead : PACK_WORDS.missing(missing)}</p>}
+        {unread.length > 0 && <p className="text-xs font-mono text-accent-amber" data-pack-missing="">{noneRead ? PACK_WORDS.noneRead : PACK_WORDS.missing(unread)}</p>}
 
         <label className="flex flex-col gap-1 text-xs font-mono text-text-secondary">Pack name
           <input ref={firstRef} value={packName} onChange={(e) => setPackName(e.target.value)} className={FIELD} data-pack-name="" />
@@ -257,16 +275,20 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
         </label>
 
         <section className="flex flex-col gap-2" aria-label="Sprites">
-          <ul className="flex flex-col gap-2">
-            {items.map((it, k) => (
-              <li key={it.entry.jobId} className="flex items-center gap-2" data-pack-sprite={it.entry.jobId}>
-                <Thumb url={it.url} first={reads.get(it.entry.jobId)?.first} />
-                <label className="flex-1 flex flex-col gap-0.5 text-[11px] font-mono text-text-muted">File name
-                  <input value={names[k] ?? ''} onChange={(e) => setNames((n) => n.map((x, i) => (i === k ? e.target.value : x)))} className={FIELD} />
-                </label>
-                <Button variant="ghost" size="sm" onClick={() => remove(k)} className="min-h-11">Remove</Button>
-              </li>
-            ))}
+          <ul ref={listRef} className="flex flex-col gap-2">
+            {items.map((it) => {
+              const id = it.entry.jobId;
+              // Each row's controls are named for their sprite (AUDIT S4AP-L3).
+              return (
+                <li key={id} className="flex items-center gap-2" data-pack-sprite={id}>
+                  <Thumb url={it.url} first={reads.get(id)?.first} />
+                  <label className="flex-1 flex flex-col gap-0.5 text-[11px] font-mono text-text-muted">File name
+                    <input value={names[id] ?? ''} onChange={(e) => setNames((n) => ({ ...n, [id]: e.target.value }))} aria-label={`File name for ${it.entry.prompt}`} className={FIELD} />
+                  </label>
+                  <Button variant="ghost" size="sm" onClick={() => remove(id)} aria-label={`Remove ${names[id] || it.entry.prompt}`} className="min-h-11">Remove</Button>
+                </li>
+              );
+            })}
           </ul>
           <p className="text-[11px] font-mono text-text-muted">{PACK_WORDS.fileHint}</p>
         </section>

@@ -183,6 +183,17 @@ export default function GalleryPage() {
   // it (cleaned for an animation); the line after the download.
   const [packItems, setPackItems] = useState<PackItem[] | null>(null);
   const [packMissing, setPackMissing] = useState<string[]>([]);
+  // As the pack page closes, the focus goes back to the button that opened
+  // it, or, after a download, to "Make an asset pack" (AUDIT S4AP-L2), once
+  // the page has drawn it again.
+  const pendingFocus = useRef<string | null>(null);
+  const refocus = (selector: string) => { pendingFocus.current = selector; };
+  useEffect(() => {
+    const sel = pendingFocus.current;
+    if (!sel) return;
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el) { el.focus(); pendingFocus.current = null; }
+  });
   const [packLine, setPackLine] = useState('');
   // Paging (HQ room 2026-11-11-013; DESIGN 2026-11-14-074). The list API
   // answers 50 at a time: cursor is where the next page starts, null once
@@ -1767,8 +1778,8 @@ export default function GalleryPage() {
         <AssetPackPanel
           items={packItems}
           missing={packMissing}
-          onClose={() => setPackItems(null)}
-          onDone={(line) => { setPackItems(null); stopChoosing(); setPackLine(line); }}
+          onClose={() => { setPackItems(null); refocus('[data-pack-make]'); }}
+          onDone={(line) => { setPackItems(null); stopChoosing(); setPackLine(line); refocus('[data-make-pack]'); }}
         />
       )}
       {choosing && (
@@ -1783,16 +1794,17 @@ export default function GalleryPage() {
               className="pointer-coarse:min-h-11"
               data-pack-make=""
               onClick={() => {
-                void Promise.all(chosen.map(async (id): Promise<PackItem | null> => {
+                // One list of file names for every chosen sprite, so the
+                // pack page names an unread one as it would have been named
+                // and never as one still listed (DESIGN 2026-12-29-259, item
+                // 2; AUDIT S4AP-L1).
+                const names = uniqueNames(chosen.map((id) => { const e = entries.find((x) => x.jobId === id); return e ? defaultSpriteName(e.prompt, e.action) : 'sprite'; }));
+                void Promise.all(chosen.map(async (id, k): Promise<PackItem | null> => {
                   const entry = entries.find((e) => e.jobId === id);
                   if (!entry) return null;
                   const url = entry.mode === 'animate' ? await cleanedUrl(id) : imageUrls[id];
-                  return url ? { entry, url, known: knownFrames.get(id) } : null;
+                  return url ? { entry, url, known: knownFrames.get(id), name: names[k] } : null;
                 })).then((list) => {
-                  // A sprite whose picture could not be read is named on the
-                  // pack page by the file name the pack gives it, never
-                  // dropped without a word (DESIGN 2026-12-29-259, item 2).
-                  const names = uniqueNames(chosen.map((id) => { const e = entries.find((x) => x.jobId === id); return e ? defaultSpriteName(e.prompt, e.action) : 'sprite'; }));
                   setPackMissing(list.map((x, k) => (x ? null : names[k])).filter((x): x is string => x !== null));
                   setPackItems(list.filter((x): x is PackItem => x !== null));
                 });

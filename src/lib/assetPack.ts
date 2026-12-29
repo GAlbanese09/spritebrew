@@ -51,6 +51,7 @@ export function hasGif(s: PackSprite): boolean {
 /** Lower case, words joined by hyphens, nothing a file system minds. */
 export function hyphenate(text: string): string {
   return text
+    .replace(/ß/g, 'ss')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
@@ -69,10 +70,14 @@ export function defaultSpriteName(prompt: string, action?: string): string {
 }
 
 /** Names as typed, hyphenated; a repeat gets "-2", "-3" and so on, in order. */
+/** Names Windows keeps for devices; a file or folder so named breaks there. */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
+
 export function uniqueNames(names: readonly string[]): string[] {
   const seen = new Set<string>();
   return names.map((n) => {
-    const base = hyphenate(n) || 'sprite';
+    const h = hyphenate(n) || 'sprite';
+    const base = RESERVED.test(h) ? `${h}-sprite` : h;
     let name = base;
     for (let k = 2; seen.has(name); k++) name = `${base}-${k}`;
     seen.add(name);
@@ -82,7 +87,8 @@ export function uniqueNames(names: readonly string[]): string[] {
 
 /** The zip's folder and file name from the pack name ("my-pixel-pack"). */
 export function packSlug(packName: string): string {
-  return hyphenate(packName) || 'my-pixel-pack';
+  const h = hyphenate(packName) || 'my-pixel-pack';
+  return RESERVED.test(h) ? `${h}-pack` : h;
 }
 
 const byLine = (packName: string, name?: string) => `${packName.trim() || 'My pixel pack'}${name && name.trim() ? ` by ${name.trim()}` : ''}`;
@@ -127,13 +133,13 @@ export function canDownload(choice: LicenseChoice | null, rights: boolean, count
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** The suggested store text: factual, no claims (ticket section 6). */
-export function pageText(o: { packName: string; sprites: readonly PackSprite[]; choice: LicenseChoice; name?: string }): string {
+export function pageText(o: { packName: string; sprites: readonly PackSprite[]; choice: LicenseChoice | null; name?: string }): string {
   const n = o.sprites.length;
   const k = o.sprites.filter((s) => s.animated).length;
   // "A GIF for each animation" only when each has one (REV-AP-M1).
   const gifs = k > 0 && o.sprites.every((s) => !s.animated || hasGif(s));
   const m = n - k;
-  const fromPictures = o.sprites.some((s) => s.fromPicture);
+  const fromPictures = o.sprites.filter((s) => s.fromPicture).length;
   const kinds = k > 0 && m > 0 ? `: ${plural(k, 'animation', 'animations')} and ${plural(m, 'still', 'stills')}` : '';
   const known = o.sprites.every((s) => s.frameWidth && s.frameHeight);
   const sizes = known ? [...new Set(o.sprites.map((s) => `${s.frameWidth} × ${s.frameHeight}`))] : [];
@@ -143,8 +149,9 @@ export function pageText(o: { packName: string; sprites: readonly PackSprite[]; 
     o.packName.trim() || 'My pixel pack', '',
     `${plural(n, 'pixel art sprite', 'pixel art sprites')}${kinds}. Sheets are PNG${gifs ? `, with a GIF preview for each animation` : ''}.${sizeLine}`, '',
     'Made with SpriteBrew, which generates pixel art with Retro Diffusion\'s AI',
-    `image models. Every sprite in this pack is AI-generated.${fromPictures ? " Some were animated from the maker's own pictures." : ''}`, '',
-    `License: ${license}. Not for training AI.`,
+    `image models. ${aiSentences(n, fromPictures)}`, '',
+    // No license line until one is picked (AUDIT S4AP nit).
+    ...(o.choice ? [`License: ${license}. Not for training AI.`] : []),
   ].join('\n');
 }
 
@@ -178,58 +185,110 @@ export function readmeText(o: { packName: string; sprites: readonly PackSprite[]
   return lines.join('\n');
 }
 
-/** ai_disclosure.txt for a Gallery pack, in DESIGN's words (2026-12-29-259,
- *  item 1; REV-AP-L2): what SpriteBrew knows and what it does not. A line
- *  with a zero count is dropped; it never says "drawn by hand" in any form,
- *  and every line is under 76 characters. */
+/** A paragraph wrapped at word boundaries, every line under 76 characters. */
+function wrap76(text: string): string[] {
+  const out: string[] = [];
+  let line = '';
+  for (const w of text.split(' ')) {
+    if (line && line.length + 1 + w.length > 75) { out.push(line); line = w; } else line = line ? `${line} ${w}` : w;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+/** "The sprite", "Both" or "All of them", by how many of `n` a line is about. */
+function whoOf(k: number, n: number): 'it' | 'both' | 'all' | 'one' | 'some' {
+  if (k === n) return n === 1 ? 'it' : n === 2 ? 'both' : 'all';
+  return k === 1 ? 'one' : 'some';
+}
+
+/** ai_disclosure.txt for a Gallery pack, in DESIGN's words (2026-12-29-341,
+ *  approved in HQ -345; REV-AP-L2, AUDIT S4AP-L4 and L5): what SpriteBrew
+ *  knows and what it does not, by count. Each line stands on its own and
+ *  names "the person who made this pack" in full, so any line can be
+ *  dropped (a zero count is); it never says "drawn by hand" in any form,
+ *  and every line is under 76 characters, wrapped at word boundaries. */
 export function aiNoteText(sprites: readonly Pick<PackSprite, 'fromPicture'>[]): string {
   const n = sprites.length;
   const a = sprites.filter((s) => s.fromPicture).length;
   const c = n - a;
-  const were = (k: number) => (k === 1 ? 'was' : 'were');
-  const lines = ['About the AI in this pack', ''];
-  lines.push(n === 1 ? 'The sprite in this pack was made with AI in SpriteBrew, using' : `All ${n} sprites in this pack were made with AI in SpriteBrew, using`, "Retro Diffusion's image models.", '');
-  if (a > 0) lines.push(`${a} ${were(a)} animated from a picture supplied by the person who made this`, 'pack. SpriteBrew does not know how that picture was made.', '');
-  if (c > 0) lines.push(`${c} ${were(c)} made from a written description, and may also have used a`, 'reference picture that person supplied.', '');
-  lines.push(
-    'The files are as SpriteBrew made them. If anyone changed them after',
-    'this pack was downloaded, this note does not show it.', '',
-    'This note states facts SpriteBrew recorded. It is not legal advice.', '',
-  );
-  return lines.join('\n');
+  const paras: string[] = [];
+  paras.push(`${n === 1 ? 'The sprite in this pack was' : n === 2 ? 'Both sprites in this pack were' : `All ${n} sprites in this pack were`} made with AI in SpriteBrew, using Retro Diffusion's image models.`);
+  if (a > 0) {
+    const w = whoOf(a, n);
+    const one = w === 'it' || w === 'one';
+    const lead = w === 'it' ? 'It was' : w === 'both' ? 'Both were' : w === 'all' ? 'All of them were' : w === 'one' ? '1 was' : `${a} were`;
+    paras.push(`${lead} animated from ${one ? 'a picture' : 'pictures'} supplied by the person who made this pack. SpriteBrew does not know how ${one ? 'that picture was' : 'those pictures were'} made.`);
+  }
+  if (c > 0) {
+    const w = whoOf(c, n);
+    const one = w === 'it' || w === 'one';
+    const lead = w === 'it' ? 'It was' : w === 'both' ? 'Both were' : w === 'all' ? 'All of them were' : w === 'one' ? '1 was' : `${c} were`;
+    paras.push(`${lead} made from ${one ? 'a written description' : 'written descriptions'}, and may also have used ${one ? 'a reference picture' : 'reference pictures'} supplied by the person who made this pack.`);
+  }
+  paras.push('The files are as SpriteBrew made them. If anyone changed them after this pack was downloaded, this note does not show it.');
+  paras.push('This note states facts SpriteBrew recorded. It is not legal advice.');
+  return ['About the AI in this pack', '', ...paras.flatMap((p) => [...wrap76(p), '']) ].join('\n');
+}
+
+/** The page text's AI sentences, by count (DESIGN 2026-12-29-341). */
+export function aiSentences(n: number, a: number): string {
+  const first = n === 1 ? 'The sprite in this pack is AI-generated.' : n === 2 ? 'Both sprites in this pack are AI-generated.' : 'Every sprite in this pack is AI-generated.';
+  if (a <= 0) return first;
+  const w = whoOf(a, n);
+  const second = w === 'it' ? "It was animated from the maker's own picture." : w === 'both' || w === 'all' ? "They were animated from the maker's own pictures." : w === 'one' ? "One was animated from the maker's own picture." : "Some were animated from the maker's own pictures.";
+  return `${first} ${second}`;
 }
 
 /** The spec's words the note never uses (6.4). */
 export const NEVER_WORDS = ['comply', 'compliant', 'compliance', 'certified', 'certify', 'approved', 'guarantee', 'meets', 'satisfies', 'you are required', 'you must', 'safe', 'cleared'];
 
-/** The cover: up to 12 sprites in a grid on 630 x 500, each scaled by a whole
- *  number only (1 at least, even when that overflows its cell, never a
- *  fraction) and centred in its cell. `sizes` are the first frames' sizes. */
-export function coverLayout(sizes: readonly { w: number; h: number }[]): { columns: number; rows: number; cells: { x: number; y: number; scale: number; w: number; h: number }[] } {
-  const shown = sizes.slice(0, COVER_MAX);
-  const n = shown.length;
-  if (n === 0) return { columns: 0, rows: 0, cells: [] };
-  // The grid closest to the cover's shape.
-  let best = { columns: 1, rows: n, score: Infinity };
-  for (let c = 1; c <= n; c++) {
-    const r = Math.ceil(n / c);
-    const cw = COVER_W / c;
-    const ch = COVER_H / r;
-    const score = Math.abs(Math.log(cw / ch)) + (c * r - n) * 0.05;
-    if (score < best.score) best = { columns: c, rows: r, score };
-  }
-  const cw = Math.floor(COVER_W / best.columns);
-  const ch = Math.floor(COVER_H / best.rows);
+/** The cover: up to 12 sprites in a grid on 630 x 500, each in its own cell
+ *  at a whole-number scale of 1 or more, centred, never overlapping and
+ *  never past the edge (AUDIT S4AP-M2). The grid is the one that shows the
+ *  most sprites that fit their cells at scale 1, in order (one too big for
+ *  that grid's cells is passed over, so fewer are shown rather than any
+ *  shrunk), then the one with fewest empty cells, then the one closest to
+ *  the cover's shape. Only a frame too big for the whole cover is shrunk,
+ *  by a whole divisor. `sizes` are the first frames' sizes; each cell says
+ *  which sprite it shows (`i`). */
+export function coverLayout(sizes: readonly { w: number; h: number }[]): { columns: number; rows: number; cells: { i: number; x: number; y: number; scale: number; divisor: number; w: number; h: number }[] } {
+  const all = sizes.slice(0, COVER_MAX);
+  if (all.length === 0) return { columns: 0, rows: 0, cells: [] };
   const pad = 8;
-  const cells = shown.map((s, i) => {
+  let best: { columns: number; rows: number; shown: number[]; empty: number; shape: number } | null = null;
+  for (let c = 1; c <= COVER_MAX; c++) {
+    for (let r = 1; c * r <= COVER_MAX; r++) {
+      const cw = Math.floor(COVER_W / c);
+      const ch = Math.floor(COVER_H / r);
+      const shown = all.map((s, i) => (s.w + pad <= cw && s.h + pad <= ch ? i : -1)).filter((i) => i >= 0).slice(0, c * r);
+      if (shown.length === 0) continue;
+      const empty = c * r - shown.length;
+      const shape = Math.abs(Math.log(cw / ch));
+      if (!best || shown.length > best.shown.length || (shown.length === best.shown.length && (empty < best.empty || (empty === best.empty && shape < best.shape)))) best = { columns: c, rows: r, shown, empty, shape };
+    }
+  }
+  if (!best) {
+    // Even alone it is bigger than the cover: shrink it by a whole divisor.
+    const s = all[0];
+    const divisor = Math.max(2, Math.ceil(Math.max((s.w + pad) / COVER_W, (s.h + pad) / COVER_H)));
+    const w = Math.floor(s.w / divisor);
+    const h = Math.floor(s.h / divisor);
+    return { columns: 1, rows: 1, cells: [{ i: 0, x: Math.floor((COVER_W - w) / 2), y: Math.floor((COVER_H - h) / 2), scale: 1, divisor, w, h }] };
+  }
+  const { columns, rows, shown } = best;
+  const cw = Math.floor(COVER_W / columns);
+  const ch = Math.floor(COVER_H / rows);
+  const cells = shown.map((i, k) => {
+    const s = all[i];
     const scale = Math.max(1, Math.floor(Math.min((cw - pad) / Math.max(1, s.w), (ch - pad) / Math.max(1, s.h))));
     const w = s.w * scale;
     const h = s.h * scale;
-    const col = i % best.columns;
-    const row = Math.floor(i / best.columns);
-    return { x: col * cw + Math.floor((cw - w) / 2), y: row * ch + Math.floor((ch - h) / 2), scale, w, h };
+    const col = k % columns;
+    const row = Math.floor(k / columns);
+    return { i, x: col * cw + Math.floor((cw - w) / 2), y: row * ch + Math.floor((ch - h) / 2), scale, divisor: 1, w, h };
   });
-  return { columns: best.columns, rows: best.rows, cells };
+  return { columns, rows, cells };
 }
 
 /** DESIGN's words (section 8), drafts until HQ approves them. */
@@ -272,16 +331,16 @@ export function coverPixels(frames: readonly { w: number; h: number; data: Uint8
   const out = new Uint8ClampedArray(COVER_W * COVER_H * 4);
   for (let i = 0; i < COVER_W * COVER_H; i++) out.set([...COVER_GROUND, 255], i * 4);
   const { cells } = coverLayout(frames.map((f) => ({ w: f.w, h: f.h })));
-  cells.forEach((c, k) => {
-    const f = frames[k];
+  cells.forEach((c) => {
+    const f = frames[c.i];
     for (let y = 0; y < c.h; y++) {
       const ty = c.y + y;
       if (ty < 0 || ty >= COVER_H) continue;
-      const sy = Math.floor(y / c.scale);
+      const sy = Math.floor(y / c.scale) * c.divisor;
       for (let x = 0; x < c.w; x++) {
         const tx = c.x + x;
         if (tx < 0 || tx >= COVER_W) continue;
-        const s = (sy * f.w + Math.floor(x / c.scale)) * 4;
+        const s = (sy * f.w + Math.floor(x / c.scale) * c.divisor) * 4;
         const a = f.data[s + 3] / 255;
         if (a === 0) continue;
         const t = (ty * COVER_W + tx) * 4;

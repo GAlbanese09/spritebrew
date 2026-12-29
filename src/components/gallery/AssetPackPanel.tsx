@@ -40,6 +40,8 @@ import {
   type PackSprite,
 } from '@/lib/assetPack';
 import { gallerySource, markedBytes } from '@/lib/aiMarkFile';
+import { AI_MARK_PATH, EXPORT_MARK_LINE, EXPORT_MARK_LINK } from '@/lib/aiMarkWords';
+import { TEXT_LINK } from '@/lib/textLink';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
 const FIELD = `w-full min-h-11 md:min-h-9 px-2 rounded border border-border-default bg-bg-elevated text-sm font-mono text-text-primary ${FOCUS_RING}`;
@@ -353,6 +355,14 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
           <Button variant="primary" disabled={!allowed} onClick={() => void download()} className="min-h-11" data-pack-download="">{PACK_WORDS.download}</Button>
           <Button variant="ghost" disabled={busy} onClick={onClose} className="min-h-11">{PACK_WORDS.back}</Button>
         </div>
+        {/* Export's line, the same words (HQ 2026-12-29-375): every picture
+            in the pack carries the mark. A new tab, since leaving this page
+            would drop the pack being made. */}
+        {items.length > 0 && (
+          <p data-ai-mark-line="" className="-mt-2 pb-4 text-xs font-mono text-text-muted">
+            {EXPORT_MARK_LINE}{' '}<a href={AI_MARK_PATH} target="_blank" rel="noopener noreferrer" aria-label={`${EXPORT_MARK_LINK} (opens in a new tab)`} className={`${TEXT_LINK} whitespace-nowrap`}>{EXPORT_MARK_LINK}</a>
+          </p>
+        )}
       </div>
     </div>,
     document.body,

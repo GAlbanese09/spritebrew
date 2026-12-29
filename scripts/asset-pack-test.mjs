@@ -282,7 +282,7 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
 {
   const c = fs.readFileSync(path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx'), 'utf8');
   check('18a: under Download, Export\'s line and its link, the same words, while the pack has a sprite in it', /\{items\.length > 0 && \(\s*<p data-ai-mark-line="" className="[^"]*">\s*\{EXPORT_MARK_LINE\}\{' '\}<a href=\{AI_MARK_PATH\}/.test(c) && /import \{ AI_MARK_PATH, EXPORT_MARK_LINE, EXPORT_MARK_LINK \} from '@\/lib\/aiMarkWords';/.test(c) && c.indexOf('data-pack-download') < c.indexOf('data-ai-mark-line'));
-  check('18b: the link opens in a new tab and says so, so the pack being made is not lost', /<a href=\{AI_MARK_PATH\} target="_blank" rel="noopener noreferrer" aria-label=\{`\$\{EXPORT_MARK_LINK\} \(opens in a new tab\)`\} className=\{TEXT_LINK\}>\{EXPORT_MARK_LINK\}<\/a>/.test(c));
+  check('18b: the link opens in a new tab and says so, so the pack being made is not lost', /<a href=\{AI_MARK_PATH\} target="_blank" rel="noopener noreferrer" aria-label=\{`\$\{EXPORT_MARK_LINK\} \(opens in a new tab\)`\} className=\{`\$\{TEXT_LINK\} whitespace-nowrap`\}>\{EXPORT_MARK_LINK\}<\/a>/.test(c));
 }
 
 // ── Words and no em dash.

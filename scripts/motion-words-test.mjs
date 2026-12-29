@@ -210,7 +210,7 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
     'Leave blank, or: slow crouch, one hand on the ground',
     'Leave blank, or: falls backward, then fades',
     'Leave blank, or: cape and hair in the wind',
-    'Required: what it does, e.g. waving hello',
+    'Required: who it is and what it does, e.g. the armored knight runs',
   ]));
   check('C2: no example invites a direction', EVERY_ACTION.every((a) => motionDirectionCatch(motionPlaceholder(a), a) === null));
   // AUDIT jump-words-1 r1 F6, DESIGN 2026-12-11-058: Jump's example says one

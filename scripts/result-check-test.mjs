@@ -467,6 +467,40 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   check('7j: on an opaque sheet, cleared sparks take the background color', rgbAt(ob[1], 1, 1).join() === bg.join() && alpha(ob[1], 1, 1) === 255 && diff(ob[1], green()) === 0, rgbAt(ob[1], 1, 1));
 }
 
+// ── 9. Pink a person draws is not leftover: with the delivered sheet given, only pink it had at that pixel counts (REV 2026-12-27-047 LO6-L1, option 2; HQ 2026-12-29-002) ──
+{
+  const { frames } = loaded[0];
+  const start = clone(frames[0]);
+  const diff = (a, b) => { let n = 0; for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2] || a.data[i + 3] !== b.data[i + 3]) n++; return n; };
+  // 60 sparks of the fill's pink in frame 5 of the picture; the delivered sheet had none there.
+  const drawn = frames.map((f, i) => (i === 4 ? dots(f, 60) : f));
+  check('9a: without the delivered sheet, pink is marked as before', same(left(rc.checkResult({ frames: drawn, start })), [5]), left(rc.checkResult({ frames: drawn, start })));
+  check('9b: with the delivered sheet given, pink it did not have at that pixel is not leftover', left(rc.checkResult({ frames: drawn, start, delivered: frames })).length === 0, left(rc.checkResult({ frames: drawn, start, delivered: frames })));
+  check('9c: pink the delivered sheet had at that pixel still counts', same(left(rc.checkResult({ frames: drawn, start, delivered: drawn })), [5]));
+  const w9 = drawn.map(clone);
+  const r9 = rc.cleanLeftover({ frames: w9, start, delivered: frames }, [4]);
+  check('9d: Clean leaves drawn pink alone', r9.cleared === 0 && r9.despilled === 0 && diff(w9[4], drawn[4]) === 0, r9);
+  const w9b = drawn.map(clone);
+  rc.cleanLeftover({ frames: w9b, start, delivered: drawn }, [4]);
+  check('9e: and still cleans pink the delivered sheet had', diff(w9b[4], frames[4]) === 0, diff(w9b[4], frames[4]));
+  // The delivered sheet had the first 30 sparks only: the other 30 were drawn.
+  const half = frames.map((f, i) => (i === 4 ? dots(f, 30) : f));
+  const w9c = drawn.map(clone);
+  rc.cleanLeftover({ frames: w9c, start, delivered: half }, [4]);
+  check('9f: on one frame, only the pixels the delivered sheet had pink are cleaned', diff(w9c[4], drawn[4]) === 30 && diff(w9c[4], frames[4]) === 30, [diff(w9c[4], drawn[4]), diff(w9c[4], frames[4])]);
+  check('9g: 30 delivered sparks are under the count that marks a frame, so the frame is quiet', left(rc.checkResult({ frames: drawn, start, delivered: half })).length === 0);
+  // A delivered frame of another size than the picture's frame is not used.
+  const other = frames.map((f) => blank(f.width + 2, f.height));
+  check('9h: a delivered frame of another size is not used, and pink counts as before', same(left(rc.checkResult({ frames: drawn, start, delivered: other })), [5]));
+  // Pink close to the character's own, drawn by the person: not held back either.
+  const main = colorsOf(start)[0];
+  const pinkStart = recolor(start, main, FILL_PINK);
+  const pinkFrames = frames.map((f) => recolor(f, main, FILL_PINK));
+  const nearDrawn = pinkFrames.map((f, i) => (i === 4 ? dots(f, 120, [240, 130, 244]) : f));
+  const rh = rc.cleanLeftover({ frames: nearDrawn.map(clone), start: pinkStart, delivered: pinkFrames }, [4]);
+  check('9i: near pink the person drew is not counted as held back', JSON.stringify(rh.heldBack) === '[]', rh);
+}
+
 // ── 6. Speed: a 16-frame, 256 px strip in under 150 ms (ticket section 5) ──
 {
   const frames = loaded[0].frames.map((f) => scale(f, 4));

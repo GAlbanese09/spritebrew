@@ -4,7 +4,6 @@
 // painted on copies, as BUILD's result-check-test does.
 // Run: node scripts/sheet-check-test.mjs
 import { build } from 'esbuild';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -130,8 +129,7 @@ check('1a: SHEET_CHECK is the first guess, frozen', same({ ...S.SHEET_CHECK }, {
 check('1b: the order on screen is DESIGN\'s, without "something added" (HQ 2026-12-27-054)', same([...S.FLAG_ORDER], ['changed', 'barely-moves', 'size-jump', 'feet-drift', 'leftover', 'fill', 'off-palette']));
 check('1c: where each flag runs: no result check on hurt and death; feet drift nowhere and size jump on walk and run only (the gate, HQ 2026-12-27-054); the feet row leaves out jump, death and destroy',
   S.NO_ADDED_TYPES === undefined && same(S.NO_FILL_TYPES, ['attack', 'cast', 'destroy', 'hurt', 'death']) && same(S.NO_RESULT_CHECK_TYPES, ['hurt', 'death']) && same(S.FEET_DRIFT_TYPES, []) && same(S.SIZE_JUMP_TYPES, ['walk', 'run']) && same(S.FEET_ROW_LEFT_OUT, ['jump', 'death', 'destroy']));
-const rcSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'src/lib/resultCheck.ts'))).digest('hex');
-check('1d: resultCheck.ts is byte for byte BUILD\'s accepted narrower card, tree 4ce3a1f1 (blob 45f1fe1a), not changed here', rcSha === 'fff28bc1b8043d8166a5f78748775fa462c41cbbcaf9bf03d3006796d389563b', rcSha);
+// 1d, the sha256 pin on resultCheck.ts, is dropped: #161 has shipped and the small bundle changes that file (HQ 2026-12-29-177).
 const lib = fs.readFileSync(path.join(ROOT, 'src/lib/sheetCheck.ts'), 'utf8');
 check('1e: checkResult is called with frame 1 as the start, its leftover check on only where the fill rule runs, and no threshold of its own', /checkResult\(\{ frames, start: frames\[0\], background: bg, checkLeftover: fillOn \}\)/.test(lib) && !/THRESHOLDS/.test(lib) && !/checkAdded|\.added\b/.test(lib));
 

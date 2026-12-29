@@ -291,16 +291,16 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /leftoverCleaned !== null && leftoverCleaned\.src === leftoverSource && leftoverCleaned\.key === resultKey/.test(card)
     && /onCleaned: setLeftoverCleaned/.test(card) && /onUndoClean=\{resultCheck\.undoCleanNow\}/.test(cardRaw) && /onClean=\{resultCheck\.cleanNow\}/.test(cardRaw));
   check('5v: the check reads the picture the card works on, the one Clean starts from, and its flags are kept with that picture, so a picture made from the cleaned one (an editor save, a hand-on) is checked again and an old line never comes back on clean frames (REV 2026-12-27-042 H1)',
-    /runResultCheck\(\{ sheetUrl: pictureUrl, startUrl, geometry: \{ frameW, frameH, cols, rows, frames \}, checkLeftover \}\)/.test(hook)
+    /runResultCheck\(\{ sheetUrl: pictureUrl, deliveredUrl, startUrl, geometry: \{ frameW, frameH, cols, rows, frames \}, checkLeftover \}\)/.test(hook)
     && /setFound\(\{ key: resultKey, src: pictureUrl, flags: \{ leftover: r\.leftover \} \}\);/.test(hook)
     && /found !== null && found\.key === resultKey && found\.src === pictureUrl \? found\.flags : null/.test(hook)
-    && /\[enabled, resultKey, pictureUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover\]/.test(hook)
-    && /runLeftoverClean\(\{ sheetUrl: src, startUrl, geometry, frames: b\.clean\.frames, checkLeftover \}\)/.test(hook) && /const src = pictureUrl;/.test(hook)
+    && /\[enabled, resultKey, pictureUrl, deliveredUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover\]/.test(hook)
+    && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: b\.clean\.frames, checkLeftover \}\)/.test(hook) && /const src = pictureUrl;/.test(hook)
     && !/sheetUrl|cleanSourceUrl/.test(hook.replace(/sheetUrl: (pictureUrl|src)/g, '')));
   check('5w: a Clean that changes nothing is not passed over in silence: the block says so under its line, naming the frames as at the press (REV 2026-12-27-042 H1; DESIGN -046)',
     c.CLEAN_MISSED === undefined && c.cleanMissedLine([5, 6, 7, 8, 9, 10, 11, 12]) === 'Cleaning changed nothing in frames 5 to 12.'
     && c.cleanMissedLine([5]) === 'Cleaning changed nothing in frame 5.' && c.CLEAN_MISSED_MOST === 'Cleaning changed nothing in most frames.'
-    && /if \(r\) onCleaned\(\{ src, key, url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);\s*else setMissed\(\{ key, src, text: missedText \}\);/.test(hook)
+    && /if \(r\) onCleaned\(\{ src, key, root: rootUrl, frames: \[\.\.\.b\.clean\.frames\], url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);\s*else setMissed\(\{ key, src, text: missedText \}\);/.test(hook)
     && /const missedText = b\.kind === 'most' \? CLEAN_MISSED_MOST : cleanMissedLine\(nums\);/.test(hook)
     && /const cleanNote = missed !== null && missed\.key === resultKey && missed\.src === pictureUrl && \(view\.block\.kind === 'lines' \|\| view\.block\.kind === 'most'\) \? missed\.text : null;/.test(hook)
     && /note=\{resultCheck\.cleanNote\}/.test(cardRaw) && /\{note && <p className=\{LINE\} data-check-note>\{note\}<\/p>\}/.test(block));
@@ -327,14 +327,28 @@ check('1m: the card has one reason only: "a different character" and "something 
     /const button = b\.kind === 'lines' \? b\.button : b\.kind === 'cleaned' \? b\.left\?\.button \?\? null : null;/.test(hook)
     && /const undoCleanNow = useCallback\(\(\) => \{\s*setMissed\(null\);\s*setAnswered\(null\);\s*onCleaned\(null\);\s*\}, \[onCleaned\]\);/.test(hook));
   check('5p: the clean runs the library\'s cleanLeftover on the frames named, against the keyed start, and makes a PNG',
-    /cleanLeftover\(input, opts\.frames\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover \};/.test(image)
+    /cleanLeftover\(input, opts\.frames\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover, delivered \};/.test(image)
     && /pasteFrames\(/.test(image) && /toDataURL\('image\/png'\)/.test(image));
   check('5q: after the clean it checks the cleaned frames again, and hands back the ones still marked (AUDIT 2026-12-27-028 L2)',
     /const left = checkResult\(input\)\.leftover\.filter\(\(f\) => opts\.frames\.includes\(f\)\);/.test(image) && /left,/.test(image)
-    && /if \(r\) onCleaned\(\{ src, key, url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);/.test(hook) && /cleaned: leftoverHeld \? \{ words: leftoverHeld\.words, left: leftoverHeld\.left, heldBack: leftoverHeld\.heldBack, asDelivered: playedSheetReady \} : null,/.test(card));
+    && /if \(r\) onCleaned\(\{ src, key, root: rootUrl, frames: \[\.\.\.b\.clean\.frames\], url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);/.test(hook) && /cleaned: leftoverShown \? \{ words: leftoverShown\.words, left: leftoverShown\.left, heldBack: leftoverShown\.heldBack, asDelivered: playedSheetReady \} : null,/.test(card));
   check('5r: after a hand-on with the snap comes back, a Clean starts from the picture it was made from and is the one shown (AUDIT 2026-12-27-028, a lead)',
     /const handedOrigin = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : null;/.test(card)
     && /const snapBaseUrl = leftoverCleanedUrl \?\? handedOrigin \?\? snapRawUrl;/.test(card));
+  check('5u: pink a person draws is not leftover: the card hands the delivered sheet to the check and the clean, which count only pink it had at that pixel; a delivered sheet of another size, or the same picture, is not used (REV 2026-12-27-047 LO6-L1, option 2)',
+    /deliveredUrl: deliveredOf\(card\),/.test(card)
+    && /async function deliveredFramesOf\(url: string \| null, sheetUrl: string, sheet: RgbaImage, g: CheckGeometry\): Promise<RgbaImage\[\] \| undefined> \{/.test(image)
+    && /if \(!url \|\| url === sheetUrl\) return undefined;/.test(image) && /if \(!d \|\| d\.width !== sheet\.width \|\| d\.height !== sheet\.height\) return undefined;/.test(image)
+    && (image.match(/const delivered = await deliveredFramesOf\(opts\.deliveredUrl, opts\.sheetUrl, sheet, opts\.geometry\);/g) ?? []).length === 2
+    && /checkLeftover: opts\.checkLeftover,\s*delivered,\s*\}\);/.test(image));
+  check('5aa: Clean outline after Clean keeps the clean: a clean held for the picture before Clean outline is made again on the new picture, for the same frames, and the card shows it meanwhile (REV 2026-12-27-042 L1)',
+    /const leftoverRoot = handedOrigin \?\? bgShownUrl;/.test(card)
+    && /const leftoverCarry = leftoverCleaned !== null && leftoverHeld === null && leftoverCleaned\.key === resultKey && leftoverCleaned\.root === leftoverRoot \? leftoverCleaned : null;/.test(card)
+    && /const leftoverShown = leftoverHeld \?\? leftoverCarry;/.test(card) && /const leftoverCleanedUrl = leftoverShown \? leftoverShown\.url : null;/.test(card)
+    && /rootUrl: leftoverRoot,/.test(card) && /carry: leftoverCarry,/.test(card)
+    && /if \(!carry \|\| !pictureUrl \|\| !geometry \|\| carry\.src === pictureUrl\) return;/.test(hook)
+    && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry\.frames, checkLeftover \}\)/.test(hook)
+    && /onCleaned\(r \? \{ \.\.\.carry, src, url: r\.url, left: r\.left, heldBack: r\.heldBack\.length > 0 \} : null\);/.test(hook));
   check('5m: the card asks the library for leftover background only, and never shows "the character changed"',
     /flags: \{ leftover: r\.leftover \}/.test(hook) && !/r\.changed|r\.added/.test(hook) && /checkLeftover: opts\.checkLeftover/.test(image));
   check('5c: the block sits right under the frame strip, inside its wrapper (so Sheet view hides it with the strip), above Zoom and Download',

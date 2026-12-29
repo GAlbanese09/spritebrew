@@ -109,17 +109,19 @@ export function paintPreview(canvas: PreviewCanvas, color: RgbaPicture | undefin
 
 /** The longest side the preview is drawn at, in CSS pixels. */
 export const PREVIEW_MAX_DRAWN = 360;
-/** The preview is at least this tall where it fits. */
-export const PREVIEW_MIN_DRAWN_H = 200;
 
-/** The size the preview is drawn at in a box `boxW` wide: whole-pixel steps
- *  that fit, at least 200 px tall where that fits; frames wider than the box
- *  are drawn down to fit it, keeping their shape (S4NM-L4). */
+/** The size the preview is drawn at in a box `boxW` wide: its longer side
+ *  held to 360 px and its width to the box. Whole-pixel steps where the
+ *  frames fit; frames larger than that room are drawn down to fit it,
+ *  keeping their shape (S4NM-L4; tall frames too, S4R2-NM-L1). */
 export function drawnSize(boxW: number, w: number, h: number): { w: number; h: number } {
-  const avail = Math.max(1, Math.min(boxW || PREVIEW_MAX_DRAWN, PREVIEW_MAX_DRAWN));
-  if (w > avail) return { w: avail, h: (h * avail) / w };
-  let scale = Math.max(1, Math.floor(avail / w));
-  if (h * scale < PREVIEW_MIN_DRAWN_H) scale = Math.max(scale, Math.min(Math.floor(avail / w), Math.ceil(PREVIEW_MIN_DRAWN_H / h)));
+  const roomW = Math.max(1, Math.min(boxW || PREVIEW_MAX_DRAWN, PREVIEW_MAX_DRAWN));
+  const roomH = PREVIEW_MAX_DRAWN;
+  if (w > roomW || h > roomH) {
+    const k = Math.min(roomW / w, roomH / h);
+    return { w: w * k, h: h * k };
+  }
+  const scale = Math.max(1, Math.floor(Math.min(roomW / w, roomH / h)));
   return { w: w * scale, h: h * scale };
 }
 

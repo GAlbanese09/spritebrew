@@ -3,7 +3,7 @@
 // Normal maps on Export, slice 3: the block on the Export page and its lit
 // preview (specs/normal-maps.md "Export page", "Preview under a moving
 // light", "FEEL"; DESIGN room 2026-12-29-014 parts 1 to 5; HQ
-// 2026-12-29-053, -252). The words and the light's arithmetic are run; the
+// 2026-12-29-053, -252; REV 2026-12-29-233). The words and the light's arithmetic are run; the
 // page and the preview are read as text for what must be there. The look
 // at 1280, 820 and 390 covers the rest. Run from the repo root:
 // `node scripts/normal-map-ui-test.mjs`. Bundles with esbuild into
@@ -111,6 +111,19 @@ check('4g the "Lit · Normal map" switch: two pressed-state buttons, 44 px on ph
 check('4h at least 200 px tall, full width on a phone', prev.includes('min-h-[200px]') && prev.includes('w-full'));
 check('4i the preview\'s hint is there', prev.includes('{PREVIEW_HINT}'));
 check('4j Strength changes the preview live: the maps are made again when it changes', /\[[^\]]*strength[^\]]*\]\);/.test(prev));
+
+// ── 5. Both with the palette swap, and a normal map that fails (HQ 2026-12-29-252; REV 2026-12-29-233 nit) ──
+{
+  const swapStart = page.indexOf("{selectedEngine === 'godot-tres' && includeMetadata && variants.length > 0 && (");
+  const swapBlock = swapStart < 0 ? '' : page.slice(swapStart, page.indexOf('{SWAP_WORDS.hint}', swapStart));
+  const lightBlock = page.slice(page.indexOf('{LIGHTING_HEADING}'), page.indexOf('{/* Preview */}'));
+  check('5a with Godot, both boxes can be on at once: neither hides, turns off or depends on the other',
+    swapBlock.length > 0 && lightBlock.length > 0 && !/normal/i.test(swapBlock) && !/swap/i.test(lightBlock)
+    && (page.match(/setSwapOn\(/g) || []).length === 1 && (page.match(/setNormalOn\(/g) || []).length === 1);
+  const shown = (fn, arg) => new RegExp(`const result = await ${fn}\\(${arg}\\);\\s*if \\(result\\.warnings\\.length > 0\\) setWarnings\\(result\\.warnings\\);`).test(page);
+  check('5b TexturePacker, Aseprite, GameMaker and raw frames show their lines, as Godot does',
+    shown('exportTexturePacker', 'baseOpts') && shown('exportAseprite', 'baseOpts') && shown('exportGameMaker', 'baseOpts') && shown('exportRawFrames', '\\{ \\.\\.\\.baseOpts, includeManifest \\}') && shown('exportGodot', 'baseOpts'));
+}
 
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -4,7 +4,11 @@
 // "Engines"; DESIGN room 2026-12-29-014 part 1; HQ 2026-12-29-053): with a
 // normal map asked for, every sheet format writes a matching file beside
 // each color PNG, from the same canvases, so every rect matches. Godot's
-// starter scene gets the shader and the normal sheet. Runs the real
+// starter scene gets the shader and the normal sheet; with the variants'
+// palette swap too, one shader does both (HQ 2026-12-29-252: neither, swap
+// only, light only, both). Without a normal map, nothing changes, memory
+// included (REV-NM2-L1); raw frames use one slope (REV-NM2-L2); a normal
+// map that fails leaves the color files, with a line. Runs the real
 // exportEngine.ts under a stand-in DOM whose canvases hold pixels; downloads
 // and zips are captured instead of saved. Run from the repo root:
 // `node scripts/normal-export-test.mjs`. Bundles with esbuild into
@@ -61,12 +65,15 @@ class PixelCanvas {
   }
 }
 globalThis.document = { createElement: (tag) => { if (tag !== 'canvas') throw new Error(tag); return new PixelCanvas(); } };
+globalThis.ImageData ??= class ImageData { constructor(data, width, height) { this.data = data; this.width = width; this.height = height; } };
 
-// The images: "px:<w>x<h>:<r>" is a w by h picture with a disc of radius r in its middle.
+// The images: "px:<w>x<h>:<r>#<animation id>" is a w by h picture with a disc
+// of radius r in its middle. Each load is logged with its animation's id.
 const STUB_SPRITE_UTILS = `
 export async function loadImage(url) {
-  const m = /^px:(\\d+)x(\\d+):(\\d+)$/.exec(url);
+  const m = /^px:(\\d+)x(\\d+):(\\d+)(?:#([\\w-]+))?$/.exec(url);
   if (!m) throw new Error('bad url ' + url);
+  (globalThis.__exportLog ??= []).push('load:' + (m[4] ?? ''));
   const w = Number(m[1]), h = Number(m[2]), r = Number(m[3]), d = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if ((x + 0.5 - w / 2) ** 2 + (y + 0.5 - h / 2) ** 2 <= r * r) d.set([180, 90, 40, 255], (y * w + x) * 4);
@@ -94,7 +101,7 @@ export function assembleStripSheet(frames) {
   let x = 0; for (const f of frames) { ctx.drawImage(f, x, 0); x += f.width; }
   return s;
 }
-export async function canvasToBlob(c) { return { png: true, width: c.width, height: c.height, data: new Uint8ClampedArray(c.data) }; }
+export async function canvasToBlob(c) { (globalThis.__exportLog ??= []).push('blob'); return { png: true, width: c.width, height: c.height, data: new Uint8ClampedArray(c.data) }; }
 export function downloadFile(data, name) { captured.push({ zip: null, files: [{ name, data }] }); }
 export async function downloadAsZip(files, name) { captured.push({ zip: name, files }); }
 `;
@@ -107,16 +114,30 @@ const stubs = {
     b.onResolve({ filter: /^@\/lib\/spriteUtils$/ }, () => ({ path: path.join(OUT_DIR, 'spriteUtils.stub.mjs') }));
   },
 };
+// Switches to make the normal map fail, as a canvas past the browser's limit
+// would: every time, or after a number of maps made.
+const failSwitch = {
+  name: 'fail-switch',
+  setup(b) {
+    b.onLoad({ filter: /src[\\/]lib[\\/]normalExport\.ts$/ }, (a) => {
+      const src = fs.readFileSync(a.path, 'utf8'), at = 'export function normalCanvas(';
+      if (!src.includes(at)) throw new Error('normalCanvas is gone');
+      return { contents: src.replace(at, 'export function normalCanvas(...a: Parameters<typeof normalCanvasReal>): HTMLCanvasElement { const g = globalThis as { __failNormal?: boolean; __normalsLeft?: number }; if (g.__failNormal) throw new Error("the canvas limit"); if (g.__normalsLeft !== undefined && g.__normalsLeft-- <= 0) throw new Error("the canvas limit"); return normalCanvasReal(...a); }\nfunction normalCanvasReal('), loader: 'ts' };
+    });
+  },
+};
 async function load(entry, name, plugins = []) {
   const outfile = path.join(OUT_DIR, `${name}.mjs`);
   await build({ entryPoints: [path.join(ROOT, entry)], bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'silent', alias: { '@': path.join(ROOT, 'src') }, plugins });
   return import(pathToFileURL(outfile).href);
 }
-let engine, N, X;
+let engine, N, X, SW, W;
 try {
-  engine = await load('src/lib/exportEngine.ts', 'exportEngine', [stubs]);
+  engine = await load('src/lib/exportEngine.ts', 'exportEngine', [stubs, failSwitch]);
   N = await load('src/lib/normalMap.ts', 'normalMap');
   X = await load('src/lib/normalExport.ts', 'normalExport');
+  SW = await load('src/lib/paletteSwap.ts', 'paletteSwap');
+  W = await load('src/lib/normalMapWords.ts', 'normalMapWords');
 } catch (err) {
   check('the modules build', false, String(err).slice(0, 200));
   console.log(`\n${failed} failed`);
@@ -133,7 +154,7 @@ function anim(id, name, n, size = '32x32', r = 10) {
 }
 function opts(anims, extra = {}) {
   const m = new Map();
-  for (const a of anims) for (const f of a.frames) m.set(f.id, `px:${f.size}:${f.r}`);
+  for (const a of anims) for (const f of a.frames) m.set(f.id, `px:${f.size}:${f.r}#${a.id}`);
   return { animations: anims, frameDataUrls: m, frameWidth: 32, frameHeight: 32, padding: 0, powerOfTwo: false, includeMetadata: true, sheetName: 'hero', ...extra };
 }
 /** The normal map the library gives for a captured color PNG, with the cells written in the export. */
@@ -235,6 +256,206 @@ function expected(blob, cells, slopePx, strength = 0.5) {
 // ── 6. The names ──
 check('6a the names: <sheet>_normal.png, <anim>_normal_strip<n>.png, <anim>_<nn>_normal.png',
   X.normalSheetName('hero') === 'hero_normal.png' && X.normalStripName('Walk', 8) === 'Walk_normal_strip8.png' && X.normalFrameName('Walk', 3) === 'Walk_03_normal.png');
+
+// ── 7. Godot: neither, swap only, light only, both (HQ 2026-12-29-252) ──
+// The scenes for neither, swap only and light only are the accepted ones,
+// byte for byte (BUILD-2's tree 8797cd5f; slice 2, tree 7f554f8c).
+const SCENE_NEITHER = [
+    '[gd_scene load_steps=2 format=3]',
+    '',
+    '[ext_resource type="SpriteFrames" path="res://hero.tres" id="1"]',
+    '',
+    '[node name="hero" type="AnimatedSprite2D"]',
+    'texture_filter = 1',
+    'sprite_frames = ExtResource("1")',
+    'animation = &"Walk"',
+    'autoplay = "Walk"',
+    'centered = false',
+    'offset = Vector2(-16, -32)',
+    '',
+  ].join('\n');
+const SCENE_SWAP = [
+    '[gd_scene load_steps=6 format=3]',
+    '',
+    '[ext_resource type="SpriteFrames" path="res://hero.tres" id="1"]',
+    '[ext_resource type="Shader" path="res://palette_swap.gdshader" id="2"]',
+    '[ext_resource type="Texture2D" path="res://hero_indexed.png" id="3"]',
+    '[ext_resource type="Texture2D" path="res://hero_palettes.png" id="4"]',
+    '',
+    '[sub_resource type="ShaderMaterial" id="palette_swap"]',
+    'shader = ExtResource("2")',
+    'shader_parameter/index_sheet = ExtResource("3")',
+    'shader_parameter/palette = ExtResource("4")',
+    'shader_parameter/palette_row = 0',
+    'shader_parameter/palette_bands = 1',
+    '',
+    '[node name="hero" type="AnimatedSprite2D"]',
+    'material = SubResource("palette_swap")',
+    'texture_filter = 1',
+    'sprite_frames = ExtResource("1")',
+    'animation = &"Walk"',
+    'autoplay = "Walk"',
+    'centered = false',
+    'offset = Vector2(-16, -32)',
+    'metadata/palette_rows = PackedStringArray("original", "Green")',
+    '',
+  ].join('\n');
+const SCENE_LIGHT = [
+    '[gd_scene load_steps=5 format=3]',
+    '',
+    '[ext_resource type="SpriteFrames" path="res://hero.tres" id="1"]',
+    '[ext_resource type="Shader" path="res://spritebrew_normal.gdshader" id="2"]',
+    '[ext_resource type="Texture2D" path="res://hero_normal.png" id="3"]',
+    '',
+    '[sub_resource type="ShaderMaterial" id="ShaderMaterial_normal"]',
+    'shader = ExtResource("2")',
+    'shader_parameter/normal_sheet = ExtResource("3")',
+    '',
+    '[node name="hero" type="AnimatedSprite2D"]',
+    'texture_filter = 1',
+    'sprite_frames = ExtResource("1")',
+    'material = SubResource("ShaderMaterial_normal")',
+    'animation = &"Walk"',
+    'autoplay = "Walk"',
+    'centered = false',
+    'offset = Vector2(-16, -32)',
+    '',
+  ].join('\n');
+const SCENE_BOTH = [
+    '[gd_scene load_steps=7 format=3]',
+    '',
+    '[ext_resource type="SpriteFrames" path="res://hero.tres" id="1"]',
+    '[ext_resource type="Shader" path="res://palette_swap_lit.gdshader" id="2"]',
+    '[ext_resource type="Texture2D" path="res://hero_indexed.png" id="3"]',
+    '[ext_resource type="Texture2D" path="res://hero_palettes.png" id="4"]',
+    '[ext_resource type="Texture2D" path="res://hero_normal.png" id="5"]',
+    '',
+    '[sub_resource type="ShaderMaterial" id="palette_swap"]',
+    'shader = ExtResource("2")',
+    'shader_parameter/index_sheet = ExtResource("3")',
+    'shader_parameter/palette = ExtResource("4")',
+    'shader_parameter/palette_row = 0',
+    'shader_parameter/palette_bands = 1',
+    'shader_parameter/normal_sheet = ExtResource("5")',
+    '',
+    '[node name="hero" type="AnimatedSprite2D"]',
+    'material = SubResource("palette_swap")',
+    'texture_filter = 1',
+    'sprite_frames = ExtResource("1")',
+    'animation = &"Walk"',
+    'autoplay = "Walk"',
+    'centered = false',
+    'offset = Vector2(-16, -32)',
+    'metadata/palette_rows = PackedStringArray("original", "Green")',
+    '',
+  ].join('\n');
+const palette = { id: 'p1', name: 'hero', colors: ['#b45a28'], rows: [[0]] };
+const variants = [{ id: 'v1', name: 'Green', shifts: [{ row: 0, hue: 120, brightness: 0, places: [0], colors: ['#b45a28'] }] }];
+const paletteSwap = { palette, variants };
+const LIT_LINES = ['uniform sampler2D normal_sheet : filter_nearest;', '\tNORMAL_MAP = texture(normal_sheet, UV).rgb;'];
+{
+  const walk = anim('w', 'Walk', 3);
+  await engine.exportGodot(opts([walk]));
+  let files = last();
+  check('7a neither: the sheet, its SpriteFrames and the starter scene, as today', same(names(files), ['hero.png', 'hero.tres', 'hero.tscn']) && file(files, 'hero.tscn').data === SCENE_NEITHER, names(files));
+  await engine.exportGodot(opts([walk], { paletteSwap }));
+  files = last();
+  const swapPalettes = file(files, 'hero_palettes.png')?.data;
+  check('7b swap only: the swap\'s three files and its scene, as accepted, and nothing of the light', same(names(files), ['hero.png', 'hero.tres', 'hero.tscn', 'hero_indexed.png', 'hero_palettes.png', 'palette_swap.gdshader']) && file(files, 'palette_swap.gdshader').data === SW.PALETTE_SWAP_SHADER && file(files, 'hero.tscn').data === SCENE_SWAP, names(files));
+  await engine.exportGodot(opts([walk], { normalMap: { strength: 0.5 } }));
+  files = last();
+  const lightNormal = file(files, 'hero_normal.png')?.data;
+  check('7c light only: the normal sheet, its shader and its scene, as accepted, and nothing of the swap', same(names(files), ['hero.png', 'hero.tres', 'hero.tscn', 'hero_normal.png', 'spritebrew_normal.gdshader']) && file(files, 'spritebrew_normal.gdshader').data === X.GODOT_NORMAL_SHADER && file(files, 'hero.tscn').data === SCENE_LIGHT, names(files));
+  await engine.exportGodot(opts([walk], { paletteSwap, normalMap: { strength: 0.5 } }));
+  files = last();
+  check('7d both: the swap\'s two pictures, the normal sheet, and one shader, not two', same(names(files), ['hero.png', 'hero.tres', 'hero.tscn', 'hero_indexed.png', 'hero_normal.png', 'hero_palettes.png', 'palette_swap_lit.gdshader']), names(files));
+  const scene = file(files, 'hero.tscn')?.data ?? '';
+  check('7e both: one material on the node, the swap\'s, and it is handed the normal sheet too', scene === SCENE_BOTH && (scene.match(/^material = /gm) ?? []).length === 1, scene);
+  const litShader = file(files, 'palette_swap_lit.gdshader')?.data ?? '';
+  const litLines = litShader.split('\n'), swapLines = SW.PALETTE_SWAP_SHADER.split('\n');
+  const colorAt = litLines.findIndex((l) => l.startsWith('\tCOLOR = '));
+  check('7f the one shader is the swap\'s, modulate and all, plus the normal sheet read as NORMAL_MAP at the same UV',
+    LIT_LINES.every((l) => litLines.includes(l))
+    && same(litLines.filter((l) => !LIT_LINES.includes(l)).filter((_, i) => i !== 2), swapLines.filter((_, i) => i !== 2))
+    && litLines[2] === '// SpriteBrew\'s palette swap with a normal map, for Godot 4. Add a PointLight2D to see the light.'
+    && litLines.indexOf(LIT_LINES[0]) < litLines.indexOf('void vertex() {')
+    && litLines.indexOf(LIT_LINES[1]) === colorAt + 1 && litLines[colorAt + 2] === '}', litShader);
+  const c = file(files, 'hero.png')?.data, ix = file(files, 'hero_indexed.png')?.data, nm = file(files, 'hero_normal.png')?.data;
+  check('7g both: the color, index and normal sheets are one size, so one UV reads all three', c && ix && nm && c.width === ix.width && c.width === nm.width && c.height === ix.height && c.height === nm.height);
+  check('7h both: the normal sheet and the palettes are the same as with each alone', nm && lightNormal && swapPalettes && same([...nm.data], [...lightNormal.data]) && same([...file(files, 'hero_palettes.png').data.data], [...swapPalettes.data]));
+  let guard = false;
+  try { X.litSwapShader('shader_type canvas_item;\n'); } catch { guard = true; }
+  check('7i a swap shader without the places the light goes is refused, not passed on without the light', typeof X.litSwapShader === 'function' && guard);
+}
+
+// ── 8. Without a normal map, one animation at a time as before (REV-NM2-L1) ──
+{
+  const walk = anim('w', 'Walk', 3), idle = anim('i', 'Idle', 2);
+  const log = (globalThis.__exportLog ??= []);
+  log.length = 0;
+  await engine.exportGameMaker(opts([walk, idle]));
+  check('8a GameMaker without a normal map writes Walk\'s strip before it loads Idle', log.indexOf('blob') >= 0 && log.indexOf('load:i') > log.indexOf('blob'), log.slice(0, 10));
+  log.length = 0;
+  await engine.exportRawFrames({ ...opts([walk, idle]), includeManifest: true });
+  check('8b raw frames without a normal map writes Walk\'s frames before it loads Idle', log.indexOf('blob') >= 0 && log.indexOf('load:i') > log.indexOf('blob'), log.slice(0, 10));
+}
+
+// ── 9. Raw frames: one slope for the whole export (REV-NM2-L2) ──
+{
+  const walk = anim('w', 'Walk', 2, '32x32', 6), idle = anim('i', 'Idle', 2, '32x32', 15);
+  await engine.exportRawFrames({ ...opts([walk, idle], { normalMap: { strength: 0.5 } }), includeManifest: false });
+  const files = last(), pic = (b) => ({ width: b.width, height: b.height, data: b.data }), cell = { x: 0, y: 0, w: 32, h: 32 };
+  const wc = file(files, 'Walk_00.png').data, wn = file(files, 'Walk_00_normal.png').data, ic = file(files, 'Idle_01.png').data, inn = file(files, 'Idle_01_normal.png').data;
+  const big = N.slopeFromDepth(N.cellDepth(pic(ic), cell)), small = N.slopeFromDepth(N.cellDepth(pic(wc), cell));
+  check('9a raw frames: the small figure\'s frame uses the big figure\'s depth, as the big one does', big !== small && same([...wn.data], [...expected(wc, [cell], big).data]) && same([...inn.data], [...expected(ic, [cell], big).data]), { big, small });
+}
+
+// ── 10. A normal map that fails leaves the color files, with a line (REV 2026-12-29-233 nit) ──
+{
+  // The exporter's own console line for a skipped normal map is expected here.
+  const warn = console.warn;
+  console.warn = () => {};
+  const walk = anim('w', 'Walk', 2), idle = anim('i', 'Idle', 2);
+  const nm = { normalMap: { strength: 0.5 } };
+  const cases = [
+    ['TexturePacker', (o) => engine.exportTexturePacker(opts([walk], o))],
+    ['Aseprite', (o) => engine.exportAseprite(opts([walk], o))],
+    ['GameMaker', (o) => engine.exportGameMaker(opts([walk, idle], o))],
+    ['raw frames', (o) => engine.exportRawFrames({ ...opts([walk, idle], o), includeManifest: true })],
+    ['Godot', (o) => engine.exportGodot(opts([walk], o))],
+  ];
+  for (const [label, run] of cases) {
+    await run({});
+    const plain = names(last());
+    const ok = await run(nm);
+    const fine = ok?.warnings ?? null;
+    globalThis.__failNormal = true;
+    let result = null, threw = null;
+    try { result = await run(nm); } catch (err) { threw = String(err); } finally { globalThis.__failNormal = false; }
+    const lines = (result?.warnings ?? []).filter((w) => w === W.NORMAL_FAILED);
+    check(`10 ${label}: the color files still come, with one line saying the normal map could not be made`, !threw && W.NORMAL_FAILED !== undefined && same(names(last()), plain) && lines.length === 1 && Array.isArray(fine) && !fine.includes(W.NORMAL_FAILED), threw ?? names(last()));
+  }
+  globalThis.__failNormal = true;
+  try {
+    await engine.exportGodot(opts([walk], nm));
+    const lightScene = file(last(), 'hero.tscn')?.data;
+    await engine.exportGodot(opts([walk], { ...nm, paletteSwap }));
+    const both = last();
+    check('10 Godot: a failed normal map leaves the scene as without one, the swap\'s with the swap\'s own shader', lightScene === SCENE_NEITHER && file(both, 'hero.tscn')?.data === SCENE_SWAP && !!file(both, 'palette_swap.gdshader'), names(both));
+  } catch (err) {
+    check('10 Godot: a failed normal map leaves the scene as without one, the swap\'s with the swap\'s own shader', false, String(err));
+  } finally { globalThis.__failNormal = false; }
+  for (const [label, run] of cases.filter(([l]) => l === 'GameMaker' || l === 'raw frames')) {
+    await run({});
+    const plain = names(last());
+    globalThis.__normalsLeft = 1;
+    let result = null;
+    try { result = await run(nm); } catch { result = null; } finally { delete globalThis.__normalsLeft; }
+    check(`10 ${label}: when only the first map can be made, none is kept, so the line stays true`, same(names(last()), plain) && (result?.warnings ?? []).includes(W.NORMAL_FAILED), names(last()));
+  }
+  console.warn = warn;
+  check('10 the words', W.NORMAL_FAILED === 'Could not make the normal map, so this download has the color files only.');
+}
 
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

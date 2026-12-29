@@ -212,9 +212,12 @@ attempt('ED-09 d3: each swatch is named by its color, and says when it is the cu
 // =====================================================================
 const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
 const comp = has('src/components/sprites/EditorPalettes.tsx') ? fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8') : '';
-attempt('ED-09 e1: the side panel and the phone\'s Colors sheet both show the one palette control, over one shared state', () =>
-  (body.match(/<EditorPalettes\b/g) ?? []).length === 2 && /const palettes = useEditorPalettes\(palette\);/.test(body)
-  && (body.match(/book=\{palettes\}/g) ?? []).length === 2);
+// Since the editor panel (DESIGN design/editor-panel.md) the side panel shows the
+// control in three parts: the swatches in Draw, the palettes in "Colors and
+// palettes", the ramps in Recolor; the phone's Colors sheet shows it whole.
+attempt('ED-09 e1: the side panel (in its three parts) and the phone\'s Colors sheet show the one palette control, over one shared state', () =>
+  (body.match(/<EditorPalettes\b/g) ?? []).length === 4 && /const palettes = useEditorPalettes\(palette\);/.test(body)
+  && (body.match(/book=\{palettes\}/g) ?? []).length === 4 && ['swatches', 'palettes', 'ramps'].every((k) => body.includes(`part="${k}"`)) && !/where="sheet"\s+part=/.test(body));
 attempt('ED-09 e2: a paint that changed the picture (a stroke, a shape, a fill) notes its color as recent', () =>
   /if \(useEditorStore\.getState\(\)\.revision !== rev\) palettes\.noteRecent\(color\);/.test(body)
   && /if \(filled > 0\) palettes\.noteRecent\(/.test(body));
@@ -245,7 +248,7 @@ attempt('ED-09 e8: each change is made to the list as the browser holds it now, 
 attempt('ED-09 e9: the dialogs open outside the Colors sheet, beside the keys list (M2)', () =>
   /\{dialog && \(dialogHost \? createPortal\(dialogs, dialogHost\) : dialogs\)\}/.test(comp)
   && /\{keysOpen && <EditorKeysDialog[^\n]*\n\s*<div ref=\{setPaletteDialogHost\} \/>/.test(body)
-  && (body.match(/dialogHost=\{paletteDialogHost\}/g) ?? []).length === 2);
+  && (body.match(/dialogHost=\{paletteDialogHost\}/g) ?? []).length === 4);
 attempt('ED-09 e10: a save the browser refuses says so, and the menu no longer says palettes are saved (L1)', () =>
   /if \(r\) sayLine\(r\.kept \? importedLine\(colorsIn\.length, n\.trim\(\)\) : NOT_KEPT_LINE\);/.test(comp)
   && /if \(r && !r\.kept\) sayLine\(NOT_KEPT_LINE\);/.test(comp) && /setKept\(ok\);/.test(comp));
@@ -263,12 +266,13 @@ attempt('ED-09 e13: the palette\'s status lines stay 5 s in both places (the lon
 // The sheet's own EditorPalettes, from its tag to its end.
 const sheetTag = (body.match(/<EditorPalettes\s+where="sheet"[\s\S]*?\/>/) ?? [''])[0];
 const panelTag = (body.match(/<EditorPalettes\s+where="panel"[\s\S]*?\/>/) ?? [''])[0];
+const panelTags = body.match(/<EditorPalettes\s+(?:part="\w+"\s+)?where="panel"[\s\S]*?\/>/g) ?? [];
 attempt('ED-09 e14: on a phone the Colors sheet shows the palette\'s line itself, under the menu; the side panel uses the toast (AUDIT r3 L1)', () =>
-  sheetTag !== '' && !/onStatus=/.test(sheetTag) && /onStatus=\{sayPalette\}/.test(panelTag)
+  sheetTag !== '' && !/onStatus=/.test(sheetTag) && /onStatus=\{sayPalette\}/.test(panelTag) && panelTags.length === 3 && panelTags.every((t) => /onStatus=\{sayPalette\}/.test(t))
   && /const sayLine = \(text: string\) => \{\s*if \(onStatus\) \{ onStatus\(text\); return; \}/.test(comp)
-  && /\{!onStatus && \(\s*<p role="status" aria-live="polite" className="[^"]*\bempty:sr-only\b[^"]*">\{line\}<\/p>\s*\)\}/.test(comp)
-  && comp.indexOf('{!onStatus && (') > comp.indexOf('{book.kept ? SAVED_NOTE : NOT_SAVING_NOTE}')
-  && comp.indexOf('{!onStatus && (') < comp.indexOf('{colors.length === 0 && !saved ?'));
+  && /\{!onStatus && showPalettes && \(\s*<p role="status" aria-live="polite" className="[^"]*\bempty:sr-only\b[^"]*">\{line\}<\/p>\s*\)\}/.test(comp)
+  && comp.indexOf('{!onStatus && showPalettes && (') > comp.indexOf('{book.kept ? SAVED_NOTE : NOT_SAVING_NOTE}')
+  && comp.indexOf('{!onStatus && showPalettes && (') < comp.indexOf('colors.length === 0 && !saved ?'));
 attempt('ED-09 e15: while this browser refuses to write, changes are made to the list held here, so a palette it did not keep is not lost at the next change; recent colors the same (REV 2026-12-01-018, REV-L1)', () =>
   /const keptRef = useRef\(true\);/.test(comp)
   && /const now = keptRef\.current \? readPalettes\(s, palettesRef\.current\) : palettesRef\.current;/.test(comp)

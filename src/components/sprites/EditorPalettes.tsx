@@ -317,6 +317,7 @@ export default function EditorPalettes({
   where,
   dialogHost,
   art,
+  part = 'all',
 }: {
   book: PaletteBook;
   imageColors: string[];
@@ -336,9 +337,18 @@ export default function EditorPalettes({
   /** The editor's art (P5's editor half, HQ 2026-12-26-042): "Shift ramp"
    *  recolors it with the palette, one act with one Undo. */
   art?: RampArt;
+  /** Which part this one shows (DESIGN design/editor-panel.md, the side
+   *  column's sections): "swatches", the colors to draw with, in Draw;
+   *  "palettes", the project line, the palette menu and the shelf, in
+   *  "Colors and palettes"; "ramps", the project palette's ramps and "Shift
+   *  ramp", in Recolor, only with a project palette. "all" is everything,
+   *  as the phone's Colors sheet shows it. */
+  part?: 'all' | 'swatches' | 'palettes' | 'ramps';
 }) {
   const { palettes, recent, view } = book;
-  const saved = palettes.find((p) => p.id === view) ?? null;
+  // The ramps part works on the project palette, whichever palette Draw
+  // shows.
+  const saved = part === 'ramps' ? book.project : palettes.find((p) => p.id === view) ?? null;
   const shownView = saved ? view : view === 'recent' && recent.length > 0 ? 'recent' : 'image';
   const colors = saved ? saved.colors : shownView === 'recent' ? recent : imageColors;
   const name = saved ? saved.name : shownView === 'recent' ? RECENT_COLORS : IMAGE_COLORS;
@@ -384,7 +394,11 @@ export default function EditorPalettes({
   // dark to light, with "Shift ramp" on each. The preview shows on the row's
   // swatches; after Apply, the line has Undo.
   const isProject = !!saved && saved.id === book.project?.id;
-  const rampsOn = isProject && book.ramps;
+  // In the side column the ramps show in Recolor only; Draw keeps the plain
+  // swatches.
+  const rampsOn = part !== 'swatches' && isProject && book.ramps;
+  const showSwatches = part === 'all' || part === 'swatches' || (part === 'ramps' && rampsOn);
+  const showPalettes = part === 'all' || part === 'palettes';
   const [shiftState, setShift] = useState<{ row: number; hue: number; bright: number; key: string } | null>(null);
   // An open "Shift ramp" holds the rows it was opened on: once they change,
   // it is closed, not handed to the row that takes its number (REV p5 REV-L1).
@@ -784,10 +798,15 @@ export default function EditorPalettes({
     );
   };
 
+  // "Show ramps": with the shown palette the project palette (all), or in
+  // Recolor whenever there is a project palette (ramps).
+  const rampsToggle = part === 'all' ? isProject : part === 'ramps' ? !!book.project : false;
+  if (part === 'ramps' && !book.project) return null;
+
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-[11px] font-mono text-text-muted leading-snug break-words">{projectHeading(book.project)}</p>
-      {book.project && (
+    <div className="flex flex-col gap-2" data-palette-part={part}>
+      {showPalettes && <p className="text-[11px] font-mono text-text-muted leading-snug break-words">{projectHeading(book.project)}</p>}
+      {showPalettes && book.project && (
         <label className="flex items-start gap-2 text-[11px] font-mono text-text-secondary leading-snug cursor-pointer pointer-coarse:min-h-11 pointer-coarse:items-center">
           <input
             type="checkbox"
@@ -798,7 +817,7 @@ export default function EditorPalettes({
           <span className="break-words">{SNAP_SETTING_LABEL}</span>
         </label>
       )}
-      {isProject && (
+      {rampsToggle && (
         <button
           type="button"
           aria-pressed={book.ramps}
@@ -808,6 +827,7 @@ export default function EditorPalettes({
           {SHOW_RAMPS_LABEL}
         </button>
       )}
+      {showPalettes && (
       <button
         ref={buttonRef}
         type="button"
@@ -821,8 +841,9 @@ export default function EditorPalettes({
         <span className="truncate">{name}</span>
         <ChevronDown size={12} aria-hidden="true" className={menuOpen ? 'rotate-180' : ''} />
       </button>
+      )}
 
-      {menuOpen && (
+      {showPalettes && menuOpen && (
         <div className="flex flex-col gap-1 rounded border border-border-default bg-bg-secondary p-1">
           <div ref={menuRef} id={menuId} role="menu" aria-label={PALETTE_LABEL} className="flex flex-col">
             <MenuRadio checked={shownView === 'image'} label={IMAGE_COLORS} onClick={() => choose('image')} />
@@ -846,11 +867,11 @@ export default function EditorPalettes({
         </div>
       )}
 
-      {!onStatus && (
+      {!onStatus && showPalettes && (
         <p role="status" aria-live="polite" className="text-xs font-mono text-accent-amber leading-relaxed empty:sr-only">{line}</p>
       )}
 
-      {colors.length === 0 && !saved ? (
+      {!showSwatches ? null : colors.length === 0 && !saved ? (
         <p className="text-[11px] font-mono text-text-muted italic leading-relaxed">{emptyText}</p>
       ) : rampsOn && saved ? (
         rampsView(saved)
@@ -861,7 +882,7 @@ export default function EditorPalettes({
         </div>
       )}
 
-      {saved && removeAt !== null && saved.colors[removeAt] !== undefined && (
+      {showSwatches && saved && removeAt !== null && saved.colors[removeAt] !== undefined && (
         <div ref={removeRef} role="menu" aria-label={saved.colors[removeAt]} className="rounded border border-border-default bg-bg-secondary p-1">
           {rampsOn && rampMenuItems(saved, removeAt)}
           <button
@@ -875,6 +896,7 @@ export default function EditorPalettes({
         </div>
       )}
 
+      {showPalettes && (
       <div className="flex flex-col gap-2">
         <button
           type="button"
@@ -965,6 +987,7 @@ export default function EditorPalettes({
           </div>
         )}
       </div>
+      )}
 
       {dialog && (dialogHost ? createPortal(dialogs, dialogHost) : dialogs)}
     </div>

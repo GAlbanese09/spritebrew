@@ -177,7 +177,7 @@ check('4c: Hue from minus 180 to 180 degrees, Brightness from minus 30 to 30, in
 {
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
   check('4d: "Show as ramps" is a pressed toggle, shown for the project palette, kept for the visit only (the book, not storage)',
-    /aria-pressed=\{book\.ramps\}/.test(ed) && /\{SHOW_RAMPS_LABEL\}/.test(ed) && /const isProject = !!saved && saved\.id === book\.project\?\.id;/.test(ed) && /const rampsOn = isProject && book\.ramps;/.test(ed) && /const \[ramps, setRamps\] = useState\(false\);/.test(ed));
+    /aria-pressed=\{book\.ramps\}/.test(ed) && /\{SHOW_RAMPS_LABEL\}/.test(ed) && /const isProject = !!saved && saved\.id === book\.project\?\.id;/.test(ed) && /const rampsOn = part !== 'swatches' && isProject && book\.ramps;/.test(ed) && /const \[ramps, setRamps\] = useState\(false\);/.test(ed));
   check('4e: the rows, the colors in no row and the new-ramp target; a swatch dragged onto a row joins it', /data-ramp=\{r\}/.test(ed) && /\{NOT_IN_RAMP_LABEL\}/.test(ed) && /data-new-ramp=""/.test(ed)
     && /book\.replacePalette\(moveToRow\(saved, from, r\)\)/.test(ed) && /book\.replacePalette\(moveToRow\(saved, from, 'new'\)\)/.test(ed) && /draggable=\{rampsOn\}/.test(ed));
   check('4f: the swatch\'s menu moves it, starts a new ramp, takes it out, or removes it', /moveToRampLabel\(k \+ 1\)/.test(ed) && /\{MOVE_TO_NEW_RAMP_LABEL\}/.test(ed) && /takeOutLabel\(inRow \+ 1\)/.test(ed) && /\{REMOVE_LABEL\}/.test(ed));
@@ -299,7 +299,8 @@ check('8n: a refused shift: the layer\'s own line, then "Nothing was shifted." (
   check('8h: Undo shows only while the palette and the art both stand; with the art, it undoes the art\'s step, which puts the palette back with it (AUDIT p5 r4 M1); without, it puts the palette back',
     /shiftUndoStands\(saved, shifted\.after\) && \(!shifted\.art \|\| !!art\?\.stands\(shifted\.art\)\)/.test(ed)
     && /if \(shifted\.art\) \{ art\?\.undo\(shifted\.art\); setShifted\(null\); return; \}\s*book\.replacePalette\(undoShift\(saved \?\? shifted\.after, shifted\.before\)\);/.test(ed));
-  check('8i: the editor gives both palettes (the panel and the Colors sheet) the art', (body.match(/<EditorPalettes[\s\S]{0,600}?art=\{rampArt\}/g) || []).length === 2);
+  // The panel's three parts (DESIGN design/editor-panel.md) and the Colors sheet.
+  check('8i: the editor gives every palette (the panel\'s three parts and the Colors sheet) the art', (body.match(/<EditorPalettes[\s\S]{0,600}?art=\{rampArt\}/g) || []).length === 4);
   check('8j: the editor\'s recolor: refused on a blocked layer before anything changes; the layer drawn on, every frame, one step; the step recorded as it stands',
     /const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) return \{ step: null, refused: why, nothing: null \};/.test(body)
     && /useEditorStore\.getState\(\)\.remapColors\(\{ mapping, scope: 'all' \}\)/.test(body)

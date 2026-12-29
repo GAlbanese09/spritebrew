@@ -288,7 +288,7 @@ attempt('e5 deleting the project palette stops using it; another tab\'s change t
   /if \(projectRef\.current\.id === id\) setProjectSetting\(stopProjectPalette\(projectRef\.current\)\);/.test(comp)
   && /e\.key === PROJECT_PALETTE_KEY/.test(comp));
 attempt('e6 the snap setting (P3): a checkbox under the heading, only with a project palette, showing and changing snapNew', () =>
-  /\{projectHeading\(book\.project\)\}<\/p>\s*\{book\.project && \(\s*<label[\s\S]{0,400}<input\s+type="checkbox"\s+checked=\{book\.projectSetting\.snapNew\}\s+onChange=\{\(e\) => book\.setSnapNew\(e\.target\.checked\)\}[\s\S]{0,300}\{SNAP_SETTING_LABEL\}/.test(comp)
+  /\{projectHeading\(book\.project\)\}<\/p>\}\s*\{showPalettes && book\.project && \(\s*<label[\s\S]{0,400}<input\s+type="checkbox"\s+checked=\{book\.projectSetting\.snapNew\}\s+onChange=\{\(e\) => book\.setSnapNew\(e\.target\.checked\)\}[\s\S]{0,300}\{SNAP_SETTING_LABEL\}/.test(comp)
   && /const setSnapNew = useCallback\(\(on: boolean\) => \{ setProjectSetting\(\{ \.\.\.projectRef\.current, snapNew: on \}\); \}, \[setProjectSetting\]\);/.test(comp));
 
 // ---------------------------------------------------------------------

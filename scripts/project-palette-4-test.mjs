@@ -169,7 +169,8 @@ check('1i (AUDIT L1, DESIGN -094): with several frames, the flag says "in this f
   check('4f: Remap colors, opened matched, starts on that palette with its targets filled (no effect sets them)',
     /matchOnOpen\?: string/.test(remap) && /useState<string \| null>\(matchOnOpen \?\?/.test(remap) && /useState<ReadonlyMap<ColorKey, ColorKey>>\(\(\) =>/.test(remap));
   check('4g: the swatches get the project palette\'s colors first', /projectColorsFirst\(palette, palettes\.project\?\.colors \?\? null\)/.test(ed)
-    && (ed.match(/imageColors=\{swatchColors\}/g) ?? []).length === 2);
+    // Four since the editor panel: the panel's three parts and the Colors sheet.
+    && (ed.match(/imageColors=\{swatchColors\}/g) ?? []).length === 4);
   check('4h: the phone Colors sheet scrolls in itself and keeps its top on screen (HQ -060)',
     /data-colors-sheet=""[\s\S]{0,400}max-h-\[90dvh\] overflow-y-auto overscroll-contain/.test(ed) && /data-colors-sheet=""[\s\S]{0,300}touchAction: 'pan-y'/.test(ed));
   check('4j (DESIGN -075): the flag is said only when it comes or clears; a count that changes while it stays up is not',

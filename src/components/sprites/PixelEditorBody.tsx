@@ -658,6 +658,17 @@ export default function PixelEditorBody({
   const [paletteUiOpen, setPaletteUiOpen] = useState(false);
   // The header's Download menu is open: the one-key tools wait.
   const [downloadOpen, setDownloadOpen] = useState(false);
+  // The palette panel shows in parts now (Draw's swatches, "Colors and
+  // palettes", Recolor's ramps) and in the Colors sheet: the editor's keys
+  // wait while any one of them has a menu or a dialog open.
+  const paletteOpenParts = useRef(new Set<string>());
+  const paletteOpenFor = useMemo(() => {
+    const make = (key: string) => (open: boolean) => {
+      if (open) paletteOpenParts.current.add(key); else paletteOpenParts.current.delete(key);
+      setPaletteUiOpen(paletteOpenParts.current.size > 0);
+    };
+    return { swatches: make('swatches'), palettes: make('palettes'), ramps: make('ramps'), sheet: make('sheet') };
+  }, []);
   // The palette dialogs open here, beside the keys list, outside the Colors
   // sheet whose slide would hold them (AUDIT ED-09 r1 M2).
   const [paletteDialogHost, setPaletteDialogHost] = useState<HTMLDivElement | null>(null);
@@ -5678,12 +5689,13 @@ export default function PixelEditorBody({
           {offPaletteFlag('panel')}
           <EditorPalettes
             where="panel"
+            part="swatches"
             book={palettes}
             imageColors={swatchColors}
             color={color}
             onPick={(c) => pickColor(c)}
             onStatus={sayPalette}
-            onOpenChange={setPaletteUiOpen}
+            onOpenChange={paletteOpenFor.swatches}
             dialogHost={paletteDialogHost}
             emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
             art={rampArt}
@@ -5743,6 +5755,25 @@ export default function PixelEditorBody({
           <p data-fix-line="" className="px-2 text-[11px] font-mono leading-snug text-text-muted">{PANEL_WORDS.fixLine}</p>
         </>), { bodyProps: cards.groupProps() })}
 
+        {/* "Colors and palettes" (DESIGN design/editor-panel.md, pick 4):
+            the project palette's line and setting, the palette menu and
+            "Browse palettes", folded to start; the swatches stay in Draw. */}
+        {panelSection('colors', (
+          <EditorPalettes
+            part="palettes"
+            where="panel"
+            book={palettes}
+            imageColors={swatchColors}
+            color={color}
+            onPick={(c) => pickColor(c)}
+            onStatus={sayPalette}
+            dialogHost={paletteDialogHost}
+            emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
+            art={rampArt}
+            onOpenChange={paletteOpenFor.palettes}
+          />
+        ))}
+
         {panelSection('recolor', (<>
           {linesSwitch}
           <span {...cards.anchorProps('replace', true)} className={IMAGE_ANCHOR}>
@@ -5773,6 +5804,20 @@ export default function PixelEditorBody({
             </button>
           </span>
           {imageLine('remap', !hasPixels)}
+          {/* With a project palette: its ramps and "Shift ramp" (pick 5). */}
+          <EditorPalettes
+            part="ramps"
+            where="panel"
+            book={palettes}
+            imageColors={swatchColors}
+            color={color}
+            onPick={(c) => pickColor(c)}
+            onStatus={sayPalette}
+            dialogHost={paletteDialogHost}
+            emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
+            art={rampArt}
+            onOpenChange={paletteOpenFor.ramps}
+          />
         </>), { bodyProps: cards.groupProps() })}
 
         {panelSection('image', (<>
@@ -5970,7 +6015,7 @@ export default function PixelEditorBody({
           imageColors={swatchColors}
           color={color}
           onPick={(c) => { pickColor(c); setSheetOpen(false); }}
-          onOpenChange={setPaletteUiOpen}
+          onOpenChange={paletteOpenFor.sheet}
           dialogHost={paletteDialogHost}
           emptyText="Colors from your source image appear here when you upload one."
           art={rampArt}

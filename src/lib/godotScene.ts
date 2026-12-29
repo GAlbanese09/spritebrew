@@ -42,6 +42,10 @@ export interface StarterSceneInput {
     /** "original", then each variant: kept on the node as metadata. */
     rowNames: readonly string[];
   };
+  /** With a normal map (specs/normal-maps.md, DESIGN room 2026-12-29-014
+   *  part 1): the shader's and the normal sheet's file names. The starter
+   *  scene itself is then set up for light; add a PointLight2D to see it. */
+  normal?: { shaderFile: string; sheetFile: string };
 }
 
 /**
@@ -53,39 +57,60 @@ export function godotStarterScene(input: StarterSceneInput): string {
   const fw = Math.max(1, Math.trunc(input.frameWidth));
   const fh = Math.max(1, Math.trunc(input.frameHeight));
   const sw = input.swap;
-  const lines = sw
-    ? [
-        '[gd_scene load_steps=6 format=3]',
+  const n = input.normal;
+  let lines: string[];
+  if (sw) {
+    // The palette swap's scene (recolor variants slice 2).
+    lines = [
+      '[gd_scene load_steps=6 format=3]',
+      '',
+      `[ext_resource type="SpriteFrames" path="res://${godotString(input.tresFile)}" id="1"]`,
+      `[ext_resource type="Shader" path="res://${godotString(sw.shaderFile)}" id="2"]`,
+      `[ext_resource type="Texture2D" path="res://${godotString(sw.indexedFile)}" id="3"]`,
+      `[ext_resource type="Texture2D" path="res://${godotString(sw.palettesFile)}" id="4"]`,
+      '',
+      '[sub_resource type="ShaderMaterial" id="palette_swap"]',
+      'shader = ExtResource("2")',
+      'shader_parameter/index_sheet = ExtResource("3")',
+      'shader_parameter/palette = ExtResource("4")',
+      'shader_parameter/palette_row = 0',
+      `shader_parameter/palette_bands = ${Math.max(1, Math.trunc(sw.bands))}`,
+      '',
+      `[node name="${godotString(godotNodeName(input.nodeName))}" type="AnimatedSprite2D"]`,
+      'material = SubResource("palette_swap")',
+      `texture_filter = ${GODOT_TEXTURE_FILTER_NEAREST}`,
+      'sprite_frames = ExtResource("1")',
+    ];
+  } else {
+    lines = [
+      `[gd_scene load_steps=${n ? 5 : 2} format=3]`,
+      '',
+      `[ext_resource type="SpriteFrames" path="res://${godotString(input.tresFile)}" id="1"]`,
+    ];
+    if (n) {
+      lines.push(
+        `[ext_resource type="Shader" path="res://${godotString(n.shaderFile)}" id="2"]`,
+        `[ext_resource type="Texture2D" path="res://${godotString(n.sheetFile)}" id="3"]`,
         '',
-        `[ext_resource type="SpriteFrames" path="res://${godotString(input.tresFile)}" id="1"]`,
-        `[ext_resource type="Shader" path="res://${godotString(sw.shaderFile)}" id="2"]`,
-        `[ext_resource type="Texture2D" path="res://${godotString(sw.indexedFile)}" id="3"]`,
-        `[ext_resource type="Texture2D" path="res://${godotString(sw.palettesFile)}" id="4"]`,
-        '',
-        '[sub_resource type="ShaderMaterial" id="palette_swap"]',
+        '[sub_resource type="ShaderMaterial" id="ShaderMaterial_normal"]',
         'shader = ExtResource("2")',
-        'shader_parameter/index_sheet = ExtResource("3")',
-        'shader_parameter/palette = ExtResource("4")',
-        'shader_parameter/palette_row = 0',
-        `shader_parameter/palette_bands = ${Math.max(1, Math.trunc(sw.bands))}`,
-        '',
-        `[node name="${godotString(godotNodeName(input.nodeName))}" type="AnimatedSprite2D"]`,
-        'material = SubResource("palette_swap")',
-      ]
-    : [
-        '[gd_scene load_steps=2 format=3]',
-        '',
-        `[ext_resource type="SpriteFrames" path="res://${godotString(input.tresFile)}" id="1"]`,
-        '',
-        `[node name="${godotString(godotNodeName(input.nodeName))}" type="AnimatedSprite2D"]`,
-      ];
-  lines.push(`texture_filter = ${GODOT_TEXTURE_FILTER_NEAREST}`, 'sprite_frames = ExtResource("1")');
+        'shader_parameter/normal_sheet = ExtResource("3")',
+      );
+    }
+    lines.push(
+      '',
+      `[node name="${godotString(godotNodeName(input.nodeName))}" type="AnimatedSprite2D"]`,
+      `texture_filter = ${GODOT_TEXTURE_FILTER_NEAREST}`,
+      'sprite_frames = ExtResource("1")',
+    );
+    if (n) lines.push('material = SubResource("ShaderMaterial_normal")');
+  }
   if (input.animation !== null && (!input.animations || input.animations.includes(input.animation))) {
     lines.push(`animation = &"${godotString(input.animation)}"`);
     lines.push(`autoplay = "${godotString(input.animation)}"`);
   }
   lines.push('centered = false', `offset = Vector2(${-Math.floor(fw / 2)}, ${-fh})`);
-  if (sw) lines.push(`metadata/palette_rows = PackedStringArray(${sw.rowNames.map((n) => `"${godotString(n)}"`).join(', ')})`);
+  if (sw) lines.push(`metadata/palette_rows = PackedStringArray(${sw.rowNames.map((row) => `"${godotString(row)}"`).join(', ')})`);
   lines.push('');
   return lines.join('\n');
 }

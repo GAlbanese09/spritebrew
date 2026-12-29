@@ -3373,6 +3373,14 @@ export default function PixelEditorBody({
             if (mark && inMark) {
               seed = mark;
               areaHoverRef.current = null;
+            } else if (blockedReason(useEditorStore.getState().layers[useEditorStore.getState().activeLayer])) {
+              // A locked, hidden or reference layer: its own line at once,
+              // no mark and no "Tap again", in both modes (DESIGN
+              // 2026-12-29-015, AUDIT 2026-12-28-002).
+              areaHoverRef.current = null;
+              seed = null;
+              const why = blockedReason(useEditorStore.getState().layers[useEditorStore.getState().activeLayer]);
+              if (why) say(why, 3000);
             } else {
               const run = pixels ? floodRegion(pixels, width, height, at.x, at.y, tol).count : 0;
               areaHoverRef.current = run > 0 ? { x: at.x, y: at.y } : null;
@@ -3437,7 +3445,7 @@ export default function PixelEditorBody({
         updateCursorForMouse(e.clientX, e.clientY);
       }
     },
-    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, eraseAreaEveryFrame, drawAreaPreview, doneSelection, setSelection, getPixelCoords, getImagePoint, closeMagicLoop, fillAt, pickReplaceFrom]
+    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, eraseAreaEveryFrame, drawAreaPreview, doneSelection, setSelection, getPixelCoords, getImagePoint, closeMagicLoop, fillAt, pickReplaceFrom, say]
   );
 
   const handlePointerCancel = useCallback(
@@ -4996,7 +5004,7 @@ export default function PixelEditorBody({
             {eraseEvery && storeFrames.length > 1 && (
               <>
                 <p aria-live="polite" className="min-h-4 px-2 rounded bg-bg-primary/90 text-xs font-mono text-text-secondary" data-erase-every-count="">
-                  {everyPlan && everyPlan.picked.count > 0 ? EVERY_FRAME_WORDS.count(EVERY_FRAME_WORDS.tally(everyPlan).erases, EVERY_FRAME_WORDS.tally(everyPlan).skips.length, everyPlan.everything) : ''}
+                  {everyPlan && everyPlan.picked.count > 0 ? EVERY_FRAME_WORDS.count(EVERY_FRAME_WORDS.tally(everyPlan).erases, EVERY_FRAME_WORDS.tally(everyPlan).skips.length, everyPlan.whole) : ''}
                 </p>
                 <EveryFrameStrip frames={storeFrames} layers={storeLayers} width={editorWidth} height={editorHeight} plan={everyPlan} leftOut={everyLeftOut} onToggle={toggleLeftOut} />
               </>

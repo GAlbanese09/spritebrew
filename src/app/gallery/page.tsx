@@ -62,7 +62,7 @@ import {
   type GalleryListPage,
 } from '@/lib/galleryPaging';
 import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
-import { PACK_MAX, PACK_WORDS } from '@/lib/assetPack';
+import { PACK_MAX, PACK_WORDS, defaultSpriteName, uniqueNames } from '@/lib/assetPack';
 import AssetPackPanel, { type PackItem } from '@/components/gallery/AssetPackPanel';
 
 type FilterMode = GalleryFilter;
@@ -182,7 +182,7 @@ export default function GalleryPage() {
   // The pack page (step 2), with each chosen sheet as the Gallery downloads
   // it (cleaned for an animation); the line after the download.
   const [packItems, setPackItems] = useState<PackItem[] | null>(null);
-  const [packMissing, setPackMissing] = useState(0);
+  const [packMissing, setPackMissing] = useState<string[]>([]);
   const [packLine, setPackLine] = useState('');
   // Paging (HQ room 2026-11-11-013; DESIGN 2026-11-14-074). The list API
   // answers 50 at a time: cursor is where the next page starts, null once
@@ -1763,7 +1763,7 @@ export default function GalleryPage() {
       </div>
       {/* Choosing for an asset pack: the bar at the foot (DESIGN's ticket,
           step 1). "Make pack" opens the pack page (step 2). */}
-      {packItems && packItems.length > 0 && (
+      {packItems !== null && (
         <AssetPackPanel
           items={packItems}
           missing={packMissing}
@@ -1789,11 +1789,12 @@ export default function GalleryPage() {
                   const url = entry.mode === 'animate' ? await cleanedUrl(id) : imageUrls[id];
                   return url ? { entry, url, known: knownFrames.get(id) } : null;
                 })).then((list) => {
-                  const items = list.filter((x): x is PackItem => x !== null);
-                  // A sprite whose picture could not be read is said, not dropped without a word.
-                  if (items.length === 0) { setPackLine(PACK_WORDS.missing(chosen.length)); return; }
-                  setPackMissing(chosen.length - items.length);
-                  setPackItems(items);
+                  // A sprite whose picture could not be read is named on the
+                  // pack page by the file name the pack gives it, never
+                  // dropped without a word (DESIGN 2026-12-29-259, item 2).
+                  const names = uniqueNames(chosen.map((id) => { const e = entries.find((x) => x.jobId === id); return e ? defaultSpriteName(e.prompt, e.action) : 'sprite'; }));
+                  setPackMissing(list.map((x, k) => (x ? null : names[k])).filter((x): x is string => x !== null));
+                  setPackItems(list.filter((x): x is PackItem => x !== null));
                 });
               }}
             >

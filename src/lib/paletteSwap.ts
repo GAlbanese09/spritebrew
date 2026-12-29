@@ -36,9 +36,10 @@ export const SWAP_WORDS = {
   label: 'Add the variants as a palette swap',
   hint: 'Godot gets one indexed sheet, a palette texture with a row per variant, and a shader. Pick a row in the starter scene to recolor in the game.',
   note: 'With variants, the starter scene recolors: change palette_row on its material, 0 for the original.',
-  /** BUILD-2's draft, for a sheet past 65,536 colors. */
-  tooMany: 'This sheet has too many colors for a palette swap, so the download has no swap files.',
-} as const;
+  /** DESIGN 2026-12-29-259, item 3: past 65,536 colors, the sheet's own
+   *  count and the way out. */
+  tooMany: (count: number) => `This sheet has ${count.toLocaleString('en-US')} colors, more than a palette swap can hold, so the download has no swap files. Snapping it to the project palette brings the count down.`,
+};
 
 export interface Pixels {
   width: number;
@@ -96,6 +97,14 @@ export function paletteSwap(sheet: Pixels, palette: SavedPalette, variants: read
     });
   });
   return { indexed: { width, height, data: out }, palettes: { width: pw, height: ph, data: pal }, bands, rows, colors: keys.length };
+}
+
+/** The colors drawn in `sheet` (red, green and blue of every pixel with any
+ *  alpha), for the too-many line. */
+export function sheetColorCount(sheet: Pixels): number {
+  const seen = new Set<ColorKey>();
+  for (let i = 0; i < sheet.data.length; i += 4) if (sheet.data[i + 3] !== 0) seen.add(keyOf(sheet.data[i], sheet.data[i + 1], sheet.data[i + 2]));
+  return seen.size;
 }
 
 /** The three files' names for a download named `stem`. */

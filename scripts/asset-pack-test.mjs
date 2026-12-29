@@ -47,8 +47,31 @@ check('4: the AI note off: no ai_disclosure.txt', !A.zipFiles({ packName: 'P', s
 const readme = A.readmeText({ packName: 'My pixel pack', sprites, aiNote: true });
 check('1c: README lists each sheet\'s layout and frame size, and the one line', readme.includes('- sprites/slime-idle.png: 4 × 2, frames 64 × 64') && readme.includes('- sprites/oak-tree.png: 1 × 1, frames 128 × 128') && readme.includes('Made with SpriteBrew (spritebrew.com).'));
 check('1d: the line after the download', A.PACK_WORDS.done('my-pixel-pack.zip', 12, true) === 'Downloaded my-pixel-pack.zip: 12 sprites, a cover, a license and an AI note.' && A.PACK_WORDS.done('p.zip', 1, false) === 'Downloaded p.zip: 1 sprite, a cover and a license.');
-const note = A.aiNoteText('My pixel pack', 12);
-check('1e: the AI note counts the pack: all generated, none drawn, none edited', note.includes('All 12 sprites were generated with SpriteBrew') && note.includes('None were drawn by hand, and none were edited in SpriteBrew.') && note.includes('It is not legal advice'));
+const note = A.aiNoteText([...Array(4)].map(() => ({ fromPicture: true })).concat([...Array(8)].map(() => ({ fromPicture: false }))));
+// DESIGN 2026-12-29-259, item 1 (REV-AP-L2): what we know, and what we do not.
+check('1e: the AI note, DESIGN\'s words with the pack\'s counts', note === [
+  'About the AI in this pack', '',
+  'All 12 sprites in this pack were made with AI in SpriteBrew, using',
+  "Retro Diffusion's image models.", '',
+  '4 were animated from a picture supplied by the person who made this',
+  'pack. SpriteBrew does not know how that picture was made.', '',
+  '8 were made from a written description, and may also have used a',
+  'reference picture that person supplied.', '',
+  'The files are as SpriteBrew made them. If anyone changed them after',
+  'this pack was downloaded, this note does not show it.', '',
+  'This note states facts SpriteBrew recorded. It is not legal advice.', '',
+].join('\n'), note);
+{
+  const none = A.aiNoteText([{ fromPicture: false }, { fromPicture: false }]);
+  const all = A.aiNoteText([{ fromPicture: true }, { fromPicture: true }, { fromPicture: true }]);
+  check('13a: a line with a zero count is dropped', !/animated from a picture/.test(none) && /2 were made from a written description/.test(none) && !/written description/.test(all) && /3 were animated from a picture/.test(all));
+  const one = A.aiNoteText([{ fromPicture: true }]);
+  check('13b: one sprite reads in the singular', one.includes('The sprite in this pack was made with AI in SpriteBrew, using') && one.includes('1 was animated from a picture supplied by the person who made this'), one);
+  const sixty = A.aiNoteText([...Array(60)].map((_, k) => ({ fromPicture: k % 2 === 0 })));
+  check('13c: never "drawn by hand" in any form, and every line under 76 characters', [note, none, all, one, sixty].every((x) => !/by hand|hand-drawn|hand drawn/i.test(x) && x.split('\n').every((l) => l.length < 76)));
+  const sp = [{ name: 'a', columns: 1, rows: 1, animated: false }, { name: 'b', columns: 4, rows: 1, frameWidth: 32, frameHeight: 32, animated: true, fromPicture: true }];
+  check('13d: the page text adds "Some were animated from the maker\'s own pictures." only when some were', A.pageText({ packName: 'P', sprites: sp, choice: 'any' }).includes("Every sprite in this pack is AI-generated. Some were animated from the maker's own pictures.") && !A.pageText({ packName: 'P', sprites: [sp[0]], choice: 'any' }).includes('Some were animated'));
+}
 check('1f: the note never uses the spec\'s barred words (6.4)', A.NEVER_WORDS.every((w) => !new RegExp(`\\b${w}\\b`, 'i').test(note.replace('not legal advice', ''))) && !/\blegal\b/i.test(note.replace(/not legal advice/i, '')));
 
 // ── Test 7: the page text.
@@ -123,7 +146,7 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
   const pt2 = A.pageText({ packName: 'P', sprites: [known, still], choice: 'any' });
   check('12c: with every animation\'s frames known, as before', pt2.includes('Sheets are PNG, with a GIF preview for each animation. Frame sizes: 64 × 64 and 32 × 32.'), pt2);
   check('12d: the zip lists no GIF for an animation without one', JSON.stringify(A.zipFiles({ packName: 'P', sprites: [known, unknown], aiNote: false })) === JSON.stringify(['p/sprites/walk.png', 'p/sprites/walk.gif', 'p/sprites/wave.png', 'p/p_cover.png', 'p/LICENSE.txt', 'p/README.txt']));
-  check('12e: a chosen sprite that could not be read is said, never dropped without a word', A.PACK_WORDS.missing(1) === '1 chosen sprite could not be read, so it is left out.' && A.PACK_WORDS.missing(2) === '2 chosen sprites could not be read, so they are left out.');
+  check('12e: a chosen sprite that could not be read is named (DESIGN 2026-12-29-259, item 2)', A.PACK_WORDS.missing(['armored-knight-walk']) === '1 chosen sprite could not be read, so it is left out: armored-knight-walk.' && A.PACK_WORDS.missing(['armored-knight-walk', 'slime-idle', 'wizard-cast']) === '3 chosen sprites could not be read, so they are left out: armored-knight-walk, slime-idle, wizard-cast.' && A.PACK_WORDS.noneRead === 'None of the chosen sprites could be read, so there is nothing to pack.');
   const f = path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx');
   if (fs.existsSync(f)) {
     const c = fs.readFileSync(f, 'utf8');
@@ -133,7 +156,8 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
     check('12h: the page sits on the page\'s body through a portal, with everything else inert while it is open', /createPortal\(/.test(c) && /setAttribute\('inert', ''\)/.test(c) && /removeAttribute\('inert'\)/.test(c));
     check('12i: "Back to Gallery" waits while the zip builds', /disabled=\{busy\} onClick=\{onClose\}/.test(c));
     check('12j: the choice counts only sprites still in the Gallery; the cap is checked on those', /const chosen = useMemo\(\(\) => \{ const live = new Set\(entries\.map\(\(e\) => e\.jobId\)\); return chosenIds\.filter\(\(id\) => live\.has\(id\)\); \}, \[chosenIds, entries\]\);/.test(g) && /const c = all\.filter\(\(x\) => live\.has\(x\)\);/.test(g));
-    check('12k: sprites that could not be read are counted and said, on the page or in the Gallery when none could be', /missing=\{packMissing\}/.test(g) && /setPackLine\(PACK_WORDS\.missing\(chosen\.length\)\)/.test(g) && /\{missing > 0 && <p[^>]*data-pack-missing=""[^>]*>\{PACK_WORDS\.missing\(missing\)\}<\/p>\}/.test(c));
+    check('12k: sprites that could not be read are named on the pack page; with none read, the page says so and Download stays held', /missing=\{packMissing\}/.test(g) && /\{packItems !== null && \(/.test(g) && /\{missing\.length > 0 && <p[^>]*data-pack-missing=""[^>]*>\{chosen\.length === 0 \? PACK_WORDS\.noneRead : PACK_WORDS\.missing\(missing\)\}<\/p>\}/.test(c) && /const allowed = canDownload\(choice, rights, items\.length, author\)/.test(c));
+    check('13e: the AI note and its Copy note use the sprites\' kinds: Animate My Character is from a picture', /aiNoteText\(sprites\)/.test(c) && /fromPicture: it\.entry\.mode === 'animate'/.test(c));
   }
 }
 

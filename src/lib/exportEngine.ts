@@ -10,7 +10,7 @@ import {
 import { loadImage } from '@/lib/spriteUtils';
 import { exportNames, fileBase, sheetFileBase, snakeLabels } from '@/lib/exportNames';
 import { godotStarterScene, type StarterSceneInput } from '@/lib/godotScene';
-import { PALETTE_SWAP_SHADER, SWAP_WORDS, paletteSwap, rowNames, swapFileNames, type Pixels } from '@/lib/paletteSwap';
+import { PALETTE_SWAP_SHADER, SWAP_WORDS, paletteSwap, rowNames, sheetColorCount, swapFileNames, type Pixels } from '@/lib/paletteSwap';
 import type { RecolorVariant } from '@/lib/recolorVariants';
 import type { SavedPalette } from '@/lib/palettes';
 import { godotFloat, godotString, tagRanges, wholePx } from '@/lib/exportPresets';
@@ -592,7 +592,7 @@ export async function exportGodot(opts: ExportOptions): Promise<{ warnings: stri
       );
       swapScene = { shaderFile: names.shader, indexedFile: names.indexed, palettesFile: names.palettes, bands: swap.bands, rowNames: rowNames(opts.paletteSwap.variants) };
     } else {
-      warnings.push(SWAP_WORDS.tooMany);
+      warnings.push(SWAP_WORDS.tooMany(sheetColorCount({ width: sheet.width, height: sheet.height, data: sheetPx })));
     }
   }
 

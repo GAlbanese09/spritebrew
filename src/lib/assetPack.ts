@@ -39,6 +39,8 @@ export interface PackSprite {
   animated: boolean;
   /** False for an animation whose frames could not be found: it gets no GIF. */
   framesKnown?: boolean;
+  /** Animate My Character: animated from a picture the person supplied. */
+  fromPicture?: boolean;
 }
 
 /** Whether the pack holds a GIF for this sprite. */
@@ -131,6 +133,7 @@ export function pageText(o: { packName: string; sprites: readonly PackSprite[]; 
   // "A GIF for each animation" only when each has one (REV-AP-M1).
   const gifs = k > 0 && o.sprites.every((s) => !s.animated || hasGif(s));
   const m = n - k;
+  const fromPictures = o.sprites.some((s) => s.fromPicture);
   const kinds = k > 0 && m > 0 ? `: ${plural(k, 'animation', 'animations')} and ${plural(m, 'still', 'stills')}` : '';
   const known = o.sprites.every((s) => s.frameWidth && s.frameHeight);
   const sizes = known ? [...new Set(o.sprites.map((s) => `${s.frameWidth} × ${s.frameHeight}`))] : [];
@@ -140,7 +143,7 @@ export function pageText(o: { packName: string; sprites: readonly PackSprite[]; 
     o.packName.trim() || 'My pixel pack', '',
     `${plural(n, 'pixel art sprite', 'pixel art sprites')}${kinds}. Sheets are PNG${gifs ? `, with a GIF preview for each animation` : ''}.${sizeLine}`, '',
     'Made with SpriteBrew, which generates pixel art with Retro Diffusion\'s AI',
-    `image models. Every sprite in this pack is AI-generated.`, '',
+    `image models. Every sprite in this pack is AI-generated.${fromPictures ? " Some were animated from the maker's own pictures." : ''}`, '',
     `License: ${license}. Not for training AI.`,
   ].join('\n');
 }
@@ -175,29 +178,25 @@ export function readmeText(o: { packName: string; sprites: readonly PackSprite[]
   return lines.join('\n');
 }
 
-/** ai_disclosure.txt for a Gallery pack (spec specs/ai-disclosure.md 6.2,
- *  with the pack's counts): every sprite generated, none drawn by hand,
- *  none edited in SpriteBrew. */
-export function aiNoteText(packName: string, count: number): string {
-  return [
-    'About the art in this download', '',
-    `Pack: ${packName.trim() || 'My pixel pack'}, ${plural(count, 'sprite', 'sprites')}`,
-    'Made with SpriteBrew (spritebrew.com).', '',
-    'What SpriteBrew recorded',
-    `- All ${plural(count, 'sprite', 'sprites')} were generated with SpriteBrew, using Retro Diffusion's`,
-    '  image models.',
-    '- None were drawn by hand, and none were edited in SpriteBrew.', '',
-    'A starting point for your store page',
-    'This is a draft for you to check and change. It is not legal advice,',
-    'and the platforms\' rules change. Read their current pages before you',
-    'submit:',
-    '- Steam: partner.steamgames.com/doc/gettingstarted/contentsurvey',
-    '- itch.io: itch.io/docs/creators/quality-guidelines#ai-disclosure', '',
-    'Steam (Content Survey, Generative AI, Pre-Generated):',
-    '"Some sprites in this game were made with AI image generation (SpriteBrew) during development."', '',
-    'itch.io (Generative AI disclosure):',
-    'This pack contains AI-generated graphics. If you list it as an asset, itch.io asks you to answer Yes and tick Graphics.', '',
-  ].join('\n');
+/** ai_disclosure.txt for a Gallery pack, in DESIGN's words (2026-12-29-259,
+ *  item 1; REV-AP-L2): what SpriteBrew knows and what it does not. A line
+ *  with a zero count is dropped; it never says "drawn by hand" in any form,
+ *  and every line is under 76 characters. */
+export function aiNoteText(sprites: readonly Pick<PackSprite, 'fromPicture'>[]): string {
+  const n = sprites.length;
+  const a = sprites.filter((s) => s.fromPicture).length;
+  const c = n - a;
+  const were = (k: number) => (k === 1 ? 'was' : 'were');
+  const lines = ['About the AI in this pack', ''];
+  lines.push(n === 1 ? 'The sprite in this pack was made with AI in SpriteBrew, using' : `All ${n} sprites in this pack were made with AI in SpriteBrew, using`, "Retro Diffusion's image models.", '');
+  if (a > 0) lines.push(`${a} ${were(a)} animated from a picture supplied by the person who made this`, 'pack. SpriteBrew does not know how that picture was made.', '');
+  if (c > 0) lines.push(`${c} ${were(c)} made from a written description, and may also have used a`, 'reference picture that person supplied.', '');
+  lines.push(
+    'The files are as SpriteBrew made them. If anyone changed them after',
+    'this pack was downloaded, this note does not show it.', '',
+    'This note states facts SpriteBrew recorded. It is not legal advice.', '',
+  );
+  return lines.join('\n');
 }
 
 /** The spec's words the note never uses (6.4). */
@@ -255,9 +254,11 @@ export const PACK_WORDS = {
   aiNoteHint: 'A factual note you can adapt for itch.io or Steam. Not legal advice.',
   download: 'Download pack (.zip)',
   back: 'Back to Gallery',
-  /** BUILD-2's draft (REV 2026-12-29-240's nit): chosen sprites whose
-   *  picture could not be read are said, not dropped without a word. */
-  missing: (n: number) => (n === 1 ? '1 chosen sprite could not be read, so it is left out.' : `${n} chosen sprites could not be read, so they are left out.`),
+  /** DESIGN 2026-12-29-259, item 2 (REV 2026-12-29-240's nit): chosen
+   *  sprites whose picture could not be read are named, by the file names
+   *  the pack gave them. */
+  missing: (names: readonly string[]) => (names.length === 1 ? `1 chosen sprite could not be read, so it is left out: ${names[0]}.` : `${names.length} chosen sprites could not be read, so they are left out: ${names.join(', ')}.`),
+  noneRead: 'None of the chosen sprites could be read, so there is nothing to pack.',
   done: (file: string, n: number, aiNote: boolean) => `Downloaded ${file}: ${plural(n, 'sprite', 'sprites')}, ${aiNote ? 'a cover, a license and an AI note' : 'a cover and a license'}.`,
 };
 
@@ -311,7 +312,7 @@ export function packEntries(o: {
   }
   out.push({ path: `${root}/${root}_cover.png`, data: o.cover });
   out.push({ path: `${root}/LICENSE.txt`, data: licenseText(o.choice, o.packName, o.name) });
-  if (o.aiNote) out.push({ path: `${root}/ai_disclosure.txt`, data: aiNoteText(o.packName, o.sprites.length) });
+  if (o.aiNote) out.push({ path: `${root}/ai_disclosure.txt`, data: aiNoteText(o.sprites) });
   out.push({ path: `${root}/README.txt`, data: readmeText({ packName: o.packName, sprites: o.sprites, aiNote: o.aiNote }) });
   return out;
 }

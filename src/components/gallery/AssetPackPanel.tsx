@@ -122,7 +122,7 @@ function safeGet(key: string): string {
   try { return window.localStorage.getItem(key) ?? ''; } catch { return ''; }
 }
 
-export default function AssetPackPanel({ items: chosen, missing, onClose, onDone }: { items: PackItem[]; missing: number; onClose: () => void; onDone: (line: string) => void }) {
+export default function AssetPackPanel({ items: chosen, missing, onClose, onDone }: { items: PackItem[]; missing: readonly string[]; onClose: () => void; onDone: (line: string) => void }) {
   // One pack page at a time, so fixed ids.
   const titleId = 'asset-pack-title';
   const [items, setItems] = useState(chosen);
@@ -169,7 +169,7 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
   const sprites: PackSprite[] = useMemo(() => items.map((it, k) => {
     const r = reads.get(it.entry.jobId);
     const known = !!r && !r.unknown;
-    return { name: names[k] ?? 'sprite', columns: known ? r.columns : undefined, rows: known ? r.rows : undefined, frameWidth: r?.sure ? r.frameW : undefined, frameHeight: r?.sure ? r.frameH : undefined, animated: r ? r.animated : entryKind(it.entry) === 'animate', framesKnown: r ? !r.unknown : undefined };
+    return { name: names[k] ?? 'sprite', columns: known ? r.columns : undefined, rows: known ? r.rows : undefined, frameWidth: r?.sure ? r.frameW : undefined, frameHeight: r?.sure ? r.frameH : undefined, animated: r ? r.animated : entryKind(it.entry) === 'animate', framesKnown: r ? !r.unknown : undefined, fromPicture: it.entry.mode === 'animate' };
   }), [items, names, reads]);
   const finalNames = useMemo(() => uniqueNames(names), [names]);
   const ready = items.every((it) => reads.has(it.entry.jobId));
@@ -247,7 +247,7 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
     <div ref={rootRef} className="fixed inset-0 z-[120] flex justify-end bg-black/50" data-pack-page="">
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="h-full w-full md:w-[640px] overflow-y-auto overscroll-contain bg-bg-secondary border-l border-border-default p-4 md:p-6 flex flex-col gap-5">
         <h2 id={titleId} className="text-lg font-bold text-text-primary">{PACK_WORDS.title}</h2>
-        {missing > 0 && <p className="text-xs font-mono text-accent-amber" data-pack-missing="">{PACK_WORDS.missing(missing)}</p>}
+        {missing.length > 0 && <p className="text-xs font-mono text-accent-amber" data-pack-missing="">{chosen.length === 0 ? PACK_WORDS.noneRead : PACK_WORDS.missing(missing)}</p>}
 
         <label className="flex flex-col gap-1 text-xs font-mono text-text-secondary">Pack name
           <input ref={firstRef} value={packName} onChange={(e) => setPackName(e.target.value)} className={FIELD} data-pack-name="" />
@@ -292,7 +292,7 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
             {PACK_WORDS.aiNote}
           </label>
           <p className="text-[11px] font-mono text-text-muted">{PACK_WORDS.aiNoteHint}</p>
-          <Button variant="ghost" size="sm" className="self-start min-h-11" onClick={() => copy(aiNoteText(packName, items.length), 'Note copied')}>Copy note</Button>
+          <Button variant="ghost" size="sm" className="self-start min-h-11" onClick={() => copy(aiNoteText(sprites), 'Note copied')}>Copy note</Button>
         </div>
 
         <div className="flex flex-col gap-2">

@@ -135,6 +135,8 @@ check('1i: a see-through pixel points at place 0', swap.indexed.data[(3 * W + 0)
   const f = SW.swapFileNames('slime');
   check('5a: NAME_indexed.png, NAME_palettes.png and palette_swap.gdshader', f.indexed === 'slime_indexed.png' && f.palettes === 'slime_palettes.png' && f.shader === 'palette_swap.gdshader');
   check('5b: DESIGN\'s checkbox, hint and the preset note\'s line', SW.SWAP_WORDS.label === 'Add the variants as a palette swap' && SW.SWAP_WORDS.hint === 'Godot gets one indexed sheet, a palette texture with a row per variant, and a shader. Pick a row in the starter scene to recolor in the game.' && SW.SWAP_WORDS.note === 'With variants, the starter scene recolors: change palette_row on its material, 0 for the original.');
+  check('5d: too many colors: the count and the way out (DESIGN 2026-12-29-259, item 3)', SW.SWAP_WORDS.tooMany(312) === 'This sheet has 312 colors, more than a palette swap can hold, so the download has no swap files. Snapping it to the project palette brings the count down.' && SW.SWAP_WORDS.tooMany(70000).startsWith('This sheet has 70,000 colors,'));
+  check('5e: the count is the sheet\'s own colors drawn', SW.sheetColorCount({ width: W, height: H, data: px }) === 10);
   check('5c: the row names: "original", then each variant\'s name', JSON.stringify(SW.rowNames(variants)) === JSON.stringify(['original', ...variants.map((v) => v.name)]));
 }
 

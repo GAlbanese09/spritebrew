@@ -2,11 +2,8 @@
 
 import { useCallback, useId, useRef, useState } from 'react';
 import { FileSearch } from 'lucide-react';
-import { readMark, type MarkReading } from '@/lib/aiMark';
+import { readFileMark, type MarkReading } from '@/lib/aiMark';
 import { AI_MARK_WORDS as W, fullId, markRows, otherToolLine, shortId } from '@/lib/aiMarkWords';
-
-/** Files larger than this are not read: no sprite is near it. */
-const MAX_BYTES = 64 * 1024 * 1024;
 
 /**
  * The reader on /ai-mark (specs/ai-mark.md section 3): a PNG or GIF dropped
@@ -28,9 +25,7 @@ export default function AiMarkReader() {
     setCopied(false);
     let out: MarkReading;
     try {
-      out = file.size > MAX_BYTES
-        ? { kind: 'unreadable' }
-        : await readMark(new Uint8Array(await file.arrayBuffer()), { type: file.type, name: file.name });
+      out = await readFileMark(file);
     } catch {
       out = { kind: 'unreadable' };
     }

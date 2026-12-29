@@ -28,17 +28,31 @@ function releaseDay(date: string): number | null {
   return m && month >= 0 ? Date.UTC(Number(m[3]), month, Number(m[2])) : null;
 }
 
+/** The New York day a moment fell on, as UTC ms at that day's start, the way
+ *  RELEASES are dated (REV-AIM-L1); null where the browser cannot tell it. */
+function newYorkDay(ms: number): number | null {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date(ms));
+    const n = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+    const [y, m, d] = [n('year'), n('month'), n('day')];
+    return Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d) ? Date.UTC(y, m - 1, d) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The SpriteBrew version a picture was made with, by its day (HQ room
  * 2026-12-29-364 item 3): the release whose day came before the picture's,
- * with no other release since. Null where that cannot be told: no picture
- * day, a picture made on a release's own day (before or after it went out is
- * not known), or one older than the releases dated to the day (DESIGN -365).
+ * with no other release since. Days are New York days, as RELEASES are dated
+ * (REV-AIM-L1). Null where that cannot be told: no picture day, a picture
+ * made on a release's own day (before or after it went out is not known), or
+ * one older than the releases dated to the day (DESIGN -365).
  */
 export function versionOn(createdAt: number | undefined, releases: ReadonlyArray<Pick<Release, 'version' | 'date'>> = RELEASES): string | null {
   if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)) return null;
-  const d = new Date(createdAt);
-  const day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const day = newYorkDay(createdAt);
+  if (day === null) return null;
   for (const r of releases) {
     const rd = releaseDay(r.date);
     if (rd === null || rd === day) return null;
@@ -84,6 +98,16 @@ export function cardSource(resultAi: AiSource | null | undefined, card: Pick<Car
 /** The source once a person's edit reached the pixels. */
 export function editedSource(source: AiSource | null | undefined): AiSource | null {
   return source ? { ...source, editedByPerson: true } : null;
+}
+
+/** The source of a picture made of some of a sheet's frames (HQ room
+ *  2026-12-29-370, REV-AIM-L3): edited when a person saved any of those
+ *  frames from the editor, else what the sheet itself says. */
+export function framesSource(base: AiSource | null | undefined, edited: readonly string[] | undefined, frameIds: readonly string[] | undefined): AiSource | null {
+  if (!base) return null;
+  if (base.editedByPerson === true || !edited || edited.length === 0) return base;
+  const saved = new Set(edited);
+  return (frameIds ?? []).some((id) => saved.has(id)) ? { ...base, editedByPerson: true } : base;
 }
 
 /** The kinds of editor project whose pixels the AI made. */
@@ -163,10 +187,18 @@ export async function markUrl(url: string, source: AiSource | null | undefined):
   return markBlob(await (await fetch(url)).blob(), source);
 }
 
-/** Each PNG and GIF among the files marked; other files as they were. */
-export async function markFiles<T extends { name: string; data: Blob | string }>(files: T[], source: AiSource | null | undefined): Promise<T[]> {
+/** Each PNG and GIF among the files marked, for one source or for each
+ *  file's own (REV-AIM-L3); other files, and a file whose source is none, as
+ *  they were. */
+export async function markFiles<T extends { name: string; data: Blob | string }>(
+  files: T[],
+  source: AiSource | null | undefined | ((file: T) => AiSource | null | undefined),
+): Promise<T[]> {
   if (!source) return files;
-  return Promise.all(files.map(async (f) => (typeof f.data === 'string' ? f : { ...f, data: await markBlob(f.data, source) })));
+  return Promise.all(files.map(async (f) => {
+    const s = typeof source === 'function' ? source(f) : source;
+    return typeof f.data === 'string' || !s ? f : { ...f, data: await markBlob(f.data, s) };
+  }));
 }
 
 /** Saves a Blob as a file, as downloadFile does. */

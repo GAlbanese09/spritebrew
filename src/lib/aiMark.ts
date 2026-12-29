@@ -635,6 +635,24 @@ export async function readMark(
   return claims ? { kind: 'unreadable' } : { kind: 'not-png-gif' };
 }
 
+/** Files larger than this are not read: no sprite is near it. */
+export const MAX_READ_BYTES = 64 * 1024 * 1024;
+
+/** What a dropped or chosen file says about itself, for the reader page: a
+ *  file over MAX_READ_BYTES, or one that cannot be read any more, is
+ *  "cannot be read", never thrown. */
+export async function readFileMark(
+  file: { size: number; type?: string; name?: string; arrayBuffer(): Promise<ArrayBuffer> },
+  inflate: Inflate | null = browserInflate,
+): Promise<MarkReading> {
+  if (!(file.size <= MAX_READ_BYTES)) return { kind: 'unreadable' };
+  try {
+    return await readMark(new Uint8Array(await file.arrayBuffer()), { type: file.type, name: file.name }, inflate);
+  } catch {
+    return { kind: 'unreadable' };
+  }
+}
+
 /** What a file opened in our own tools keeps (spec section 1: our tools
  *  never strip our own mark): its picture date, its action and what it said
  *  of a person, which turns true only by the per-file rule (spec draft 3,

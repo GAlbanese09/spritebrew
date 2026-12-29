@@ -40,6 +40,9 @@ export interface SheetSessionState {
   generationStyle: string | null;
   /** Where the sheet came from, for the AI mark (spriteStore sheetAi). */
   sheetAi: AiSource | null;
+  /** The frames a person saved from the editor (spriteStore sheetEdited).
+   *  Absent counts as none. */
+  sheetEdited?: string[];
 }
 
 /** A frame as stored: everything but imageData (always null in Sheet Tools). */
@@ -64,6 +67,9 @@ export interface SheetSessionRecordV1 {
   /** The sheet's AI mark source (specs/ai-mark.md). Absent on records saved
    *  before the mark: see aiOfRecord. */
   aiMark?: AiSource | null;
+  /** The ids of the frames a person saved from the editor, for the AI mark
+   *  (REV-AIM-L3). Absent on older records: none. */
+  aiEdited?: string[];
 }
 
 /** A record saved before the mark: a sheet with the generation's hints came
@@ -119,6 +125,7 @@ export function serializeSheetSession(
     sheetMetadata: state.currentSheetMetadata ? { ...state.currentSheetMetadata } : null,
     generationStyle: state.generationStyle,
     aiMark: state.sheetAi ? { ...state.sheetAi } : null,
+    aiEdited: [...(state.sheetEdited ?? [])],
   };
 }
 
@@ -154,6 +161,7 @@ export function deserializeSheetSession(
     currentSheetMetadata: r.sheetMetadata ? { ...r.sheetMetadata } : null,
     generationStyle: r.generationStyle ?? null,
     sheetAi: aiOfRecord(r),
+    sheetEdited: Array.isArray(r.aiEdited) ? r.aiEdited.filter((id): id is string => typeof id === 'string') : [],
   };
 }
 
@@ -168,7 +176,8 @@ export function sameSheetSession(a: SheetSessionState | null, b: SheetSessionSta
     a.frameDataUrls === b.frameDataUrls &&
     a.currentSheetMetadata === b.currentSheetMetadata &&
     a.generationStyle === b.generationStyle &&
-    a.sheetAi === b.sheetAi;
+    a.sheetAi === b.sheetAi &&
+    a.sheetEdited === b.sheetEdited;
 }
 
 /**

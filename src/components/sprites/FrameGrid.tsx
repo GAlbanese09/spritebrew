@@ -9,6 +9,7 @@ import type { KeyName } from '@/lib/keyResidue';
 import { DRAG_TILE_STYLE, startFrameDrag, useFrameDrag, useLastFrameDrop, useLastMissedFrameDrop } from './frameDrag';
 import { onionFrameList, onionNeighbours } from '@/lib/onionSkin';
 import { useGroupEditor } from './useGroupEditor';
+import { framesSource } from '@/lib/aiMarkFile';
 
 interface FrameGridProps {
   /** Map from frame ID → data URL for display */
@@ -25,8 +26,10 @@ const NOTHING_KNOWN: ReadonlySet<KeyName> = new Set();
 
 export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = NOTHING_KNOWN }: FrameGridProps) {
   const spriteSheet = useSpriteStore((s) => s.spriteSheet);
-  // The sheet's AI mark source goes with a frame into the editor (specs/ai-mark.md).
+  // The sheet's AI mark source goes with a frame into the editor (specs/ai-mark.md),
+  // edited when a person saved that frame before (REV-AIM-L3).
   const sheetAi = useSpriteStore((s) => s.sheetAi);
+  const sheetEdited = useSpriteStore((s) => s.sheetEdited);
   const selectedFrames = useSpriteStore((s) => s.selectedFrames);
   const setSelectedFrames = useSpriteStore((s) => s.setSelectedFrames);
   const toggleFrameSelection = useSpriteStore((s) => s.toggleFrameSelection);
@@ -92,6 +95,7 @@ export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = N
   );
 
   const editingFrame = editingFrameId ? allFrames.find((f) => f.id === editingFrameId) : null;
+  const editingAi = editingFrameId ? framesSource(sheetAi, sheetEdited, [editingFrameId]) : null;
   const editingDataUrl = editingFrameId ? frameDataUrls.get(editingFrameId) : null;
 
   // Onion skin (W2): the frames before and after the edited one, nearest
@@ -273,7 +277,7 @@ export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = N
           frameHeight={editingFrame.height}
           onSave={handleEditSave}
           onClose={() => closeEditor(editingFrameId)}
-          source={sheetAi ? { kind: 'sheet-import', aiMark: sheetAi } : { kind: 'sheet-import' }}
+          source={editingAi ? { kind: 'sheet-import', aiMark: editingAi } : { kind: 'sheet-import' }}
           onion={editingOnion}
           refusalPlace="plain"
         />

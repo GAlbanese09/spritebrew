@@ -24,8 +24,11 @@ interface Session {
 
 export function useGroupEditor() {
   const [session, setSession] = useState<Session | null>(null);
-  // The sheet's AI mark source goes with the group into the editor (specs/ai-mark.md).
+  // The sheet's AI mark source goes with the group into the editor (specs/ai-mark.md),
+  // with the group's frames a person saved before (REV-AIM-L3): the editor
+  // marks each file by its own frames (editorAiMark.ts).
   const sheetAi = useSpriteStore((s) => s.sheetAi);
+  const sheetEdited = useSpriteStore((s) => s.sheetEdited);
   const returnRef = useRef<HTMLElement | null>(null);
 
   /** Opens the group at frame `index`; false when it cannot (no such group,
@@ -87,6 +90,7 @@ export function useGroupEditor() {
     () => (groupName !== null && groupType !== null ? { name: groupName, type: groupType, idleHinted } : null),
     [groupName, groupType, idleHinted]
   );
+  const savedHere = session ? session.opened.entries.filter((e) => sheetEdited.includes(e.sourceId)).map((e) => e.editorId) : [];
   const element = session && active ? (
     <PixelEditor
       frameDataUrl={active.dataUrl}
@@ -94,7 +98,7 @@ export function useGroupEditor() {
       frameHeight={session.opened.height}
       onSave={() => {}}
       onClose={close}
-      source={sheetAi ? { kind: 'sheet-import', aiMark: sheetAi } : { kind: 'sheet-import' }}
+      source={sheetAi ? { kind: 'sheet-import', aiMark: sheetAi, ...(savedHere.length ? { editedFrames: savedHere } : {}) } : { kind: 'sheet-import' }}
       refusalPlace="plain"
       frames={session.frames}
       activeFrameId={session.activeFrameId}

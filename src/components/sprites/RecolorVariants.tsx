@@ -362,7 +362,7 @@ function VariantsPanel({ palette, onClose }: { palette: SavedPalette; onClose: (
     if (!blob) return;
     // A variant is the editor's sprite in other colors: it carries the AI mark
     // when the sprite does (specs/ai-mark.md). Recoloring is not a person's edit.
-    downloadFile(await markBlob(blob, editorMarkNow()), file);
+    downloadFile(await markBlob(blob, editorMarkNow('sheet')), file);
     setSaid(W.downloaded(file));
   }, [pngOf]);
   const downloadAll = useCallback(async () => {
@@ -373,7 +373,7 @@ function VariantsPanel({ palette, onClose }: { palette: SavedPalette; onClose: (
       if (blob) out.push({ name: files[i], data: blob });
     }
     const zip = zipName(sheet.name);
-    await downloadAsZip(await markFiles(out, editorMarkNow()), zip);
+    await downloadAsZip(await markFiles(out, editorMarkNow('sheet')), zip);
     setSaid(W.downloaded(zip));
   }, [sheet, variants, files, pngOf]);
 

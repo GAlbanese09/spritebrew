@@ -100,12 +100,13 @@ function isTime(ms: unknown): ms is number {
   return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 && ms < 8.64e15;
 }
 
-/** The fields for one file written at `now`, by SpriteBrew `version`, with
- *  file id `id`. Pure. */
-export function markFields(source: AiSource, at: { version: string; now: number; id: string }): AiMarkFields {
+/** The fields for one file written at `now`, by SpriteBrew `version`
+ *  (null: the version cannot be told, so "SpriteBrew" alone), with file id
+ *  `id`. Pure. */
+export function markFields(source: AiSource, at: { version: string | null; now: number; id: string }): AiMarkFields {
   const f: AiMarkFields = {
     digitalSourceType: source.editedByPerson === true ? DST_COMPOSITE : DST_TRAINED,
-    creatorTool: `SpriteBrew ${at.version}`,
+    creatorTool: at.version ? `SpriteBrew ${at.version}` : 'SpriteBrew',
     modifyDate: xmpDate(at.now),
     instanceId: `xmp.iid:${at.id}`,
   };
@@ -556,11 +557,13 @@ export async function readMark(
 }
 
 /** What a file opened in our own tools keeps (spec section 1: our tools
- *  never strip our own mark): its picture date and action, and a person's
- *  hand, since it came in from outside. Null for any file without our mark. */
+ *  never strip our own mark): its picture date, its action and what it said
+ *  of a person, which turns true only by the per-file rule (spec draft 3,
+ *  DESIGN 2026-12-29-365). Null for any file without our mark. */
 export function sourceOfReading(r: MarkReading): AiSource | null {
   if (r.kind !== 'ours') return null;
-  const s: AiSource = { editedByPerson: true };
+  const s: AiSource = {};
+  if (typeof r.fields.editedByPerson === 'boolean') s.editedByPerson = r.fields.editedByPerson;
   const t = r.fields.createDate ? Date.parse(r.fields.createDate) : NaN;
   if (Number.isFinite(t)) s.createdAt = t;
   if (r.fields.aiAction) s.action = r.fields.aiAction;

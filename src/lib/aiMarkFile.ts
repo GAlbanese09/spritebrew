@@ -11,16 +11,46 @@
  * file, never guessed.
  */
 
-import { CURRENT_VERSION } from '@/lib/changelog';
+import { RELEASES, type Release } from '@/lib/changelog';
 import { markBytes, markFields, randomId, readMark, sourceOfReading, type AiMarkFields, type AiSource } from '@/lib/aiMark';
 import type { CardImage } from '@/lib/cardImage';
 import type { SpriteProjectSource } from '@/lib/spriteProject';
 
 export type { AiSource } from '@/lib/aiMark';
 
-/** The fields for one file written now: a new id every time. */
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** A release's day ("DEC 29, 2026") as UTC ms at its start; null for a
+ *  release dated by month alone or "Earlier". */
+function releaseDay(date: string): number | null {
+  const m = /^([A-Za-z]{3}) (\d{1,2}), (\d{4})$/.exec(date.trim());
+  const month = m ? MONTHS.indexOf(m[1].toUpperCase()) : -1;
+  return m && month >= 0 ? Date.UTC(Number(m[3]), month, Number(m[2])) : null;
+}
+
+/**
+ * The SpriteBrew version a picture was made with, by its day (HQ room
+ * 2026-12-29-364 item 3): the release whose day came before the picture's,
+ * with no other release since. Null where that cannot be told: no picture
+ * day, a picture made on a release's own day (before or after it went out is
+ * not known), or one older than the releases dated to the day (DESIGN -365).
+ */
+export function versionOn(createdAt: number | undefined, releases: ReadonlyArray<Pick<Release, 'version' | 'date'>> = RELEASES): string | null {
+  if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)) return null;
+  const d = new Date(createdAt);
+  const day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  for (const r of releases) {
+    const rd = releaseDay(r.date);
+    if (rd === null || rd === day) return null;
+    if (rd < day) return r.version;
+  }
+  return null;
+}
+
+/** The fields for one file written now: a new id every time, and the
+ *  version the picture was made with where that is known. */
 export function fieldsNow(source: AiSource): AiMarkFields {
-  return markFields(source, { version: CURRENT_VERSION, now: Date.now(), id: randomId() });
+  return markFields(source, { version: versionOn(source.createdAt), now: Date.now(), id: randomId() });
 }
 
 // ─── Where a picture came from ───

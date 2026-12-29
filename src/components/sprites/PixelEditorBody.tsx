@@ -3589,7 +3589,7 @@ export default function PixelEditorBody({
     const dataUrl = renderToDataUrl();
     if (!dataUrl) return;
 
-    setGeneratedImage(dataUrl, dataUrl, editorMarkNow()); // the AI mark goes with it (specs/ai-mark.md)
+    setGeneratedImage(dataUrl, dataUrl, editorMarkNow('shown')); // the AI mark goes with it (specs/ai-mark.md)
     setCurrentSheetMetadata(null);                 // the edit is a new image: no sheet hints
     setGenerationStyle(null);
     setOriginalCharacter(null);                    // clear stale Animate-source if any
@@ -3606,7 +3606,7 @@ export default function PixelEditorBody({
   const doSaveAsDownload = useCallback(() => {
     const dataUrl = renderToDataUrl();
     if (!dataUrl) return;
-    savePicture(dataUrl, `spritebrew-edit-${new Date().toISOString().replace(/[:.]/g, '-')}.png`, editorMarkNow());
+    savePicture(dataUrl, `spritebrew-edit-${new Date().toISOString().replace(/[:.]/g, '-')}.png`, editorMarkNow('shown'));
   }, [renderToDataUrl]);
   // The Download menu's "Sheet (PNG)" (DESIGN pick 1, room 2026-12-29-104):
   // every frame as Save writes it, in rows, one row that wraps before 4,096
@@ -3617,7 +3617,7 @@ export default function PixelEditorBody({
     const saved = st.getFramesForSave();
     const frames = saved.length > 0 ? saved.map((f) => f.pixels) : [st.getShownPixels() ?? st.pixels];
     const sheet = assembleSheet(frames, st.width, st.height, sheetAcross(frames.length, st.width));
-    savePicture(pixelsToPngDataUrl(sheet.data, sheet.width, sheet.height), sheetFileName(st.projectName), editorMarkNow());
+    savePicture(pixelsToPngDataUrl(sheet.data, sheet.width, sheet.height), sheetFileName(st.projectName), editorMarkNow('sheet'));
   }, []);
   // The Download menu's "This frame (PNG)": {name}_frame-3.png (DESIGN
   // 2026-12-29-129). Modal mode's Download PNG keeps its own name.
@@ -3625,7 +3625,7 @@ export default function PixelEditorBody({
     const st = useEditorStore.getState();
     const dataUrl = renderToDataUrl();
     if (!dataUrl) return;
-    savePicture(dataUrl, frameFileName(st.projectName, st.activeFrame + 1), editorMarkNow());
+    savePicture(dataUrl, frameFileName(st.projectName, st.activeFrame + 1), editorMarkNow('shown'));
   }, [renderToDataUrl]);
   // Keys named for the machine (HQ 2026-12-29-086): Cmd on Apple devices.
   // Read after the first paint, so the server's page and the first render

@@ -259,6 +259,25 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
   check('16e: L3: each row\'s field is named for its own file name, so two rows with one prompt never share a name', /aria-label=\{`File name for \$\{it\.name\}`\}/.test(c) && !/File name for \$\{it\.entry\.prompt\}/.test(c));
 }
 
+// ── The AI mark on the pack (specs/ai-mark.md; HQ 2026-12-29-364): a new download, marked by the same rule.
+{
+  const made = (t, action, edited) => ({ createdAt: t, action, editedByPerson: edited });
+  const cs = typeof A.coverSource === 'function' ? A.coverSource : () => ({});
+  const one = cs([made(5, 'created', false)]);
+  const two = cs([made(5, 'created', false), made(5, 'created', false)]);
+  const mixed = cs([made(5, 'created', false), made(9, 'altered', false)]);
+  const hand = cs([made(5, 'created', false), made(5, 'created', true)]);
+  const unknown = cs([made(5, 'created', false), { createdAt: 5, action: 'created' }]);
+  check('17a: the cover\'s source: what every sprite on it agrees on, and nothing it does not know', JSON.stringify(one) === JSON.stringify(made(5, 'created', false)) && JSON.stringify(two) === JSON.stringify(made(5, 'created', false))
+    && JSON.stringify(mixed) === JSON.stringify({ editedByPerson: false }) && hand.editedByPerson === true && !('editedByPerson' in unknown) && unknown.createdAt === 5 && cs([]) === null, { one, two, mixed, hand, unknown });
+  const c = fs.readFileSync(path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx'), 'utf8');
+  check('17b: each sprite\'s PNG and GIF carry that sprite\'s own source, from the Gallery item', /const png = markedBytes\(new Uint8Array\(await \(await fetch\(it\.url\)\)\.arrayBuffer\(\)\), ai\);/.test(c) && /gif = markedBytes\(new Uint8Array\(await encodeGif\(frames, \{ scale: 1, fps: GALLERY_FPS \}\)\.arrayBuffer\(\)\), ai\);/.test(c) && /const ai = gallerySource\(it\.entry\);/.test(c));
+  check('17c: the cover carries the source of the sprites it shows, the same ones the canvas draws', /const coverIds = useMemo\(/.test(c) && /coverPixels\(coverIds\.map\(\(id\) => reads\.get\(id\)!\.first\)\)/.test(c)
+    && /const shown = coverLayout\(coverIds\.map\(\(id\) => reads\.get\(id\)!\.first\)\)\.cells\.map\(\(cell\) => coverIds\[cell\.i\]\);/.test(c)
+    && /cover: markedBytes\(new Uint8Array\(await cover\.arrayBuffer\(\)\), coverSource\(shown\.map\(\(id\) => gallerySource\(items\.find\(\(it\) => it\.entry\.jobId === id\)!\.entry\)\)\)\)/.test(c));
+  check('17d: the text files are left as they are: only pictures are marked', !/markedBytes\([^)]*(licenseText|readmeText|aiNoteText)/.test(c));
+}
+
 // ── Words and no em dash.
 check('8: DESIGN\'s words', A.PACK_WORDS.rights === 'I have the right to share every picture in this pack, including any I uploaded.' && A.PACK_WORDS.notAdvice === 'SpriteBrew does not give legal advice, and makes no promise that these sprites are unique or free of anyone else\'s rights.' && A.PACK_WORDS.licenses.own.label === 'I\'ll write my own' && A.PACK_WORDS.download === 'Download pack (.zip)');
 for (const f of ['src/lib/assetPack.ts', 'scripts/asset-pack-test.mjs', 'src/components/gallery/AssetPackPanel.tsx']) check(`9: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));

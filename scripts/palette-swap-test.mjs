@@ -149,6 +149,13 @@ check('1i: a see-through pixel points at place 0', swap.indexed.data[(3 * W + 0)
   check('6c: only a chosen swap goes into the export, with the palette the variants belong to', /const swapChosen = selectedEngine === 'godot-tres' && includeMetadata && swapOn && variants\.length > 0 && projectPalette !== null;/.test(cfg) && /paletteSwap: swapChosen && projectPalette \? \{ palette: projectPalette, variants \} : undefined,/.test(cfg));
   check('6d: the preset note adds DESIGN\'s line with the swap chosen', /swapChosen && activePreset\.target === 'godot-tres' \? ` \$\{SWAP_WORDS\.note\}` : ''/.test(cfg));
   check('6e: the variants are read again when another tab changes them', /e\.key === VARIANTS_KEY/.test(cfg));
+  // The AI mark (specs/ai-mark.md; HQ 2026-12-29-364): the index sheet is the art in another form and carries the
+  // art's mark; the palettes texture is the variants' colors, the person's own, and is left as it was, as the
+  // palette files are.
+  check('7a: the Godot export marks the index sheet and leaves the palettes texture unmarked', /async function deliver\(files: ExportFile\[\], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set\(\)\): Promise<void> \{\n  const marked = await markFiles\(files\.filter\(\(f\) => !plain\.has\(f\.name\)\), opts\.aiMark\);/.test(eng)
+    && /const art = files\.map\(\(f\) => \(plain\.has\(f\.name\) \? f : marked\[k\+\+\]\)\);/.test(eng)
+    && /swapPalettes = names\.palettes;/.test(eng)
+    && /await deliver\(files, 'spritebrew_export_godot\.zip', opts, false, new Set\(swapPalettes \? \[swapPalettes\] : \[\]\)\);/.test(eng));
 }
 for (const f of ['src/lib/paletteSwap.ts', 'src/lib/godotScene.ts', 'scripts/palette-swap-test.mjs']) if (fs.existsSync(path.join(ROOT, f))) check(`9: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);

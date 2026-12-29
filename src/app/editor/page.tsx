@@ -13,6 +13,7 @@ import {
 } from '@/components/sprites/editorStore';
 import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import { takeForEditor } from '@/lib/editorResizeHandoff';
+import { openedFromSheet, takeGalleryForEditor } from '@/lib/galleryEditorHandoff';
 import { useSpriteStore } from '@/stores/spriteStore';
 import {
   IndexedDbDraftStore,
@@ -61,9 +62,16 @@ type EditorPending =
   | { kind: 'restore'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames?: Uint8ClampedArray[] }
   // Layers L4 (S3): an .aseprite file opened with its layers, loaded as a
   // layered draft is, with its notice.
-  | { kind: 'aseprite'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames: Uint8ClampedArray[]; notice: { title: string; lines: string[] } };
+  | { kind: 'aseprite'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames: Uint8ClampedArray[]; notice: { title: string; lines: string[] } }
+  // "Edit" on a Gallery card (DESIGN 2026-12-29-103 part 2): its frames on
+  // one layer with one tag, loaded as a layered draft is, with no notice.
+  | { kind: 'gallery'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames: Uint8ClampedArray[] };
 
 const NO_DRAFTS: RecoveryManifestV1[] = [];
+
+// DRAFT COPY (for DESIGN): a Gallery sprite the editor could not read (REV
+// 2026-12-29-171, L2). Shown in the landing's handoff box.
+const GALLERY_UNREADABLE = 'The editor could not read this sprite. Download it from your Gallery and open the file here.';
 
 export default function EditorPage() {
   const [pending, setPending] = useState<EditorPending | null>(null);
@@ -174,6 +182,51 @@ export default function EditorPage() {
     // Mount-only — the handoff is a one-shot consumed on arrival. The
     // effect doesn't close over any reactive values (uses getState()
     // imperatively, and show never changes), so it runs once.
+  }, [show]);
+
+  // A sheet "Edit" on a Gallery card, or the Slicer's "Open in the editor",
+  // handed over: cut on its grid, opened on one layer with its tag. One-shot,
+  // in memory, mount-only. A picture that cannot be read leaves the landing.
+  useEffect(() => {
+    const handed = takeGalleryForEditor();
+    if (!handed) return;
+    setIsLoadingHandoff(true);
+    const img = new Image();
+    img.onload = () => {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const fw = handed.grid ? handed.grid.frameW : W;
+      const fh = handed.grid ? handed.grid.frameH : H;
+      if (!dimsWithinEditorLimits(fw, fh)) {
+        setHandoffError(editorDimsRejectionMessage(fw, fh, 'card'));
+        setIsLoadingHandoff(false);
+        return;
+      }
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+        const sprite = ctx ? (ctx.drawImage(img, 0, 0), openedFromSheet(ctx.getImageData(0, 0, W, H), handed)) : null;
+        if (sprite) {
+          const opened = openedProject(sprite, handed.name);
+          const { asepriteFile: _unused, ...rest } = opened.envelope as typeof opened.envelope & { asepriteFile?: unknown };
+          void _unused;
+          const envelope = { ...rest, source: { kind: 'gallery' as const, ...(handed.jobId ? { galleryImageId: handed.jobId } : {}) } } as SpriteProject;
+          intentRef.current++;
+          show({ kind: 'gallery', draftKey: newDraftKey('page'), envelope, bytes: opened.bytes, frames: opened.frames });
+        } else {
+          setHandoffError(GALLERY_UNREADABLE);
+        }
+      } catch {
+        setHandoffError(GALLERY_UNREADABLE);
+      }
+      setIsLoadingHandoff(false);
+    };
+    img.onerror = () => {
+      setHandoffError(GALLERY_UNREADABLE);
+      setIsLoadingHandoff(false);
+    };
+    img.src = handed.url;
   }, [show]);
 
   // An image /resize handed over with "Edit resized image" (external audit
@@ -401,6 +454,8 @@ export default function EditorPage() {
             draftKey={pending.draftKey}
             {...(pending.kind === 'aseprite'
               ? { openedNotice: pending.notice }
+              : pending.kind === 'gallery'
+              ? {}
               : {
                   onDiscardDraft: async () => {
                     await handleDiscardDraft(pending.draftKey);

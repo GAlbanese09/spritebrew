@@ -217,8 +217,46 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
   check('15a: S4AP-M1: a picture that did not decode is unread: out of the list, the text and the zip, and named with the others; with none read, the page says so', /const failed = useMemo\(\(\) => chosen\.filter\(\(it\) => reads\.get\(it\.entry\.jobId\) === null\)/.test(c) && /const unread = useMemo\(\(\) => \[\.\.\.missing, \.\.\.failed\.map\(\(it\) => it\.name\)\]/.test(c) && /const noneRead = failed\.length === chosen\.length;/.test(c) && /chosen\.filter\(\(it\) => !removed\.has\(it\.entry\.jobId\) && reads\.get\(it\.entry\.jobId\) !== null\)/.test(c));
   check('15b: S4AP-L1: every chosen sprite\'s file name comes from one list, made before the pictures are read', /const names = uniqueNames\(chosen\.map\(/.test(g) && /name: names\[k\] \} : null;/.test(g) && /it\.name\]\)\)\);/.test(c));
   check('15c: S4AP-L2: the focus goes back to the opening button, to "Make an asset pack" after a download, and to the next sprite after Remove', /onClose=\{\(\) => \{ setPackItems\(null\); refocus\('\[data-pack-make\]'\); \}\}/.test(g) && /\(b \?\? firstRef\.current\)\?\.focus\(\);/.test(c));
-  check('15d: S4AP-L3: each row\'s field and Remove are named for their sprite', /aria-label=\{`File name for \$\{it\.entry\.prompt\}`\}/.test(c) && /aria-label=\{`Remove \$\{names\[id\] \|\| it\.entry\.prompt\}`\}/.test(c));
+  check('15d: S4AP-L3: each row\'s field and Remove are named for their sprite', /aria-label=\{`File name for \$\{it\.name\}`\}/.test(c) && /aria-label=\{`Remove \$\{names\[id\] \|\| it\.entry\.prompt\}`\}/.test(c));
   check('15e: nit: no page text for a pack with nothing in it', /const text = items\.length > 0 \? pageText\(\{ packName, sprites, choice, name: author \}\) : '';/.test(c));
+}
+
+// ── Ship 5's Lows: AUDIT 2026-12-29-360 S4R2-AP-L1, L2's last place, L3's repeated name; REV -362 REV-PK2-L1.
+{
+  const inside = (L) => L.cells.every((c) => c.x >= 0 && c.y >= 0 && c.x + c.w <= A.COVER_W && c.y + c.h <= A.COVER_H);
+  const apart = (L) => L.cells.every((a, i) => L.cells.every((b, j) => i >= j || a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y));
+  const least = (L) => Math.min(...L.cells.map((c) => c.scale));
+  const same = (n, s) => Array.from({ length: n }, () => ({ w: s, h: s }));
+  const a = A.coverLayout(same(11, 32)); const b = A.coverLayout(same(5, 64));
+  check('16a: S4R2-AP-L1: eleven of 32 px are 4 x 3 at scale 4, and five of 64 px are 3 x 2 at scale 3, as round 1 drew them', a.columns === 4 && a.rows === 3 && a.cells.length === 11 && a.cells.every((c) => c.scale === 4) && b.columns === 3 && b.rows === 2 && b.cells.length === 5 && b.cells.every((c) => c.scale === 3), { a: [a.columns, a.rows, least(a)], b: [b.columns, b.rows, least(b)] });
+  // Every grid, worked out here on its own: how many it shows at scale 1 and its smallest scale.
+  const grids = (sizes) => { const out = []; for (let c = 1; c <= 12; c++) for (let r = 1; c * r <= 12; r++) { const cw = Math.floor(A.COVER_W / c), ch = Math.floor(A.COVER_H / r); const shown = sizes.slice(0, 12).filter((s) => s.w + 8 <= cw && s.h + 8 <= ch).slice(0, c * r); if (shown.length) out.push({ shown: shown.length, scale: Math.min(...shown.map((s) => Math.max(1, Math.floor(Math.min((cw - 8) / s.w, (ch - 8) / s.h))))) }); } return out; };
+  const bad = [];
+  for (let n = 1; n <= 12; n++) for (const s of [8, 16, 24, 32, 48, 64, 96, 128, 200, 256]) {
+    const L = A.coverLayout(same(n, s)); const g = grids(same(n, s)); const most = Math.max(...g.map((x) => x.shown)); const top = Math.max(...g.filter((x) => x.shown === most).map((x) => x.scale));
+    if (L.cells.length !== most || least(L) !== top || !inside(L) || !apart(L)) bad.push({ n, s, shown: L.cells.length, most, scale: least(L), top });
+  }
+  // And mixed sizes, from a fixed seed: the grid is chosen by its smallest sprite's scale.
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pick = [8, 16, 24, 32, 48, 64, 96, 128, 200];
+  for (let t = 0; t < 400; t++) {
+    const n = 2 + Math.floor(rnd() * 11); const sizes = Array.from({ length: n }, () => ({ w: pick[Math.floor(rnd() * pick.length)], h: pick[Math.floor(rnd() * pick.length)] }));
+    const L = A.coverLayout(sizes); const g = grids(sizes); const most = Math.max(...g.map((x) => x.shown)); const top = Math.max(...g.filter((x) => x.shown === most).map((x) => x.scale));
+    if (L.cells.length !== most || least(L) !== top || !inside(L) || !apart(L)) bad.push({ sizes: sizes.map((z) => `${z.w}x${z.h}`).join(' '), shown: L.cells.length, most, scale: least(L), top });
+  }
+  check('16b: S4R2-AP-L1: for every same-size pack up to 12, and 400 mixed ones, the grid shows the most and, among those, draws its smallest sprite at the largest scale; still inside and apart', bad.length === 0, bad.slice(0, 4));
+  // REV-PK2-L1: one 256 passed over, eleven 32s each its own color; every cell shows its own sprite.
+  const solid = (w, h, rgb) => { const d = new Uint8ClampedArray(w * h * 4); for (let k = 0; k < w * h; k++) d.set([...rgb, 255], k * 4); return { w, h, data: d }; };
+  const frames = [solid(256, 256, [250, 250, 250]), ...Array.from({ length: 11 }, (_, k) => solid(32, 32, [20 * (k + 1), 255 - 20 * k, 7 * k]))];
+  const L = A.coverLayout(frames.map((f) => ({ w: f.w, h: f.h }))); const px = A.coverPixels(frames);
+  const at = (x, y) => [...px.slice((y * A.COVER_W + x) * 4, (y * A.COVER_W + x) * 4 + 3)].join();
+  const wrong = L.cells.filter((c) => at(c.x + 1, c.y + 1) !== [...frames[c.i].data.slice(0, 3)].join() || at(c.x + c.w - 2, c.y + c.h - 2) !== [...frames[c.i].data.slice(0, 3)].join());
+  let white = 0; for (let k = 0; k < A.COVER_W * A.COVER_H; k++) if (px[k * 4] === 250 && px[k * 4 + 1] === 250 && px[k * 4 + 2] === 250) white++;
+  check('16c: REV-PK2-L1: with a sprite passed over, every cell draws its own sprite, and the one passed over is drawn nowhere', L.cells.length === 11 && L.cells.every((c, k) => c.i === k + 1) && wrong.length === 0 && white === 0, { cells: L.cells.length, wrong: wrong.map((c) => c.i), white });
+  const g = fs.readFileSync(path.join(ROOT, 'src/app/gallery/page.tsx'), 'utf8');
+  const c = fs.readFileSync(path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx'), 'utf8');
+  check('16d: L2\'s last place: "Make an asset pack" puts the focus on the first card\'s box, and Cancel gives it back to "Make an asset pack"', /onClick=\{\(\) => \{ setChoosing\(true\); refocus\('\[data-pack-pick\]'\); \}\}/.test(g) && /onClick=\{\(\) => \{ stopChoosing\(\); refocus\('\[data-make-pack\]'\); \}\}/.test(g));
+  check('16e: L3: each row\'s field is named for its own file name, so two rows with one prompt never share a name', /aria-label=\{`File name for \$\{it\.name\}`\}/.test(c) && !/File name for \$\{it\.entry\.prompt\}/.test(c));
 }
 
 // ── Words and no em dash.

@@ -1,0 +1,193 @@
+/**
+ * "Suggest ramps" (DESIGN design/tickets/suggest-ramps.md; HQ 2026-12-29-075,
+ * -083, -100): the colors under "Not in a ramp" sorted into new ramps by
+ * color, dark to light. Existing ramps are not touched, and every color keeps
+ * its place in the palette, so art mapped by place is unchanged; only the
+ * rows change.
+ *
+ * "By color", not by material: the sort sees hue and lightness (OKLCH), not
+ * cloth or metal, so a skin and a wood of one hue can land together.
+ *
+ * How it groups:
+ * - Greys (chroma under GREY_CHROMA) form one ramp of their own.
+ * - The other colors, in hue order around the wheel, join a group while the
+ *   step to the next hue is at most HUE_STEP degrees and the group spans at
+ *   most HUE_SPAN, which allows the hue shift pixel artists give a ramp
+ *   (cooler shadows, warmer lights).
+ * - Two colors of nearly one lightness (closer than SAME_LIGHT) cannot both
+ *   sit in one ramp: the less colorful one is put out of the group.
+ * - A group of more than MAX_RAMP colors splits at its widest step in
+ *   chroma (muted against vivid), again until every part holds MAX_RAMP or
+ *   fewer: a ramp of twenty browns is no help to anyone.
+ * - A group needs MIN_RAMP colors; a color in a smaller group fits no ramp
+ *   and stays out.
+ *
+ * Pure, so it is tested offline (scripts/suggest-ramps-test.mjs).
+ */
+
+import { oklab } from './paletteRemap';
+import { rgbFromHex } from './replaceColor';
+import { rowsOf } from './paletteRamps';
+import type { SavedPalette } from './palettes';
+
+export const GREY_CHROMA = 0.03;
+export const HUE_STEP = 25;
+export const HUE_SPAN = 60;
+export const SAME_LIGHT = 0.02;
+export const MIN_RAMP = 2;
+export const MAX_RAMP = 8;
+/** The button shows while "Not in a ramp" holds this many colors or more. */
+export const SUGGEST_MIN_LOOSE = 3;
+
+interface Lch { i: number; L: number; C: number; h: number }
+
+function lchOf(hex: string, i: number): Lch | null {
+  const c = rgbFromHex(hex);
+  if (!c) return null;
+  const [L, a, b] = oklab(c);
+  const C = Math.hypot(a, b);
+  const h = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+  return { i, L, C, h };
+}
+
+/** Dark to light; among equals, the palette's order. */
+const byLight = (x: Lch, y: Lch) => x.L - y.L || x.i - y.i;
+
+/** A ramp's colors with no two of one lightness: walking dark to light, a
+ *  color too close to the last kept one keeps only the more colorful of
+ *  the two. */
+function distinctLight(group: Lch[]): { kept: Lch[]; out: Lch[] } {
+  const kept: Lch[] = [];
+  const out: Lch[] = [];
+  for (const c of [...group].sort(byLight)) {
+    const last = kept[kept.length - 1];
+    if (last && c.L - last.L < SAME_LIGHT) {
+      if (c.C > last.C) { out.push(last); kept[kept.length - 1] = c; } else out.push(c);
+    } else kept.push(c);
+  }
+  return { kept, out };
+}
+
+/** A group too long for one ramp, split at its widest chroma step until
+ *  every part holds MAX_RAMP colors or fewer. */
+function byChroma(group: Lch[]): Lch[][] {
+  if (group.length <= MAX_RAMP) return [group];
+  const s = [...group].sort((x, y) => x.C - y.C || x.i - y.i);
+  let at = 1;
+  let widest = -1;
+  for (let k = 1; k < s.length; k++) {
+    const gap = s[k].C - s[k - 1].C;
+    if (gap > widest) { widest = gap; at = k; }
+  }
+  return [...byChroma(s.slice(0, at)), ...byChroma(s.slice(at))];
+}
+
+/** The chromatic colors in groups by hue. The circle is cut at its widest
+ *  gap, so a red ramp that crosses 0 degrees stays one group. */
+function hueGroups(colors: Lch[]): Lch[][] {
+  if (colors.length === 0) return [];
+  const s = [...colors].sort((x, y) => x.h - y.h || x.i - y.i);
+  let cut = 0;
+  let widest = -1;
+  for (let k = 0; k < s.length; k++) {
+    const next = s[(k + 1) % s.length];
+    const gap = (next.h - s[k].h + 360) % 360 || (s.length === 1 ? 360 : 0);
+    if (gap > widest) { widest = gap; cut = (k + 1) % s.length; }
+  }
+  const ring = [...s.slice(cut), ...s.slice(0, cut)];
+  const groups: Lch[][] = [];
+  let cur: Lch[] = [];
+  let start = 0;
+  for (const c of ring) {
+    if (cur.length === 0) { cur = [c]; start = c.h; continue; }
+    const step = (c.h - cur[cur.length - 1].h + 360) % 360;
+    const span = (c.h - start + 360) % 360;
+    if (step <= HUE_STEP && span <= HUE_SPAN) cur.push(c);
+    else { groups.push(cur); cur = [c]; start = c.h; }
+  }
+  if (cur.length) groups.push(cur);
+  return groups;
+}
+
+export interface Suggestion {
+  /** The palette with the new rows after any it had; colors and places as
+   *  they were. */
+  palette: SavedPalette;
+  /** New ramps made. */
+  made: number;
+  /** Colors put into them. */
+  used: number;
+  /** Loose colors that fit no ramp and stayed out. */
+  left: number;
+  /** The palette had ramps before the press. */
+  hadRamps: boolean;
+}
+
+/** The suggestion for `p`'s loose colors; `made` is 0 when nothing groups,
+ *  and then the palette is `p` itself. */
+export function suggestRamps(p: SavedPalette): Suggestion {
+  const { rows, loose } = rowsOf(p);
+  const all = loose.map((i) => lchOf(p.colors[i], i)).filter((c): c is Lch => c !== null);
+  const greys = all.filter((c) => c.C < GREY_CHROMA);
+  const hued = all.filter((c) => c.C >= GREY_CHROMA);
+  const candidates = [greys, ...hueGroups(hued)].filter((g) => g.length > 0);
+  const made: number[][] = [];
+  for (const g of candidates) {
+    for (const part of byChroma(g)) {
+      const { kept } = distinctLight(part);
+      if (kept.length >= MIN_RAMP) made.push(kept.map((c) => c.i));
+    }
+  }
+  // Greys first, then the ramps around the wheel, each dark to light.
+  const used = made.reduce((n, r) => n + r.length, 0);
+  if (made.length === 0) return { palette: p, made: 0, used: 0, left: loose.length, hadRamps: rows.length > 0 };
+  return {
+    palette: { ...p, rows: [...rows, ...made] },
+    made: made.length,
+    used,
+    left: loose.length - used,
+    hadRamps: rows.length > 0,
+  };
+}
+
+/** Whether the button shows: "Not in a ramp" holds 3 colors or more. */
+export function canSuggest(p: SavedPalette): boolean {
+  return rowsOf(p).loose.length >= SUGGEST_MIN_LOOSE;
+}
+
+/** Undo puts the rows back while the palette is as the press left it (as
+ *  "Shift ramp"'s Undo does): the same colors in the same places and the
+ *  same rows. */
+export function suggestUndoStands(current: SavedPalette | null | undefined, after: SavedPalette): boolean {
+  if (!current || current.id !== after.id) return false;
+  return JSON.stringify(current.colors) === JSON.stringify(after.colors) && JSON.stringify(current.rows ?? []) === JSON.stringify(after.rows ?? []);
+}
+
+/** The palette as it was before the press: its rows back, anything else
+ *  about it (a rename) kept. */
+export function undoSuggest(current: SavedPalette, before: SavedPalette): SavedPalette {
+  const next: SavedPalette = { ...current };
+  if (before.rows && before.rows.length > 0) next.rows = before.rows.map((r) => [...r]);
+  else delete next.rows;
+  return next;
+}
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/** DESIGN's words (drafts until HQ approves them). */
+export const SUGGEST_WORDS = {
+  button: 'Suggest ramps',
+  hint: 'Sorts these colors into ramps by color, dark to light. You can move any color after.',
+  none: 'No ramps found: these colors are too far apart to group. Move them into ramps one by one.',
+  undo: 'Undo',
+  /** "Made 4 ramps from 14 colors. 2 colors fit no ramp and stayed out." */
+  made: (s: Pick<Suggestion, 'made' | 'used' | 'left' | 'hadRamps'>) =>
+    [
+      `Made ${plural(s.made, 'ramp', 'ramps')} from ${plural(s.used, 'color', 'colors')}.`,
+      s.left === 1 ? '1 color fit no ramp and stayed out.' : s.left > 1 ? `${s.left.toLocaleString('en-US')} colors fit no ramp and stayed out.` : '',
+      s.hadRamps ? 'Your other ramps were not changed.' : '',
+    ].filter(Boolean).join(' '),
+  /** The way in from "Make variants" (the variants' panel). */
+  variantsNone: 'Variants recolor ramps, and this palette has none yet.',
+  variantsFew: 'Variants recolor ramps. Add colors to this palette to make one.',
+};

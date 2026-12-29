@@ -199,8 +199,14 @@ check('4j Strength changes the preview live: the maps are made again when it cha
   const big = ds(292, 400, 400), wide = ds(292, 600, 200), small = ds(360, 32, 32), mid = ds(360, 64, 48);
   check('7a frames wider than the box are drawn to fit it, keeping their shape (400 px frames in a 292 px box on a phone)',
     big.w <= 292 && Math.abs(big.w / big.h - 1) < 0.01 && wide.w <= 292 && Math.abs(wide.w / wide.h - 3) < 0.02, { big, wide });
-  check('7b frames that fit keep whole-pixel steps and at least 200 px of height where they fit',
+  check('7b frames that fit keep whole-pixel steps',
     small.w === 32 * 11 && small.h === 32 * 11 && mid.w === 64 * 5 && mid.h === 48 * 5, { small, mid });
+  // AUDIT 2026-12-29-360, S4R2-NM-L1: the longer side is held to 360, so a
+  // cleared width box (frames 1 x 32) no longer grows the page by 11,000 px.
+  const thin = ds(360, 1, 32), tall = ds(360, 16, 32), tower = ds(360, 8, 1000), both = ds(292, 400, 1000);
+  check('7f tall frames are held to 360 high too: whole-pixel steps that fit, else drawn down keeping their shape (S4R2-NM-L1)',
+    thin.w === 11 && thin.h === 352 && tall.w === 176 && tall.h === 352 &&
+    tower.h <= 360 && Math.abs(tower.w / tower.h - 0.008) < 0.0005 && both.w <= 292 && both.h <= 360 && Math.abs(both.w / both.h - 0.4) < 0.01, { thin, tall, tower, both });
   check('7c the canvas takes its drawn size from drawnSize and never runs past its box', /const drawn = drawnSize\(/.test(prev) && /maxWidth: '100%'/.test(prev));
   const plays = typeof L.previewPlays === 'function' ? L.previewPlays : () => 'missing';
   check('7d it plays and circles only on screen, without reduced motion, with frames to show',

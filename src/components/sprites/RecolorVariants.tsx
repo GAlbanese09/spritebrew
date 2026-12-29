@@ -12,6 +12,7 @@ import {
   newVariant,
   rampShare,
   readVariants,
+  sheetBaseName,
   recolorPixels,
   stripSheet,
   variantFileNames,
@@ -300,6 +301,7 @@ function VariantsPanel({ palette, onClose }: { palette: SavedPalette; onClose: (
                     <TileCanvas sheet={sheet} step={step} frameOf={framesFor.get('')!} label={W.original} />
                   </div>
                   <p className="text-[11px] font-mono text-text-secondary truncate">{W.original}</p>
+                  <p data-variant-file="original" className="hidden md:block text-[10px] font-mono text-text-muted break-words">{sheetBaseName(sheet.name)}</p>
                 </div>
                 {variants.map((v, i) => (
                   <div key={v.id} data-variant-tile={v.id} className="flex flex-col gap-1 min-w-0">
@@ -399,9 +401,9 @@ function VariantsPanel({ palette, onClose }: { palette: SavedPalette; onClose: (
 
           {reduce && sheet && sheet.frames.length > 1 && (
             <div data-variant-stepper="" className="flex items-center gap-2 text-[11px] font-mono text-text-secondary">
-              <button type="button" aria-label="Previous frame" onClick={() => setStep((s) => (s + nFrames - 1) % nFrames)} className={`${TAP} min-w-11 px-2 rounded border border-border-subtle hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`}>‹</button>
-              <span aria-live="polite">{`Frame ${step + 1} of ${nFrames}`}</span>
-              <button type="button" aria-label="Next frame" onClick={() => setStep((s) => (s + 1) % nFrames)} className={`${TAP} min-w-11 px-2 rounded border border-border-subtle hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`}>›</button>
+              <button type="button" aria-label={W.stepBack} title={W.stepBack} onClick={() => setStep((s) => (s + nFrames - 1) % nFrames)} className={`${TAP} min-w-11 px-2 rounded border border-border-subtle hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`}>‹</button>
+              <span aria-live="polite">{W.frameOf(step + 1, nFrames)}</span>
+              <button type="button" aria-label={W.stepForward} title={W.stepForward} onClick={() => setStep((s) => (s + 1) % nFrames)} className={`${TAP} min-w-11 px-2 rounded border border-border-subtle hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`}>›</button>
             </div>
           )}
 

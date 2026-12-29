@@ -43,4 +43,9 @@ export const RV_WORDS = {
   downloadAll: 'Download all (.zip)',
   done: 'Done',
   downloaded: (file: string) => `Downloaded ${file}.`,
+  /** The reduced-motion stepper: the player's own labels (AnimationPlayer),
+   *  and the readout (DESIGN 2026-12-29-058). */
+  stepBack: 'Step back',
+  stepForward: 'Step forward',
+  frameOf: (n: number, of: number) => `Frame ${n} of ${of}`,
 } as const;

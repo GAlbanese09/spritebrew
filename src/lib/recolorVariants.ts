@@ -183,6 +183,12 @@ export function stripSheet(frames: readonly Uint8ClampedArray[], width: number, 
 const slug = (s: string) => s.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
 const baseOf = (base: string) => slug(base) || 'sprite';
 
+/** The name the variants' files are built from ("slime"), shown under the
+ *  original at 1280 (DESIGN 2026-12-29-058). */
+export function sheetBaseName(base: string): string {
+  return baseOf(base);
+}
+
 /** "slime_green.png": the sheet's base, an underscore and the variant's
  *  name, lower case with hyphens; "variant-N" for an empty name; "-2", "-3"
  *  for a name already taken. */

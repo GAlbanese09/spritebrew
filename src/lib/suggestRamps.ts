@@ -17,8 +17,13 @@
  * - Two colors of nearly one lightness (closer than SAME_LIGHT) cannot both
  *   sit in one ramp: the less colorful one is put out of the group.
  * - A group of more than MAX_RAMP colors splits at its widest step in
- *   chroma (muted against vivid), again until every part holds MAX_RAMP or
- *   fewer: a ramp of twenty browns is no help to anyone.
+ *   chroma (muted against vivid) when that step stands out (at least
+ *   CHROMA_BREAK times the group's mean step) and leaves MIN_RAMP colors or
+ *   more on each side, again until every part holds MAX_RAMP or fewer: a
+ *   ramp of twenty browns is no help to anyone.
+ * - A long smooth run with no such step (REV-SR-L1) is cut by lightness
+ *   into equal parts of MAX_RAMP or fewer, each taking every n-th color
+ *   dark to light, so each part still runs from dark to light.
  * - A group needs MIN_RAMP colors; a color in a smaller group fits no ramp
  *   and stays out.
  *
@@ -36,6 +41,9 @@ export const HUE_SPAN = 60;
 export const SAME_LIGHT = 0.02;
 export const MIN_RAMP = 2;
 export const MAX_RAMP = 8;
+/** A chroma step splits a long group only when it is at least this many
+ *  times the group's mean step (REV-SR-L1). */
+export const CHROMA_BREAK = 2;
 /** The button shows while "Not in a ramp" holds this many colors or more. */
 export const SUGGEST_MIN_LOOSE = 3;
 
@@ -68,18 +76,32 @@ function distinctLight(group: Lch[]): { kept: Lch[]; out: Lch[] } {
   return { kept, out };
 }
 
-/** A group too long for one ramp, split at its widest chroma step until
- *  every part holds MAX_RAMP colors or fewer. */
+/** A group too long for one ramp, split until every part holds MAX_RAMP
+ *  colors or fewer: at its widest chroma step where that step stands out
+ *  and leaves MIN_RAMP colors on each side, else by lightness. No part is
+ *  ever under MIN_RAMP, so a split never drops a color by itself. */
 function byChroma(group: Lch[]): Lch[][] {
   if (group.length <= MAX_RAMP) return [group];
   const s = [...group].sort((x, y) => x.C - y.C || x.i - y.i);
-  let at = 1;
-  let widest = -1;
-  for (let k = 1; k < s.length; k++) {
+  const mean = (s[s.length - 1].C - s[0].C) / (s.length - 1);
+  let at = -1;
+  let widest = 0;
+  for (let k = MIN_RAMP; k <= s.length - MIN_RAMP; k++) {
     const gap = s[k].C - s[k - 1].C;
     if (gap > widest) { widest = gap; at = k; }
   }
-  return [...byChroma(s.slice(0, at)), ...byChroma(s.slice(at))];
+  if (at > 0 && widest >= CHROMA_BREAK * mean) return [...byChroma(s.slice(0, at)), ...byChroma(s.slice(at))];
+  return lightParts(s);
+}
+
+/** A smooth run cut by lightness into equal parts of MAX_RAMP or fewer:
+ *  dark to light, part j takes every n-th color from the j-th, so every
+ *  part spans the run from dark to light (and two colors of nearly one
+ *  lightness land in different parts). */
+function lightParts(group: Lch[]): Lch[][] {
+  const s = [...group].sort(byLight);
+  const n = Math.ceil(s.length / MAX_RAMP);
+  return Array.from({ length: n }, (_, j) => s.filter((_, k) => k % n === j));
 }
 
 /** The chromatic colors in groups by hue. The circle is cut at its widest

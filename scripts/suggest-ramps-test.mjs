@@ -108,6 +108,45 @@ const sixteen = [red[2], grey[0], blue[3], green[1], red[0], grey[2], blue[1], g
   const twin = pal(['#304080', '#3a4672', '#6080c0', '#a0c0f0']);
   const tw = S.suggestRamps(twin);
   check('4f: two of one lightness never share a ramp; the more colorful stays', tw.made === 1 && tw.palette.rows[0].length === 3 && tw.palette.rows[0].includes(0) && !tw.palette.rows[0].includes(1) && tw.left === 1, tw.palette.rows);
+  // REV-SR-L1: a long smooth run of one hue (REV's 20 browns, rev-sr-split.mjs) has no chroma step that stands out.
+  const hx = (r, g, b) => '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  const browns = Array.from({ length: 20 }, (_, k) => hx(60 + k * 9, 35 + k * 6, 15 + k * 3));
+  const br = S.suggestRamps(pal(browns));
+  check('4i: 20 browns in even steps make 3 ramps of 8 or fewer, none left out (REV-SR-L1)', br.made === 3 && br.used === 20 && br.left === 0 && br.palette.rows.every((r) => r.length >= S.MIN_RAMP && r.length <= S.MAX_RAMP), { made: br.made, used: br.used, rows: br.palette.rows });
+  check('4i2: each of those ramps runs dark to light across the whole run, every third brown', br.palette.rows?.length === 3 && br.palette.rows.every((r) => darkToLight(br.palette, r)) && JSON.stringify(br.palette.rows.map((r) => [r[0], r[r.length - 1]])) === JSON.stringify([[0, 18], [1, 19], [2, 17]]), br.palette.rows);
+  check('4i3: the line counts them all', S.SUGGEST_WORDS.made(br) === 'Made 3 ramps from 20 colors.', S.SUGGEST_WORDS.made(br));
+  // Six muted and six vivid browns of one hue: a real step in chroma, so the split is muted against vivid.
+  const muted = ['#402712', '#5c412c', '#795d46', '#977a62', '#b69880', '#d7b79e'];
+  const vivid = ['#7a4702', '#935e24', '#ac763d', '#c68e56', '#e1a76e', '#fcc087'];
+  const mv = S.suggestRamps(pal([...muted, ...vivid]));
+  check('4j: twelve browns with a clear step in chroma split muted against vivid', mv.made === 2 && mv.used === 12 && JSON.stringify(mv.palette.rows.map((r) => [...r].sort((a, b) => a - b))) === JSON.stringify([[0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11]]), mv.palette.rows);
+  {
+    // REV's brown run from end to end, in 9 to 40 steps: a split never drops a color by itself.
+    let bad = null;
+    for (let n = 9; n <= 40 && !bad; n++) {
+      const run = Array.from({ length: n }, (_, k) => hx(60 + Math.round((k * 171) / (n - 1)), 35 + Math.round((k * 114) / (n - 1)), 15 + Math.round((k * 57) / (n - 1))));
+      const r = S.suggestRamps(pal(run));
+      if (r.left !== 0 || r.made !== Math.ceil(n / S.MAX_RAMP)) bad = { n, made: r.made, left: r.left, rows: r.palette.rows };
+    }
+    check('4k2: the same brown run in 9 to 40 steps: every brown in a ramp, in the fewest ramps of 8 or fewer', bad === null, bad);
+  }
+  {
+    // Nine muted browns and one vivid: a step in chroma that would leave one color alone is not a split, so the vivid one stays in.
+    const nine = ['#402712', '#513721', '#614731', '#735741', '#856851', '#977a62', '#aa8b74', '#bd9e86', '#d0b198'];
+    const one = S.suggestRamps(pal([...nine, '#fcc087']));
+    check('4j2: nine muted browns and one vivid: two ramps of five, the vivid one in a ramp', one.made === 2 && one.used === 10 && one.left === 0 && one.palette.rows.some((r) => r.includes(9)), one.palette.rows);
+  }
+  // Long runs of every kind: a split never makes a part under 2 or over 8, so it never drops a color by itself.
+  {
+    let bad = null;
+    for (let n = 9; n <= 40 && !bad; n++) for (const [dr, dg, db] of [[9, 6, 3], [6, 5, 4], [4, 7, 9], [8, 3, 5]]) {
+      const run = Array.from({ length: n }, (_, k) => hx(Math.min(255, 20 + Math.round(k * dr * 20 / n)), Math.min(255, 15 + Math.round(k * dg * 20 / n)), Math.min(255, 10 + Math.round(k * db * 20 / n))));
+      const r = S.suggestRamps(pal(run));
+      const rows = r.palette.rows ?? [];
+      if (rows.some((row) => row.length > S.MAX_RAMP || row.length < S.MIN_RAMP) || r.used + r.left !== n) { bad = { n, d: [dr, dg, db], rows }; break; }
+    }
+    check('4k: long runs of 9 to 40: every ramp holds 2 to 8, and the counts add up', bad === null, bad);
+  }
   check('4g: a bad color value is passed over, never a crash', S.suggestRamps(pal(['#000000', 'oops', '#444444', '#888888'])).made === 1);
   check('4h: greys make one ramp of their own, even beside a grey-blue', S.suggestRamps(pal(['#202020', '#606060', '#a0a0a0', '#405080', '#6070a0'])).palette.rows.some((r) => r.join() === '0,1,2'));
 }

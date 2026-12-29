@@ -75,10 +75,12 @@ check('3c it sits in the open panel, after the drop zone or the images, before t
 const gallery = read('src/app/gallery/page.tsx');
 check('4a the line: "Sign in to see your gallery."; the old line is gone', /const SIGNED_OUT = 'Sign in to see your gallery\.';/.test(gallery) && !gallery.includes('Please sign in to view your gallery.'));
 check('4b both signed-out paths use it', (gallery.match(/setError\(SIGNED_OUT\);/g) ?? []).length === 2);
+// HQ 2026-12-29-134: "generate", not "make": the Gallery keeps generations,
+// not editor work or uploads (REV -128's Low). It rides with "Edit".
 const so = gallery.slice(gallery.indexOf('if (error === SIGNED_OUT) {'), gallery.indexOf('// Render: error'));
 check('4c one "Sign in" button, the sidebar\'s modal sign-in, and the line under it; no "Try again"',
   /<SignInButton mode="modal">/.test(so) && (so.match(/Sign in\s*<\/button>/g) ?? []).length === 1 &&
-  so.includes('Everything you make while signed in is kept here.') && so.includes('text-[11px] font-mono text-text-muted') && !so.includes('Try again'));
+  so.includes('Everything you generate while signed in is kept here.') && so.includes('text-[11px] font-mono text-text-muted') && !so.includes('Try again'));
 check('4d the button is 44 px tall at least', /min-h-11/.test(so));
 check('4e a real failure keeps its "Try again"', /if \(error\) \{[\s\S]{0,300}Try again/.test(gallery.slice(gallery.indexOf('// Render: error'))));
 check('4f signed out comes before the error branch', gallery.indexOf('if (error === SIGNED_OUT) {') > 0 && gallery.indexOf('if (error === SIGNED_OUT) {') < gallery.indexOf('// Render: error'));

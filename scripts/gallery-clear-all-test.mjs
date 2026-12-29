@@ -258,7 +258,7 @@ if (G.clearAllPages) {
   const sites = page.match(/await getToken\(\)/g)?.length ?? 0;
   check('12f the page: every token read goes through ownToken, but Clear all\'s own guard (which tells the refusal apart) and the first read (which tells signed out apart)',
     sites === 8 && (page.match(/ownToken\(await getToken\(\), /g)?.length ?? 0) === 6 &&
-    /const raw = await getToken\(\);\s*if \(!raw\) \{[\s\S]{0,200}?Please sign in to view your gallery\.[\s\S]{0,200}?const token = ownToken\(raw, userId\);\s*if \(!token\) throw new Error\('another account'\);/.test(page), { sites });
+    /const raw = await getToken\(\);\s*if \(!raw\) \{[\s\S]{0,200}?setError\(SIGNED_OUT\);[\s\S]{0,200}?const token = ownToken\(raw, userId\);\s*if \(!token\) throw new Error\('another account'\);/.test(page), { sites });
   // L5: a late answer from an earlier run writes nothing the next run reads.
   check('12g Clear all keeps its count and how it stopped only while its run is current (AUDIT clear-all-follow r1 L5)',
     /if \(clearRunRef\.current === run\) \{\s*if \(out\.deleted !== null\) deletedAllRef\.current = out\.deleted;\s*clearStopRef\.current = out\.stop;\s*\}/.test(page));

@@ -331,9 +331,10 @@ attempt('c12: on a phone, while picking, the sheet holds only its title, From an
     && (panel.match(/\{!compact && /g) || []).length >= 4,
 }));
 attempt('c13: the canvas view ends above the sheet and refits to it, unless the person moved it; the view comes back when it closes', () => ({
-  ok: /\.\.\.\(replaceInset > 0 \? \{ bottom: replaceInset \} : \{\}\)/.test(body)
+  // XF-L1: the view ends above the sheet or the frame strip, whichever reaches further.
+  ok: /const viewBottom = Math\.max\(replaceInset, stripInset\);/.test(body) && /\.\.\.\(viewBottom > 0 \? \{ bottom: viewBottom \} : \{\}\)/.test(body)
     && /const forceFit = refitAboveSheetRef\.current;/.test(body)
-    && /if \(forceFit\) \{\s*openedUnfittedRef\.current = false;\s*commitRef\.current\(Math\.min\(f, MAX_ZOOM\), \{ x: 0, y: fitPanY\(\) \}\);/.test(body)
+    && /if \(forceFit\) \{\s*openedUnfittedRef\.current = false;\s*put\(Math\.min\(f, MAX_ZOOM\), \{ x: 0, y: fitPanY\(pad\) \}\);/.test(body)
     && /const restore = restoreViewRef\.current;/.test(body),
 }));
 

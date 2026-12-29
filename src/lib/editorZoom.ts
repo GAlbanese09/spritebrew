@@ -18,9 +18,11 @@ export const FIT_PAD_TOP = 16;
 export const FIT_PAD_BOTTOM = 60;
 
 /** The vertical offset that centres a fitted image between the top padding
- *  and the zoom control (negative: up). */
-export function fitPanY(): number {
-  return -(FIT_PAD_BOTTOM - FIT_PAD_TOP) / 2;
+ *  and the zoom control (negative: up). `padBottom` is the room kept below
+ *  it: FIT_PAD_TOP once the frame strip ends the view (XF-L1), since the
+ *  zoom control then sits under the strip, outside the view. */
+export function fitPanY(padBottom: number = FIT_PAD_BOTTOM): number {
+  return -(padBottom - FIT_PAD_TOP) / 2;
 }
 
 /** The zoom control's steps, powers of two from 25% to 3,200% (pixel art
@@ -34,11 +36,36 @@ export const ZOOM_MENU_LEVELS: readonly number[] = [0.5, 1, 2, 4, 8, 16];
 export const MIN_ZOOM_FLOOR = 0.05;
 
 /** The largest zoom at which a W x H image fits a vpW x vpH area with the
- *  padding above. 0 when a size is unknown (not laid out yet, no image). */
-export function fitZoom(vpW: number, vpH: number, W: number, H: number): number {
+ *  padding above (`padBottom` below, as fitPanY). 0 when a size is unknown
+ *  (not laid out yet, no image). */
+export function fitZoom(vpW: number, vpH: number, W: number, H: number, padBottom: number = FIT_PAD_BOTTOM): number {
   if (!(vpW > 0 && vpH > 0 && W > 0 && H > 0)) return 0;
-  const z = Math.min((vpW - 2 * FIT_PAD_X) / W, (vpH - FIT_PAD_TOP - FIT_PAD_BOTTOM) / H);
+  const z = Math.min((vpW - 2 * FIT_PAD_X) / W, (vpH - FIT_PAD_TOP - padBottom) / H);
   return z > 0 ? z : 0;
+}
+
+/** XF-L1 (AUDIT features-r1) and DESIGN -013: the view just lost room at the
+ *  top (the Select tool's bars, Erase area's Every frame strip) or at the
+ *  bottom (the frame strip grew). A picture that was shown whole before (its
+ *  zoom at or below the old fit) stays whole: centred again at its zoom when
+ *  it still fits, fitted to the smaller room when it no longer does. One the
+ *  person zoomed into past the fit is left as it was. */
+export function roomTakenStep(zoom: number, prevFit: number, fit: number, maxZoom: number): 'fit' | 'centre' | 'none' {
+  if (!(prevFit > 0 && fit > 0 && zoom > 0)) return 'none';
+  if (zoom > Math.min(prevFit, maxZoom) + 1e-6) return 'none';
+  return zoom > Math.min(fit, maxZoom) + 1e-9 ? 'fit' : 'centre';
+}
+
+export interface ZoomView {
+  zoom: number;
+  pan: { x: number; y: number };
+}
+
+/** The same view: zoom within a millionth, pan within half a pixel. When
+ *  the room comes back and the person left the view as the editor set it,
+ *  the view from before comes back. */
+export function sameZoomView(a: ZoomView, b: ZoomView): boolean {
+  return Math.abs(a.zoom - b.zoom) <= 1e-6 && Math.abs(a.pan.x - b.pan.x) <= 0.5 && Math.abs(a.pan.y - b.pan.y) <= 0.5;
 }
 
 /** The smallest zoom allowed: 1x as before, or the fitted zoom when the image

@@ -406,7 +406,7 @@ const blade = () => S.rectMask(W, H, 1, 1, 1, 3);
   // Erase area's strip, with Every frame on, pushes the view down the same way (design/point-to-clean.md).
   check('F14: the canvas view starts below the bars while Select is on (DESIGN -013)', /\.\.\.\(\(tool === 'select' \|\| everyStripShown\) && selInset > 0 \? \{ top: selInset \} : \{\}\),/.test(body) && /bars\.getBoundingClientRect\(\)\.bottom - area\.getBoundingClientRect\(\)\.top \+ 8/.test(body));
   check('F15: the bar\'s row is kept, unseen and hidden from screen readers, while nothing is selected', /aria-hidden=\{!hasSelection \|\| undefined\}/.test(body) && /\$\{hasSelection \? '' : 'invisible'\}/.test(body));
-  check('F17: a picture shown whole stays whole when the bars push the view down', /if \(v > old\) keepWholeRef\.current = true;/.test(body) && /if \(atFit \|\| wasWhole \|\| z < minZoomRef\.current - 1e-9\) \{/.test(body));
+  check('F17: a picture shown whole stays whole when the bars push the view down', /if \(v > old\) keepWholeRef\.current = true;/.test(body) && /\} else if \(atFit \|\| step === 'fit' \|\| z < minZoomRef\.current - 1e-9\) \{/.test(body) && /const step = keepWhole \? roomTakenStep\(z, prev, f, MAX_ZOOM\) : 'none';/.test(body));
   check('F16: Same color\'s Tolerance sits in the modes\' row', /<\/button>\s+\)\)\}\s+<\/div>\s+\{selectMode === 'color' && toleranceControl\}\s+<\/div>/.test(body));
   check('F7: the crop warning shows only while part of the piece is off the picture', /\{cutOff > 0 && \(/.test(body) && /\{CROP_WARNING\}/.test(body));
   check('F8: the tint shows only below 4x', /const showTint = tool === 'select' && hasSelection && zoom < 4;/.test(body));

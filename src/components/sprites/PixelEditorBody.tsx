@@ -104,6 +104,11 @@ import {
 import {
   fitZoom,
   fitPanY,
+  FIT_PAD_TOP,
+  FIT_PAD_BOTTOM,
+  roomTakenStep,
+  sameZoomView,
+  type ZoomView,
   minZoomFor,
   openingZoom,
   formatZoomPercent,
@@ -959,6 +964,19 @@ export default function PixelEditorBody({
   // Set when the bars push the canvas view down: a picture shown whole
   // before stays whole below them (the fit below follows it).
   const keepWholeRef = useRef(false);
+  // XF-L1: the view before the bars first took room, the view the editor
+  // left after making room, and, when the bars go, the view to put back
+  // (only if the person left it as the editor set it).
+  const barsSavedRef = useRef<ZoomView | null>(null);
+  const barsAdjustedRef = useRef<ZoomView | null>(null);
+  const barsRestoreRef = useRef<ZoomView | null>(null);
+  // XF-L1: how far the frame strip reaches over the canvas area from its
+  // bottom (plus 8 px). The view ends above it, so no row of the picture
+  // sits under the strip; the zoom control is under the strip too, so the
+  // fitted picture keeps only the top's padding below it.
+  const [stripInset, setStripInset] = useState(0);
+  const stripArrivedRef = useRef(false);
+  const padBottomRef = useRef<number>(FIT_PAD_BOTTOM);
   const rootRef = useRef<HTMLDivElement>(null);
   // Mirrors for the window key handler.
   const sheetOpenRef = useRef(false);
@@ -1013,6 +1031,10 @@ export default function PixelEditorBody({
   // measurement with the image's size keeps it fitted if the area changed
   // while the image loaded (W2 audit r2, finding 4).
   const openedFitRef = useRef(0);
+  // XF-L1: the zoom the image was offered at, and the view it opened at, so
+  // the frame strip arriving just after can open it again in the room above.
+  const openingPreferredRef = useRef(0);
+  const openedViewRef = useRef<ZoomView | null>(null);
   // The device's pixels per CSS px: below one device pixel per image pixel
   // the layers draw smoothed, since nearest-neighbour would drop whole rows.
   const [dpr, setDpr] = useState(1);
@@ -1062,18 +1084,22 @@ export default function PixelEditorBody({
     // An image too big for that zoom (a whole sheet) opens fitted to the
     // canvas area instead (George, Nov 4: a 1024 sheet opened 4,096 px wide).
     const c = containerRef.current;
-    const fit = c ? fitZoom(c.clientWidth, c.clientHeight, frameWidth, frameHeight) : 0;
-    const z0 = openingZoom(Math.max(4, Math.min(16, idealZoom)), fit);
+    const pad = padBottomRef.current;
+    const fit = c ? fitZoom(c.clientWidth, c.clientHeight, frameWidth, frameHeight, pad) : 0;
+    const preferred = Math.max(4, Math.min(16, idealZoom));
+    const z0 = openingZoom(preferred, fit);
+    openingPreferredRef.current = preferred;
     openedUnfittedRef.current = !(fit > 0);
     openedFitRef.current = fit > 0 && Math.abs(z0 - fit) < 1e-9 ? fit : 0;
     // An image that fits above the zoom control opens centred in that space,
     // so the control never covers its bottom edge.
     if (fit > 0 && z0 <= fit + 1e-9) {
-      panRef.current = { x: 0, y: fitPanY() };
+      panRef.current = { x: 0, y: fitPanY(pad) };
       if (stackRef.current) {
-        stackRef.current.style.transform = `translate3d(0px, ${fitPanY()}px, 0)`;
+        stackRef.current.style.transform = `translate3d(0px, ${fitPanY(pad)}px, 0)`;
       }
     }
+    openedViewRef.current = { zoom: z0, pan: { ...panRef.current } };
     setZoom(z0);
   }, [frameWidth, frameHeight]);
 
@@ -1947,7 +1973,7 @@ export default function PixelEditorBody({
   );
 
   const zoomToFit = useCallback(() => {
-    if (fit > 0) zoomFromControl(Math.min(fit, MAX_ZOOM), { x: 0, y: fitPanY() });
+    if (fit > 0) zoomFromControl(Math.min(fit, MAX_ZOOM), { x: 0, y: fitPanY(padBottomRef.current) });
   }, [fit, zoomFromControl]);
 
   const zoomStep = useCallback(
@@ -2162,7 +2188,8 @@ export default function PixelEditorBody({
     if (!container) return;
     const update = () => {
       const prev = fitRef.current;
-      const f = fitZoom(container.clientWidth, container.clientHeight, editorWidth, editorHeight);
+      const pad = padBottomRef.current;
+      const f = fitZoom(container.clientWidth, container.clientHeight, editorWidth, editorHeight, pad);
       fitRef.current = f;
       minZoomRef.current = minZoomFor(f);
       setFit(f);
@@ -2181,6 +2208,30 @@ export default function PixelEditorBody({
         commitRef.current(restore.zoom, restore.pan);
         return;
       }
+      // XF-L1: the bars went and the view is as the editor left it: the
+      // view from before they came.
+      const barsBack = barsRestoreRef.current;
+      if (barsBack) {
+        barsRestoreRef.current = null;
+        keepWholeRef.current = false;
+        commitRef.current(barsBack.zoom, barsBack.pan);
+        return;
+      }
+      // XF-L1: the frame strip came just after the image opened, and the view
+      // is still the opening one: open it again in the room above the strip.
+      const arrived = stripArrivedRef.current;
+      stripArrivedRef.current = false;
+      const opened = openedViewRef.current;
+      if (arrived && opened && sameZoomView({ zoom: zoomRef.current, pan: panRef.current }, opened)) {
+        keepWholeRef.current = false;
+        openedFitRef.current = 0;
+        openedUnfittedRef.current = false;
+        const z1 = openingZoom(openingPreferredRef.current || zoomRef.current, f);
+        const pan1 = { x: 0, y: z1 <= f + 1e-9 ? fitPanY(pad) : 0 };
+        openedViewRef.current = { zoom: z1, pan: pan1 };
+        commitRef.current(z1, pan1);
+        return;
+      }
       // Replace color's sheet opened or changed height: fit above it.
       const forceFit = refitAboveSheetRef.current;
       refitAboveSheetRef.current = false;
@@ -2194,23 +2245,37 @@ export default function PixelEditorBody({
       const atFit =
         (prev > 0 && Math.abs(z - Math.min(prev, MAX_ZOOM)) < 1e-6) ||
         (openedAt > 0 && Math.abs(z - openedAt) < 1e-6);
-      // The Select tool's bars just pushed the view down: a picture that was
-      // shown whole and no longer fits is fitted below them (DESIGN -013).
+      // The Select tool's bars, or Every frame's strip, just pushed the view
+      // down (or the frame strip grew): a picture that was shown whole stays
+      // whole, fitted below them if it no longer fits (DESIGN -013), centred
+      // again at its zoom if it does (XF-L1).
       const keepWhole = keepWholeRef.current;
       keepWholeRef.current = false;
-      const wasWhole = keepWhole && prev > 0 && z <= Math.min(prev, MAX_ZOOM) + 1e-6 && z > Math.min(f, MAX_ZOOM) + 1e-9;
+      const step = keepWhole ? roomTakenStep(z, prev, f, MAX_ZOOM) : 'none';
+      // The view each commit leaves, as commitZoomPan clamps it (the zoom
+      // state itself only follows on the next render).
+      let left: ZoomView | null = null;
+      const put = (nz: number, np: { x: number; y: number }) => {
+        commitRef.current(nz, np);
+        left = { zoom: clamp(nz, minZoomRef.current, MAX_ZOOM), pan: { ...panRef.current } };
+      };
       if (forceFit) {
         openedUnfittedRef.current = false;
-        commitRef.current(Math.min(f, MAX_ZOOM), { x: 0, y: fitPanY() });
+        put(Math.min(f, MAX_ZOOM), { x: 0, y: fitPanY(pad) });
         sheetViewStateRef.current = sheetFitted(sheetViewStateRef.current, { zoom: clamp(Math.min(f, MAX_ZOOM), minZoomRef.current, MAX_ZOOM), pan: panRef.current });
-      } else if (atFit || wasWhole || z < minZoomRef.current - 1e-9) {
+      } else if (atFit || step === 'fit' || z < minZoomRef.current - 1e-9) {
         openedUnfittedRef.current = false;
-        commitRef.current(Math.min(f, MAX_ZOOM), { x: 0, y: fitPanY() });
+        put(Math.min(f, MAX_ZOOM), { x: 0, y: fitPanY(pad) });
+      } else if (step === 'centre') {
+        put(z, { x: panRef.current.x, y: fitPanY(pad) });
       } else if (openedUnfittedRef.current) {
         openedUnfittedRef.current = false;
         const z1 = openingZoom(z, f);
-        if (z1 !== z) commitRef.current(z1, { x: 0, y: fitPanY() });
+        if (z1 !== z) put(z1, { x: 0, y: fitPanY(pad) });
       }
+      // XF-L1: what the editor left while the bars take room, to tell later
+      // whether the person moved the view.
+      if (barsSavedRef.current) barsAdjustedRef.current = left ?? { zoom: zoomRef.current, pan: { ...panRef.current } };
     };
     update();
     const ro = new ResizeObserver(update);
@@ -4131,12 +4196,24 @@ export default function PixelEditorBody({
   const everyStripShown = tool === 'erasearea' && eraseEvery && storeFrames.length > 1;
   useLayoutEffect(() => {
     if (tool !== 'select' && !everyStripShown) {
+      // XF-L1: the bars go; the view from before them comes back if the
+      // person left it as the editor set it.
+      const saved = barsSavedRef.current;
+      const left = barsAdjustedRef.current;
+      barsSavedRef.current = null;
+      barsAdjustedRef.current = null;
+      barsRestoreRef.current = saved && left && sameZoomView({ zoom: zoomRef.current, pan: panRef.current }, left) ? saved : null;
       setSelInset(0);
       return;
     }
     const bars = tool === 'select' ? selBarsRef.current : areaBarsRef.current;
     const area = canvasAreaRef.current;
     if (!bars || !area) return;
+    if (!barsSavedRef.current) {
+      barsRestoreRef.current = null;
+      barsSavedRef.current = { zoom: zoomRef.current, pan: { ...panRef.current } };
+      barsAdjustedRef.current = barsSavedRef.current;
+    }
     const measure = () => {
       const v = Math.ceil(bars.getBoundingClientRect().bottom - area.getBoundingClientRect().top + 8);
       setSelInset((old) => {
@@ -4150,6 +4227,41 @@ export default function PixelEditorBody({
     ro.observe(area);
     return () => ro.disconnect();
   }, [tool, everyStripShown]);
+
+  // XF-L1 (AUDIT features-r1; HQ 2026-12-29-404): the frame strip floats over
+  // the bottom of the canvas area, so the view ends above it: fit, centring
+  // and panning then keep every row of the picture clear of the strip, at
+  // opening as with Every frame on. Measured, and measured again when the
+  // strip or the area changes size.
+  const stripShown = framesMode && editorWidth > 0;
+  useLayoutEffect(() => {
+    const area = canvasAreaRef.current;
+    const strip = stripShown ? area?.querySelector<HTMLElement>('[data-frame-strip]') : null;
+    if (!area || !strip) {
+      setStripInset(0);
+      return;
+    }
+    const measure = () => {
+      const r = strip.getBoundingClientRect();
+      const v = r.height > 0 ? Math.max(0, Math.ceil(area.getBoundingClientRect().bottom - r.top + 8)) : 0;
+      setStripInset((old) => {
+        if (old === 0 && v > 0) stripArrivedRef.current = true;
+        else if (v > old) keepWholeRef.current = true;
+        return old === v ? old : v;
+      });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(strip);
+    ro.observe(area);
+    return () => ro.disconnect();
+  }, [stripShown]);
+  // The room kept below a fitted picture: the top's once the strip ends the
+  // view (the zoom control sits under it), the zoom control's otherwise.
+  const viewBottom = Math.max(replaceInset, stripInset);
+  useLayoutEffect(() => {
+    padBottomRef.current = stripInset > 0 && stripInset >= replaceInset ? FIT_PAD_TOP : FIT_PAD_BOTTOM;
+  }, [stripInset, replaceInset]);
 
   // DESIGN -081: how far Replace color's sheet reaches over the canvas area
   // on a phone. The canvas view ends above it and refits to the room left,
@@ -5331,7 +5443,8 @@ export default function PixelEditorBody({
             // Above Replace color's sheet on a phone (DESIGN -081). Magic
             // fix's bar floats over the view and does not shorten it
             // (DESIGN 2026-12-16-046).
-            ...(replaceInset > 0 ? { bottom: replaceInset } : {}),
+            // Above the frame strip (XF-L1), whichever reaches further.
+            ...(viewBottom > 0 ? { bottom: viewBottom } : {}),
             // Wave 2a touch CSS: kill browser's default touch behaviors so
             // one-finger drags hit our pointer handlers instead of scrolling
             // the page, two-finger gestures don't trigger pinch-zoom of the

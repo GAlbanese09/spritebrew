@@ -18,6 +18,7 @@ import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
 import { applyMapping, colorsIn, type ColorCount, type RemapOptions, type RemapScope } from '@/lib/paletteRemap';
 import { cleanOutline as cleanOutlinePixels, eraseRegion, floodRegion } from '@/lib/outlineClean';
+import { applyEveryFrame, planEveryFrame, type EveryFramePlan } from '@/lib/eraseEveryFrame';
 import {
   fillPixels,
   joinBoxes,
@@ -622,6 +623,19 @@ export interface PixelEditorState {
    *  return how many pixels went. No entry when none did (a transparent
    *  pixel, or outside the image). */
   eraseArea: (x: number, y: number, tolerance: number) => number;
+  /** "Erase area" with "Every frame" (DESIGN design/point-to-clean.md): what
+   *  pointing at (x, y) on the frame showing would erase on every frame, for
+   *  the strip's marks. Reads only. Null for a single picture or an
+   *  equipment layer, where Erase area is the whole of it. `leftOut` holds
+   *  frame ids the person left out. */
+  eraseAreaPlan: (x: number, y: number, tolerance: number, leftOut?: readonly string[]) => EveryFramePlan | null;
+  /** The same, done: every marked frame's run goes, as one undoable step
+   *  (Undo shows the frame that was showing). On a single picture or an
+   *  equipment layer it is Erase area (plan null). No step when nothing went. */
+  /** `refused`: the layer refused the press and the editor's own line says
+   *  why (REV-EF-M2). `equipment`: Erase area's own erase on an equipment
+   *  layer, whose drawing is on every frame (REV-EF-L2). */
+  eraseAreaEveryFrame: (x: number, y: number, tolerance: number, leftOut?: readonly string[]) => { pixels: number; frames: number; plan: EveryFramePlan | null; refused?: boolean; equipment?: boolean };
   /** Push a whole new image as one undoable history entry (used by
    *  cleanOutline and eraseArea). */
   commitWhole: (next: Uint8ClampedArray) => void;
@@ -2622,6 +2636,46 @@ export const useEditorStore = create<PixelEditorState>()(
       eraseRegion(erased, mask);
       get().commitWhole(erased);
       return count;
+    },
+
+    eraseAreaPlan: (x, y, tolerance, leftOut = []) => {
+      const st = get();
+      // A layer that refuses the press (locked, hidden, reference) has no
+      // plan: the strip stays plain (REV-EF-M2).
+      if (!st.pixels || st.width <= 0 || st.height <= 0 || st.frames.length === 0 || eqActive(st) || blockedReason(st.layers[st.activeLayer])) return null;
+      const live = st.getFrames();
+      const out = new Set(leftOut);
+      return planEveryFrame(live.map((f) => f.pixels), st.width, st.height, st.activeFrame, x, y, tolerance, new Set(live.flatMap((f, i) => (out.has(f.id) ? [i] : []))));
+    },
+
+    eraseAreaEveryFrame: (x, y, tolerance, leftOut = []) => {
+      get().settleSelection();
+      // The layer's own refusal says why, and the caller leaves that line
+      // up (REV-EF-M2).
+      if (refusal(get, set)) return { pixels: 0, frames: 0, plan: null, refused: true };
+      const first = get();
+      // A single picture, or an equipment layer (one drawing on every
+      // frame): Erase area is the whole of it, with its own refusals.
+      if (first.frames.length === 0 || eqActive(first)) {
+        if (refuseOffDrawing(get, set, x, y)) return { pixels: 0, frames: 0, plan: null, refused: true };
+        const n = get().eraseArea(x, y, tolerance);
+        return { pixels: n, frames: n > 0 ? 1 : 0, plan: null, equipment: !!eqActive(first) };
+      }
+      const plan = get().eraseAreaPlan(x, y, tolerance, leftOut);
+      if (!plan || plan.total.pixels === 0) return { pixels: 0, frames: 0, plan };
+      const st = get();
+      const live = st.getFrames();
+      const erased = applyEveryFrame(live.map((f) => f.pixels), plan);
+      const next = live.map((f, i) => (erased[i] === f.pixels ? st.frames[i] : withActiveCel(f, st.activeLayer, erased[i])));
+      const a = st.activeFrame;
+      const activeChanged = next[a] !== st.frames[a];
+      // One step for every frame; Undo shows the frame that was showing.
+      pushStep(get, set, next, a, next[a].id, {
+        ...(activeChanged ? { pixels: new Uint8ClampedArray(next[a].pixels) } : {}),
+        lastDirtyRect: null,
+        hasAttemptedEdit: true,
+      });
+      return { pixels: plan.total.pixels, frames: plan.total.frames, plan };
     },
 
     commitWhole: (next) => {

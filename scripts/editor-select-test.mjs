@@ -403,7 +403,8 @@ const blade = () => S.rectMask(W, H, 1, 1, 1, 3);
   check('F5: Enter on a focused button presses the button, not Done', /if \(t\?\.closest\('button, a, \[role="button"\], \[role\^="menuitem"\]'\)\) return;/.test(body));
   check('F6: the bar is a labelled toolbar with Cancel and Done', /role="toolbar"\s+aria-label="Selection"/.test(body) && /\{CANCEL_LABEL\}/.test(body) && /\{DONE_LABEL\}/.test(body));
   check('F13: each icon-only button in the bar has its words as a title too (DESIGN -013)', /onClick=\{\(\) => transformSelection\(kind\)\}\s+title=\{label\}\s+aria-label=\{label\}/.test(body) && /title=\{DELETE_LABEL\}\s+aria-label=\{DELETE_LABEL\}/.test(body));
-  check('F14: the canvas view starts below the bars while Select is on (DESIGN -013)', /\.\.\.\(tool === 'select' && selInset > 0 \? \{ top: selInset \} : \{\}\),/.test(body) && /bars\.getBoundingClientRect\(\)\.bottom - area\.getBoundingClientRect\(\)\.top \+ 8/.test(body));
+  // Erase area's strip, with Every frame on, pushes the view down the same way (design/point-to-clean.md).
+  check('F14: the canvas view starts below the bars while Select is on (DESIGN -013)', /\.\.\.\(\(tool === 'select' \|\| everyStripShown\) && selInset > 0 \? \{ top: selInset \} : \{\}\),/.test(body) && /bars\.getBoundingClientRect\(\)\.bottom - area\.getBoundingClientRect\(\)\.top \+ 8/.test(body));
   check('F15: the bar\'s row is kept, unseen and hidden from screen readers, while nothing is selected', /aria-hidden=\{!hasSelection \|\| undefined\}/.test(body) && /\$\{hasSelection \? '' : 'invisible'\}/.test(body));
   check('F17: a picture shown whole stays whole when the bars push the view down', /if \(v > old\) keepWholeRef\.current = true;/.test(body) && /if \(atFit \|\| wasWhole \|\| z < minZoomRef\.current - 1e-9\) \{/.test(body));
   check('F16: Same color\'s Tolerance sits in the modes\' row', /<\/button>\s+\)\)\}\s+<\/div>\s+\{selectMode === 'color' && toleranceControl\}\s+<\/div>/.test(body));
@@ -411,8 +412,9 @@ const blade = () => S.rectMask(W, H, 1, 1, 1, 3);
   check('F8: the tint shows only below 4x', /const showTint = tool === 'select' && hasSelection && zoom < 4;/.test(body));
   check('F9: the brush footprint is hidden for Select', /tool !== 'erasearea' && tool !== 'select' && tool !== 'fill' \? 'block' : 'none'/.test(body));
   check('F10: the marching edge stops when motion is reduced', /prefers-reduced-motion: reduce\)\{\.sb-ants\{animation:none\}\}/.test(body));
+  // Four since Erase area's This frame / Every frame (one mapped button) shares the class (design/point-to-clean.md).
   check('F12: the bars\' buttons are 44 px wherever the pointer is coarse (a tablet too), 28 px otherwise',
-    (body.match(/h-7 pointer-coarse:h-11 px-2\.5/g) ?? []).length === 3 && (body.match(/h-7 w-8 pointer-coarse:h-11 pointer-coarse:w-11/g) ?? []).length === 2);
+    (body.match(/h-7 pointer-coarse:h-11 px-2\.5/g) ?? []).length === 4 && (body.match(/h-7 w-8 pointer-coarse:h-11 pointer-coarse:w-11/g) ?? []).length === 2);
   check('F18: a free shape takes every point the pointer passed through (coalesced moves), so a quick finger does not cut its corners', /native\.getCoalescedEvents\(\) : \[\];/.test(body) && /for \(const ev of passed\.length > 0 \? passed : \[native\]\) \{/.test(body));
   check('F11: no em dash in the Select module', !fs.readFileSync(path.join(ROOT, 'src/lib/editorSelection.ts'), 'utf8').includes(String.fromCharCode(0x2014)));
 }

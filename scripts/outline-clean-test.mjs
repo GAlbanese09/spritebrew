@@ -589,7 +589,8 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 outlin
   check('W5: the editor\'s status lines come from the module', has(ed, 'editorOutlineCleaned(n)') && has(ed, 'erasedLine(n)'));
   check('W6: on a touch screen, a first tap with Erase area marks the run and says how many; a tap inside the mark erases it',
     has(ed, "pendingEraseRef.current = { ...coords, touch: e.pointerType !== 'mouse' };") && has(ed, 'if (mark && inMark) {')
-    && has(ed, 'setBrushToast(run > 0 ? tapAgainLine(run) : null);') && has(ed, "if (tool !== 'erasearea') areaHoverRef.current = null;"));
+    // With Every frame on and a plan showing, the line has no number (DESIGN 2026-12-27-100, REV-EF4-L1); This frame keeps tapAgainLine.
+    && has(ed, 'setBrushToast(run > 0 ? (everyOn ? EVERY_FRAME_WORDS.tapAgain : tapAgainLine(run)) : null);') && has(ed, "if (tool !== 'erasearea') areaHoverRef.current = null;"));
   check('W8: the Tolerance slider is 44 px tall wherever the pointer is coarse (a tablet too)', has(ed, 'className="w-28 pointer-coarse:min-h-11 accent-[var(--accent-amber)] cursor-pointer"'));
   check('W7: the card\'s Show where, pressed, has amber text as well as its border', has(card, 'aria-pressed:border-accent-amber aria-pressed:text-accent-amber aria-pressed:hover:text-accent-amber'));
   // REV-L1 (REV's outline clean review, build/outline-clean-rev.md): the

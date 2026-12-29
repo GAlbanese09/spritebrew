@@ -44,6 +44,9 @@ import { residueOverlay } from '@/lib/residueCleanup';
 import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
 import { FIX_LABEL, LOOP_MIN, MAGIC_FIX_LABEL, MAGIC_FIX_PHONE_HINT, NOTHING_TO_FIX, NO_SPECKS, artTickLine, fixAnnouncement, fixBarLine, fixedLine, holeTickLine, loopMask, magicOverlay, noSpecksAnnouncement, type LoopPoint, type MagicPlan } from '@/lib/magicFix';
 import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
+import type { EveryFramePlan } from '@/lib/eraseEveryFrame';
+import { EVERY_FRAME_WORDS } from '@/lib/eraseEveryFrameWords';
+import EveryFrameStrip from '@/components/sprites/EveryFrameStrip';
 import {
   CANCEL_LABEL,
   CROP_WARNING,
@@ -381,6 +384,15 @@ interface PixelEditorBodyProps {
   checkGroup?: EditorGroup | null;
 }
 
+
+/** Whether two Every frame plans mark the same frames the same way (the
+ *  strip and the count need no new render when they do). */
+function samePlan(a: EveryFramePlan | null, b: EveryFramePlan | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.picked.count !== b.picked.count || a.total.pixels !== b.total.pixels || a.everything !== b.everything || a.frames.length !== b.frames.length) return false;
+  return a.frames.every((f, i) => f.count === b.frames[i].count && f.skip === b.frames[i].skip && f.leftOut === b.frames[i].leftOut);
+}
+
 export default function PixelEditorBody({
   frameDataUrl,
   frameWidth,
@@ -688,6 +700,15 @@ export default function PixelEditorBody({
   const areaHoverRef = useRef<{ x: number; y: number } | null>(null);
   const areaRafRef = useRef<number | null>(null);
   const pendingEraseRef = useRef<{ x: number; y: number; touch: boolean } | null>(null);
+  // "Every frame" (DESIGN design/point-to-clean.md, 2026-12-27-093): the
+  // choice, the frames the person left out (until the next erase, or the
+  // tool or the choice changes), and the plan the strip and the count show.
+  const [eraseEvery, setEraseEvery] = useState(false);
+  const eraseEveryRef = useRef(false);
+  const [everyLeftOut, setEveryLeftOut] = useState<ReadonlySet<string>>(() => new Set());
+  const everyLeftOutRef = useRef<ReadonlySet<string>>(new Set());
+  const [everyPlan, setEveryPlan] = useState<EveryFramePlan | null>(null);
+  const eraseAreaEveryFrame = useEditorStore((s) => s.eraseAreaEveryFrame);
   const toolRef = useRef(tool);
 
   // The tools batch (DESIGN's spec, A1 to A5). Fill's options are kept per
@@ -877,6 +898,9 @@ export default function PixelEditorBody({
   // The Select tool's bars, and how far down the canvas view starts below
   // them (their bottom plus 8 px, from the top of the canvas area).
   const selBarsRef = useRef<HTMLDivElement>(null);
+  // "Erase area"'s bar with Every frame on: the strip reaches over the
+  // canvas, so the view starts below it as below the Select bars.
+  const areaBarsRef = useRef<HTMLDivElement>(null);
   const [selInset, setSelInset] = useState(0);
   // Set when the bars push the canvas view down: a picture shown whole
   // before stays whole below them (the fit below follows it).
@@ -1510,8 +1534,14 @@ export default function PixelEditorBody({
   const drawAreaPreview = useCallback(() => {
     const ac = areaCanvasRef.current;
     if (!ac) return;
-    const { pixels, width, height } = useEditorStore.getState();
+    const st = useEditorStore.getState();
+    const { pixels, width, height } = st;
     const at = areaHoverRef.current;
+    // Every frame: the plan for the strip and the count (null when nothing
+    // is marked, so the strip shows the frames plain).
+    const every = eraseEveryRef.current && st.frames.length > 1 && toolRef.current === 'erasearea';
+    const plan = every && at && pixels ? st.eraseAreaPlan(at.x, at.y, eraseToleranceRef.current, [...everyLeftOutRef.current]) : null;
+    setEveryPlan((old) => (samePlan(old, plan) ? old : plan));
     if (!pixels || width === 0 || height === 0 || !at || toolRef.current !== 'erasearea') {
       ac.getContext('2d')?.clearRect(0, 0, ac.width, ac.height);
       return;
@@ -1537,8 +1567,24 @@ export default function PixelEditorBody({
   useEffect(() => {
     toolRef.current = tool;
     if (tool !== 'erasearea') areaHoverRef.current = null;
+    everyLeftOutRef.current = new Set();
+    setEveryLeftOut(everyLeftOutRef.current);
     drawAreaPreview();
   }, [tool, drawAreaPreview]);
+  const chooseEvery = useCallback((on: boolean) => {
+    eraseEveryRef.current = on;
+    setEraseEvery(on);
+    everyLeftOutRef.current = new Set();
+    setEveryLeftOut(everyLeftOutRef.current);
+    drawAreaPreview();
+  }, [drawAreaPreview]);
+  const toggleLeftOut = useCallback((id: string) => {
+    const next = new Set(everyLeftOutRef.current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    everyLeftOutRef.current = next;
+    setEveryLeftOut(next);
+    drawAreaPreview();
+  }, [drawAreaPreview]);
   useEffect(() => {
     eraseToleranceRef.current = eraseTolerance;
     drawAreaPreview();
@@ -1593,6 +1639,10 @@ export default function PixelEditorBody({
   // Layers L1: hiding, showing or moving a layer changes the picture without
   // changing the buffer drawn on: repaint it whole.
   useEffect(() => useEditorStore.subscribe((s) => s.layers, () => renderFullRef.current()), []);
+  // "Erase area": a layer locked, hidden or made a reference changes what a
+  // click would do, so the marks and Every frame's strip follow it
+  // (REV 2026-12-27-097 REV-EF-M2).
+  useEffect(() => useEditorStore.subscribe((s) => s.layers, () => { if (areaHoverRef.current) scheduleAreaPreview(); }), [scheduleAreaPreview]);
 
   useEffect(() => {
     renderCanvasesFull();
@@ -3259,16 +3309,52 @@ export default function PixelEditorBody({
               areaHoverRef.current = run > 0 ? { x: at.x, y: at.y } : null;
               seed = null;
               if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-              setBrushToast(run > 0 ? tapAgainLine(run) : null);
+              // Every frame: the count line says where, so no number here
+              // (DESIGN 2026-12-27-100); only while a plan shows there. A
+              // layer with no plan (locked, hidden, reference, equipment)
+              // keeps the number (REV 2026-12-27-102 REV-EF4-L1).
+              const st0 = useEditorStore.getState();
+              const plan0 = run > 0 && eraseEveryRef.current && st0.frames.length > 1 ? st0.eraseAreaPlan(at.x, at.y, tol, [...everyLeftOutRef.current]) : null;
+              const everyOn = !!plan0 && plan0.picked.count > 0;
+              setBrushToast(run > 0 ? (everyOn ? EVERY_FRAME_WORDS.tapAgain : tapAgainLine(run)) : null);
               if (run > 0) brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 4000);
             }
             drawAreaPreview();
           }
-          const n = seed ? eraseArea(seed.x, seed.y, tol) : 0;
-          if (n > 0) {
-            if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-            setBrushToast(erasedLine(n));
-            brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 2000);
+          const every = eraseEveryRef.current && useEditorStore.getState().frames.length > 1;
+          if (seed && every) {
+            // Every frame: one step on every marked frame, then the line
+            // (DESIGN -093). Left out frames come back in after an erase.
+            const r = eraseAreaEveryFrame(seed.x, seed.y, tol, [...everyLeftOutRef.current]);
+            const skipped = r.plan ? EVERY_FRAME_WORDS.tally(r.plan).skips : [];
+            // A refusal keeps the editor's own line (REV-EF-M2). On an
+            // equipment layer the erase is Erase area's own, and so is its
+            // line: the drawing is on every frame (REV-EF-L2).
+            if (r.refused) {
+              // The layer's line is up already.
+            } else if (r.equipment) {
+              if (r.pixels > 0) {
+                if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+                setBrushToast(erasedLine(r.pixels));
+                brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 2000);
+              }
+            } else {
+              if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+              setBrushToast(r.pixels > 0 ? EVERY_FRAME_WORDS.after(r.pixels, r.frames, skipped) : EVERY_FRAME_WORDS.nothing);
+              brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 6000);
+            }
+            if (r.pixels > 0) {
+              everyLeftOutRef.current = new Set();
+              setEveryLeftOut(everyLeftOutRef.current);
+            }
+            drawAreaPreview();
+          } else {
+            const n = seed ? eraseArea(seed.x, seed.y, tol) : 0;
+            if (n > 0) {
+              if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+              setBrushToast(erasedLine(n));
+              brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 2000);
+            }
           }
         }
       }
@@ -3282,7 +3368,7 @@ export default function PixelEditorBody({
         updateCursorForMouse(e.clientX, e.clientY);
       }
     },
-    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, drawAreaPreview, doneSelection, setSelection, getPixelCoords, getImagePoint, closeMagicLoop, fillAt, pickReplaceFrom]
+    [isDrawing, tool, color, palettes, endStroke, updateCursorForMouse, commitZoomPan, eraseArea, eraseAreaEveryFrame, drawAreaPreview, doneSelection, setSelection, getPixelCoords, getImagePoint, closeMagicLoop, fillAt, pickReplaceFrom]
   );
 
   const handlePointerCancel = useCallback(
@@ -3944,12 +4030,14 @@ export default function PixelEditorBody({
   // bottom plus 8 px. Measured, and measured again when they wrap (a phone,
   // or Same color's Tolerance) or the canvas area changes size. Fit and
   // centring then work below them.
+  // "Erase area" with Every frame on and its strip shown, the same way.
+  const everyStripShown = tool === 'erasearea' && eraseEvery && storeFrames.length > 1;
   useLayoutEffect(() => {
-    if (tool !== 'select') {
+    if (tool !== 'select' && !everyStripShown) {
       setSelInset(0);
       return;
     }
-    const bars = selBarsRef.current;
+    const bars = tool === 'select' ? selBarsRef.current : areaBarsRef.current;
     const area = canvasAreaRef.current;
     if (!bars || !area) return;
     const measure = () => {
@@ -3964,7 +4052,7 @@ export default function PixelEditorBody({
     ro.observe(bars);
     ro.observe(area);
     return () => ro.disconnect();
-  }, [tool]);
+  }, [tool, everyStripShown]);
 
   // DESIGN -081: how far Replace color's sheet reaches over the canvas area
   // on a phone. The canvas view ends above it and refits to the room left,
@@ -4751,8 +4839,35 @@ export default function PixelEditorBody({
             for a slider, and the bottom bar scrolls on a phone. Outside the
             pointer-capturing container, as the zoom pill is. */}
         {tool === 'erasearea' && (
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10">
-            {toleranceControl}
+          <div ref={areaBarsRef} className="absolute top-2 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1 w-max max-w-[calc(100%-1rem)]" data-erase-area-bar="">
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              {toleranceControl}
+              {storeFrames.length > 1 && (
+                <div role="group" aria-label="Erase area" className="flex items-center gap-0.5 p-0.5 rounded-xl bg-bg-primary/90 backdrop-blur-sm border border-border-subtle">
+                  {([[false, EVERY_FRAME_WORDS.thisFrame], [true, EVERY_FRAME_WORDS.everyFrame]] as const).map(([on, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={eraseEvery === on}
+                      onClick={() => chooseEvery(on)}
+                      className={`h-7 pointer-coarse:h-11 px-2.5 rounded-lg text-xs font-mono whitespace-nowrap cursor-pointer transition-colors
+                        ${eraseEvery === on ? 'bg-accent-amber text-bg-primary' : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'}`}
+                      data-erase-every={on ? 'every' : 'this'}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {eraseEvery && storeFrames.length > 1 && (
+              <>
+                <p aria-live="polite" className="min-h-4 px-2 rounded bg-bg-primary/90 text-xs font-mono text-text-secondary" data-erase-every-count="">
+                  {everyPlan && everyPlan.picked.count > 0 ? EVERY_FRAME_WORDS.count(EVERY_FRAME_WORDS.tally(everyPlan).erases, EVERY_FRAME_WORDS.tally(everyPlan).skips.length, everyPlan.everything) : ''}
+                </p>
+                <EveryFrameStrip frames={storeFrames} layers={storeLayers} width={editorWidth} height={editorHeight} plan={everyPlan} leftOut={everyLeftOut} onToggle={toggleLeftOut} />
+              </>
+            )}
           </div>
         )}
         {/* The Select tool's options (DESIGN's scope, 2), in the same place
@@ -4851,7 +4966,7 @@ export default function PixelEditorBody({
           <p
             role="status"
             className="absolute left-1/2 -translate-x-1/2 z-10 max-w-[calc(100%-1rem)] px-3 py-1.5 rounded-lg bg-bg-primary/95 border border-teal-400/40 text-xs font-mono text-text-primary text-center pointer-events-none"
-            style={{ top: tool === 'select' && selInset > 0 ? selInset : 8 }}
+            style={{ top: (tool === 'select' || everyStripShown) && selInset > 0 ? selInset : 8 }}
           >
             {mirrorNote}
           </p>
@@ -4873,7 +4988,7 @@ export default function PixelEditorBody({
             role="group"
             aria-label="Project palette"
             className="absolute left-1/2 -translate-x-1/2 z-20 w-max max-w-[calc(100%-1rem)] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-2 rounded-lg bg-bg-primary/95 border border-accent-amber/40 shadow-lg shadow-black/40"
-            style={{ top: tool === 'select' && selInset > 0 ? selInset : 8 }}
+            style={{ top: (tool === 'select' || everyStripShown) && selInset > 0 ? selInset : 8 }}
           >
             <p className="text-xs font-mono text-text-primary text-center">{snapOfferLine(snapOffer.n, snapOffer.layer, snapOffer.many)}</p>
             <div className="flex items-center gap-1">
@@ -5081,8 +5196,9 @@ export default function PixelEditorBody({
           tabIndex={-1}
           className="absolute inset-0 flex items-center justify-center outline-none"
           style={{
-            // Below the Select tool's bars, so they never cover the picture.
-            ...(tool === 'select' && selInset > 0 ? { top: selInset } : {}),
+            // Below the Select tool's bars (and Erase area's strip, with
+            // Every frame on), so they never cover the picture.
+            ...((tool === 'select' || everyStripShown) && selInset > 0 ? { top: selInset } : {}),
             // Above Replace color's sheet on a phone (DESIGN -081). Magic
             // fix's bar floats over the view and does not shorten it
             // (DESIGN 2026-12-16-046).

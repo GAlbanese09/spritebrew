@@ -65,7 +65,9 @@ const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:
 /** How long a refusal's line stays. */
 const LINE_MS = 5000;
 
-export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' }) {
+/** `bare`: inside the side column's "Layers" section, whose heading names
+ *  it, so the group's own heading is left out (DESIGN design/editor-panel.md). */
+export default function EditorLayersPanel({ where, bare = false }: { where: 'panel' | 'sheet'; bare?: boolean }) {
   const layers = useEditorStore((s) => s.layers);
   const active = useEditorStore((s) => s.activeLayer);
   const frames = useEditorStore((s) => s.frames.length);
@@ -223,8 +225,8 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
   const order = layers.map((_, i) => layers.length - 1 - i);
 
   return (
-    <div role="group" aria-label={LAYERS_LABEL} data-layers-panel={where} className={`flex flex-col gap-1 ${sheet ? 'pt-2 border-t border-border-subtle' : ''}`}>
-      <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">{LAYERS_LABEL}</div>
+    <div role="group" aria-label={LAYERS_LABEL} data-layers-panel={where} className={`flex flex-col gap-1 ${sheet && !bare ? 'pt-2 border-t border-border-subtle' : ''}`}>
+      {!bare && <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">{LAYERS_LABEL}</div>}
       {/* At most about 4 rows show; more scroll inside the list (DESIGN
           2026-12-21-084, AUDIT layers-l1 r1 LOW-8). */}
       <ul ref={listRef} className={`relative flex flex-col gap-0.5 overflow-y-auto overscroll-contain ${sheet ? 'max-h-[11.75rem]' : 'max-h-[8.75rem] pointer-coarse:max-h-[11.75rem]'}`}>

@@ -18,7 +18,7 @@ export type CardId =
   | ToolId
   | 'mirror' | 'showleftover' | 'showoutline' | 'onion' | 'undo' | 'redo'
   | 'revert' | 'flip' | 'replace' | 'remap' | 'cleanleftover' | 'cleanoutline'
-  | 'showoffpalette';
+  | 'showoffpalette' | 'showmarks';
 
 export interface CardWords {
   /** What the button does, in one plain line. */
@@ -51,6 +51,8 @@ export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
   mirror: { line: 'Mirrors what you draw, erase or fill onto the other side.' },
   showleftover: { line: 'Marks leftover background pixels so you can see them.', greyed: HAS_PIXELS },
   showoutline: { line: 'Marks any white edge left around the art when a background was removed.', greyed: HAS_PIXELS },
+  // "Show marks" on the rail (DESIGN design/editor-panel.md, pick 7); a draft line until DESIGN words it.
+  showmarks: { line: 'Marks one thing on the canvas at a time: the white edge, leftover background, or colors outside the project palette.', greyed: HAS_PIXELS },
   onion: { line: 'Shows the frames before and after this one, faintly, to line up a motion.' },
   undo: { line: 'Takes back your last change.' },
   redo: { line: 'Puts back a change you took back.' },

@@ -76,10 +76,12 @@ const APPROVED = {
   cleanoutline: ['Removes the white edge left around the art when a background was removed.', 'No white edge found, so there is nothing to clean.'],
   // Project palette P4 (DESIGN's spec, section 3).
   showoffpalette: ['Marks pixels whose colors are not in your project palette.'],
+  // "Show marks" (DESIGN design/editor-panel.md, pick 7; BUILD-2's draft line).
+  showmarks: ['Marks one thing on the canvas at a time: the white edge, leftover background, or colors outside the project palette.', 'Available once the image has pixels.'],
 };
-attempt('1a: 22 buttons have words, and only those', () => {
+attempt('1a: 23 buttons have words, and only those', () => {
   const ids = Object.keys(lib.CARD_WORDS ?? {}).sort();
-  return { ok: ids.length === 22 && JSON.stringify(ids) === JSON.stringify(Object.keys(APPROVED).sort()), detail: ids };
+  return { ok: ids.length === 23 && JSON.stringify(ids) === JSON.stringify(Object.keys(APPROVED).sort()), detail: ids };
 });
 for (const [id, [line, greyed]] of Object.entries(APPROVED)) {
   attempt(`1b ${id}: the line${greyed ? ' and its greyed sentence' : ''} as approved`, () => {
@@ -409,7 +411,8 @@ attempt('7b2: the heading\'s name and size are apart in its text, not just by a 
   /<span className="sr-only md:not-sr-only">Pixel Editor<\/span>\{' '\}\s*<span className=\{`\$\{layout === 'page' \? '' : 'sr-only md:not-sr-only '\}text-text-muted/.test(body));
 attempt('7c: the rail and the IMAGE buttons have no native title any more', () => {
   const rail = body.slice(body.indexOf('aria-label="Tools"'), body.indexOf('aria-label="Tools"', body.indexOf('aria-label="Tools"') + 20));
-  const image = body.slice(body.indexOf('role="group" aria-label="Image"'), body.indexOf('Onion skin settings'));
+  // The Image group became Fix and check, Recolor and Image (DESIGN design/editor-panel.md).
+  const image = body.slice(body.indexOf("{panelSection('fix'"), body.indexOf('Onion skin settings'));
   return { ok: rail.length > 100 && image.length > 100 && !/\stitle=/.test(rail) && !/\stitle=/.test(image), detail: { railTitle: /\stitle=/.test(rail), imageTitle: /\stitle=/.test(image) } };
 });
 attempt('7d: the card is a tooltip that never takes the pointer or the focus', () =>

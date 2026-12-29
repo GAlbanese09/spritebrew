@@ -559,14 +559,15 @@ const body = src('src/components/sprites/PixelEditorBody.tsx');
 attempt('c1: no "Show residue" or "Clean residue" is left for a person to read or hear', () => {
   return { ok: body.length > 0 && !/['"`>]\s*(Show|Clean) residue/.test(body), detail: (body.match(/['"`>]\s*(Show|Clean) residue[^\n]{0,30}/g) || []).slice(0, 4) };
 });
-attempt('c2: the rail\'s Show and the More sheet\'s Show take the Show label as their name, the rail\'s as its title too', () => {
-  const show = body.match(/onClick=\{toggleShowResidue\}[\s\S]{0,500}?>/);
-  const sheet = body.match(/fromMore\(toggleShowResidue\)[\s\S]{0,500}?<\/button>/);
-  // Since the tool cards (DESIGN editor-tool-cards.md, section 2), the rail's
-  // name tip says what its title said.
-  const tip = /title=\{SHOW_LEFTOVER_LABEL\}/.test(show?.[0] ?? '') || /case 'showleftover': return info\('showleftover', SHOW_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL,/.test(body);
-  return show && sheet && tip && /aria-label=\{SHOW_LEFTOVER_LABEL\}/.test(show[0])
-    && /aria-label=\{SHOW_LEFTOVER_LABEL\}/.test(sheet[0]) && /<span>\{SHOW_LEFTOVER_LABEL\}<\/span>/.test(sheet[0]);
+// Since the editor panel (DESIGN design/editor-panel.md, pick 7) the rail's
+// and the More sheet's Show became one "Show marks" menu, whose "Leftover
+// background" turns the marks on, one set at a time.
+attempt('c2: the rail\'s and the More sheet\'s "Show marks" hold "Leftover background", which turns the leftover marks on', () => {
+  const panel = src('src/lib/editorPanel.ts');
+  return /<EditorMarksMenu\s+where="rail"[\s\S]{0,400}?onChoose=\{pickMark\}/.test(body)
+    && /<EditorMarksMenu\s+where="sheet"[\s\S]{0,400}?onChoose=\{\(k\) => \{ pickMark\(k\); closeMore\(\); \}\}/.test(body)
+    && /if \(next === 'leftover' && !showResidueRef\.current\) toggleShowResidue\(\);/.test(body)
+    && /\{ id: 'leftover', label: 'Leftover background' \}/.test(panel);
 });
 attempt('c3: the panel\'s and the More sheet\'s Clean take the Clean label as their name and their text', () => {
   const panel = body.match(/onClick=\{handleCleanResidue\}[\s\S]{0,500}?<\/button>/);

@@ -822,7 +822,8 @@ attempt('i14 (DESIGN 4): with several frames the Editor page\'s Download menu na
   /frame=\{storeActive \+ 1\}/.test(body) && /item\('frame', W\.frame, W\.frameLine\(frame\), onFrame\)/.test(fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorDownloadMenu.tsx'), 'utf8')));
 attempt('i15 (DESIGN 5): with more than one frame the Frame group sits straight after Color, above Image and Onion skin', () => {
   const color = body.indexOf('<div role="group" aria-label="Color"');
-  const image = body.indexOf('<div role="group" aria-label="Image"');
+  // The Image group became Fix and check, Recolor and Image (DESIGN design/editor-panel.md).
+  const image = body.indexOf("{panelSection('fix'");
   const early = body.indexOf('{framesMode && storeFrames.length > 1 && frameGroup}');
   const late = body.indexOf('{framesMode && storeFrames.length <= 1 && frameGroup}');
   return color > 0 && early > color && early < image && late > image;

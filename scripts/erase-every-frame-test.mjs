@@ -269,6 +269,17 @@ check('8i: DESIGN 2026-12-29-015 (AUDIT ER2-L1): some of the marked frames lose 
   Wd.count(4, 0, 3) === 'Erases on 4 frames. Everything on this layer goes in 3 of them.' && Wd.count(4, 2, 3) === 'Erases on 4 frames, skips 2. Everything on this layer goes in 3 of them.' && Wd.count(4, 0, 1) === 'Erases on 4 frames. Everything on this layer goes in 1 of them.' && Wd.count(4, 0) === 'Erases on 4 frames.');
 check('8g: a tile\'s state from a plan', Wd.tileState(p2, 6) === 'skipped' && Wd.tileState(p2, 4) === 'marked' && Wd.tileState(p1, 0) === 'empty' && Wd.tileState(p5, 5) === 'left-out' && Wd.tileState(null, 2) === 'plain' && Wd.tileState(p5c, 1) === 'plain');
 
+// ── 10. AUDIT EFL-L1: a touch press on a locked, hidden or reference layer ──
+// The first press gives the layer's own line at once, with no mark and no
+// "Tap again"; a press inside a mark is the confirm; anything else marks.
+check('10a: a first press on a blocked layer: its line, no mark, no confirm step', E.touchErasePress({ inMark: false, blocked: 'This layer is locked. Unlock it to draw.' }) === 'blocked');
+check('10b: a press inside the mark erases; a first press on a drawable layer marks', E.touchErasePress({ inMark: true, blocked: null }) === 'erase' && E.touchErasePress({ inMark: false, blocked: null }) === 'mark');
+{
+  const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
+  check('10c: the editor asks touchErasePress with the active layer\'s blockedReason, and on "blocked" says the line, with no mark and no seed',
+    /const step = touchErasePress\(\{ inMark: !!mark && inMark, blocked: why \}\);/.test(body) && /\} else if \(step === 'blocked'\) \{\s*areaHoverRef\.current = null;\s*seed = null;\s*if \(why\) say\(why, 3000\);/.test(body));
+}
+
 // ── 6. Hygiene ──
 const dash = String.fromCharCode(0x2014);
 check('6a: no em dash in the new files', ['src/lib/eraseEveryFrame.ts', 'src/lib/eraseEveryFrameWords.ts', 'scripts/erase-every-frame-test.mjs'].every((f) => !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash)));

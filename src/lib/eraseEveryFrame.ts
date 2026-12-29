@@ -119,3 +119,13 @@ export function applyEveryFrame<T extends Uint8ClampedArray | Uint8Array>(frames
     return next;
   });
 }
+
+/** Erase area's touch press (AUDIT 2026-12-28-002; EFL-L1): a press inside
+ *  the mark is the confirm and erases; on a locked, hidden or reference
+ *  layer (`blocked` is its line) the first press says why at once, with no
+ *  mark and no "Tap again"; anything else marks the run. */
+export function touchErasePress(o: { inMark: boolean; blocked: string | null }): 'erase' | 'blocked' | 'mark' {
+  if (o.inMark) return 'erase';
+  if (o.blocked) return 'blocked';
+  return 'mark';
+}

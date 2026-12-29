@@ -47,7 +47,7 @@ import { residueOverlay } from '@/lib/residueCleanup';
 import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
 import { FIX_LABEL, LOOP_MIN, MAGIC_FIX_LABEL, MAGIC_FIX_PHONE_HINT, NOTHING_TO_FIX, NO_SPECKS, artTickLine, fixAnnouncement, fixBarLine, fixedLine, holeTickLine, loopMask, magicOverlay, noSpecksAnnouncement, type LoopPoint, type MagicPlan } from '@/lib/magicFix';
 import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, CLEAN_WHITE_EDGE, SHOW_WHITE_EDGE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
-import type { EveryFramePlan } from '@/lib/eraseEveryFrame';
+import { touchErasePress, type EveryFramePlan } from '@/lib/eraseEveryFrame';
 import { EVERY_FRAME_WORDS } from '@/lib/eraseEveryFrameWords';
 import EveryFrameStrip from '@/components/sprites/EveryFrameStrip';
 import {
@@ -3370,16 +3370,17 @@ export default function PixelEditorBody({
             const mark = areaHoverRef.current;
             const { pixels, width, height } = useEditorStore.getState();
             const inMark = !!mark && !!pixels && floodRegion(pixels, width, height, mark.x, mark.y, tol).mask[at.y * width + at.x] === 1;
-            if (mark && inMark) {
+            // A locked, hidden or reference layer: its own line at once, no
+            // mark and no "Tap again", in both modes (DESIGN 2026-12-29-015,
+            // AUDIT 2026-12-28-002; the rule is touchErasePress, EFL-L1).
+            const why = blockedReason(useEditorStore.getState().layers[useEditorStore.getState().activeLayer]);
+            const step = touchErasePress({ inMark: !!mark && inMark, blocked: why });
+            if (step === 'erase' && mark) {
               seed = mark;
               areaHoverRef.current = null;
-            } else if (blockedReason(useEditorStore.getState().layers[useEditorStore.getState().activeLayer])) {
-              // A locked, hidden or reference layer: its own line at once,
-              // no mark and no "Tap again", in both modes (DESIGN
-              // 2026-12-29-015, AUDIT 2026-12-28-002).
+            } else if (step === 'blocked') {
               areaHoverRef.current = null;
               seed = null;
-              const why = blockedReason(useEditorStore.getState().layers[useEditorStore.getState().activeLayer]);
               if (why) say(why, 3000);
             } else {
               const run = pixels ? floodRegion(pixels, width, height, at.x, at.y, tol).count : 0;

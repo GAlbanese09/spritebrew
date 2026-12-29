@@ -856,7 +856,7 @@ check('L5: a press of "Load more" or "Try again", or a page that arrives while t
   !/querySelector<HTMLElement>\('button/.test(gallery) &&
   /<div\s*data-gallery-card=\{entry\.jobId\}\s*tabIndex=\{-1\}\s*role="group"\s*aria-label=\{`\$\{entry\.prompt\}, \$\{kind === 'create' \? 'Created' : 'Animated'\}`\}/.test(gallery));
 check('a yes to Clear, or to a card\'s Delete, drops a waiting Send to Slicer only when its own generation is among those to delete',
-  /onSendToSlicer=\{\(\) => \{\s*slicerJobRef\.current = entry\.jobId;\s*return handleSendToSlicer\(entry\);\s*\}\}/.test(gallery) &&
+  /onSendToSlicer=\{\(read\) => \{\s*slicerJobRef\.current = entry\.jobId;\s*return handleSendToSlicer\(entry, read\);\s*\}\}/.test(gallery) &&
   /ask: \(question, ids\) => \{\s*const yes = confirm\(question\);\s*if \(yes && slicerJobRef\.current !== null && ids\.includes\(slicerJobRef\.current\)\) setSlicerAside\(\);\s*return yes;\s*\},/.test(clear) &&
   /ask: \(\) => \{\s*const yes = confirm\('Delete this generation\? This cannot be undone\.'\);\s*if \(yes && slicerJobRef\.current === jobId\) setSlicerAside\(\);\s*return yes;\s*\},/.test(single) &&
   gallery.match(/ownership\.slicer\(\)/g)?.length === 1);

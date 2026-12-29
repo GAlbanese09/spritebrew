@@ -62,6 +62,29 @@ function historyKey(userId: string | null | undefined): string {
 }
 
 /** Read all history entries (newest first) for the given user. */
+const isPositiveInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
+
+/** A saved entry's slicerHints, when they have the right shape; else nothing.
+ *  The Gallery's card takes this device's own frame size for a job from them
+ *  first (AUDIT 2026-12-29-285, GF1-M2), so loadHistory keeps them. */
+export function slicerHintsOf(v: unknown): SlicerHints | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const h = v as Record<string, unknown>;
+  if ((h.source !== 'animate' && h.source !== 'create') || typeof h.animationType !== 'string'
+    || !isPositiveInt(h.frameCount) || typeof h.directional !== 'boolean') return undefined;
+  return {
+    source: h.source,
+    animationType: h.animationType,
+    frameCount: h.frameCount,
+    directional: h.directional,
+    ...(isPositiveInt(h.rows) ? { rows: h.rows } : {}),
+    ...(isPositiveInt(h.cols) ? { cols: h.cols } : {}),
+    ...(h.rescued === true ? { rescued: true as const } : {}),
+    ...(isPositiveInt(h.frameSize) ? { frameSize: h.frameSize } : {}),
+    ...(typeof h.fps === 'number' && Number.isFinite(h.fps) && h.fps > 0 ? { fps: h.fps } : {}),
+  };
+}
+
 export function loadHistory(userId: string | null | undefined): GenerationHistoryEntry[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -72,21 +95,25 @@ export function loadHistory(userId: string | null | undefined): GenerationHistor
 
     // Migrate old entries that lack mode/id/thumbnailDataUrl fields
     return parsed.map(
-      (e: Record<string, unknown>, idx: number): GenerationHistoryEntry => ({
-        id: (e.id as string) ?? `legacy-${e.timestamp ?? idx}`,
-        ...(typeof e.jobId === 'string' ? { jobId: e.jobId } : {}),
-        prompt: (e.prompt as string) ?? '',
-        style: (e.style as string) ?? 'unknown',
-        mode: ((e.mode as GenerationMode) ??
-          (typeof e.style === 'string' && e.style.startsWith('any_animation_')
-            ? 'animate'
-            : 'create')) as GenerationMode,
-        action: e.action as string | undefined,
-        timestamp: (e.timestamp as number) ?? Date.now(),
-        thumbnailDataUrl:
-          (e.thumbnailDataUrl as string) ?? (e.thumbnail as string) ?? '',
-        fullImageDataUrl: e.fullImageDataUrl as string | undefined,
-      })
+      (e: Record<string, unknown>, idx: number): GenerationHistoryEntry => {
+        const hints = slicerHintsOf(e.slicerHints);
+        return {
+          id: (e.id as string) ?? `legacy-${e.timestamp ?? idx}`,
+          ...(typeof e.jobId === 'string' ? { jobId: e.jobId } : {}),
+          prompt: (e.prompt as string) ?? '',
+          style: (e.style as string) ?? 'unknown',
+          mode: ((e.mode as GenerationMode) ??
+            (typeof e.style === 'string' && e.style.startsWith('any_animation_')
+              ? 'animate'
+              : 'create')) as GenerationMode,
+          action: e.action as string | undefined,
+          timestamp: (e.timestamp as number) ?? Date.now(),
+          thumbnailDataUrl:
+            (e.thumbnailDataUrl as string) ?? (e.thumbnail as string) ?? '',
+          fullImageDataUrl: e.fullImageDataUrl as string | undefined,
+          ...(hints ? { slicerHints: hints } : {}),
+        };
+      }
     );
   } catch {
     return [];

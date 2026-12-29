@@ -100,16 +100,22 @@ export interface DerivedSlicerHints {
  *
  * The frameCount/directional values are constants here because AnimationPanel.tsx's
  * computeAutoAssignProposal only reads animationType and directional from hints.
- * The entry records no frame size or frame count, so frameSize is left unset and
- * frameCount is a placeholder: SlicerConfig guesses the size from the image and
- * keeps every cell at that size instead of trusting this frameCount.
+ * The entry records no frame size or frame count. When the Gallery card has
+ * read them from the sheet's pixels (src/lib/sheetFrameSize.ts; HQ
+ * 2026-12-29-077), they are handed on, so the Slicer cuts as the card plays.
+ * Otherwise frameSize is left unset and frameCount is a placeholder, and
+ * SlicerConfig reads the size from the pixels itself.
  */
-export function deriveSlicerHints(entry: GalleryEntryV1): DerivedSlicerHints | null {
+export function deriveSlicerHints(
+  entry: GalleryEntryV1,
+  read: { frameSize: number; frames: number } | null = null
+): DerivedSlicerHints | null {
   if (entry.mode !== 'animate' || !entry.action) return null;
   return {
     source: 'animate',
     animationType: ANIMATE_ACTION_TO_SLICER_TYPE[entry.action] ?? 'custom',
-    frameCount: 4,
+    frameCount: read ? read.frames : 4,
     directional: false,
+    ...(read ? { frameSize: read.frameSize } : {}),
   };
 }

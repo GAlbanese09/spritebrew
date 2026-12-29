@@ -86,14 +86,12 @@ check('frameCount only, no integer size -> null (256x192 n=10)',
 check('neither frameSize nor frameCount -> null',
   same(sheetGeometry({ imageW: 256, imageH: 256 }), null));
 
-// ── galleryFrameSizeGuess ──
+// ── galleryFrameSizeGuess: gone ──
+// It tried 128 and then 64 by arithmetic alone, so 256 px frames were cut into
+// quarters (HQ 2026-12-29-077). The size is read from the pixels now:
+// scripts/sheet-frame-size-test.mjs.
 
-check('128x128 guess -> 64', galleryFrameSizeGuess(128, 128) === 64);
-check('256x256 guess -> 128', galleryFrameSizeGuess(256, 256) === 128);
-check('512x128 guess -> 128', galleryFrameSizeGuess(512, 128) === 128);
-check('192x128 guess -> 64', galleryFrameSizeGuess(192, 128) === 64);
-check('64x64 guess -> null (one cell)', galleryFrameSizeGuess(64, 64) === null);
-check('non-dividing guess -> null (200x200)', galleryFrameSizeGuess(200, 200) === null);
+check('the arithmetic gallery guess is gone', galleryFrameSizeGuess === undefined);
 
 // ── generatedFrameSize ──
 

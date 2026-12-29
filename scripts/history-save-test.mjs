@@ -117,6 +117,26 @@ check('notes: a save of the noted image clears it', failedSaveAfter(noted, outco
 check('notes: a signed-out card (no user) counts outcomes with no user',
   failedSaveAfter(null, outcome(null, 10, false), undefined)?.image === image(10));
 
+// The job's frame size comes back with its entry (AUDIT 2026-12-29-285, GF1-M2): the
+// Gallery's card uses this device's own record first, so loadHistory keeps
+// slicerHints when its shape is right, and a later save keeps the older entries' hints.
+{
+  const H = 'user_hints';
+  const hints = { source: 'animate', animationType: 'jump', frameCount: 16, directional: false, frameSize: 128 };
+  limit = Infinity;
+  await addToHistory({ userId: H, jobId: 'job-a', prompt: 'jump', style: 'plus-classic', mode: 'animate', fullImageDataUrl: image(20), slicerHints: hints });
+  const read = () => loadHistory(H).find((e) => e.jobId === 'job-a')?.slicerHints;
+  check('hints: an entry saved with its frame size reads back with it through loadHistory', JSON.stringify(read()) === JSON.stringify(hints), read());
+  await addToHistory({ userId: H, jobId: 'job-b', prompt: 'walk', style: 'plus-classic', mode: 'animate', fullImageDataUrl: image(21), slicerHints: { ...hints, frameCount: 8, animationType: 'walk' } });
+  check('hints: a later save keeps the older entry\'s frame size', read()?.frameSize === 128 && read()?.frameCount === 16, read());
+  const key = `spritebrew_generations_${H}`;
+  const raw = JSON.parse(store.get(key));
+  raw[0].slicerHints = { source: 'animate', animationType: 'jump', frameCount: 'sixteen', directional: false, frameSize: 128 };
+  raw[1].slicerHints = 'not an object';
+  store.set(key, JSON.stringify(raw));
+  check('hints: hints of the wrong shape are left out, the entries kept', loadHistory(H).length === 2 && loadHistory(H).every((e) => e.slicerHints === undefined), loadHistory(H).map((e) => e.slicerHints));
+}
+
 if (failed > 0) {
   console.log(`${failed} FAIL`);
   process.exit(1);

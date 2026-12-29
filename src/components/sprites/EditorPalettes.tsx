@@ -607,9 +607,11 @@ export default function EditorPalettes({
   const swatchClass = where === 'sheet'
     ? 'aspect-square w-full rounded-sm border cursor-pointer'
     : 'w-3 h-3 pointer-coarse:w-11 pointer-coarse:h-11 rounded-sm border cursor-pointer';
+  // In the side column the swatches sit together in rows, as many to a row
+  // as fit (HQ 2026-12-29-205: they stood in two columns a hand apart).
   const gridClass = where === 'sheet'
     ? 'grid grid-cols-6 gap-2'
-    : 'grid grid-cols-2 gap-1 pointer-coarse:grid-cols-5 pointer-coarse:gap-1.5';
+    : 'flex flex-wrap gap-1 pointer-coarse:gap-1.5';
 
   // One swatch, as before; with ramps it can be dragged onto a row.
   // `pick` is the palette's own color at that place: during a shift's preview

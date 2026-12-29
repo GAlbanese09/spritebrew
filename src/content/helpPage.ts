@@ -12,9 +12,11 @@
  *   link; without it, the link is made from the title. "[words](/path)" is a
  *   link. "## Still stuck? {#still-stuck}" is the page's foot.
  *
- * DRAFT COPY until George reads the page (HQ -150). It says "Edit" is live
- * and the Download menu is not yet (HQ -164's order); SUP keeps the other
- * versions in support/help-page-draft.md.
+ * DRAFT COPY until George reads the page (HQ -150). It says "Edit" and the
+ * Download menu are live (HQ -205's ships 2 and 3), and, with the editor's
+ * new panel, that "Check this sheet" sits under Fix and check (SUP
+ * 2026-12-29-208). SUP keeps the other versions in
+ * support/help-page-draft.md.
  */
 
 export const HELP_MARKDOWN = `## Making a sprite
@@ -69,7 +71,7 @@ Press Download in the editor and choose "Sheet (PNG)" for every frame in one pic
 
 ### How do I check and clean up my sheet? {#check-sheet}
 
-In Edit, press "Check this sheet" in the Image group. It flags things such as a different character, frames that barely move and leftover background, and offers a fix where it has one; it does not look for white patches or stray marks. "Clean leftover background" in the same group removes old background. To erase the same patch on every frame, pick Erase area and choose "Every frame": it matches the same color at the same spot, so on a moving sprite it may touch only a few frames, and Undo puts every frame back. On Upload & Slice, if Align frames says "Could not read these frames. Try slicing again.", slice the sheet again, then press Align frames.
+In Edit, press "Check this sheet" under Fix and check. It flags things such as a different character, frames that barely move and leftover background, and offers a fix where it has one; it does not look for white patches or stray marks. "Clean leftover background" in the same group removes old background. To erase the same patch on every frame, pick Erase area and choose "Every frame": it matches the same color at the same spot, so on a moving sprite it may touch only a few frames, and Undo puts every frame back. On Upload & Slice, if Align frames says "Could not read these frames. Try slicing again.", slice the sheet again, then press Align frames.
 
 ### How do I open a Gallery sprite in the editor? {#open-from-gallery}
 

@@ -101,8 +101,8 @@ const exportConfig = fs.readFileSync(path.join(ROOT, 'src/components/sprites/Exp
 const exportEngine = fs.readFileSync(path.join(ROOT, 'src/lib/exportEngine.ts'), 'utf8');
 check('no number field on Export keeps a raw Number() of its input',
   !/set\w+\([^)]*Number\(e\.target\.value\)/.test(exportConfig));
-check('the five number fields use wholeNumberIn',
-  (exportConfig.match(/wholeNumberIn\(e\.target\.value/g) ?? []).length === 5);
+check('the six number fields use wholeNumberIn (the sixth: normal maps\' Strength)',
+  (exportConfig.match(/wholeNumberIn\(e\.target\.value/g) ?? []).length === 6);
 check('TexturePacker tags come from tagRanges, not anim.frames.length',
   /tagRanges\(written\)/.test(exportEngine) && !/const count = anim\.frames\.length;/.test(exportEngine));
 const slicerConfig = fs.readFileSync(path.join(ROOT, 'src/components/sprites/SlicerConfig.tsx'), 'utf8');
@@ -114,8 +114,9 @@ check('a format card click and the three settings clear the preset',
 check('the format cards say which one is chosen (aria-pressed, type button)', /type="button"\s+aria-pressed=\{active\}/.test(exportConfig));
 check('the shown note is presetNote with the download\'s file base, so the starter scene is named as the zip names it',
   // sheetFileBase: the exporters' own base, "spritesheet" for a name with no Latin letters (AUDIT sweep 647c9324, M2).
-  // With the variants' palette swap chosen, DESIGN's line follows it (recolor variants slice 2).
-  /\? `\$\{presetNote\(activePreset\.note, sheetFileBase\(spriteSheet\?\.name\)\)\}/.test(exportConfig));
+  // With a normal map on, the note gains its sentence first (normal maps slice 3); with the
+  // variants' palette swap chosen, DESIGN's line follows it (recolor variants slice 2).
+  /\? `\$\{presetNote\(noteWithNormalMap\(activePreset\.id, activePreset\.note, normalOn && normalMapOffered\(activePreset\.target\)\), sheetFileBase\(spriteSheet\?\.name\)\)\}/.test(exportConfig));
 check('the note is one live region that is always rendered', (exportConfig.match(/aria-live="polite"/g) ?? []).length === 1 && !/activePreset \? \(/.test(exportConfig));
 // 10 for the five exporters, 2 for the indexed export's scan, which reads
 // the frames at the size they are drawn (project palette P2).

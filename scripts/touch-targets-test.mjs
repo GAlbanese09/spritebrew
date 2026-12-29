@@ -69,7 +69,7 @@ const PINS = [
  [
   "src/components/sprites/ExportConfig.tsx",
   "<label className=\"flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11\">",
-  8 // 5, the project palette's two options (P2), and the variants' palette swap (recolor variants slice 2)
+  9 // 5, the project palette's two options (P2), the variants' palette swap (recolor variants slice 2), and the normal map box
  ],
  [
   "src/components/sprites/ExportConfig.tsx",

@@ -23,6 +23,9 @@ const KEY_STEP = 1 / 16;
 const REACH = 0.5;
 /** The circling light takes this long for one turn. */
 export const CIRCLE_MS = 6000;
+/** It moves in this many steps a turn (16 a second), so the preview draws
+ *  only when a step lands, not on every screen refresh (REV 2026-12-29-264). */
+export const CIRCLE_STEPS = 96;
 
 /** The frame lit by a light at `light`. Transparent pixels stay as they are. */
 export function litFrame(color: RgbaPicture, normals: RgbaPicture, light: LightAt): RgbaPicture {
@@ -45,10 +48,17 @@ export function litFrame(color: RgbaPicture, normals: RgbaPicture, light: LightA
   return { width: w, height: h, data: out };
 }
 
-/** Where the circling light is at `ms` after it started, for a w by h frame. */
+/** Where the circling light is at `ms` after it started, for a w by h
+ *  frame: the same place all through each of the turn's steps. */
 export function circleAt(ms: number, w: number, h: number): LightAt {
-  const t = ((ms % CIRCLE_MS) / CIRCLE_MS) * 2 * Math.PI, r = Math.max(w, h) * 0.6;
+  const step = Math.floor(((ms % CIRCLE_MS) / CIRCLE_MS) * CIRCLE_STEPS);
+  const t = (step / CIRCLE_STEPS) * 2 * Math.PI, r = Math.max(w, h) * 0.6;
   return { x: w / 2 + r * Math.cos(t), y: h / 2 + r * Math.sin(t) };
+}
+
+/** Whether two lights are at the same place: if so, nothing needs drawing. */
+export function sameLight(a: LightAt, b: LightAt): boolean {
+  return a.x === b.x && a.y === b.y;
 }
 
 const clampTo = (v: number, size: number) => Math.min(size * (1 + REACH), Math.max(-size * REACH, v));

@@ -9,11 +9,14 @@
  * reduced motion nothing circles or plays, and a frame stepper steps.
  * The maps are made one frame per task, so the page never freezes, and
  * made again when Strength changes. One announcement when they are ready.
+ * It draws only when the light, the frame or the picture changes: the
+ * circling light moves in steps, and once nothing more can change the loop
+ * stops (REV 2026-12-29-264, HQ -265).
  */
 import { useEffect, useRef, useState } from 'react';
 import { loadImage } from '@/lib/spriteUtils';
 import { cellDepth, normalCell, slopeFromDepth, type RgbaPicture } from '@/lib/normalMap';
-import { circleAt, lightAfterKey, lightFromPoint, litFrame, type LightAt } from '@/lib/normalLight';
+import { circleAt, lightAfterKey, lightFromPoint, litFrame, sameLight, type LightAt } from '@/lib/normalLight';
 import { NORMAL_READY, PREVIEW_HEADING, PREVIEW_HINT, VIEW_LIT, VIEW_NORMAL, previewName } from '@/lib/normalMapWords';
 import type { SpriteAnimation } from '@/lib/types';
 
@@ -123,7 +126,9 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
     return () => { io.disconnect(); ro.disconnect(); };
   }, []);
 
-  // Plays the animation and circles the light, unless reduced motion asks for stillness.
+  // Plays the animation and circles the light, unless reduced motion asks
+  // for stillness. State is set only on a change, so a tick that lands
+  // between a frame and a step draws nothing.
   useEffect(() => {
     if (reduced || !onScreen || normals.length === 0) return;
     let raf = 0;
@@ -132,7 +137,12 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
     const tick = (now: number) => {
       const t = now - start;
       if (normals.length > 1) setFrame(Math.floor(t / msPerFrame) % normals.length);
-      if (!moved.current) setLight(circleAt(t, w, h));
+      if (!moved.current) {
+        const next = circleAt(t, w, h);
+        setLight((prev) => (sameLight(prev, next) ? prev : next));
+      }
+      // The light was moved and there is one frame: nothing more changes.
+      if (moved.current && normals.length < 2) return;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -145,8 +155,8 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
     const i = Math.min(frame, normals.length - 1);
     if (!canvas || i < 0 || !colors[i] || !normals[i]) return;
     const pic = view === 'lit' ? litFrame(colors[i], normals[i], light) : normals[i];
-    canvas.width = w;
-    canvas.height = h;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     const ctx = canvas.getContext('2d')!;
     const img = ctx.createImageData(w, h);
     img.data.set(pic.data);
@@ -156,7 +166,8 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
   const moveTo = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     moved.current = true;
-    setLight(lightFromPoint(e.clientX - r.left, e.clientY - r.top, r.width, r.height, w, h));
+    const next = lightFromPoint(e.clientX - r.left, e.clientY - r.top, r.width, r.height, w, h);
+    setLight((prev) => (sameLight(prev, next) ? prev : next));
   };
 
   // Whole-pixel scale that fits the box, and at least 200 px tall where it fits.
@@ -199,7 +210,7 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
             if (!next) return;
             e.preventDefault();
             moved.current = true;
-            setLight(next);
+            setLight((prev) => (sameLight(prev, next) ? prev : next));
           }}
           className="touch-none cursor-crosshair focus:outline focus:outline-2 focus:outline-accent-amber"
           style={{ width: drawnW, height: drawnH, imageRendering: 'pixelated' }}

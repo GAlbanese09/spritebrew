@@ -231,6 +231,9 @@ export default function ExportConfig() {
   // can be fractional; audit r1, finding 2).
   const fw = wholePx(spriteSheet?.frameWidth ?? 32);
   const fh = wholePx(spriteSheet?.frameHeight ?? 32);
+  // The frame size the lit preview shows: as exported.
+  const previewW = resizeEnabled && resizeW > 0 ? resizeW : fw;
+  const previewH = resizeEnabled && resizeH > 0 ? resizeH : fh;
 
   // Initialize resize to current frame size
   useEffect(() => {
@@ -990,11 +993,15 @@ export default function ExportConfig() {
                   </div>
                 </div>
                 {activeAnimations.length > 0 && (
+                  // Keyed on its size: a new frame size starts it afresh, so
+                  // the old pictures never meet the new size (AUDIT
+                  // 2026-12-29-337, S4NM-H1).
                   <NormalMapPreview
+                    key={`${previewW}x${previewH}`}
                     animation={activeAnimations[0]}
                     frameDataUrls={frameDataUrls}
-                    width={resizeEnabled && resizeW > 0 ? resizeW : fw}
-                    height={resizeEnabled && resizeH > 0 ? resizeH : fh}
+                    width={previewW}
+                    height={previewH}
                     strength={normalStrength / 100}
                   />
                 )}

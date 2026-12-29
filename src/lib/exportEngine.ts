@@ -554,7 +554,19 @@ export async function exportGameMaker(opts: ExportOptions): Promise<{ warnings: 
       else normals = null;
     }
   }
-  if (normals) files.push(...normals);
+  // A normal strip never takes a color strip's name: "walk"'s normal strip
+  // and "walk normal"'s color strip would both be walk_normal_strip4.png. A
+  // taken name gets a number before _strip, which GameMaker reads (AUDIT
+  // 2026-12-29-337, S4NM-L1).
+  if (normals) {
+    const used = new Set(files.map((f) => f.name));
+    for (const n of normals) {
+      let name = n.name;
+      for (let k = 2; used.has(name); k++) name = n.name.replace(/_normal_strip(\d+)\.png$/, `_normal${k}_strip$1.png`);
+      used.add(name);
+      files.push({ ...n, name });
+    }
+  }
 
   if (files.length === 0) return { warnings };
 

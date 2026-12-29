@@ -48,9 +48,11 @@ export const UNITY_NORMAL_NOTE =
 /**
  * A preset's note with the normal map's sentence when one is on, at the
  * end, for Godot and Unity. For Godot that is after what holds for every
- * zip (the starter scene, then the crisp-pixels advice), and before the
- * palette swap's line, which the page adds after (DESIGN room
- * 2026-12-29-276). NAME is filled in by presetNote, as for the rest of the
+ * zip (the starter scene, then the crisp-pixels advice) and after the
+ * palette swap's line, which the page passes in with the note: the page
+ * shows the swap box above the 2D lighting block, and the note follows the
+ * page (DESIGN room 2026-12-29-276; AUDIT 2026-12-29-337, S4NM-L6; REV -303
+ * nit). NAME is filled in by presetNote, as for the rest of the
  * note. Format ids are ExportConfig's (rpgmaker, animated-gif and the rest).
  */
 export function noteWithNormalMap(presetId: string, note: string, normalOn: boolean): string {

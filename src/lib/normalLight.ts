@@ -76,3 +76,55 @@ export function lightAfterKey(light: LightAt, key: string, w: number, h: number)
 export function lightFromPoint(px: number, py: number, drawnW: number, drawnH: number, w: number, h: number): LightAt {
   return { x: clampTo((px / Math.max(1, drawnW)) * w, w), y: clampTo((py / Math.max(1, drawnH)) * h, h) };
 }
+
+/** The picture the preview draws: the frame lit, or the normal map, only
+ *  when both pictures are the preview's current size; else null, while they
+ *  are still being made at a new size (AUDIT 2026-12-29-337, S4NM-H1). */
+export function previewPicture(color: RgbaPicture | undefined, normal: RgbaPicture | undefined, view: 'lit' | 'normal', light: LightAt, w: number, h: number): RgbaPicture | null {
+  if (!color || !normal) return null;
+  for (const p of [color, normal]) if (p.width !== w || p.height !== h || p.data.length !== w * h * 4) return null;
+  return view === 'lit' ? litFrame(color, normal, light) : normal;
+}
+
+/** What the preview needs of its canvas. */
+export interface PreviewCanvas {
+  width: number;
+  height: number;
+  getContext(kind: '2d'): { createImageData(w: number, h: number): { data: Uint8ClampedArray }; putImageData(img: never, x: number, y: number): void } | null;
+}
+
+/** Draws the preview's picture on its canvas, sized from the picture itself;
+ *  nothing when the pictures are not the current size. True when it drew. */
+export function paintPreview(canvas: PreviewCanvas, color: RgbaPicture | undefined, normal: RgbaPicture | undefined, view: 'lit' | 'normal', light: LightAt, w: number, h: number): boolean {
+  const pic = previewPicture(color, normal, view, light, w, h);
+  const ctx = pic ? canvas.getContext('2d') : null;
+  if (!pic || !ctx) return false;
+  if (canvas.width !== pic.width) canvas.width = pic.width;
+  if (canvas.height !== pic.height) canvas.height = pic.height;
+  const img = ctx.createImageData(pic.width, pic.height);
+  img.data.set(pic.data);
+  ctx.putImageData(img as never, 0, 0);
+  return true;
+}
+
+/** The longest side the preview is drawn at, in CSS pixels. */
+export const PREVIEW_MAX_DRAWN = 360;
+/** The preview is at least this tall where it fits. */
+export const PREVIEW_MIN_DRAWN_H = 200;
+
+/** The size the preview is drawn at in a box `boxW` wide: whole-pixel steps
+ *  that fit, at least 200 px tall where that fits; frames wider than the box
+ *  are drawn down to fit it, keeping their shape (S4NM-L4). */
+export function drawnSize(boxW: number, w: number, h: number): { w: number; h: number } {
+  const avail = Math.max(1, Math.min(boxW || PREVIEW_MAX_DRAWN, PREVIEW_MAX_DRAWN));
+  if (w > avail) return { w: avail, h: (h * avail) / w };
+  let scale = Math.max(1, Math.floor(avail / w));
+  if (h * scale < PREVIEW_MIN_DRAWN_H) scale = Math.max(scale, Math.min(Math.floor(avail / w), Math.ceil(PREVIEW_MIN_DRAWN_H / h)));
+  return { w: w * scale, h: h * scale };
+}
+
+/** Whether the preview plays and circles: on screen, without reduced
+ *  motion, with frames to show (S4NM-L5). */
+export function previewPlays(reduced: boolean, onScreen: boolean, frames: number): boolean {
+  return !reduced && onScreen && frames > 0;
+}

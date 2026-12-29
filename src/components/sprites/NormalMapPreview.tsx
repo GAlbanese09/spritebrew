@@ -11,12 +11,14 @@
  * made again when Strength changes. One announcement when they are ready.
  * It draws only when the light, the frame or the picture changes: the
  * circling light moves in steps, and once nothing more can change the loop
- * stops (REV 2026-12-29-264, HQ -265).
+ * stops (REV 2026-12-29-264, HQ -265). The page keys it on its size, and it
+ * draws only pictures of its current size, so a new size never meets the
+ * old pictures (AUDIT 2026-12-29-337, S4NM-H1).
  */
 import { useEffect, useRef, useState } from 'react';
 import { loadImage } from '@/lib/spriteUtils';
 import { cellDepth, normalCell, slopeFromDepth, type RgbaPicture } from '@/lib/normalMap';
-import { circleAt, lightAfterKey, lightFromPoint, litFrame, sameLight, type LightAt } from '@/lib/normalLight';
+import { circleAt, drawnSize, lightAfterKey, lightFromPoint, paintPreview, previewPlays, sameLight, type LightAt } from '@/lib/normalLight';
 import { NORMAL_READY, PREVIEW_HEADING, PREVIEW_HINT, VIEW_LIT, VIEW_NORMAL, previewName } from '@/lib/normalMapWords';
 import type { SpriteAnimation } from '@/lib/types';
 
@@ -29,10 +31,6 @@ interface Props {
   /** 0 (Soft) to 1 (Strong). */
   strength: number;
 }
-
-/** The longest side the preview is drawn at, in CSS pixels. */
-const MAX_DRAWN = 360;
-const MIN_DRAWN_H = 200;
 
 function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -94,7 +92,7 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (colors.length === 0) return;
+      if (colors.length === 0 || colors.some((c) => c.width !== w || c.height !== h)) return;
       let depth = 0;
       for (const c of colors) depth = Math.max(depth, cellDepth(c, { x: 0, y: 0, w, h }));
       const slopePx = slopeFromDepth(depth);
@@ -130,7 +128,7 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
   // for stillness. State is set only on a change, so a tick that lands
   // between a frame and a step draws nothing.
   useEffect(() => {
-    if (reduced || !onScreen || normals.length === 0) return;
+    if (!previewPlays(reduced, onScreen, normals.length)) return;
     let raf = 0;
     const start = performance.now();
     const msPerFrame = 1000 / Math.max(1, animation.fps || 8);
@@ -149,18 +147,12 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
     return () => cancelAnimationFrame(raf);
   }, [reduced, onScreen, normals.length, animation.fps, w, h]);
 
-  // Draws the frame, lit or as the map.
+  // Draws the frame, lit or as the map, only from pictures of the current size.
   useEffect(() => {
     const canvas = canvasRef.current;
     const i = Math.min(frame, normals.length - 1);
-    if (!canvas || i < 0 || !colors[i] || !normals[i]) return;
-    const pic = view === 'lit' ? litFrame(colors[i], normals[i], light) : normals[i];
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
-    const ctx = canvas.getContext('2d')!;
-    const img = ctx.createImageData(w, h);
-    img.data.set(pic.data);
-    ctx.putImageData(img, 0, 0);
+    if (!canvas || i < 0) return;
+    paintPreview(canvas, colors[i], normals[i], view, light, w, h);
   }, [frame, colors, normals, view, light, w, h]);
 
   const moveTo = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -170,11 +162,9 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
     setLight((prev) => (sameLight(prev, next) ? prev : next));
   };
 
-  // Whole-pixel scale that fits the box, and at least 200 px tall where it fits.
-  const avail = Math.max(1, Math.min(boxW || MAX_DRAWN, MAX_DRAWN));
-  let scale = Math.max(1, Math.floor(avail / w));
-  if (h * scale < MIN_DRAWN_H) scale = Math.max(scale, Math.min(Math.floor(avail / w), Math.ceil(MIN_DRAWN_H / h)));
-  const drawnW = w * scale, drawnH = h * scale;
+  // Whole-pixel steps that fit the box, at least 200 px tall where that fits;
+  // frames wider than the box are drawn down to fit it.
+  const drawn = drawnSize(boxW, w, h);
   const count = normals.length;
 
   const viewButton = (v: 'lit' | 'normal', label: string) => (
@@ -213,7 +203,7 @@ export default function NormalMapPreview({ animation, frameDataUrls, width, heig
             setLight((prev) => (sameLight(prev, next) ? prev : next));
           }}
           className="touch-none cursor-crosshair focus:outline focus:outline-2 focus:outline-accent-amber"
-          style={{ width: drawnW, height: drawnH, imageRendering: 'pixelated' }}
+          style={{ width: drawn.w, height: 'auto', aspectRatio: `${w} / ${h}`, maxWidth: '100%', imageRendering: 'pixelated' }}
         />
       </div>
       <p className="text-[11px] font-mono text-text-muted">{PREVIEW_HINT}</p>

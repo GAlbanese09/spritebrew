@@ -24,6 +24,8 @@ interface Session {
 
 export function useGroupEditor() {
   const [session, setSession] = useState<Session | null>(null);
+  // The sheet's AI mark source goes with the group into the editor (specs/ai-mark.md).
+  const sheetAi = useSpriteStore((s) => s.sheetAi);
   const returnRef = useRef<HTMLElement | null>(null);
 
   /** Opens the group at frame `index`; false when it cannot (no such group,
@@ -92,7 +94,7 @@ export function useGroupEditor() {
       frameHeight={session.opened.height}
       onSave={() => {}}
       onClose={close}
-      source={{ kind: 'sheet-import' }}
+      source={sheetAi ? { kind: 'sheet-import', aiMark: sheetAi } : { kind: 'sheet-import' }}
       refusalPlace="plain"
       frames={session.frames}
       activeFrameId={session.activeFrameId}

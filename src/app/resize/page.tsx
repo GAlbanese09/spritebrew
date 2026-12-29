@@ -42,6 +42,7 @@ import {
   fitsEditor,
 } from '@/lib/resizePage';
 import { sendToEditor, takeForResize } from '@/lib/editorResizeHandoff';
+import { markBlob, sourceOfFile, type AiSource } from '@/lib/aiMarkFile';
 
 interface Loaded {
   name: string;
@@ -49,6 +50,9 @@ interface Loaded {
   thumb: string;
   /** Frames in a GIF (only the first is read); 0 for anything else. */
   gifFrames: number;
+  /** The file carried our AI mark: the download keeps it (specs/ai-mark.md
+   *  section 1). Null for any other file, which gets none. */
+  aiMark: AiSource | null;
 }
 
 /** The size the After shows: a choice from the rows, or Other size. */
@@ -218,6 +222,7 @@ export default function ResizePage() {
     const out = await readImage(file);
     const isGif = file.type === 'image/gif' || /\.gif$/i.test(file.name);
     const gifFrames = isGif ? gifFrameCount(new Uint8Array(await file.arrayBuffer().catch(() => new ArrayBuffer(0)))) : 0;
+    const aiMark = await sourceOfFile(file);
     if (read !== readRef.current) return;
     setReading(false);
     if (out === 'too-large') { setProblem(W.tooLarge); return; }
@@ -227,7 +232,7 @@ export default function ResizePage() {
     setGrid(null);
     setPicking(false);
     setNoGuess(false);
-    setLoaded({ name: file.name, image: out.image, thumb: out.thumb, gifFrames });
+    setLoaded({ name: file.name, image: out.image, thumb: out.thumb, gifFrames, aiMark });
     setPreviewChoice(null);
     autoPickRef.current = handed;
   }, [resetTarget]);
@@ -534,12 +539,14 @@ export default function ResizePage() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
-    canvas.toBlob((blob) => {
+    const name = downloadName(loaded.name, target ? { width: target.width, height: target.height } : null);
+    const aiMark = loaded.aiMark;
+    canvas.toBlob(async (blob) => {
       if (!blob) return;
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(await markBlob(blob, aiMark));
       const a = document.createElement('a');
       a.href = url;
-      a.download = downloadName(loaded.name, target ? { width: target.width, height: target.height } : null);
+      a.download = name;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -561,7 +568,7 @@ export default function ResizePage() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.putImageData(new ImageData(new Uint8ClampedArray(editImage.data), editImage.width, editImage.height), 0, 0);
-    sendToEditor({ dataUrl: canvas.toDataURL('image/png'), width: editImage.width, height: editImage.height, name: loaded.name });
+    sendToEditor({ dataUrl: canvas.toDataURL('image/png'), width: editImage.width, height: editImage.height, name: loaded.name, aiMark: loaded.aiMark });
     router.push('/editor');
   };
 

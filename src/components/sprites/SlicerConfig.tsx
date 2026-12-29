@@ -341,6 +341,7 @@ export default function SlicerConfig({
       fps: GALLERY_FPS,
       name: editorAsk.name,
       jobId: editorAsk.jobId,
+      aiMark: useSpriteStore.getState().sheetAi,
     });
     router.push('/editor');
   };

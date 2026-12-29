@@ -25,6 +25,8 @@ const NOTHING_KNOWN: ReadonlySet<KeyName> = new Set();
 
 export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = NOTHING_KNOWN }: FrameGridProps) {
   const spriteSheet = useSpriteStore((s) => s.spriteSheet);
+  // The sheet's AI mark source goes with a frame into the editor (specs/ai-mark.md).
+  const sheetAi = useSpriteStore((s) => s.sheetAi);
   const selectedFrames = useSpriteStore((s) => s.selectedFrames);
   const setSelectedFrames = useSpriteStore((s) => s.setSelectedFrames);
   const toggleFrameSelection = useSpriteStore((s) => s.toggleFrameSelection);
@@ -271,7 +273,7 @@ export default function FrameGrid({ frameDataUrls, onCommit, knownBackground = N
           frameHeight={editingFrame.height}
           onSave={handleEditSave}
           onClose={() => closeEditor(editingFrameId)}
-          source={{ kind: 'sheet-import' }}
+          source={sheetAi ? { kind: 'sheet-import', aiMark: sheetAi } : { kind: 'sheet-import' }}
           onion={editingOnion}
           refusalPlace="plain"
         />

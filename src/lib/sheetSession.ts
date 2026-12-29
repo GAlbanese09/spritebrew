@@ -21,6 +21,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { SlicerHints } from '@/lib/generationHistory';
 import type { SpriteAnimation, SpriteFrame, SpriteSheet } from '@/lib/types';
 import { groupDurations } from '@/lib/groupEditing';
+import type { AiSource } from '@/lib/aiMark';
 
 const DB_NAME = 'spritebrew-sheet-session';
 const DB_VERSION = 1;
@@ -37,6 +38,8 @@ export interface SheetSessionState {
   frameDataUrls: Map<string, string>;
   currentSheetMetadata: SlicerHints | null;
   generationStyle: string | null;
+  /** Where the sheet came from, for the AI mark (spriteStore sheetAi). */
+  sheetAi: AiSource | null;
 }
 
 /** A frame as stored: everything but imageData (always null in Sheet Tools). */
@@ -58,6 +61,18 @@ export interface SheetSessionRecordV1 {
   frameData: [string, string][];
   sheetMetadata: SlicerHints | null;
   generationStyle: string | null;
+  /** The sheet's AI mark source (specs/ai-mark.md). Absent on records saved
+   *  before the mark: see aiOfRecord. */
+  aiMark?: AiSource | null;
+}
+
+/** A record saved before the mark: a sheet with the generation's hints came
+ *  from our site (only the result's and the Gallery's Send to Slicer set
+ *  them), so it counts as made by AI, the way specs/ai-disclosure.md seeds
+ *  older sprites; what else is known is left out. Any other sheet: no mark. */
+export function aiOfRecord(r: Pick<SheetSessionRecordV1, 'sheetMetadata' | 'aiMark'>): AiSource | null {
+  if (r.aiMark !== undefined) return r.aiMark && typeof r.aiMark === 'object' ? { ...r.aiMark } : null;
+  return r.sheetMetadata ? {} : null;
 }
 
 const storeFrame = (f: SpriteFrame): StoredFrame => ({
@@ -103,6 +118,7 @@ export function serializeSheetSession(
     frameData: Array.from(state.frameDataUrls.entries()),
     sheetMetadata: state.currentSheetMetadata ? { ...state.currentSheetMetadata } : null,
     generationStyle: state.generationStyle,
+    aiMark: state.sheetAi ? { ...state.sheetAi } : null,
   };
 }
 
@@ -137,6 +153,7 @@ export function deserializeSheetSession(
     frameDataUrls: new Map(r.frameData),
     currentSheetMetadata: r.sheetMetadata ? { ...r.sheetMetadata } : null,
     generationStyle: r.generationStyle ?? null,
+    sheetAi: aiOfRecord(r),
   };
 }
 
@@ -150,7 +167,8 @@ export function sameSheetSession(a: SheetSessionState | null, b: SheetSessionSta
     a.animations === b.animations &&
     a.frameDataUrls === b.frameDataUrls &&
     a.currentSheetMetadata === b.currentSheetMetadata &&
-    a.generationStyle === b.generationStyle;
+    a.generationStyle === b.generationStyle &&
+    a.sheetAi === b.sheetAi;
 }
 
 /**

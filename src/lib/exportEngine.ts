@@ -15,6 +15,8 @@ import { asepriteDocumentFrom, encodeAseprite, zlibCompress, type AseAnimationIn
 import { encodeIndexedPng, indexedScan, paletteGplFile, paletteHexFile, paletteStripPng, snapForIndexed, type IndexedScan } from '@/lib/indexedPng';
 import { RPG_COLS, RPG_ROWS, rpgCutNote, rpgRows } from '@/lib/rpgDirections';
 import { exportDurations } from '@/lib/groupEditing';
+import { markFiles } from '@/lib/aiMarkFile';
+import type { AiSource } from '@/lib/aiMark';
 
 export interface ExportOptions {
   animations: SpriteAnimation[];
@@ -31,6 +33,9 @@ export interface ExportOptions {
   snakeCaseNames?: boolean;
   /** The project palette's options (slice P2). Absent: full color, as before. */
   palette?: ExportPalette;
+  /** Where the art came from, for the AI mark on each picture written
+   *  (specs/ai-mark.md). Absent or null: no mark. */
+  aiMark?: AiSource | null;
 }
 
 /** The project palette at export (spec specs/project-palette.md section 4). */
@@ -126,9 +131,12 @@ async function paletteFiles(opts: ExportOptions, taken: readonly ExportFile[]): 
 }
 
 /** Downloads the files, with the palette files when asked: one file alone,
- *  else a zip (raw frames always zip). */
+ *  else a zip (raw frames always zip). Every PNG and GIF of the art carries
+ *  the AI mark when the art does; the palette files are the person's own
+ *  colors and data files hold no picture, so neither is marked. */
 async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions, alwaysZip = false): Promise<void> {
-  const all = [...files, ...(await paletteFiles(opts, files))];
+  const art = await markFiles(files, opts.aiMark);
+  const all = [...art, ...(await paletteFiles(opts, files))];
   if (all.length === 1 && !alwaysZip) downloadFile(all[0].data, all[0].name);
   else await downloadAsZip(all, zipName);
 }

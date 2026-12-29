@@ -74,6 +74,7 @@ function snapshot(): SheetSessionState | null {
     frameDataUrls: s.frameDataUrls,
     currentSheetMetadata: s.currentSheetMetadata,
     generationStyle: s.generationStyle,
+    sheetAi: s.sheetAi,
   };
 }
 

@@ -42,6 +42,7 @@ import { allFramesGroup } from '@/lib/allFramesGroup';
 import { KEY_NAMES, keyIndexOf, type KeyName } from '@/lib/keyResidue';
 import { createSheetOwnership, noteStale, type SheetToken } from '@/lib/sheetOwnership';
 import { handOverOf, sameHandOver, slicerImageOf, type HandOver } from '@/lib/slicerLoop';
+import { cardSource, sourceOfFile } from '@/lib/aiMarkFile';
 
 type SliceMode = 'grid' | 'auto';
 
@@ -271,11 +272,15 @@ export default function UploadPage() {
           setFromGenerated(true);
           setFromSlicerHandoff(true);
           setSizeAcknowledged(true);
-          const { generationStyle, currentSheetMetadata, setGenerationStyle, setCurrentSheetMetadata } =
+          const { generationStyle, currentSheetMetadata, setGenerationStyle, setCurrentSheetMetadata, resultAi, cardVersion } =
             useSpriteStore.getState();
           clearSpriteSheet();
           setGenerationStyle(generationStyle);
           setCurrentSheetMetadata(currentSheetMetadata);
+          // A result sent to the Slicer from our own site counts as made by AI
+          // all the way through (specs/ai-mark.md section 1).
+          const { sheetOrigin, setSheetAiFor } = useSpriteStore.getState();
+          setSheetAiFor(sheetOrigin, cardSource(resultAi, { version: cardVersion }));
           // NOTE: intentionally NOT calling clearGeneratedImage() here
         };
         img.src = generatedImageDataUrl;
@@ -332,6 +337,10 @@ export default function UploadPage() {
         const needsAlert = width > LARGE_IMAGE_THRESHOLD || height > LARGE_IMAGE_THRESHOLD;
         setSizeAcknowledged(!needsAlert);
         clearSpriteSheet();
+        // A file that already carries our AI mark keeps it through the Slicer
+        // (specs/ai-mark.md section 1); read once the sheet is this file's.
+        const { sheetOrigin, setSheetAiFor } = useSpriteStore.getState();
+        void sourceOfFile(file).then((ai) => { if (ai) setSheetAiFor(sheetOrigin, ai); });
       };
       // Cancel drops the new file and keeps the current sheet.
       askBeforeDiscard(apply, () => URL.revokeObjectURL(blobUrl));

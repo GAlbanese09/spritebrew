@@ -26,6 +26,8 @@ import {
 import { RV_WORDS as W } from '@/lib/recolorVariantsWords';
 import { canvasToBlob, downloadAsZip, downloadFile } from '@/lib/downloadUtils';
 import { useEditorStore } from './editorStore';
+import { markBlob, markFiles } from '@/lib/aiMarkFile';
+import { editorMarkNow } from './editorAiMark';
 import { SUGGEST_MIN_LOOSE, SUGGEST_WORDS } from '@/lib/suggestRamps';
 
 // Recolor variants, slice 1 (HQ 2026-12-29-006, -025, -030; DESIGN
@@ -358,7 +360,9 @@ function VariantsPanel({ palette, onClose }: { palette: SavedPalette; onClose: (
   const download = useCallback(async (v: RecolorVariant, file: string) => {
     const blob = await pngOf(v);
     if (!blob) return;
-    downloadFile(blob, file);
+    // A variant is the editor's sprite in other colors: it carries the AI mark
+    // when the sprite does (specs/ai-mark.md). Recoloring is not a person's edit.
+    downloadFile(await markBlob(blob, editorMarkNow()), file);
     setSaid(W.downloaded(file));
   }, [pngOf]);
   const downloadAll = useCallback(async () => {
@@ -369,7 +373,7 @@ function VariantsPanel({ palette, onClose }: { palette: SavedPalette; onClose: (
       if (blob) out.push({ name: files[i], data: blob });
     }
     const zip = zipName(sheet.name);
-    await downloadAsZip(out, zip);
+    await downloadAsZip(await markFiles(out, editorMarkNow()), zip);
     setSaid(W.downloaded(zip));
   }, [sheet, variants, files, pngOf]);
 

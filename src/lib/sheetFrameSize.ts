@@ -18,9 +18,12 @@
  *   4. A candidate with a cut on any of its lines is wrong. The answer is the
  *      smallest candidate left, and only when every one of its lines is
  *      clearly not a cut, no line of half its size inside its cells reads
- *      clear (else its cells may hold two frames side by side or stacked:
- *      a Jump crosses only every other line of the true grid, AUDIT
- *      2026-12-29-285), and no cell before the last one with art is empty.
+ *      clear with art on both of its sides inside one cell (else its cells
+ *      may hold two frames side by side or stacked: a Jump crosses only
+ *      every other line of the true grid, AUDIT 2026-12-29-285; a small
+ *      figure on its cell's floor leaves a clear half line too, but with art
+ *      on one side only, AUDIT 2026-12-29-307), and no cell before the last
+ *      one with art is empty.
  *      Anything less sure gives null: the caller shows the still sheet,
  *      which is better than a loop that jumps.
  */
@@ -150,17 +153,43 @@ function verdictReader(mask: Uint8Array, w: number, h: number): (p: number, vert
   };
 }
 
+/** Whether the box from (x0, y0) up to (x1, y1) has any art. */
+function boxHasArt(mask: Uint8Array, w: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      if (mask[y * w + x]) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether some cell of `size` that the half line at `p` runs through has art
+ *  on both sides of it. */
+function artOnBothSides(mask: Uint8Array, w: number, h: number, size: number, p: number, vertical: boolean): boolean {
+  const half = size / 2;
+  for (let c = 0; c < (vertical ? h : w); c += size) {
+    const both = vertical
+      ? boxHasArt(mask, w, p - half, c, p, c + size) && boxHasArt(mask, w, p, c, p + half, c + size)
+      : boxHasArt(mask, w, c, p - half, c + size, p) && boxHasArt(mask, w, c, p, c + size, p + half);
+    if (both) return true;
+  }
+  return false;
+}
+
 /** Whether cells of `size` may hold two frames side by side or stacked: half
  *  the size is a candidate too, and one of its lines inside these cells reads
- *  clear. Twice the true size passes the other checks when the art crosses
- *  only every other line of the true grid: a Jump puts feet over one row
- *  line and a head under the next, and the line between is clear (AUDIT
- *  2026-12-29-285, GF1-M1). */
-function halfLineClear(verdictAt: (p: number, vertical: boolean) => LineVerdict, w: number, h: number, size: number, candidates: readonly number[]): boolean {
+ *  clear with art on both of its sides inside one cell. Twice the true size
+ *  passes the other checks when the art crosses only every other line of the
+ *  true grid: a Jump puts feet over one row line and a head under the next,
+ *  and the line between is clear (AUDIT 2026-12-29-285, GF1-M1). A figure
+ *  shorter than half its cell, standing on its floor, leaves the top half of
+ *  every cell empty: that half line reads clear too, but it is no gap between
+ *  two frames, so it does not count (AUDIT 2026-12-29-307, GF2-L1). */
+function halfLineClear(mask: Uint8Array, verdictAt: (p: number, vertical: boolean) => LineVerdict, w: number, h: number, size: number, candidates: readonly number[]): boolean {
   const half = size / 2;
   if (!candidates.includes(half)) return false;
-  for (let x = half; x < w; x += size) if (verdictAt(x, true) === 'clear') return true;
-  for (let y = half; y < h; y += size) if (verdictAt(y, false) === 'clear') return true;
+  for (let x = half; x < w; x += size) if (verdictAt(x, true) === 'clear' && artOnBothSides(mask, w, h, size, x, true)) return true;
+  for (let y = half; y < h; y += size) if (verdictAt(y, false) === 'clear' && artOnBothSides(mask, w, h, size, y, false)) return true;
   return false;
 }
 
@@ -170,7 +199,7 @@ export function mayHoldTwoFrames(sheet: SheetPixels, size: number): boolean {
   const { width: w, height: h, data } = sheet;
   if (!isPositiveInt(w) || !isPositiveInt(h) || !isPositiveInt(size) || data.length < w * h * 4 || w % size !== 0 || h % size !== 0) return false;
   const mask = artMask(sheet);
-  return halfLineClear(verdictReader(mask, w, h), w, h, size, frameSizeCandidates(w, h));
+  return halfLineClear(mask, verdictReader(mask, w, h), w, h, size, frameSizeCandidates(w, h));
 }
 
 /**
@@ -210,7 +239,7 @@ export function animateSheetFrameSize(sheet: SheetPixels, known?: KnownFrames | 
     if (worst === 'cut') continue;
     if (worst === 'unsure') return null;
     // These cells may hold two frames each: not sure, so the still sheet.
-    if (halfLineClear(verdictAt, w, h, s, candidates)) return null;
+    if (halfLineClear(mask, verdictAt, w, h, s, candidates)) return null;
     const frames = framesWithArt(mask, w, h, s);
     // An empty cell before the last one with art: the cells are likely
     // smaller than the frames, as when the figure keeps to one part of each

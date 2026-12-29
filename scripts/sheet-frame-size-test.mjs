@@ -238,7 +238,12 @@ const mirror = src('src/lib/mirrorFrames.ts');
 check('6a the arithmetic guess is gone', !/galleryFrameSizeGuess/.test(geometry + gallery + slicer + mirror));
 check('6b the Gallery card reads the pixels with the shared function', /animateSheetFrameSize\(/.test(gallery));
 check('6c the Gallery card hands its size to the Slicer', /deriveSlicerHints\(entry, /.test(gallery));
-check('6d the Slicer reads the pixels when no size is handed over', /animateSheetFrameSize\(/.test(slicer));
+// AUDIT 2026-12-29-285, GF1-L1: the Slicer's read is a function the tests run (section 8); the Slicer calls it
+// for every Animate sheet, first with no pixels (a size handed over needs none), then with the loaded pixels.
+check('6d the Slicer reads the pixels when no size is handed over: its read is the shared, tested one, called for every Animate sheet',
+  (slicer.match(/if \(isAnimateSheet\) \{\s*const g = animateSlicerGeometry\(\{/g) ?? []).length === 2
+  && /animateSlicerGeometry\(\{[^}]*pixels: null[^}]*\}\)/.test(slicer) && /animateSlicerGeometry\(\{[^}]*pixels: imgData[^}]*\}\)/.test(slicer)
+  && !/animateSheetFrameSize\(/.test(slicer));
 check('6e the flip guesses nothing: no size, no boxes', !/\?\? *\w*[Gg]uess/.test(mirror) && /if \(!hinted\) return null;/.test(mirror));
 // REV-GFS-L1: a read made before this device's history arrived is not kept
 // once it arrives: the card reads again with it, and the answers are kept by
@@ -247,6 +252,113 @@ check('6f the card reads again when the history arrives (the read follows the lo
   /useEffect\(\(\) => \{\s*if \(entry\.mode !== 'animate' \|\| !loaded \|\| loaded\.src !== imageUrl\) return;[\s\S]{0,400}?\}, \[entry\.mode, imageUrl, loaded, known\]\);/.test(gallery));
 check('6g the kept answers are keyed by picture and history together', /const key = `\$\{src\}\|\$\{known\?\.frameSize \?\? ''\}\|\$\{known\?\.frameCount \?\? ''\}`;/.test(gallery));
 check('6h American spelling in the library', !/colour/i.test(src('src/lib/sheetFrameSize.ts')));
+
+// ── 7. Twice the size never passes (AUDIT 2026-12-29-285, GF1-M1; HQ -286) ──
+// A figure whose height in the cell changes from row to row (a Jump: feet on
+// the floor in one row, the head at the top of the cell in the next) crosses
+// only every other line of the true grid, so the grid of twice the size reads
+// clear. Before a size is taken, half of it is looked at: if any of its lines
+// inside the bigger cells is clear, the still sheet. AUDIT's library of these
+// sheets is the measure: never a wrong size; the still sheet is allowed.
+{
+  const put = (sh, x, y, rgba) => { if (x >= 0 && y >= 0 && x < sh.width && y < sh.height) sh.data.set(rgba, (y * sh.width + x) * 4); };
+  // A plain figure, narrower at the head and the feet, from `top` to `bot` (shares of the cell).
+  const fig = (sh, ox, oy, n, top, bot, sway, hs = 0.8, ls = 0.9) => {
+    const hw = Math.round(0.2 * n), cx = Math.round(n / 2) + sway, t = Math.round(top * n), b = Math.round(bot * n) - 1, H = b - t;
+    for (let y = t; y <= b; y++) {
+      const r = (y - t) / Math.max(1, H), half = Math.max(1, Math.round(hw * (r < 0.25 ? hs : r > 0.7 ? ls : 1)));
+      for (let x = cx - half; x <= cx + half; x++) put(sh, ox + x, oy + y, [120, 140, 160, 255]);
+    }
+  };
+  const H = 0.8;
+  const motions = {
+    'a jump': (i) => { const lift = [0, 0, 0, 0, 0.2, 0.2, 0.2, 0.2, 0.1, 0.1, 0.05, 0.05, 0, 0, 0, 0][i]; return [1 - H - lift, 1 - lift]; },
+    'a tall jump': (i) => { const lift = [0, 0, 0, 0, 0.1, 0.1, 0.1, 0.1, 0.05, 0.05, 0.02, 0.02, 0, 0, 0, 0][i]; return [Math.max(0, 0.1 - lift), 1 - lift]; },
+    'rows on the floor, then in the air': (i) => (Math.floor(i / 4) % 2 === 0 ? [0.1, 1] : [0, 0.85]),
+    'a fall': (i) => { const d = (i / 15) * 0.3; return [Math.min(0.3, d), Math.min(1, 0.7 + d)]; },
+  };
+  const jump = (n, m = motions['a jump'], sway = 0) => {
+    const sh = blank(4 * n, 4 * n);
+    for (let i = 0; i < 16; i++) { const [t, b] = m(i); fig(sh, (i % 4) * n, Math.floor(i / 4) * n, n, t, b, sway ? (i % 3) - 1 : 0); }
+    return sh;
+  };
+  const j128 = F.animateSheetFrameSize(jump(128));
+  check('7a a 16-frame Jump at 128 px in four columns: 128 px or the still sheet, never 256 (four figures at once)', j128 === null || (j128.frameSize === 128 && j128.frames === 16), j128);
+  const wrong4 = [];
+  let n4 = 0, still4 = 0;
+  for (const [name, m] of Object.entries(motions)) for (const n of [32, 48, 64, 96, 128]) for (const sway of [0, 1]) {
+    const got = F.animateSheetFrameSize(jump(n, m, sway));
+    n4++;
+    if (got === null) still4++;
+    else if (got.frameSize !== n || got.frames !== 16) wrong4.push(`${name} ${n}px sway ${sway}: ${got.frameSize}px x${got.frames}`);
+  }
+  check(`7b AUDIT's library: 16 frames in four columns, the figure's height changing by row, ${n4} sheets: none at a wrong size (${still4} still)`, n4 === 40 && wrong4.length === 0, wrong4.slice(0, 8));
+  // A figure that fills its cell top to bottom (a slime, a tall knight), side margins only.
+  const tall = (sh, ox, oy, n, hs, ls, sway) => {
+    const hw = Math.round(0.22 * n), cx = Math.round(n / 2) + sway;
+    for (let y = 0; y < n; y++) {
+      const half = Math.max(1, Math.round(hw * (y < n * 0.25 ? hs : y > n * 0.7 ? ls : 1)));
+      for (let x = cx - half; x <= cx + half; x++) put(sh, ox + x, oy + y, [120, 140, 160, 255]);
+    }
+  };
+  const wrongT = [];
+  let nT = 0;
+  for (const [count, cols] of [[16, 8], [16, 4], [12, 6], [8, 4]]) for (const n of [32, 48, 64, 96, 128, 160, 256]) for (const [hs, ls] of [[0.6, 0.8], [0.8, 0.8], [1, 1], [0.7, 1]]) {
+    const sh = blank(cols * n, Math.ceil(count / cols) * n);
+    for (let i = 0; i < count; i++) tall(sh, (i % cols) * n, Math.floor(i / cols) * n, n, hs, ls, (i % 3) - 1);
+    const got = F.animateSheetFrameSize(sh);
+    nT++;
+    if (got !== null && (got.frameSize !== n || got.frames !== count)) wrongT.push(`${count}/${cols} ${n}px head ${hs} feet ${ls}: ${got.frameSize}px x${got.frames}`);
+  }
+  check(`7c AUDIT's library: a figure filling its cell top to bottom, ${nT} sheets: none at a wrong size`, nT === 112 && wrongT.length === 0, wrongT.slice(0, 8));
+  // Art that crosses every other column line and no row line (a beam joining
+  // each pair of frames): the bigger cells' column lines are not clear, their
+  // row lines inside are, so the row lines decide.
+  for (const n of [64, 128]) {
+    const sh = blank(4 * n, 4 * n);
+    for (let i = 0; i < 16; i++) {
+      const c = i % 4, ox = c * n, oy = Math.floor(i / 4) * n, mid = Math.floor(n / 2);
+      for (let y = Math.round(n * 0.25); y < Math.round(n * 0.75); y++) for (let x = mid - 8; x < mid + 8; x++) put(sh, ox + x, oy + y, [200, 80, 40, 255]);
+      const [x0, x1] = c % 2 === 0 ? [mid, n] : [0, mid];
+      for (let y = mid - 4; y < mid + 4; y++) for (let x = x0; x < x1; x++) put(sh, ox + x, oy + y, [200, 80, 40, 255]);
+    }
+    const got = F.animateSheetFrameSize(sh);
+    check(`7d a beam joining each pair of ${n} px frames, no row line crossed: ${n} px or the still sheet, never ${2 * n}`, got === null || (got.frameSize === n && got.frames === 16), got);
+  }
+}
+
+// ── 8. The Slicer's own read, run (AUDIT 2026-12-29-285, GF1-L1) ──
+// Its general detection, which runs when the read is not sure, would take the
+// Jump's twice-the-size grid too (AUDIT: Send to Slicer opened it at 256 by
+// 2 by 2); for an Animate sheet it is not trusted where cells may hold two
+// frames (mayHoldTwoFrames), and the Slicer says it could not tell.
+{
+  const put = (sh, x, y, rgba) => { if (x >= 0 && y >= 0 && x < sh.width && y < sh.height) sh.data.set(rgba, (y * sh.width + x) * 4); };
+  const jumpAt = (n) => {
+    const sh = blank(4 * n, 4 * n), lift = [0, 0, 0, 0, 0.2, 0.2, 0.2, 0.2, 0.1, 0.1, 0.05, 0.05, 0, 0, 0, 0];
+    for (let i = 0; i < 16; i++) {
+      const ox = (i % 4) * n, oy = Math.floor(i / 4) * n, t = Math.round((0.2 - lift[i]) * n), b = Math.round((1 - lift[i]) * n) - 1, hw = Math.round(0.2 * n), cx = Math.round(n / 2);
+      for (let y = t; y <= b; y++) for (let x = cx - hw; x <= cx + hw; x++) put(sh, ox + x, oy + y, [120, 140, 160, 255]);
+    }
+    return sh;
+  };
+  const two = typeof F.mayHoldTwoFrames === 'function' ? F.mayHoldTwoFrames : () => undefined;
+  check('8f the Jump at 128 px: 256 px cells may hold two frames each, so the general detection\'s 256 is not taken', two(jumpAt(128), 256) === true && two(jumpAt(128), 128) === false);
+  check('8g a 256 px sheet: its cells hold one frame each, so a size found for it stands', two(sheet(SOURCES.wizard, 256, 8, 4), 256) === false);
+  check('8h the Slicer does not take its general detection\'s size for an Animate sheet whose cells may hold two frames, and says it could not tell',
+    /if \(isAnimateSheet && result\.width === result\.height && mayHoldTwoFrames\(imgData, result\.width\)\) \{\s*setSanityWarning\(\{\s*message: 'Auto-detect could not determine frame size\.',/.test(slicer));
+}
+{
+  const g256 = sheet(SOURCES.wizard, 256, 8, 4);
+  const read = typeof F.animateSlicerGeometry === 'function' ? F.animateSlicerGeometry : () => undefined;
+  const a = read({ imageW: 1024, imageH: 512, pixels: g256 });
+  check('8a no size handed over: the Slicer reads the pixels, 256 px, four by two, eight frames', a?.frameW === 256 && a?.frameH === 256 && a?.cols === 4 && a?.rows === 2 && a?.frames === 8, a);
+  check('8b no size handed over and no pixels yet: nothing, so the Slicer loads the picture and reads it', read({ imageW: 1024, imageH: 512, pixels: null }) === null);
+  const h = read({ imageW: 1024, imageH: 512, hintedFrameSize: 128, hintedFrameCount: 6, pixels: null });
+  check('8c a size handed over: it is used, with its count, and the pixels are not needed', h?.frameW === 128 && h?.frames === 6, h);
+  check('8d a size handed over wins over the pixels', read({ imageW: 1024, imageH: 512, hintedFrameSize: 128, pixels: g256 })?.frameW === 128);
+  check('8e pixels that do not say it clearly: nothing, so the general detection runs', read({ imageW: 512, imageH: 256, pixels: blank(512, 256) }) === null);
+}
 
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

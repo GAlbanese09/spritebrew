@@ -244,3 +244,58 @@ export const PACK_WORDS = {
   back: 'Back to Gallery',
   done: (file: string, n: number, aiNote: boolean) => `Downloaded ${file}: ${plural(n, 'sprite', 'sprites')}, ${aiNote ? 'a cover, a license and an AI note' : 'a cover and a license'}.`,
 };
+
+// ── The cover's pixels and the zip (ticket sections 5 and 7).
+
+/** The cover's pixels: a plain dark ground and up to 12 first frames, each
+ *  scaled by its whole number and centred, by `coverLayout`. No text. Pure,
+ *  so the browser only encodes the result as a PNG. */
+export const COVER_GROUND: [number, number, number] = [24, 22, 20];
+export function coverPixels(frames: readonly { w: number; h: number; data: Uint8ClampedArray }[]): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(COVER_W * COVER_H * 4);
+  for (let i = 0; i < COVER_W * COVER_H; i++) out.set([...COVER_GROUND, 255], i * 4);
+  const { cells } = coverLayout(frames.map((f) => ({ w: f.w, h: f.h })));
+  cells.forEach((c, k) => {
+    const f = frames[k];
+    for (let y = 0; y < c.h; y++) {
+      const ty = c.y + y;
+      if (ty < 0 || ty >= COVER_H) continue;
+      const sy = Math.floor(y / c.scale);
+      for (let x = 0; x < c.w; x++) {
+        const tx = c.x + x;
+        if (tx < 0 || tx >= COVER_W) continue;
+        const s = (sy * f.w + Math.floor(x / c.scale)) * 4;
+        const a = f.data[s + 3] / 255;
+        if (a === 0) continue;
+        const t = (ty * COVER_W + tx) * 4;
+        for (let ch = 0; ch < 3; ch++) out[t + ch] = Math.round(f.data[s + ch] * a + out[t + ch] * (1 - a));
+        out[t + 3] = 255;
+      }
+    }
+  });
+  return out;
+}
+
+/** Everything the zip holds, path to bytes or text, in the zip's order. The
+ *  caller brings each sheet's PNG (cleaned as the Gallery cleans it), each
+ *  animation's GIF and the cover's PNG. */
+export function packEntries(o: {
+  packName: string;
+  name?: string;
+  choice: LicenseChoice;
+  aiNote: boolean;
+  sprites: readonly (PackSprite & { png: Uint8Array; gif?: Uint8Array })[];
+  cover: Uint8Array;
+}): { path: string; data: Uint8Array | string }[] {
+  const root = packSlug(o.packName);
+  const out: { path: string; data: Uint8Array | string }[] = [];
+  for (const s of o.sprites) {
+    out.push({ path: `${root}/sprites/${s.name}.png`, data: s.png });
+    if (s.animated && s.gif) out.push({ path: `${root}/sprites/${s.name}.gif`, data: s.gif });
+  }
+  out.push({ path: `${root}/${root}_cover.png`, data: o.cover });
+  out.push({ path: `${root}/LICENSE.txt`, data: licenseText(o.choice, o.packName, o.name) });
+  if (o.aiNote) out.push({ path: `${root}/ai_disclosure.txt`, data: aiNoteText(o.packName, o.sprites.length) });
+  out.push({ path: `${root}/README.txt`, data: readmeText({ packName: o.packName, sprites: o.sprites, aiNote: o.aiNote }) });
+  return out;
+}

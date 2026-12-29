@@ -58,6 +58,7 @@ check('7b: the license line matches the choice; "Every sprite in this pack is AI
 const unknown = A.pageText({ packName: 'P', sprites: [{ name: 'x', columns: 4, rows: 1, animated: true }, sprites[2]], choice: 'any' });
 check('7c: no frame-size sentence when any size is unknown, never a guess', !/Frame size/.test(unknown), unknown);
 check('7d: stills only: no GIF sentence and no kinds', A.pageText({ packName: 'P', sprites: [sprites[2]], choice: 'any' }).includes('1 pixel art sprite. Sheets are PNG. Frame size: 128 × 128.'));
+check('7d2: animations only: no kinds, the GIF sentence', A.pageText({ packName: 'P', sprites: sprites.slice(0, 2), choice: 'any' }).includes('2 pixel art sprites. Sheets are PNG, with a GIF preview for each animation. Frame size: 64 × 64.'));
 check('7e: no claims', !/high quality|game-ready|perfect for/i.test(t));
 
 // ── Test 6: the cover.
@@ -68,6 +69,20 @@ check('6b: whole-number scales only, at least 1', cov.cells.every((c) => Number.
 check('6c: each sprite inside its cell and the cover, centred', cov.cells.every((c, i) => { const cw = Math.floor(630 / cov.columns), ch = Math.floor(500 / cov.rows); const col = i % cov.columns, row = Math.floor(i / cov.columns); return c.x >= col * cw && c.y >= row * ch && c.x + c.w <= (col + 1) * cw && c.y + c.h <= (row + 1) * ch && Math.abs((c.x - col * cw) - ((col + 1) * cw - c.x - c.w)) <= 1; }));
 check('6d: one sprite fills the cover as far as whole numbers go', (() => { const one = A.coverLayout([{ w: 64, h: 64 }]); return one.columns === 1 && one.cells[0].scale === 7 && one.cells[0].w === 448; })());
 check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVER_H === 500 && A.coverLayout([]).cells.length === 0);
+
+// ── The cover's pixels and the zip's entries (sections 5 and 7).
+{
+  const red = { w: 2, h: 2, data: new Uint8ClampedArray([255,0,0,255, 255,0,0,255, 255,0,0,255, 0,0,0,0]) };
+  const px = A.coverPixels([red]);
+  const cell = A.coverLayout([{ w: 2, h: 2 }]).cells[0];
+  const at = (x, y) => Array.from(px.slice((y * 630 + x) * 4, (y * 630 + x) * 4 + 4)).join(',');
+  check('6f: the cover is 630 × 500, opaque, dark ground, the frame scaled whole and centred; a clear pixel shows the ground', px.length === 630 * 500 * 4 && at(0, 0) === '24,22,20,255' && at(cell.x, cell.y) === '255,0,0,255' && at(cell.x + cell.w - 1, cell.y + cell.h - 1) === '24,22,20,255' && at(cell.x + cell.scale, cell.y) === '255,0,0,255', { cell, a: at(cell.x, cell.y) });
+  check('6g: no pixel of the cover is anything but the ground or the frame\'s red (no text)', (() => { for (let i = 0; i < px.length; i += 4) { const k = `${px[i]},${px[i + 1]},${px[i + 2]}`; if (k !== '24,22,20' && k !== '255,0,0') return false; } return true; })());
+  const png = new Uint8Array([137, 80, 78, 71]);
+  const e = A.packEntries({ packName: 'My pixel pack', name: 'Ana', choice: 'any', aiNote: false, cover: png, sprites: [{ ...sprites[0], png, gif: new Uint8Array([71, 73, 70]) }, { ...sprites[2], png }] });
+  check('1g: the entries in the zip\'s order, the license text A, no AI note when it is off', JSON.stringify(e.map((x) => x.path)) === JSON.stringify(['my-pixel-pack/sprites/armored-knight-walk.png', 'my-pixel-pack/sprites/armored-knight-walk.gif', 'my-pixel-pack/sprites/oak-tree.png', 'my-pixel-pack/my-pixel-pack_cover.png', 'my-pixel-pack/LICENSE.txt', 'my-pixel-pack/README.txt']) && e[4].data === A.licenseText('any', 'My pixel pack', 'Ana'));
+  check('1h: the entries match zipFiles for the same pack', JSON.stringify(A.packEntries({ packName: 'P', choice: 'own', aiNote: true, cover: png, sprites: sprites.map((s) => ({ ...s, png, gif: s.animated ? png : undefined })) }).map((x) => x.path)) === JSON.stringify(A.zipFiles({ packName: 'P', sprites, aiNote: true })));
+}
 
 // ── Words and no em dash.
 check('8: DESIGN\'s words', A.PACK_WORDS.rights === 'I have the right to share every picture in this pack, including any I uploaded.' && A.PACK_WORDS.notAdvice === 'SpriteBrew does not give legal advice, and makes no promise that these sprites are unique or free of anyone else\'s rights.' && A.PACK_WORDS.licenses.own.label === 'I\'ll write my own' && A.PACK_WORDS.download === 'Download pack (.zip)');

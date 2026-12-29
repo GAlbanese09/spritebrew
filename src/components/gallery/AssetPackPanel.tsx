@@ -29,7 +29,9 @@ import {
   PACK_WORDS,
   aiNoteText,
   canDownload,
+  coverLayout,
   coverPixels,
+  coverSource,
   packEntries,
   packSlug,
   pageText,
@@ -37,6 +39,7 @@ import {
   type LicenseChoice,
   type PackSprite,
 } from '@/lib/assetPack';
+import { gallerySource, markedBytes } from '@/lib/aiMarkFile';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
 const FIELD = `w-full min-h-11 md:min-h-9 px-2 rounded border border-border-default bg-bg-elevated text-sm font-mono text-text-primary ${FOCUS_RING}`;
@@ -183,15 +186,19 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
   const finalNames = useMemo(() => uniqueNames(items.map((it) => names[it.entry.jobId] ?? 'sprite')), [items, names]);
   const ready = items.every((it) => reads.has(it.entry.jobId));
 
-  // The cover: the first frames in the shown order, 12 at most.
+  // The cover: the first frames in the shown order, 12 at most. One list
+  // for the canvas and for the cover's AI mark, so the mark speaks for the
+  // sprites the cover draws.
+  const coverIds = useMemo(() => {
+    const listed = new Set(items.map((it) => it.entry.jobId));
+    return order.filter((id) => listed.has(id) && !!reads.get(id)?.first);
+  }, [order, items, reads]);
   useEffect(() => {
     const c = coverRef.current;
     const ctx = c?.getContext('2d');
     if (!c || !ctx) return;
-    const listed = new Set(items.map((it) => it.entry.jobId));
-    const firsts = order.filter((id) => listed.has(id)).map((id) => reads.get(id)?.first).filter((f): f is Read['first'] => !!f);
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(coverPixels(firsts)), COVER_W, COVER_H), 0, 0);
-  }, [order, items, reads]);
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(coverPixels(coverIds.map((id) => reads.get(id)!.first))), COVER_W, COVER_H), 0, 0);
+  }, [coverIds, reads]);
 
   // Remove: the focus goes to the next sprite's Remove, or the one before,
   // or the pack name when none is left (AUDIT S4AP-L2).
@@ -227,11 +234,13 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
       for (let k = 0; k < items.length; k++) {
         const it = items[k];
         const r = reads.get(it.entry.jobId);
-        const png = new Uint8Array(await (await fetch(it.url)).arrayBuffer());
+        // Each picture carries its own Gallery item's AI mark (specs/ai-mark.md).
+        const ai = gallerySource(it.entry);
+        const png = markedBytes(new Uint8Array(await (await fetch(it.url)).arrayBuffer()), ai);
         let gif: Uint8Array | undefined;
         if (r && r.animated && !r.unknown) {
           const frames = framesFromSheet(r.img, { frameW: r.frameW, frameH: r.frameH, cols: r.columns, frames: r.frames }, Array.from({ length: r.frames }, (_, i) => i));
-          gif = new Uint8Array(await encodeGif(frames, { scale: 1, fps: GALLERY_FPS }).arrayBuffer());
+          gif = markedBytes(new Uint8Array(await encodeGif(frames, { scale: 1, fps: GALLERY_FPS }).arrayBuffer()), ai);
         }
         withBytes.push({ ...sprites[k], name: finalNames[k], png, gif });
       }
@@ -241,8 +250,10 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
         else res(null);
       });
       if (!cover) throw new Error('cover');
+      // The cover's mark: what the sprites it draws agree on.
+      const shown = coverLayout(coverIds.map((id) => reads.get(id)!.first)).cells.map((cell) => coverIds[cell.i]);
       const zip = new JSZip();
-      for (const e of packEntries({ packName, name: author, choice, aiNote, sprites: withBytes, cover: new Uint8Array(await cover.arrayBuffer()) })) zip.file(e.path, e.data);
+      for (const e of packEntries({ packName, name: author, choice, aiNote, sprites: withBytes, cover: markedBytes(new Uint8Array(await cover.arrayBuffer()), coverSource(shown.map((id) => gallerySource(items.find((it) => it.entry.jobId === id)!.entry)))) })) zip.file(e.path, e.data);
       const blob = await zip.generateAsync({ type: 'blob' });
       const file = `${packSlug(packName)}.zip`;
       const url = URL.createObjectURL(blob);

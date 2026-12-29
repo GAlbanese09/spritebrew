@@ -12,6 +12,8 @@
  * Pure, so it is tested offline (scripts/asset-pack-test.mjs).
  */
 
+import type { AiSource } from '@/lib/aiMark';
+
 export const PACK_MAX = 60;
 export const COVER_MAX = 12;
 export const COVER_W = 630;
@@ -356,6 +358,22 @@ export function coverPixels(frames: readonly { w: number; h: number; data: Uint8
       }
     }
   });
+  return out;
+}
+
+/** The cover's AI mark (specs/ai-mark.md; HQ 2026-12-29-364): what every
+ *  sprite it shows agrees on. A time, an action or a person's hand they do
+ *  not share is left out, as the mark leaves out what it does not know; a
+ *  person's hand on any one of them is on the cover. Null with none. */
+export function coverSource(sources: readonly AiSource[]): AiSource | null {
+  if (sources.length === 0) return null;
+  const out: AiSource = {};
+  const t = sources[0].createdAt;
+  if (t !== undefined && sources.every((s) => s.createdAt === t)) out.createdAt = t;
+  const a = sources[0].action;
+  if (a !== undefined && sources.every((s) => s.action === a)) out.action = a;
+  if (sources.some((s) => s.editedByPerson === true)) out.editedByPerson = true;
+  else if (sources.every((s) => s.editedByPerson === false)) out.editedByPerson = false;
   return out;
 }
 

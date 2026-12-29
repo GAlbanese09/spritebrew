@@ -85,6 +85,16 @@ check('1c every format but RPG Maker and the GIF offers it; those two say why',
     k.x === 14 && k.y === 16 && u.y === 14 && far.x === 48 && L.lightAfterKey({ x: 1, y: 1 }, 'Enter', w, h) === null, { k, u, far });
   const p = L.lightFromPoint(150, 50, 300, 300, 32, 32);
   check('2f a point on the drawn preview places the light at that spot of the frame', Math.abs(p.x - 16) < 1e-9 && Math.abs(p.y - 32 / 6) < 1e-9, p);
+  // REV 2026-12-29-264 nit, HQ -265: the preview draws only when the light, the frame or the picture changes.
+  const places = new Set();
+  let still = true;
+  for (let ms = 0; ms < L.CIRCLE_MS; ms++) {
+    const c = L.circleAt(ms, w, h);
+    places.add(`${c.x},${c.y}`);
+    if (ms > 0 && Math.floor((ms * 96) / L.CIRCLE_MS) === Math.floor(((ms - 1) * 96) / L.CIRCLE_MS) && !L.sameLight?.(c, L.circleAt(ms - 1, w, h))) still = false;
+  }
+  check('2g the circling light moves in 96 steps a turn (16 a second), and stays put all through a step', L.CIRCLE_STEPS === 96 && places.size === 96 && still, { steps: L.CIRCLE_STEPS, places: places.size, still });
+  check('2h two lights at the same place are the same light; anywhere else they are not', typeof L.sameLight === 'function' && L.sameLight({ x: 1, y: 2 }, { x: 1, y: 2 }) && !L.sameLight({ x: 1, y: 2 }, { x: 1, y: 2.5 }) && !L.sameLight({ x: 0, y: 2 }, { x: 1, y: 2 }));
 }
 
 // ── 3. The Export page ──
@@ -111,6 +121,12 @@ check('4g the "Lit · Normal map" switch: two pressed-state buttons, 44 px on ph
 check('4h at least 200 px tall, full width on a phone', prev.includes('min-h-[200px]') && prev.includes('w-full'));
 check('4i the preview\'s hint is there', prev.includes('{PREVIEW_HINT}'));
 check('4j Strength changes the preview live: the maps are made again when it changes', /\[[^\]]*strength[^\]]*\]\);/.test(prev));
+{
+  const sets = prev.match(/setLight\(/g) ?? [], gated = prev.match(/setLight\(\(prev\) => \(sameLight\(prev, /g) ?? [];
+  check('4k it draws only on a change: the light is set only when it moves, by the circle, a point or a key', sets.length === 3 && gated.length === 3, { sets: sets.length, gated: gated.length });
+  check('4l the loop stops when nothing more can change: the light moved and only one frame', prev.includes('if (moved.current && normals.length < 2) return;'));
+  check('4m the canvas is sized only when its size changes', prev.includes('if (canvas.width !== w) canvas.width = w;') && prev.includes('if (canvas.height !== h) canvas.height = h;') && !/\n\s*canvas\.width = w;/.test(prev));
+}
 
 // ── 5. Both with the palette swap, and a normal map that fails (HQ 2026-12-29-252; REV 2026-12-29-233 nit) ──
 {

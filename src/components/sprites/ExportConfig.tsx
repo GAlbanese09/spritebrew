@@ -604,7 +604,7 @@ export default function ExportConfig() {
           aria-live="polite"
         >
           {activePreset
-            ? `${presetNote(noteWithNormalMap(activePreset.id, activePreset.note, normalOn && normalMapOffered(activePreset.target)), sheetFileBase(spriteSheet?.name))}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`
+            ? presetNote(noteWithNormalMap(activePreset.id, `${activePreset.note}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`, normalOn && normalMapOffered(activePreset.target)), sheetFileBase(spriteSheet?.name))
             : 'Pick your engine to choose the format and settings for it, or pick a format below.'}
         </p>
       </div>

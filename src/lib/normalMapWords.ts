@@ -39,28 +39,23 @@ export function noNormalLine(engine: string): string | null {
   return null;
 }
 
-/** Godot's preset note, after its starter-scene sentence (DESIGN part 1). */
+/** Godot's preset note, at its end (DESIGN part 1; the order, DESIGN room 2026-12-29-276). */
 export const GODOT_NORMAL_NOTE = 'With a normal map, NAME.tscn is already set up for light: add a PointLight2D to see it.';
-/** The sentence in Godot's note it follows. */
-const GODOT_STARTER_END = 'so it stands on the floor where you place it.';
 /** Unity's preset note, at its end (DESIGN part 2). */
 export const UNITY_NORMAL_NOTE =
   "The .aseprite file cannot carry a normal map. For lighting, use the PNG sliced by cell size: set NAME_normal.png's Texture Type to Normal Map (sRGB off), then add it in the Sprite Editor's Secondary Textures as _NormalMap. Lights need URP's 2D Renderer.";
 
 /**
- * A preset's note with the normal map's sentence when one is on: Godot's
- * after its starter-scene sentence, Unity's at the end. NAME is filled in
- * by presetNote, as for the rest of the note. Format ids are ExportConfig's
- * (rpgmaker, animated-gif and the rest).
+ * A preset's note with the normal map's sentence when one is on, at the
+ * end, for Godot and Unity. For Godot that is after what holds for every
+ * zip (the starter scene, then the crisp-pixels advice), and before the
+ * palette swap's line, which the page adds after (DESIGN room
+ * 2026-12-29-276). NAME is filled in by presetNote, as for the rest of the
+ * note. Format ids are ExportConfig's (rpgmaker, animated-gif and the rest).
  */
 export function noteWithNormalMap(presetId: string, note: string, normalOn: boolean): string {
   if (!normalOn) return note;
-  if (presetId === 'godot') {
-    const at = note.indexOf(GODOT_STARTER_END);
-    if (at < 0) return `${note} ${GODOT_NORMAL_NOTE}`;
-    const end = at + GODOT_STARTER_END.length;
-    return `${note.slice(0, end)} ${GODOT_NORMAL_NOTE}${note.slice(end)}`;
-  }
+  if (presetId === 'godot') return `${note} ${GODOT_NORMAL_NOTE}`;
   if (presetId === 'unity') return `${note} ${UNITY_NORMAL_NOTE}`;
   return note;
 }

@@ -4,10 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } fr
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Download, Scissors, Trash2, Images, Sparkles, Play, Loader2, LogIn } from 'lucide-react';
+import { Download, Scissors, Trash2, Images, Sparkles, Play, Loader2, LogIn, Pencil } from 'lucide-react';
 import { SignInButton, useAuth } from '@clerk/react';
 import JSZip from 'jszip';
 import { type GalleryEntryV1, deriveSlicerHints } from '@/lib/galleryTypes';
+import { GALLERY_FPS, askSlicerForEditor, editorNameOf, editorTagOf, sendGalleryToEditor } from '@/lib/galleryEditorHandoff';
 import { loadHistory, type GenerationHistoryEntry } from '@/lib/generationHistory';
 import { useSpriteStore } from '@/stores/spriteStore';
 import Button from '@/components/ui/Button';
@@ -240,6 +241,10 @@ export default function GalleryPage() {
   // A Send to Slicer a Clear or a Delete set aside at its yes: sent again
   // if its generation was not deleted (AUDIT gallery-paging-r2, G2-11).
   const heldSlicerRef = useRef<GalleryEntryV1 | null>(null);
+  // How the newest Send to Slicer or Edit was pressed, and the one set aside
+  // with it, so it is sent again as it was pressed (REV 2026-12-29-171, L1).
+  const slicerPressRef = useRef<{ read: SheetFrameSize | null; edit: boolean }>({ read: null, edit: false });
+  const heldPressRef = useRef<{ read: SheetFrameSize | null; edit: boolean }>({ read: null, edit: false });
   // How many the server says Clear all deleted.
   const deletedAllRef = useRef<number | null>(null);
   // How the last Clear all stopped, for its line (AUDIT 2026-12-02-022 L3, -024 N1).
@@ -1008,13 +1013,31 @@ export default function GalleryPage() {
     },
   ), [imageUrls, cleanedUrl, ownership]);
 
-  const handleSendToSlicer = useCallback((entry: GalleryEntryV1, read: SheetFrameSize | null = null) => ownership.whenCurrent(
+  // Send to Slicer, and "Edit" (DESIGN 2026-12-29-103 part 2), one act: an
+  // Animate sheet whose frame size the card is sure of, or a still sprite,
+  // goes to the editor; any other sheet goes to the Slicer, which offers
+  // "Open in the editor" when Edit sent it.
+  const handleSendToSlicer = useCallback((entry: GalleryEntryV1, read: SheetFrameSize | null = null, edit = false) => ownership.whenCurrent(
     'slicer',
     () => (entry.mode === 'animate' ? cleanedUrl(entry.jobId) : imageUrls[entry.jobId]),
     (url) => {
+      const name = editorNameOf(entry.prompt);
+      if (edit && (entry.mode === 'animate' ? read !== null : entryKind(entry) === 'create')) {
+        sendGalleryToEditor({
+          url,
+          grid: entry.mode === 'animate' && read ? { frameW: read.frameSize, frameH: read.frameSize, offsetX: 0, offsetY: 0, padding: 0, count: read.frames } : null,
+          tag: entry.mode === 'animate' ? editorTagOf(entry.action) : null,
+          fps: GALLERY_FPS,
+          name,
+          jobId: entry.jobId,
+        });
+        router.push('/editor');
+        return;
+      }
       setGeneratedImage(url, url);
       setGenerationStyle(entry.style);
       setCurrentSheetMetadata(deriveSlicerHints(entry, read));
+      if (edit) askSlicerForEditor({ name, tag: editorTagOf(entry.action), jobId: entry.jobId });
       router.push('/upload');
     },
   ), [imageUrls, cleanedUrl, ownership, setGeneratedImage, setGenerationStyle, setCurrentSheetMetadata, router]);
@@ -1025,6 +1048,7 @@ export default function GalleryPage() {
   const setSlicerAside = useCallback(() => {
     const id = slicerJobRef.current;
     heldSlicerRef.current = id ? entriesRef.current.find((e) => e.jobId === id) ?? null : null;
+    heldPressRef.current = slicerPressRef.current;
     slicerJobRef.current = null;
     ownership.slicer();
   }, [ownership]);
@@ -1033,7 +1057,7 @@ export default function GalleryPage() {
     heldSlicerRef.current = null;
     if (!entry || goneRef.current.has(entry.jobId) || slicerJobRef.current !== null) return;
     slicerJobRef.current = entry.jobId;
-    void handleSendToSlicer(entry);
+    void handleSendToSlicer(entry, heldPressRef.current.read, heldPressRef.current.edit);
   }, [handleSendToSlicer]);
 
   // The known total follows every delete.
@@ -1451,7 +1475,7 @@ export default function GalleryPage() {
             Sign in
           </button>
         </SignInButton>
-        <p className="text-[11px] font-mono text-text-muted">Everything you make while signed in is kept here.</p>
+        <p className="text-[11px] font-mono text-text-muted">Everything you generate while signed in is kept here.</p>
       </div>
     );
   }
@@ -1623,7 +1647,13 @@ export default function GalleryPage() {
             onDownload={() => handleDownload(entry)}
             onSendToSlicer={(read) => {
               slicerJobRef.current = entry.jobId;
+              slicerPressRef.current = { read, edit: false };
               return handleSendToSlicer(entry, read);
+            }}
+            onEdit={(read) => {
+              slicerJobRef.current = entry.jobId;
+              slicerPressRef.current = { read, edit: true };
+              return handleSendToSlicer(entry, read, true);
             }}
             onDelete={() => handleDelete(entry.jobId)}
             state={cardState[entry.jobId]}
@@ -1741,12 +1771,17 @@ interface GalleryCardProps {
   onDownload: () => void;
   /** With the frame size the card read, so the Slicer cuts as the card plays. */
   onSendToSlicer: (read: SheetFrameSize | null) => void;
+  /** "Edit": the editor when the card is sure of the frame size, else the
+   *  Slicer. Resolves false when the act was refused. */
+  onEdit: (read: SheetFrameSize | null) => Promise<boolean> | void;
   onDelete: () => void;
   /** Its own Delete is waiting for the server, or was refused. */
   state?: 'busy' | 'failed';
 }
 
-function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onDelete, state }: GalleryCardProps) {
+function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onEdit, onDelete, state }: GalleryCardProps) {
+  // "Opening in the editor…" once Edit is pressed (DESIGN 2026-12-29-103).
+  const [opening, setOpening] = useState(false);
   // Created or Animated by what the card holds (external audit SB-24).
   const kind = entryKind(entry);
   const ready = !!imageUrl;
@@ -1884,28 +1919,45 @@ function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onDel
           ? <p className="text-xs text-accent-amber">{DELETE_FAILED_LINE}</p>
           : <p className="text-xs text-text-muted">{relativeTime(entry.createdAt)}</p>}
 
-        <div className="flex gap-2 mt-auto">
+        {/* Three buttons wrap rather than squeeze, so no icon or word is cut
+            in a narrow card (four columns at 1280, one at 390). */}
+        <div className="flex flex-wrap gap-2 mt-auto">
           <Button
             onClick={busy ? undefined : () => onSendToSlicer(readNow)}
             disabled={!ready}
             aria-disabled={busy || undefined}
             variant="primary"
-            className="flex-1"
+            className="flex-1 min-w-fit! whitespace-nowrap"
             size="sm"
           >
-            <Scissors size={14} className="mr-2" /> Slicer
+            <Scissors size={14} className="mr-2 shrink-0" aria-hidden="true" /> Slicer
+          </Button>
+          <Button
+            onClick={busy ? undefined : () => {
+              setOpening(true);
+              void Promise.resolve(onEdit(readNow)).then((acted) => { if (!acted) setOpening(false); });
+            }}
+            disabled={!ready}
+            aria-disabled={busy || undefined}
+            aria-label={`Edit ${entry.prompt.trim().split(/\s+/).slice(0, 5).join(' ')} in the editor`}
+            variant="secondary"
+            className="flex-1 min-w-fit! whitespace-nowrap"
+            size="sm"
+          >
+            <Pencil size={14} className="mr-2 shrink-0" aria-hidden="true" /> Edit
           </Button>
           <Button
             onClick={busy ? undefined : onDownload}
             disabled={!ready}
             aria-disabled={busy || undefined}
             variant="secondary"
-            className="flex-1"
+            className="flex-1 min-w-fit! whitespace-nowrap"
             size="sm"
           >
-            <Download size={14} className="mr-2" /> Download
+            <Download size={14} className="mr-2 shrink-0" aria-hidden="true" /> Download
           </Button>
         </div>
+        <p role="status" className="sr-only">{opening ? 'Opening in the editor…' : ''}</p>
       </div>
     </div>
   );

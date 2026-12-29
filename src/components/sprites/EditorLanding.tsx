@@ -6,6 +6,8 @@ import UploadZone from './UploadZone';
 import EditorRefusalText from './EditorRefusalText';
 import DraftDiscardDialog from './DraftDiscardDialog';
 import Button from '@/components/ui/Button';
+import Link from 'next/link';
+import { useAuth } from '@clerk/react';
 import {
   dimsWithinEditorLimits,
   editorDimsRejectionMessage,
@@ -348,26 +350,51 @@ export default function EditorLanding({
             </div>
           </div>
 
-          {/* CARD 4: Pick from gallery (disabled — coming soon) */}
-          <div
-            className="rounded-lg border border-dashed border-border-default bg-bg-surface p-6 opacity-50 cursor-not-allowed flex flex-col gap-3"
-            title="Coming soon"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded bg-bg-elevated flex items-center justify-center text-text-muted">
-                <ImageIcon size={20} />
-              </div>
-              <div>
-                <h2 className="text-sm font-mono font-semibold text-text-muted">
-                  Pick from gallery
-                </h2>
-                <p className="text-[11px] font-mono text-text-muted">
-                  Edit a past generation. Coming soon.
-                </p>
-              </div>
-            </div>
+          {/* CARD 4: Edit from your Gallery (DESIGN 2026-12-29-103 part 2,
+              approved HQ -107): a card's "Edit" opens it here. Signed out,
+              the line says how. */}
+          <GalleryCard />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The landing's Gallery card: a link to /gallery when signed in, else the
+ *  line that says how. */
+function GalleryCard() {
+  const { isLoaded, userId } = useAuth();
+  // Nothing until Clerk has loaded, so a signed-in person never sees the
+  // signed-out line first.
+  if (!isLoaded) return null;
+  const icon = (
+    <div className="w-10 h-10 rounded bg-bg-elevated flex items-center justify-center text-text-secondary">
+      <ImageIcon size={20} aria-hidden="true" />
+    </div>
+  );
+  if (userId) {
+    return (
+      <Link
+        href="/gallery"
+        data-landing-gallery=""
+        className="rounded-lg border border-border-default bg-bg-surface p-6 flex flex-col gap-3 hover:border-border-strong hover:bg-bg-elevated transition-colors
+          focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-amber"
+      >
+        <div className="flex items-center gap-3">
+          {icon}
+          <div>
+            <h2 className="text-sm font-mono font-semibold text-text-primary">Edit from your Gallery</h2>
+            <p className="text-xs font-mono text-text-secondary">Open one of your sprites here.</p>
           </div>
         </div>
+      </Link>
+    );
+  }
+  return (
+    <div data-landing-gallery="" className="rounded-lg border border-dashed border-border-default bg-bg-surface p-6 flex flex-col gap-3">
+      <div className="flex items-center gap-3">
+        {icon}
+        <p className="text-xs font-mono text-text-secondary">Sign in to edit sprites from your Gallery.</p>
       </div>
     </div>
   );

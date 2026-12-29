@@ -6,6 +6,8 @@ import { SLICER_FRAME_PRESETS } from '@/lib/constants';
 import { detectSlicerGrid, loadImage, imageToCanvas } from '@/lib/spriteUtils';
 import { sheetGeometry, type SheetGeometry } from '@/lib/animationGeometry';
 import { animateSlicerGeometry, mayHoldTwoFrames } from '@/lib/sheetFrameSize';
+import { useRouter } from 'next/navigation';
+import { GALLERY_FPS, SLICER_EDITOR_LINE, sendGalleryToEditor, takeSlicerEditorAsk, type SlicerEditorAsk } from '@/lib/galleryEditorHandoff';
 import { useSpriteStore } from '@/stores/spriteStore';
 import { useCanvasFitScale } from '@/lib/useCanvasFitScale';
 import Button from '@/components/ui/Button';
@@ -66,6 +68,15 @@ export default function SlicerConfig({
   // Frame cap from a generated sheet's geometry (trailing empty cells are
   // dropped). Null keeps every cell; a manual size edit clears it.
   const [frameLimit, setFrameLimit] = useState<number | null>(null);
+  // "Edit" on a Gallery card that was not sure of the frame size (DESIGN
+  // 2026-12-29-103 part 2): the person checks the grid here, then opens the
+  // frames in the editor. Taken once, after mount.
+  const [editorAsk, setEditorAsk] = useState<SlicerEditorAsk | null>(null);
+  useEffect(() => {
+    const ask = takeSlicerEditorAsk();
+    if (ask) setEditorAsk(ask);
+  }, []);
+  const router = useRouter();
   // True once the size in the fields came from the generation, until the
   // user edits it. Drives the note under the Frame Size label.
   const [fromGeneration, setFromGeneration] = useState(false);
@@ -321,8 +332,29 @@ export default function SlicerConfig({
     [sanityWarning]
   );
 
+  const openInEditor = () => {
+    if (!editorAsk) return;
+    sendGalleryToEditor({
+      url: imageUrl,
+      grid: { frameW: frameWidth, frameH: frameHeight, offsetX, offsetY, padding, count: totalFrames },
+      tag: editorAsk.tag,
+      fps: GALLERY_FPS,
+      name: editorAsk.name,
+      jobId: editorAsk.jobId,
+    });
+    router.push('/editor');
+  };
+
   return (
     <div className="space-y-6">
+      {editorAsk && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent-amber/40 bg-bg-surface px-4 py-3">
+          <p className="text-xs font-mono text-text-secondary">{SLICER_EDITOR_LINE}</p>
+          <Button onClick={openInEditor} disabled={totalFrames < 1} variant="primary" size="sm" className="pointer-coarse:min-h-11">
+            Open in the editor
+          </Button>
+        </div>
+      )}
       {/* Frame size */}
       <div>
         <label className="flex items-center gap-2 text-xs font-mono text-text-secondary uppercase tracking-wider mb-3">

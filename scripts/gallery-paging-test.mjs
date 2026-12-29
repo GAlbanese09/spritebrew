@@ -845,7 +845,7 @@ check('when the list ends under a focused "Load more", the end line takes the fo
   /\} else if \(next === null && focusCardRef\.current === null && document\.activeElement === moreRef\.current\) \{\s*focusEndRef\.current = true;\s*\}/.test(pass) &&
   /if \(cursor === null && focusEndRef\.current\) \{\s*focusEndRef\.current = false;\s*endLineRef\.current\?\.focus\(\);/.test(gallery));
 check('G2-2: the empty screen carries Clear\'s line when there is one (a reload that found nothing still says why it reloaded)',
-  /\{clearNote && <p role="status" className="text-\[13px\] text-text-secondary max-w-md">\{clearNote\}<\/p>\}/.test(gallery) && gallery.match(/role="status"/g)?.length === 5);
+  /\{clearNote && <p role="status" className="text-\[13px\] text-text-secondary max-w-md">\{clearNote\}<\/p>\}/.test(gallery) && gallery.match(/role="status"/g)?.length === 6);
 check('M4: the empty screen shows only when nothing is loaded and nothing is unread; a counted total of 0 is not trusted while pages remain (G2-5)',
   /if \(entries\.length === 0 && cursor === null\) \{/.test(gallery) && !/if \(entries\.length === 0\) \{/.test(gallery) && !/total === 0/.test(gallery));
 check('L5: a press of "Load more" or "Try again", or a page that arrives while the button holds the focus (G2-8), hands the focus to the first new card itself, never a control in it; loading by scrolling with the focus elsewhere never does (DESIGN 2026-11-14-126, -134, -147)',
@@ -856,15 +856,17 @@ check('L5: a press of "Load more" or "Try again", or a page that arrives while t
   !/querySelector<HTMLElement>\('button/.test(gallery) &&
   /<div\s*data-gallery-card=\{entry\.jobId\}\s*tabIndex=\{-1\}\s*role="group"\s*aria-label=\{`\$\{entry\.prompt\}, \$\{kind === 'create' \? 'Created' : 'Animated'\}`\}/.test(gallery));
 check('a yes to Clear, or to a card\'s Delete, drops a waiting Send to Slicer only when its own generation is among those to delete',
-  /onSendToSlicer=\{\(read\) => \{\s*slicerJobRef\.current = entry\.jobId;\s*return handleSendToSlicer\(entry, read\);\s*\}\}/.test(gallery) &&
+  /onSendToSlicer=\{\(read\) => \{\s*slicerJobRef\.current = entry\.jobId;\s*slicerPressRef\.current = \{ read, edit: false \};\s*return handleSendToSlicer\(entry, read\);\s*\}\}/.test(gallery) &&
   /ask: \(question, ids\) => \{\s*const yes = confirm\(question\);\s*if \(yes && slicerJobRef\.current !== null && ids\.includes\(slicerJobRef\.current\)\) setSlicerAside\(\);\s*return yes;\s*\},/.test(clear) &&
   /ask: \(\) => \{\s*const yes = confirm\('Delete this generation\? This cannot be undone\.'\);\s*if \(yes && slicerJobRef\.current === jobId\) setSlicerAside\(\);\s*return yes;\s*\},/.test(single) &&
   gallery.match(/ownership\.slicer\(\)/g)?.length === 1);
+// Six status lines since each card got its own for Edit's "Opening in the
+// editor…" (DESIGN 2026-12-29-103 part 2).
 // AUDIT gallery-paging-r2, G2-11 (the half logged): a Send to Slicer set
 // aside at a yes comes back when its generation was not deleted.
 check('G2-11: a Send to Slicer set aside at a yes is sent again when its generation was not deleted; never after an answer that was lost',
-  /const setSlicerAside = useCallback\(\(\) => \{\s*const id = slicerJobRef\.current;\s*heldSlicerRef\.current = id \? entriesRef\.current\.find\(\(e\) => e\.jobId === id\) \?\? null : null;\s*slicerJobRef\.current = null;\s*ownership\.slicer\(\);\s*\}, \[ownership\]\);/.test(gallery) &&
-  /const entry = heldSlicerRef\.current;\s*heldSlicerRef\.current = null;\s*if \(!entry \|\| goneRef\.current\.has\(entry\.jobId\) \|\| slicerJobRef\.current !== null\) return;\s*slicerJobRef\.current = entry\.jobId;\s*void handleSendToSlicer\(entry\);/.test(gallery) &&
+  /const setSlicerAside = useCallback\(\(\) => \{\s*const id = slicerJobRef\.current;\s*heldSlicerRef\.current = id \? entriesRef\.current\.find\(\(e\) => e\.jobId === id\) \?\? null : null;\s*heldPressRef\.current = slicerPressRef\.current;\s*slicerJobRef\.current = null;\s*ownership\.slicer\(\);\s*\}, \[ownership\]\);/.test(gallery) &&
+  /const entry = heldSlicerRef\.current;\s*heldSlicerRef\.current = null;\s*if \(!entry \|\| goneRef\.current\.has\(entry\.jobId\) \|\| slicerJobRef\.current !== null\) return;\s*slicerJobRef\.current = entry\.jobId;\s*void handleSendToSlicer\(entry, heldPressRef\.current\.read, heldPressRef\.current\.edit\);/.test(gallery) &&
   /ended\(\);\s*if \(alive\(\)\) sendSlicerAgain\(\);/.test(clear) &&
   /else if \(result\.state === 'unconfirmed'\) \{\s*heldSlicerRef\.current = null;\s*partwayReadRef\.current = kind === 'all' && clearStopRef\.current\?\.kind === 'partway';\s*reload\(kind === 'all' && clearStopRef\.current\?\.kind === 'partway' \? clearStoppedLine\(deletedAllRef\.current, result\.asked\) : clearUnconfirmedLine\(\)\);/.test(clear) &&
   /\} else if \(outcome === 'unknown' \|\| outcome === 'stale'\) \{\s*heldSlicerRef\.current = null;/.test(single));
@@ -922,7 +924,7 @@ check('Clear\'s label never wraps, under 640 px the button has its own row under
 check('Clear\'s lines are the module\'s, for the filter the Clear was pressed on, said once in a row of their own under the title',
   /const clearLine = clearing \? \(clearing\.phase === 'reading' \? clearCountingLine\(clearing\.filter\) : clearDeletingLine\(clearing\.filter, clearing\.count\)\) : clearNote;/.test(gallery) &&
   /<p role="status" className=\{`text-\[13px\] text-text-secondary sm:text-right sm:text-balance \$\{clearLine \? 'mt-1 sm:mt-2' : ''\}`\}>\s*\{clearLine\}\s*<\/p>/.test(gallery) &&
-  gallery.match(/role="status"/g)?.length === 5);
+  gallery.match(/role="status"/g)?.length === 6);
 check('Clear all that empties the Gallery: "Gallery cleared" and the deleted line in place of the usual words, the more line when the server deleted more (DESIGN 2026-11-14-243)',
   CLEARED_HEADING === 'Gallery cleared' && clearedLine(178, 178) === 'Deleted 178 generations.' && clearedLine(1, 1) === 'Deleted 1 generation.' &&
   clearedLine(180, 178) === 'Deleted 180 generations, including 2 made after you pressed Clear all.' && clearedLine(176, 178) === 'Deleted 176 generations.' &&

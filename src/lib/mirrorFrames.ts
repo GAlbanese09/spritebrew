@@ -21,7 +21,7 @@
 
 import type { PixelImage } from './pixelResize';
 import { BROWSER_MIRROR_IO, type MirrorIo } from './mirrorImage';
-import { galleryFrameSizeGuess, sheetGeometry, type SheetGeometry } from './animationGeometry';
+import { sheetGeometry, type SheetGeometry } from './animationGeometry';
 import { resolveStyleRowKey } from './styleRowKey';
 import { getStyleById } from './styleRegistry';
 import type { ResultKind } from './resultKind';
@@ -45,21 +45,22 @@ export function boxesOfGeometry(g: Pick<SheetGeometry, 'frameW' | 'frameH' | 'co
 }
 
 /** An Animate sheet's boxes by the slicer's rule (SlicerConfig's Auto-detect
- *  for an animate sheet): the size the job was sent at with its frame count,
- *  or, with no size, the gallery guess. Null when they do not fit. */
+ *  for an animate sheet): the size the job was sent at with its frame count.
+ *  With no size, no boxes, so nothing is flipped: a size guessed from the
+ *  picture's measurements alone cut 256 px frames into quarters (HQ
+ *  2026-12-29-077). Null when they do not fit. */
 export function animateSheetBoxes(
   imageW: number,
   imageH: number,
   meta: { source?: string; frameSize?: number; frameCount?: number } | null
 ): FrameBox[] | null {
   const hinted = meta?.source === 'animate' ? meta.frameSize : undefined;
-  const size = hinted ?? galleryFrameSizeGuess(imageW, imageH);
-  if (!size) return null;
+  if (!hinted) return null;
   const g = sheetGeometry({
     imageW,
     imageH,
-    frameSize: size,
-    frameCount: hinted !== undefined ? meta?.frameCount : undefined,
+    frameSize: hinted,
+    frameCount: meta?.frameCount,
   });
   return g ? boxesOfGeometry(g) : null;
 }

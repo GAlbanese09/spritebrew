@@ -4,7 +4,7 @@
  * A generated animation sheet is a grid of square cells read row-major.
  * When the generation is known (result card), the slicer uses the size the
  * request was sent at plus the frame count; when only the image is known
- * (gallery), it guesses the size with galleryFrameSizeGuess.
+ * (gallery), the size is read from its pixels (src/lib/sheetFrameSize.ts).
  */
 
 export interface SheetGeometry {
@@ -25,9 +25,6 @@ export interface SheetGeometryInput {
 
 /** The fallback pipeline's fixed cell size when the consumer did not report one. */
 export const RESCUE_CELL_SIZE = 64;
-
-/** The smallest frame count Animate offers (src/lib/animateConfig.ts VALID_FRAME_COUNTS). */
-const MIN_ANIMATION_FRAMES = 4;
 
 const isPositiveInt = (n: unknown): n is number =>
   typeof n === 'number' && Number.isInteger(n) && n > 0;
@@ -67,20 +64,6 @@ export function sheetGeometry({
     rows,
     frames: count ?? cells,
   };
-}
-
-/**
- * Frame size for a gallery sheet, which records no size: 128 when the image
- * splits into at least MIN_ANIMATION_FRAMES cells of 128, else 64 on the same
- * test, else null.
- */
-export function galleryFrameSizeGuess(imageW: number, imageH: number): number | null {
-  for (const size of [128, 64]) {
-    if (imageW % size === 0 && imageH % size === 0 && (imageW / size) * (imageH / size) >= MIN_ANIMATION_FRAMES) {
-      return size;
-    }
-  }
-  return null;
 }
 
 /**

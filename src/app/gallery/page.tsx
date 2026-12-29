@@ -14,7 +14,8 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import SurveyLink from '@/components/gallery/SurveyLink';
 import SheetLoop from '@/components/sprites/SheetLoop';
-import { sheetGeometry, galleryFrameSizeGuess } from '@/lib/animationGeometry';
+import { sheetGeometry } from '@/lib/animationGeometry';
+import { animateSheetFrameSize, type KnownFrames, type SheetFrameSize } from '@/lib/sheetFrameSize';
 import { cleanGallerySheet } from '@/lib/spriteUtils';
 import { jobGuards } from '@/lib/jobGuards';
 import { createGalleryOwnership } from '@/lib/galleryOwnership';
@@ -138,6 +139,17 @@ export default function GalleryPage() {
 
   const [entries, setEntries] = useState<GalleryEntryV1[]>([]);
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
+  // Frame sizes this device knows for its own jobs (its history, the jobs it
+  // finished), which the server's entries do not record (HQ 2026-12-29-077).
+  const [knownFrames, setKnownFrames] = useState<ReadonlyMap<string, KnownFrames>>(() => new Map());
+  useEffect(() => {
+    const known = new Map<string, KnownFrames>();
+    for (const e of loadHistory(userId)) {
+      const h = e.slicerHints;
+      if (e.jobId && h?.source === 'animate' && h.frameSize) known.set(e.jobId, { frameSize: h.frameSize, frameCount: h.frameCount });
+    }
+    setKnownFrames(known);
+  }, [userId]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterMode>('all');
@@ -993,13 +1005,13 @@ export default function GalleryPage() {
     },
   ), [imageUrls, cleanedUrl, ownership]);
 
-  const handleSendToSlicer = useCallback((entry: GalleryEntryV1) => ownership.whenCurrent(
+  const handleSendToSlicer = useCallback((entry: GalleryEntryV1, read: SheetFrameSize | null = null) => ownership.whenCurrent(
     'slicer',
     () => (entry.mode === 'animate' ? cleanedUrl(entry.jobId) : imageUrls[entry.jobId]),
     (url) => {
       setGeneratedImage(url, url);
       setGenerationStyle(entry.style);
-      setCurrentSheetMetadata(deriveSlicerHints(entry));
+      setCurrentSheetMetadata(deriveSlicerHints(entry, read));
       router.push('/upload');
     },
   ), [imageUrls, cleanedUrl, ownership, setGeneratedImage, setGenerationStyle, setCurrentSheetMetadata, router]);
@@ -1583,10 +1595,11 @@ export default function GalleryPage() {
             key={entry.jobId}
             entry={entry}
             imageUrl={imageUrls[entry.jobId]}
+            known={knownFrames.get(entry.jobId)}
             onDownload={() => handleDownload(entry)}
-            onSendToSlicer={() => {
+            onSendToSlicer={(read) => {
               slicerJobRef.current = entry.jobId;
-              return handleSendToSlicer(entry);
+              return handleSendToSlicer(entry, read);
             }}
             onDelete={() => handleDelete(entry.jobId)}
             state={cardState[entry.jobId]}
@@ -1656,17 +1669,60 @@ export default function GalleryPage() {
 //  GalleryCard sub-component
 // ──────────────────────────────────────────────────────────────────────────────
 
+/** Answers read per picture and history, so a card shown again does not read
+ *  it again. */
+const frameSizeRead = new Map<string, SheetFrameSize | null>();
+
+/**
+ * Reads an Animate sheet's frame size from its pixels after the browser has
+ * painted, one card at a time, and hands the answer (null: not sure) to
+ * `done`. A picture that cannot be read gives null: the still sheet stays.
+ */
+function readFrameSizeSoon(
+  img: HTMLImageElement,
+  src: string,
+  known: KnownFrames | undefined,
+  done: (size: SheetFrameSize | null) => void
+) {
+  const key = `${src}|${known?.frameSize ?? ''}|${known?.frameCount ?? ''}`;
+  const cached = frameSizeRead.get(key);
+  if (cached !== undefined) { done(cached); return; }
+  const run = () => {
+    let size: SheetFrameSize | null = null;
+    try {
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (ctx && w > 0 && h > 0) {
+        ctx.drawImage(img, 0, 0);
+        size = animateSheetFrameSize(ctx.getImageData(0, 0, w, h), known);
+      }
+    } catch {
+      size = null;
+    }
+    frameSizeRead.set(key, size);
+    done(size);
+  };
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 500 });
+  else window.setTimeout(run, 0);
+}
+
 interface GalleryCardProps {
   entry: GalleryEntryV1;
   imageUrl: string | undefined;
+  /** The job's frame size and count, when this device's history has them. */
+  known?: KnownFrames;
   onDownload: () => void;
-  onSendToSlicer: () => void;
+  /** With the frame size the card read, so the Slicer cuts as the card plays. */
+  onSendToSlicer: (read: SheetFrameSize | null) => void;
   onDelete: () => void;
   /** Its own Delete is waiting for the server, or was refused. */
   state?: 'busy' | 'failed';
 }
 
-function GalleryCard({ entry, imageUrl, onDownload, onSendToSlicer, onDelete, state }: GalleryCardProps) {
+function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onDelete, state }: GalleryCardProps) {
   // Created or Animated by what the card holds (external audit SB-24).
   const kind = entryKind(entry);
   const ready = !!imageUrl;
@@ -1675,20 +1731,32 @@ function GalleryCard({ entry, imageUrl, onDownload, onSendToSlicer, onDelete, st
   const busy = state === 'busy';
 
   // Animated entries loop on the card once the image has loaded and its
-  // size gives a sheet geometry (the entry records no frame size, so it is
-  // guessed as the slicer does). Fine pointers play on hover; coarse
-  // pointers toggle with a tap on the image. Otherwise the plain img shows.
-  const [loadedDims, setLoadedDims] = useState<{ src: string; w: number; h: number } | null>(null);
+  // frame size is known: from this device's history, else read from the
+  // sheet's pixels (src/lib/sheetFrameSize.ts; HQ 2026-12-29-077: the old
+  // guess cut 256 px frames into quarters). Until then, and whenever the
+  // pixels do not say it clearly, the still sheet shows. Fine pointers play
+  // on hover; coarse pointers toggle with a tap on the image.
+  const [read, setRead] = useState<{ src: string; w: number; h: number; size: SheetFrameSize | null } | null>(null);
+  // The loaded picture. The read follows it and this device's history, so a
+  // read made before the history arrived is made again with it (REV
+  // 2026-12-29-122, REV-GFS-L1).
+  const [loaded, setLoaded] = useState<{ src: string; img: HTMLImageElement } | null>(null);
+  useEffect(() => {
+    if (entry.mode !== 'animate' || !loaded || loaded.src !== imageUrl) return;
+    const { src, img } = loaded;
+    // Off the first paint: the still sheet shows while it is read.
+    readFrameSizeSoon(img, src, known, (size) => setRead({ src, w: img.naturalWidth, h: img.naturalHeight, size }));
+  }, [entry.mode, imageUrl, loaded, known]);
   const [hovered, setHovered] = useState(false);
   const [tapped, setTapped] = useState(false);
   const [finePointer] = useState(
     () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: fine)').matches
   );
   const loopGeometry = useMemo(() => {
-    if (entry.mode !== 'animate' || !imageUrl || loadedDims?.src !== imageUrl) return null;
-    const size = galleryFrameSizeGuess(loadedDims.w, loadedDims.h);
-    return size ? sheetGeometry({ imageW: loadedDims.w, imageH: loadedDims.h, frameSize: size }) : null;
-  }, [entry.mode, imageUrl, loadedDims]);
+    if (entry.mode !== 'animate' || !imageUrl || read?.src !== imageUrl || !read.size) return null;
+    return sheetGeometry({ imageW: read.w, imageH: read.h, frameSize: read.size.frameSize, frameCount: read.size.frames });
+  }, [entry.mode, imageUrl, read]);
+  const readNow = read && read.src === imageUrl ? read.size : null;
 
   return (
     <div
@@ -1749,11 +1817,7 @@ function GalleryCard({ entry, imageUrl, onDownload, onSendToSlicer, onDelete, st
               style={{ imageRendering: 'pixelated' }}
               onLoad={(e) => {
                 if (entry.mode !== 'animate') return;
-                setLoadedDims({
-                  src: imageUrl,
-                  w: e.currentTarget.naturalWidth,
-                  h: e.currentTarget.naturalHeight,
-                });
+                setLoaded({ src: imageUrl, img: e.currentTarget });
               }}
             />
             {loopGeometry && (
@@ -1798,7 +1862,7 @@ function GalleryCard({ entry, imageUrl, onDownload, onSendToSlicer, onDelete, st
 
         <div className="flex gap-2 mt-auto">
           <Button
-            onClick={busy ? undefined : onSendToSlicer}
+            onClick={busy ? undefined : () => onSendToSlicer(readNow)}
             disabled={!ready}
             aria-disabled={busy || undefined}
             variant="primary"

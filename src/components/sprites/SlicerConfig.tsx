@@ -4,7 +4,8 @@ import { useState, useEffect, useRef, useCallback, useId } from 'react';
 import { Grid3X3, Scan, Scissors, AlertTriangle, X } from 'lucide-react';
 import { SLICER_FRAME_PRESETS } from '@/lib/constants';
 import { detectSlicerGrid, loadImage, imageToCanvas } from '@/lib/spriteUtils';
-import { sheetGeometry, galleryFrameSizeGuess, type SheetGeometry } from '@/lib/animationGeometry';
+import { sheetGeometry, type SheetGeometry } from '@/lib/animationGeometry';
+import { animateSheetFrameSize } from '@/lib/sheetFrameSize';
 import { useSpriteStore } from '@/stores/spriteStore';
 import { useCanvasFitScale } from '@/lib/useCanvasFitScale';
 import Button from '@/components/ui/Button';
@@ -124,18 +125,19 @@ export default function SlicerConfig({
     setSanityWarning(null);
     try {
       // Generated animations: slice at the size the sheet was generated with
-      // (result card) or the guessed size (gallery). Skips KNOWN_LAYOUTS and
-      // gutter detection, which guess wrong for these sheets.
-      if (isAnimateSheet) {
-        const size = hintedFrameSize ?? galleryFrameSizeGuess(imageWidth, imageHeight);
-        const g = size
-          ? sheetGeometry({
-              imageW: imageWidth,
-              imageH: imageHeight,
-              frameSize: size,
-              frameCount: hintedFrameSize !== undefined ? currentSheetMetadata?.frameCount : undefined,
-            })
-          : null;
+      // (result card, or the Gallery card that read it), else at the size
+      // read from the sheet's pixels (src/lib/sheetFrameSize.ts; HQ
+      // 2026-12-29-077: the old guess cut 256 px frames into quarters).
+      // Skips KNOWN_LAYOUTS and gutter detection, which guess wrong for
+      // these sheets. When the pixels do not say it clearly, the general
+      // detection below runs and the person can correct it.
+      if (isAnimateSheet && hintedFrameSize !== undefined) {
+        const g = sheetGeometry({
+          imageW: imageWidth,
+          imageH: imageHeight,
+          frameSize: hintedFrameSize,
+          frameCount: currentSheetMetadata?.frameCount,
+        });
         if (g) {
           applyGeometry(g);
           setOtherSizeChosen(false);
@@ -149,6 +151,17 @@ export default function SlicerConfig({
       const canvas = imageToCanvas(img);
       const ctx = canvas.getContext('2d')!;
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      if (isAnimateSheet && hintedFrameSize === undefined) {
+        const read = animateSheetFrameSize(imgData);
+        const g = read
+          ? sheetGeometry({ imageW: imgData.width, imageH: imgData.height, frameSize: read.frameSize, frameCount: read.frames })
+          : null;
+        if (g) {
+          applyGeometry(g);
+          setOtherSizeChosen(false);
+          return;
+        }
+      }
       const kept = initialFrameWidth && initialFrameHeight ? { width: initialFrameWidth, height: initialFrameHeight } : null;
       const result = detectSlicerGrid(imgData, kept);
       if (!result) {

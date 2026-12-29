@@ -7,12 +7,14 @@
  * frame and its duration back to the group (src/lib/groupEditing.ts).
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSpriteStore } from '@/stores/spriteStore';
 import PixelEditor from './PixelEditor';
 import { copyGroup, openGroup, recolorName, saveGroup, type OpenedGroup } from '@/lib/groupEditing';
 import { generateAnimationId, generateFrameId } from '@/lib/spriteUtils';
 import type { SavedEditorFrame } from '@/lib/editorFrames';
+import { idleFromHints } from '@/lib/sheetCheckView';
+import { resolveStyleRowKey } from '@/lib/styleRowKey';
 
 interface Session {
   frames: { id: string; dataUrl: string; durationMs: number }[];
@@ -73,6 +75,16 @@ export function useGroupEditor() {
   }, [session]);
 
   const active = session?.frames.find((f) => f.id === session.activeFrameId);
+  // The sheet check reads the group's name and type (HQ 2026-12-26-064).
+  const openedId = session?.opened.animId ?? null;
+  const groupName = useSpriteStore((s) => s.animations.find((a) => a.id === openedId)?.name ?? null);
+  const groupType = useSpriteStore((s) => s.animations.find((a) => a.id === openedId)?.type ?? null);
+  // The sheet's hints, read as Upload & Slice reads them (AUDIT -096 L1).
+  const idleHinted = useSpriteStore((s) => idleFromHints(s.currentSheetMetadata, s.generationStyle, s.generationStyle ? resolveStyleRowKey(s.generationStyle) : null));
+  const checkGroup = useMemo(
+    () => (groupName !== null && groupType !== null ? { name: groupName, type: groupType, idleHinted } : null),
+    [groupName, groupType, idleHinted]
+  );
   const element = session && active ? (
     <PixelEditor
       frameDataUrl={active.dataUrl}
@@ -86,6 +98,7 @@ export function useGroupEditor() {
       activeFrameId={session.activeFrameId}
       onSaveFrames={save}
       onSaveCopy={saveCopy}
+      checkGroup={checkGroup}
     />
   ) : null;
 

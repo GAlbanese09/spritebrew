@@ -45,6 +45,10 @@ interface AlignFramesPanelProps {
   onCommit: (prepare: () => Promise<AlignedSheet | null>) => Promise<boolean>;
   /** Brings back the page's background banner, for the opaque refusal. */
   onRemoveBackground?: () => void;
+  /** The sheet check's "Align frames": each new `n` puts `id` in scope (an
+   *  animation's id, or null for all frames) and moves focus to the scope
+   *  box. The person still presses Align. */
+  scopeRequest?: { id: string | null; n: number } | null;
 }
 
 /** Group types whose frames start left out: the body leaves its feet. */
@@ -228,6 +232,7 @@ export default function AlignFramesPanel({
   frameDataUrls,
   onCommit,
   onRemoveBackground,
+  scopeRequest = null,
 }: AlignFramesPanelProps) {
   const sheetVersion = useSpriteStore((s) => s.sheetVersion);
   const [decoded, setDecoded] = useState<Decoded | null>(null);
@@ -472,6 +477,18 @@ export default function AlignFramesPanel({
     setStatus('');
     setResult(null);
   }, []);
+
+  // The sheet check asked for a scope: a group that is gone, or has no
+  // frames, falls back to all frames, as the box itself shows it.
+  const askedScope = scopeRequest?.n;
+  useEffect(() => {
+    if (askedScope === undefined || !scopeRequest) return;
+    const id = scopeRequest.id;
+    changeScope(id && animations.some((a) => a.id === id && a.frames.length > 0) ? id : ALL_FRAMES);
+    selectRef.current?.focus();
+    // Only a new request moves the scope; later changes to the groups do not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedScope]);
 
   const toggleLeaveOut = useCallback((id: string, leftOut: boolean) => {
     setToggled((current) => new Map(current).set(id, !leftOut));

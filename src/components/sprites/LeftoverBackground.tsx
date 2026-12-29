@@ -667,6 +667,7 @@ export default function LeftoverBackground({ sheet, frameDataUrls, selectedFrame
                   ref={cleanButtonRef}
                   type="button"
                   onClick={handleClean}
+                  data-fix="clean"
                   aria-disabled={noneTicked || emptyScope || dim || undefined}
                   aria-describedby={noneTicked ? reasonId : undefined}
                   className={PRIMARY}

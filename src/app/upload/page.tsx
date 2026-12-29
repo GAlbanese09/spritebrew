@@ -22,6 +22,7 @@ import { runAsepriteImport } from '@/lib/asepriteImportFlow';
 import { buildImportSession, importSheetName } from '@/lib/asepriteImportSession';
 import Button from '@/components/ui/Button';
 import ProjectPaletteSnap from '@/components/sprites/ProjectPaletteSnap';
+import SheetCheckPanel from '@/components/sprites/SheetCheckPanel';
 import { adoptAsProjectPalette, projectHeading } from '@/lib/projectPalette';
 import { FILE_PALETTE_NOT_KEPT, USE_FILE_PALETTE_LABEL } from '@/lib/snapNewArt';
 import { useSpriteStore } from '@/stores/spriteStore';
@@ -122,6 +123,9 @@ export default function UploadPage() {
   // The picture the result card handed over: the card's loop as it plays
   // when the card sent its loop (src/lib/slicerLoop.ts), else its picture.
   const generatedImageDataUrl = useSpriteStore((s) => slicerImageOf(s.slicerLoop, s.generatedImageDataUrl));
+  // The sheet check reads the sheet's hints for its typed rule.
+  const currentSheetMetadata = useSpriteStore((s) => s.currentSheetMetadata);
+  const generationStyle = useSpriteStore((s) => s.generationStyle);
 
   const [uploaded, setUploaded] = useState<UploadedImage | null>(null);
   const [slicing, setSlicing] = useState(false);
@@ -583,6 +587,25 @@ export default function UploadPage() {
     return keys;
   }, [fromSlicerHandoff, bgRemoved, uploaded]);
 
+  // The sheet check's fixes take the person to the tool that exists today:
+  // Align frames with the animation in scope, or the leftover strip's Clean,
+  // or Snap to project palette. The person still presses it.
+  const [alignScopeRequest, setAlignScopeRequest] = useState<{ id: string | null; n: number } | null>(null);
+  const frameGridCardRef = useRef<HTMLDivElement>(null);
+  const handleCheckAlign = useCallback((scope: string | null) => {
+    setAlignScopeRequest((r) => ({ id: scope, n: (r?.n ?? 0) + 1 }));
+  }, []);
+  const handleCheckTool = useCallback((tool: 'clean' | 'snap') => {
+    const button = document.querySelector<HTMLElement>(`[data-fix="${tool}"]`);
+    if (button) {
+      button.focus();
+      button.scrollIntoView({ block: 'center' });
+    } else if (tool === 'clean') {
+      // The strip was dismissed or is closed: the frame grid it sits on.
+      frameGridCardRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, []);
+
   const handleAlignCommit = useCallback(
     async (prepare: () => Promise<AlignedSheet | null>) => {
       ownership.bump();
@@ -1014,7 +1037,7 @@ export default function UploadPage() {
 
       {/* Frame grid — shown after slicing */}
       {spriteSheet && (
-        <div className="rounded-lg border border-border-default bg-bg-surface p-6">
+        <div ref={frameGridCardRef} className="rounded-lg border border-border-default bg-bg-surface p-6">
           <FrameGrid frameDataUrls={frameDataUrls} onCommit={handleAlignCommit} knownBackground={knownBackground} />
         </div>
       )}
@@ -1029,6 +1052,7 @@ export default function UploadPage() {
             frameDataUrls={frameDataUrls}
             onCommit={handleAlignCommit}
             onRemoveBackground={handleShowBgBanner}
+            scopeRequest={alignScopeRequest}
           />
         </div>
       )}
@@ -1037,6 +1061,22 @@ export default function UploadPage() {
       {spriteSheet && (
         <div className="rounded-lg border border-border-default bg-bg-surface p-6">
           <AnimationPanel frameDataUrls={frameDataUrls} />
+        </div>
+      )}
+
+      {/* The sheet check, under the animation groups (build/sheet-check-plan.md). */}
+      {spriteSheet && canContinue && (
+        <div className="rounded-lg border border-border-default bg-bg-surface p-6">
+          <SheetCheckPanel
+            sheetId={spriteSheet.id}
+            animations={animations}
+            frameDataUrls={frameDataUrls}
+            knownBackground={knownBackground}
+            hints={currentSheetMetadata}
+            generationStyle={generationStyle}
+            onAlign={handleCheckAlign}
+            onTool={handleCheckTool}
+          />
         </div>
       )}
 

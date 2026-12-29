@@ -59,6 +59,8 @@ const t = Date.UTC(2026, 11, 29, 14, 2, 7);
 const d = new Date(t);
 const local = `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 check('2a a date in the viewer\'s own time, "29 Dec 2026, 14:02"', W.shownDate('2026-12-29T14:02:07Z') === local && W.shownDate('not a date') === null && W.shownDate(undefined) === null);
+// AUDIT S4AIM-L7 (ship 5): a date with no time shows as the date it is, no time invented.
+check('2a2 S4AIM-L7 a date alone shows no time: "29 Dec 2026", "Dec 2026", "2026"', W.shownDate('2026-12-29') === '29 Dec 2026' && W.shownDate('2026-12') === 'Dec 2026' && W.shownDate('2026') === '2026', [W.shownDate('2026-12-29'), W.shownDate('2026-12'), W.shownDate('2026')]);
 const all = W.markRows({ creatorTool: 'SpriteBrew 0.7.1', createDate: '2026-12-29T14:02:07Z', modifyDate: '2026-12-29T14:02:07Z', aiAction: 'altered', editedByPerson: true, instanceId: 'xmp.iid:x' });
 check('2b five rows in the spec\'s order', all.map((r) => r.label).join('|') === 'Made with|Picture made|File saved|What the AI did|Edited by a person after' &&
   all[3].value === 'changed a picture it was given' && all[4].value === 'Yes' && all[0].value === 'SpriteBrew 0.7.1');
@@ -90,6 +92,8 @@ const page = read('src/app/ai-mark/page.tsx');
 check('5a /ai-mark: public, its title and intro, the reader, the foot', page.includes("export const runtime = 'edge'") && /pageMetadata\(`\$\{W\.title\} \| SpriteBrew`, W\.intro\)/.test(page) &&
   page.includes('{W.title}') && page.includes('{W.intro}') && page.includes('<AiMarkReader />') && page.includes('{W.foot}') && !/auth\(|currentUser|useUser|SignedIn/.test(page));
 const reader = read('src/components/aiMark/AiMarkReader.tsx');
+// AUDIT S4AIM-L6 (ship 5): a long word, another tool's name say, breaks inside the result, not past it.
+check('5b2 S4AIM-L6 the result breaks a long word anywhere', /data-ai-mark-result=\{[^}]*\} className="[^"]*\[overflow-wrap:anywhere\][^"]*"/.test(read('src/components/aiMark/AiMarkReader.tsx')));
 // REV-AIM-L2: the size limit and the read live in readFileMark (aiMark.ts), tested offline in ai-mark-test 8h and 8i.
 check('5b the reader reads the file here, through readFileMark with its 64 MB limit, and sends nothing', /out = await readFileMark\(file\);/.test(reader) && !/arrayBuffer|MAX_BYTES/.test(reader) && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|navigator\.share|action=|method=/.test(reader));
 check('5c PNG and GIF chosen, dropped or picked', reader.includes('accept="image/png,image/gif,.png,.gif"') && reader.includes('onDrop={onDrop}') && reader.includes('e.dataTransfer.files?.[0]'));

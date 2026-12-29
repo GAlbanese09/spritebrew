@@ -96,6 +96,23 @@ if (E && ES) {
   check('1m a Slicer group with no frame saved before: as made', E.editorMarkNow('shown').editedByPerson === false && E.editorMarkNow('sheet').editedByPerson === false);
   fromSlicer(['f9']);
   check('1n a saved frame no longer in the editor counts for nothing', E.editorMarkNow('sheet').editedByPerson === false);
+  // AUDIT S4AIM-L3 and L4 (ship 5): timing alone changes no PNG; a frame
+  // copied from an AI frame as made is the AI's picture.
+  two();
+  ES.setState({ frames: st().frames.map((f) => ({ ...f, durationMs: f.durationMs + 50 })) });
+  check('1o S4AIM-L3 only the timing changed: the Sheet and the shown frame as made', E.editorMarkNow('sheet').editedByPerson === false && E.editorMarkNow('shown').editedByPerson === false, { sheet: E.editorMarkNow('sheet') });
+  two();
+  ES.setState({ frames: [...st().frames, { ...st().frames[0], id: 'f1copy', cels: undefined, pixels: px(10) }] });
+  st().setActiveFrame(2);
+  check('1p S4AIM-L4 a copy of an AI frame as made, shown: its file as made; the Sheet, with a frame more, edited', E.editorMarkNow('shown').editedByPerson === false && E.editorMarkNow('sheet').editedByPerson === true, { shown: E.editorMarkNow('shown'), sheet: E.editorMarkNow('sheet') });
+  st().setActiveFrame(0);
+  ES.setState({ frames: st().frames.map((f) => (f.id === 'f1copy' ? { ...f, pixels: px(77) } : f)) });
+  st().setActiveFrame(2);
+  check('1q a copy painted afterwards: edited', E.editorMarkNow('shown').editedByPerson === true);
+  fromSlicer(['f1']);
+  ES.setState({ frames: [...st().frames, { ...st().frames[0], id: 'f1copy', cels: undefined, pixels: px(10) }] });
+  st().setActiveFrame(2);
+  check('1r a copy of a frame a person saved in the Slicer: edited', E.editorMarkNow('shown').editedByPerson === true);
 }
 
 // ─── 2. The four lines ───

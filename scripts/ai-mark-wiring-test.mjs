@@ -161,7 +161,7 @@ check('5.7 Gallery: the backup zip marks each picture with its saved time', /mar
 check('5.7b Gallery: Send to Slicer and Edit carry the item\'s source', /setGeneratedImage\(url, url, gallerySource\(entry\)\)/.test(GP) && /aiMark: gallerySource\(entry\)/.test(GP));
 const EE = read('src/lib/exportEngine.ts');
 check('5.13 Export: every engine writes through deliver, which marks each picture by the frames it holds, and not the palette files nor the palette swap texture',
-  /const art = await markFiles\(files, \(f\) => \(plain\.has\(f\.name\) \? null : framesSource\(opts\.aiMark, opts\.aiEdited \?\? \[\], f\.frameIds \?\? framesOf\(opts\.animations\)\)\)\);\s*const all = \[\.\.\.art, \.\.\.\(await paletteFiles\(opts, files\)\)\]/.test(EE) && (EE.match(/await deliver\(/g) || []).length === 6 && !/downloadFile\(|downloadAsZip\(/.test(EE.replace(/async function deliver[\s\S]*?\n}\n/, '')));
+  /const art = await markFiles\(files, \(f\) => \(plain\.has\(f\.name\) \? null : framesSource\(opts\.aiMark, opts\.aiEdited, f\.frameIds \?\? framesOf\(opts\.animations\)\)\)\);\s*const all = \[\.\.\.art, \.\.\.\(await paletteFiles\(opts, files\)\)\]/.test(EE) && (EE.match(/await deliver\(/g) || []).length === 6 && !/downloadFile\(|downloadAsZip\(/.test(EE.replace(/async function deliver[\s\S]*?\n}\n/, '')));
 const EC = read('src/components/sprites/ExportConfig.tsx');
 check('5.13b Export: the engines get the Slicer\'s source and its saved frames', /aiMark: sheetAi,\s*aiEdited: sheetEdited,\s*\};/.test(EC) && /useSpriteStore\(\(s\) => s\.sheetAi\)/.test(EC) && /useSpriteStore\(\(s\) => s\.sheetEdited\)/.test(EC));
 check('5.13c Export: a file of one frame, of one animation or of RPG Maker\'s rows says which frames it holds; a sheet holds them all',
@@ -203,10 +203,10 @@ check('6g Help never says what a held file says: no held file touched', ['src/co
 // it; these pin that, and list every call so a new one is looked at here.
 
 const UPL = read('src/app/upload/page.tsx');
-check('6h S4AIM-H1 Upload and slice: Download all frames carries the Slicer\'s source', /aiMark: sheetAi,/.test(body(UPL, 'handleDownloadAllFrames')) && /const sheetAi = useSpriteStore\(\(s\) => s\.sheetAi\);/.test(UPL), body(UPL, 'handleDownloadAllFrames').slice(0, 300));
+check('6h S4AIM-H1 Upload and slice: Download all frames carries the Slicer\'s source and its saved frames (REV-AIM-L3)', /aiMark: sheetAi,\s*aiEdited: sheetEdited,/.test(body(UPL, 'handleDownloadAllFrames')) && /const sheetAi = useSpriteStore\(\(s\) => s\.sheetAi\);/.test(UPL) && /const sheetEdited = useSpriteStore\(\(s\) => s\.sheetEdited\);/.test(UPL), body(UPL, 'handleDownloadAllFrames').slice(0, 400));
 const EEX = read('src/lib/exportEngine.ts');
 check('6i every export call states its mark: aiMark is required in ExportOptions, and the card\'s loop options leave it to their caller',
-  /\n  aiMark: AiSource \| null;\n/.test(EEX) && !/aiMark\?: AiSource/.test(EEX) && /\): Omit<ExportOptions, 'aiMark'> \{/.test(read('src/lib/loopExport.ts')));
+  /\n  aiMark: AiSource \| null;\n/.test(EEX) && !/aiMark\?: AiSource/.test(EEX) && /\n  aiEdited: readonly string\[\];\n/.test(EEX) && /\): Omit<ExportOptions, 'aiMark' \| 'aiEdited'> \{/.test(read('src/lib/loopExport.ts')));
 const srcFiles = [];
 (function walk(d) { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (/\.tsx?$/.test(e.name)) srcFiles.push(r); } })('src');
 const sites = [];
@@ -219,7 +219,7 @@ check('6j the export calls are the eleven known; each states its mark', JSON.str
   'src/components/sprites/ExportConfig.tsx:TexturePacker', 'src/components/sprites/ExportConfig.tsx:Aseprite', 'src/components/sprites/ExportConfig.tsx:GameMaker',
   'src/components/sprites/ExportConfig.tsx:RPGMaker', 'src/components/sprites/ExportConfig.tsx:Godot', 'src/components/sprites/ExportConfig.tsx:RawFrames', 'src/components/sprites/ExportConfig.tsx:AnimatedGifs',
   'src/components/sprites/GenerationResult.tsx:Godot', 'src/components/sprites/GenerationResult.tsx:Aseprite',
-]) && /aiMark: cardAi \}/.test(body(read('src/components/sprites/GenerationResult.tsx'), 'handleDownloadFor')), sites);
+]) && /aiMark: cardAi, aiEdited: \[\] \}/.test(body(read('src/components/sprites/GenerationResult.tsx'), 'handleDownloadFor')), sites);
 
 // ─── 7. The Export line, only when that export is marked ───
 

@@ -35,6 +35,8 @@ import {
   paletteExportPlan,
 } from '@/lib/indexedPng';
 import { PROJECT_PALETTE_KEY, projectHeading, projectPaletteIn } from '@/lib/projectPalette';
+import { readVariants, VARIANTS_KEY, type RecolorVariant } from '@/lib/recolorVariants';
+import { SWAP_WORDS } from '@/lib/paletteSwap';
 import { PALETTES_KEY, type SavedPalette } from '@/lib/palettes';
 import {
   assembleGridSheet,
@@ -181,12 +183,21 @@ export default function ExportConfig() {
   const [indexedError, setIndexedError] = useState<string | null>(null);
   const promptRef = useRef<HTMLDivElement>(null);
   const promptLineId = useId();
+  // Recolor variants, slice 2: the project palette's kept variants, for
+  // Godot's palette swap.
+  const [variants, setVariants] = useState<RecolorVariant[]>([]);
+  const [swapOn, setSwapOn] = useState(false);
+  const swapHintId = useId();
 
   useEffect(() => {
-    const read = () => setProjectPalette(projectPaletteIn(browserStorage()));
+    const read = () => {
+      const p = projectPaletteIn(browserStorage());
+      setProjectPalette(p);
+      setVariants(p ? readVariants(browserStorage(), p.id, p) : []);
+    };
     read();
     const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === PALETTES_KEY || e.key === PROJECT_PALETTE_KEY) read();
+      if (e.key === null || e.key === PALETTES_KEY || e.key === PROJECT_PALETTE_KEY || e.key === VARIANTS_KEY) read();
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -245,6 +256,9 @@ export default function ExportConfig() {
   const indexedAvailable = paletteOffered && projectPalette.colors.length <= INDEXED_MAX_COLORS;
   const indexedChosen = indexedAvailable && indexedOn;
   const filesChosen = paletteOffered && paletteFilesOn;
+  // The palette swap goes only with Godot's starter scene, and only with
+  // variants kept for the project palette.
+  const swapChosen = selectedEngine === 'godot-tres' && includeMetadata && swapOn && variants.length > 0 && projectPalette !== null;
   // ED-12: a format that plays every frame at one speed, and the checked
   // groups it will play at their fps although their frames have their own
   // timing (RPG Maker: the groups set to a direction).
@@ -420,6 +434,7 @@ export default function ExportConfig() {
         includeMetadata,
         sheetName: spriteSheet?.name ?? 'spritesheet',
         snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,
+        paletteSwap: swapChosen && projectPalette ? { palette: projectPalette, variants } : undefined,
         aiMark: sheetAi,
       };
 
@@ -457,9 +472,11 @@ export default function ExportConfig() {
           if (result.warnings.length > 0) setWarnings(selectedEngine === 'rpgmaker' ? result.warnings.filter((w) => !isRpgCutNote(w)) : result.warnings);
           break;
         }
-        case 'godot-tres':
-          await exportGodot(baseOpts);
+        case 'godot-tres': {
+          const result = await exportGodot(baseOpts);
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
+        }
         case 'raw-frames':
           await exportRawFrames({ ...baseOpts, includeManifest });
           break;
@@ -500,7 +517,7 @@ export default function ExportConfig() {
     activeAnimations, frameDataUrls, fw, fh, padding, powerOfTwo,
     resizeEnabled, resizeW, resizeH, includeMetadata, snakeNames, selectedEngine,
     spriteSheet, rpgFrameW, rpgFrameH, rpgMap, includeManifest, gifScale, rpgBlank,
-    projectPalette, indexedChosen, filesChosen, sheetAi,
+    projectPalette, indexedChosen, filesChosen, swapChosen, variants, sheetAi,
   ]);
   const handleExport = useCallback(() => runExport('check'), [runExport]);
 
@@ -559,7 +576,7 @@ export default function ExportConfig() {
           aria-live="polite"
         >
           {activePreset
-            ? presetNote(activePreset.note, sheetFileBase(spriteSheet?.name))
+            ? `${presetNote(activePreset.note, sheetFileBase(spriteSheet?.name))}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`
             : 'Pick your engine to choose the format and settings for it, or pick a format below.'}
         </p>
       </div>
@@ -775,6 +792,24 @@ export default function ExportConfig() {
                 />
                 {GODOT_SNAKE_LABEL}
               </label>
+            )}
+            {/* Recolor variants, slice 2 (DESIGN design/tickets/recolor-variants.md):
+                the variants as a palette swap, with the starter scene. */}
+            {selectedEngine === 'godot-tres' && includeMetadata && variants.length > 0 && (
+              <div className="space-y-1">
+                <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
+                  <input
+                    type="checkbox"
+                    checked={swapOn}
+                    onChange={(e) => setSwapOn(e.target.checked)}
+                    aria-describedby={swapHintId}
+                    className="accent-[var(--accent-amber)] cursor-pointer"
+                    data-palette-swap=""
+                  />
+                  {SWAP_WORDS.label}
+                </label>
+                <p id={swapHintId} className="text-[10px] font-mono text-text-muted leading-relaxed max-w-md">{SWAP_WORDS.hint}</p>
+              </div>
             )}
           </div>
         )}

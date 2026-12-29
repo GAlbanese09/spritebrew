@@ -4,7 +4,8 @@
  * draws with nearest filtering so pixel art stays crisp, and stands on the
  * bottom edge of its frames, so its origin is where the feet touch the
  * ground. SpriteFrames cannot hold either setting: both belong to the node.
- * The text follows Godot 4's scene format (format=3). Pure, so it is tested
+ * With the variants as a palette swap, the node also gets the swap's
+ * ShaderMaterial. The text follows Godot 4's scene format (format=3). Pure, so it is tested
  * offline (scripts/export-engine-test.mjs and scripts/export-file-names-test.mjs).
  */
 
@@ -31,6 +32,16 @@ export interface StarterSceneInput {
   animations?: readonly string[];
   frameWidth: number;
   frameHeight: number;
+  /** The variants as a palette swap (src/lib/paletteSwap.ts): the shader and
+   *  both textures, beside the scene, on a ShaderMaterial at row 0. */
+  swap?: {
+    shaderFile: string;
+    indexedFile: string;
+    palettesFile: string;
+    bands: number;
+    /** "original", then each variant: kept on the node as metadata. */
+    rowNames: readonly string[];
+  };
 }
 
 /**
@@ -41,19 +52,40 @@ export interface StarterSceneInput {
 export function godotStarterScene(input: StarterSceneInput): string {
   const fw = Math.max(1, Math.trunc(input.frameWidth));
   const fh = Math.max(1, Math.trunc(input.frameHeight));
-  const lines = [
-    '[gd_scene load_steps=2 format=3]',
-    '',
-    `[ext_resource type="SpriteFrames" path="res://${godotString(input.tresFile)}" id="1"]`,
-    '',
-    `[node name="${godotString(godotNodeName(input.nodeName))}" type="AnimatedSprite2D"]`,
-    `texture_filter = ${GODOT_TEXTURE_FILTER_NEAREST}`,
-    'sprite_frames = ExtResource("1")',
-  ];
+  const sw = input.swap;
+  const lines = sw
+    ? [
+        '[gd_scene load_steps=6 format=3]',
+        '',
+        `[ext_resource type="SpriteFrames" path="res://${godotString(input.tresFile)}" id="1"]`,
+        `[ext_resource type="Shader" path="res://${godotString(sw.shaderFile)}" id="2"]`,
+        `[ext_resource type="Texture2D" path="res://${godotString(sw.indexedFile)}" id="3"]`,
+        `[ext_resource type="Texture2D" path="res://${godotString(sw.palettesFile)}" id="4"]`,
+        '',
+        '[sub_resource type="ShaderMaterial" id="palette_swap"]',
+        'shader = ExtResource("2")',
+        'shader_parameter/index_sheet = ExtResource("3")',
+        'shader_parameter/palette = ExtResource("4")',
+        'shader_parameter/palette_row = 0',
+        `shader_parameter/palette_bands = ${Math.max(1, Math.trunc(sw.bands))}`,
+        '',
+        `[node name="${godotString(godotNodeName(input.nodeName))}" type="AnimatedSprite2D"]`,
+        'material = SubResource("palette_swap")',
+      ]
+    : [
+        '[gd_scene load_steps=2 format=3]',
+        '',
+        `[ext_resource type="SpriteFrames" path="res://${godotString(input.tresFile)}" id="1"]`,
+        '',
+        `[node name="${godotString(godotNodeName(input.nodeName))}" type="AnimatedSprite2D"]`,
+      ];
+  lines.push(`texture_filter = ${GODOT_TEXTURE_FILTER_NEAREST}`, 'sprite_frames = ExtResource("1")');
   if (input.animation !== null && (!input.animations || input.animations.includes(input.animation))) {
     lines.push(`animation = &"${godotString(input.animation)}"`);
     lines.push(`autoplay = "${godotString(input.animation)}"`);
   }
-  lines.push('centered = false', `offset = Vector2(${-Math.floor(fw / 2)}, ${-fh})`, '');
+  lines.push('centered = false', `offset = Vector2(${-Math.floor(fw / 2)}, ${-fh})`);
+  if (sw) lines.push(`metadata/palette_rows = PackedStringArray(${sw.rowNames.map((n) => `"${godotString(n)}"`).join(', ')})`);
+  lines.push('');
   return lines.join('\n');
 }

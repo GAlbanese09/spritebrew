@@ -462,7 +462,10 @@ attempt('d18: (M1) leaving while the panel is open (the X, the backdrop, the bro
 attempt('d19: (DESIGN -201) while the panel is open, each held button is described by "Apply or cancel Remap colors first."', () => ({
   ok: /const holdLineId = useId\(\);/.test(body) && /<span id=\{holdLineId\} hidden>\{REMAP_HOLD_LINE\}<\/span>/.test(body)
     && /aria-describedby=\{remapOpen \? `\$\{downloadHintId\} \$\{holdLineId\}` : downloadHintId\}/.test(body)
-    && (body.match(/aria-describedby=\{remapOpen \? holdLineId : undefined\}/g) || []).length === 3,
+    && (body.match(/aria-describedby=\{remapOpen \? holdLineId : undefined\}/g) || []).length === 3
+    // Layers L4: the Aseprite download is held too, in the header and in More
+    // tools, beside its own description (DESIGN 2026-12-24-027).
+    && (body.match(/aria-describedby=\{remapOpen \? `\$\{holdLineId\} \$\{keepsLineId\}` : keepsLineId\}/g) || []).length === 2,
 }));
 
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);

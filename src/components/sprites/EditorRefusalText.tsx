@@ -1,6 +1,10 @@
 import Link from 'next/link';
 import type { MouseEvent } from 'react';
 import { EDITOR_RESIZE_LINK, EDITOR_RESIZE_WAY_OUT } from '@/lib/editorConstants';
+import { ASE_LAYERS_WORDS } from '@/lib/asepriteWords';
+
+/** Layers L4 (2.1): the too-many-layers refusal links "Upload & Slice". */
+const SLICE_LINK = { label: 'Upload & Slice', href: '/upload' } as const;
 
 /**
  * An editor refusal as it reads, with "Resize page" as a link to /resize
@@ -11,6 +15,18 @@ import { EDITOR_RESIZE_LINK, EDITOR_RESIZE_WAY_OUT } from '@/lib/editorConstants
  * followed, so the page can hand the refused image on (external audit SB-06).
  */
 export default function EditorRefusalText({ message, onResize }: { message: string; onResize?: (e: MouseEvent<HTMLAnchorElement>) => void }) {
+  if (message === ASE_LAYERS_WORDS.tooManyLayers) {
+    const i = message.indexOf(SLICE_LINK.label);
+    return (
+      <>
+        {message.slice(0, i)}
+        <Link href={SLICE_LINK.href} className="relative inline-block underline hover:text-text-primary pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[13px] pointer-coarse:after:content-['']">
+          {SLICE_LINK.label}
+        </Link>
+        {message.slice(i + SLICE_LINK.label.length)}
+      </>
+    );
+  }
   if (!message.endsWith(EDITOR_RESIZE_WAY_OUT)) return <>{message}</>;
   const at = message.length - EDITOR_RESIZE_WAY_OUT.length + EDITOR_RESIZE_WAY_OUT.indexOf(EDITOR_RESIZE_LINK.label);
   return (

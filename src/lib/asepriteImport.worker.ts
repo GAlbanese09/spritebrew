@@ -6,14 +6,21 @@
  * takes long to read or draw never freezes Upload & Slice. The page stops
  * this Worker at its limit (src/lib/asepriteImportClient.ts). It says it is
  * ready when it loads, then answers one message.
+ *
+ * Layers L4: an ask with `layers` is the editor's open. It reads every
+ * layer's cels and answers with the editor's shape (asepriteLayers.ts),
+ * every cel's buffer handed over, not copied.
  */
 import { ASE_IMPORT_SHEET_PIXELS, flattenedNames, planImport } from './asepriteImport';
 import { readAseprite } from './asepriteReader';
 import { encodeImport } from './asepriteImportEncode';
+import { layersAnswer, openAsepriteLayers } from './asepriteLayers';
 
 interface ReadAsk {
   id: number;
   bytes: ArrayBuffer;
+  /** Layers L4: the editor's open, with every layer. */
+  layers?: boolean;
 }
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -21,6 +28,21 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 scope.onmessage = async (event: MessageEvent<ReadAsk>) => {
   const { id, bytes } = event.data;
   try {
+    if (event.data.layers === true) {
+      const r = await readAseprite(new Uint8Array(bytes), { layers: true });
+      if (!r.ok) {
+        scope.postMessage({ id, ok: false, error: r.error });
+        return;
+      }
+      const opened = openAsepriteLayers(r.sprite, '');
+      if (!opened.ok) {
+        scope.postMessage({ id, ok: false, error: opened.reason === 'too-many-layers' ? 'layers-dont-fit' : 'read-failed' });
+        return;
+      }
+      const { message, transfer } = layersAnswer(opened.sprite);
+      scope.postMessage({ id, ...message }, transfer);
+      return;
+    }
     // Every browser that can unpack the file can draw off the page too; one
     // that cannot gets the plain refusal.
     if (typeof OffscreenCanvas === 'undefined' || typeof FileReaderSync === 'undefined') {

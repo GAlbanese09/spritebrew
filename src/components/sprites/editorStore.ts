@@ -7,6 +7,8 @@
 // backdrop/Esc close. With the store owning pixels, the editor can
 // detect isDirty and gate close behind a confirm dialog.
 
+import { tagsAfterDelete, tagsAfterInsert, tagsAfterMove, type SpriteTag } from '@/lib/spriteTags';
+import type { SpriteAsepriteFileV2 } from '@/lib/spriteProject';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
@@ -310,6 +312,15 @@ export interface PixelEditorState {
    *  `activeLayer`, so the tools draw on that layer. */
   layers: EditorLayer[];
   activeLayer: number;
+  /** Layers L4 (HQ 2026-12-23-069): an opened file's tags, by frame index,
+   *  moved with their frames by Aseprite's rules (spriteTags.ts), kept in
+   *  every history entry so undo puts them back, and written back by the
+   *  Aseprite download. Not shown or edited in L4. */
+  tags: SpriteTag[];
+  /** Layers L4: what an opened .aseprite file had (its own palette, what a
+   *  save drops, each layer's marks by id), for the download; null for a
+   *  sprite that came from no file. */
+  asepriteFile: SpriteAsepriteFileV2 | null;
   /** The layers as opened: with loadedFrames, what "unchanged" means. */
   loadedLayers: EditorLayer[];
   /** Bumps each time drawing is refused on a hidden or locked layer, so the
@@ -434,7 +445,7 @@ export interface PixelEditorState {
     list: readonly { id?: string; pixels: Uint8ClampedArray; durationMs: number; cels?: readonly Uint8ClampedArray[] }[],
     width: number,
     height: number,
-    opts?: { active?: number; name?: string; source?: SpriteProjectSource; layers?: readonly EditorLayer[]; activeLayer?: number },
+    opts?: { active?: number; name?: string; source?: SpriteProjectSource; layers?: readonly EditorLayer[]; activeLayer?: number; tags?: readonly SpriteTag[]; asepriteFile?: SpriteAsepriteFileV2 | null },
   ) => boolean;
   /** Every frame as it stands, the active one with its live pixels. */
   getFrames: () => EditorFrame[];
@@ -583,6 +594,10 @@ export interface PixelEditorState {
   replaceColor: (opts: ReplaceOptions) => { pixels: number; frames: number };
   /** ED-16: the colors in the frames in scope, most used first. */
   remapColorsIn: (scope: RemapScope) => ColorCount[];
+  /** The same for any layer: what Remap colors would list with that layer
+   *  drawn on (DESIGN 2026-12-24-028: the snap offer looks past a clean
+   *  layer drawn on). */
+  remapColorsInLayer: (scope: RemapScope, layer: number) => ColorCount[];
   /** AUDIT main sweep M1: why the list is empty, when the colors shown in
    *  scope sit on other layers ('other') or only on reference layers. */
   remapElsewhere: (scope: RemapScope) => 'other' | 'reference' | null;
@@ -770,6 +785,8 @@ export interface HistoryDoc {
   layers: EditorLayer[];
   activeLayer: number;
   changedLayer: string | null;
+  /** Layers L4: the tags after the entry. */
+  tags?: SpriteTag[];
 }
 
 /** A stroke is in flight (beginStroke until endStroke or cancelStroke): the
@@ -901,6 +918,13 @@ type StoreSet = (partial: Partial<PixelEditorState>) => void;
  * committed pixels on historyStack, the whole document on historyDocs),
  * keep MAX_HISTORY, and make the given frames the editor's.
  */
+/** Layers L4: the opened file's record for the document, its layer marks
+ *  only for layers still there. */
+function fileRecordFor(rec: SpriteAsepriteFileV2, layers: readonly EditorLayer[]): SpriteAsepriteFileV2 {
+  const ids = new Set(layers.map((l) => l.id));
+  return { ...rec, layers: Object.fromEntries(Object.entries(rec.layers).filter(([id]) => ids.has(id))) };
+}
+
 function pushStep(get: StoreGet, set: StoreSet, framesIn: EditorFrame[], active: number, changed: string | null, extraIn: Partial<PixelEditorState> = {}, changedLayer?: string | null) {
   const st = get();
   const activeLayer = extraIn.activeLayer ?? st.activeLayer;
@@ -926,6 +950,7 @@ function pushStep(get: StoreGet, set: StoreSet, framesIn: EditorFrame[], active:
   const docs = [...alignedDocs(st).slice(0, keep).map(leanDoc), {
     frames, active, changed, layers, activeLayer,
     changedLayer: changedLayer === undefined ? (layers[activeLayer]?.id ?? null) : changedLayer,
+    tags: extra.tags ?? st.tags,
   }];
   while (stack.length > MAX_HISTORY) { stack.shift(); docs.shift(); }
   set({
@@ -1083,7 +1108,7 @@ function leftoverScan(st: PixelEditorState): LeftoverScan | null {
  *  (state set by hand) reads as the frames now. */
 function alignedDocs(st: PixelEditorState): HistoryDoc[] {
   if (st.historyDocs.length === st.historyStack.length) return st.historyDocs;
-  return st.historyStack.map((_, i) => st.historyDocs[i] ?? { frames: st.frames, active: st.activeFrame, changed: null, layers: st.layers, activeLayer: st.activeLayer, changedLayer: null });
+  return st.historyStack.map((_, i) => st.historyDocs[i] ?? { frames: st.frames, active: st.activeFrame, changed: null, layers: st.layers, activeLayer: st.activeLayer, changedLayer: null, tags: st.tags });
 }
 
 /** Undo or Redo onto entry `index`: its frames, showing `changed` when that
@@ -1122,6 +1147,7 @@ function restoreDoc(get: StoreGet, set: StoreSet, index: number, changed: string
     selectedFrameIds: [at.id],
     layers,
     activeLayer: layer,
+    tags: doc.tags ?? st.tags,
     pixels: new Uint8ClampedArray(at.pixels),
     originalPixels: loadedPixelsOf({ ...st, layers, activeLayer: layer }, at.id),
     revision: st.revision + 1,
@@ -1262,6 +1288,8 @@ export const useEditorStore = create<PixelEditorState>()(
     loadedFrames: [],
     layers: [],
     activeLayer: 0,
+    tags: [],
+    asepriteFile: null,
     loadedLayers: [],
     drawRefused: 0,
     equipmentNotices: 0,
@@ -1300,6 +1328,10 @@ export const useEditorStore = create<PixelEditorState>()(
         return false;
       }
       const p = result.project;
+      // Layers L4: a v2 document's tags and opened-file record.
+      const fileFields = p.schemaVersion === SPRITE_PROJECT_SCHEMA_VERSION_LAYERS
+        ? { tags: p.tags ?? [], asepriteFile: p.asepriteFile ?? null }
+        : { tags: [] as SpriteTag[], asepriteFile: null };
       // Layers L1: a v2 document's layers, bottom to top, with one buffer per
       // cel, frame by frame, in allFrames; v1 has one default layer.
       const layers: EditorLayer[] = projectLayers(p, newLayerId()).map((l) => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, role: l.role }));
@@ -1350,7 +1382,7 @@ export const useEditorStore = create<PixelEditorState>()(
             return { id: f.id, durationMs: f.durationMs, pixels: fc[site.layer], ...(L > 1 || equipmentAt.length > 0 ? { cels: fc } : {}) };
           }),
           p.canvas.width, p.canvas.height,
-          { active: site.frame, name: p.name, source: p.source, layers, activeLayer: site.layer },
+          { active: site.frame, name: p.name, source: p.source, layers, activeLayer: site.layer, ...fileFields },
         );
         if (ok) set({ projectId: p.projectId ?? null, foregroundColor: p.color.foreground });
         return ok;
@@ -1378,10 +1410,12 @@ export const useEditorStore = create<PixelEditorState>()(
         frames: seeded,
         activeFrame: 0,
         selectedFrameIds: [frame0.id],
-        historyDocs: [{ frames: seeded, active: 0, changed: null, layers, activeLayer: 0, changedLayer: null }],
+        historyDocs: [{ frames: seeded, active: 0, changed: null, layers, activeLayer: 0, changedLayer: null, tags: fileFields.tags.filter((t) => t.to < 1) }],
         loadedFrames: [{ id: frame0.id, durationMs: frame0.durationMs, pixels: baselineCopy }],
         layers,
         activeLayer: 0,
+        tags: fileFields.tags.filter((t) => t.to < 1),
+        asepriteFile: fileFields.asepriteFile,
         loadedLayers: layers,
         revision: get().revision + 1,
         originalPixels: baselineCopy,
@@ -1422,7 +1456,8 @@ export const useEditorStore = create<PixelEditorState>()(
       const list = s.frames.length > 0 ? s.frames : [{ id: s.frameId, durationMs: Math.round(1000 / 12) }];
       // Layers L1: more than the one default layer is written as v2, a cel
       // per layer in every frame; the cel on screen has the active key.
-      const v2 = s.layers.length > 0 && !layersAreDefault(s.layers);
+      // Layers L4: tags or an opened file's record need v2 too.
+      const v2 = (s.layers.length > 0 && !layersAreDefault(s.layers)) || s.tags.length > 0 || s.asepriteFile !== null;
       const head = {
         schema: 'spritebrew.project' as const,
         projectId: s.projectId ?? undefined,
@@ -1458,6 +1493,8 @@ export const useEditorStore = create<PixelEditorState>()(
             });
             return { id: f.id, index: i, durationMs: f.durationMs, pixelRef: cels[0].pixelRef, cels };
           }),
+          ...(s.tags.length > 0 ? { tags: s.tags.map((t) => ({ ...t })) } : {}),
+          ...(s.asepriteFile ? { asepriteFile: fileRecordFor(s.asepriteFile, s.layers) } : {}),
         };
       }
       return {
@@ -1565,6 +1602,8 @@ export const useEditorStore = create<PixelEditorState>()(
       });
       const active = Math.min(frames.length - 1, Math.max(0, Math.floor(opts.active ?? 0)));
       const at = frames[active];
+      // Layers L4: tags that fit these frames, and the opened file's record.
+      const tags = (opts.tags ?? []).filter((t) => t.from >= 0 && t.from <= t.to && t.to < frames.length).map((t) => ({ ...t }));
       strokeOpen = false;
       set({
         projectId: null,
@@ -1579,10 +1618,12 @@ export const useEditorStore = create<PixelEditorState>()(
         frames,
         activeFrame: active,
         selectedFrameIds: [at.id],
-        historyDocs: [{ frames, active, changed: null, layers, activeLayer, changedLayer: null }],
+        historyDocs: [{ frames, active, changed: null, layers, activeLayer, changedLayer: null, tags }],
         loadedFrames: loaded,
         layers,
         activeLayer,
+        tags,
+        asepriteFile: opts.asepriteFile ?? null,
         loadedLayers: layers,
         revision: get().revision + 1,
         originalPixels: loaded[active].pixels,
@@ -1945,6 +1986,7 @@ export const useEditorStore = create<PixelEditorState>()(
       if (next === st.frames) return;
       const a = st.activeFrame + 1;
       pushStep(get, set, next, a, next[a].id, {
+        tags: tagsAfterInsert(st.tags, a),
         pixels: new Uint8ClampedArray(next[a].pixels), selectedFrameIds: [next[a].id],
         originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
       });
@@ -1967,6 +2009,7 @@ export const useEditorStore = create<PixelEditorState>()(
       });
       pushStep(get, set, next, a, next[a].id, {
         layers,
+        tags: tagsAfterInsert(st.tags, a),
         pixels: new Uint8ClampedArray(next[a].pixels), selectedFrameIds: [next[a].id],
         originalPixels: null, lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
       });
@@ -1982,6 +2025,7 @@ export const useEditorStore = create<PixelEditorState>()(
       if (next === st.frames) return;
       const a = Math.min(st.activeFrame, next.length - 1);
       pushStep(get, set, next, a, gone.id, {
+        tags: tagsAfterDelete(st.tags, st.activeFrame),
         pixels: new Uint8ClampedArray(next[a].pixels), selectedFrameIds: [next[a].id],
         originalPixels: loadedPixelsOf(st, next[a].id), lastDirtyRect: null, selection: null, hasAttemptedEdit: true,
       });
@@ -1996,7 +2040,7 @@ export const useEditorStore = create<PixelEditorState>()(
       if (next === st.frames) return;
       const activeId = st.frames[st.activeFrame].id;
       const a = next.findIndex((f) => f.id === activeId);
-      pushStep(get, set, next, a, st.frames[from].id, { hasAttemptedEdit: true });
+      pushStep(get, set, next, a, st.frames[from].id, { tags: tagsAfterMove(st.tags, from, to), hasAttemptedEdit: true });
     },
 
     setFrameDurations: (ids, ms) => {
@@ -2375,6 +2419,17 @@ export const useEditorStore = create<PixelEditorState>()(
       const e = eqActive(st);
       if (e) return colorsIn([e.eq.drawing]);
       return colorsIn(remapIndices(st, scope).map((i) => live[i].pixels));
+    },
+
+    remapColorsInLayer: (scope, k) => {
+      const st = get();
+      if (k === st.activeLayer) return st.remapColorsIn(scope);
+      const l = st.layers[k];
+      if (!l || !st.pixels || st.width <= 0 || st.height <= 0) return [];
+      // An equipment layer's colors are its drawing's, as for the layer drawn on.
+      if (l.role === 'equipment' && l.equipment) return colorsIn([l.equipment.drawing]);
+      const live = st.getFrames();
+      return colorsIn(remapIndices(st, scope).flatMap((i) => (live[i]?.cels?.[k] ? [live[i].cels![k]] : [])));
     },
 
     remapPlan: ({ mapping, scope }) => {
@@ -2848,6 +2903,8 @@ export const useEditorStore = create<PixelEditorState>()(
         loadedFrames: [],
         layers: [],
         activeLayer: 0,
+        tags: [],
+        asepriteFile: null,
         loadedLayers: [],
         revision: get().revision + 1,
         originalPixels: null,

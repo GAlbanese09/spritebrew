@@ -119,6 +119,8 @@ const m = (id, { owner, updatedAt = NOW, closedAt, kind = 'generation', w = 512,
       && D.draftSourceLabel({ kind: 'upload' }) === 'from an uploaded image'
       && D.draftSourceLabel({ kind: 'blank' }) === 'from a blank canvas'
       && D.draftSourceLabel({ kind: 'gallery' }) === 'from your Gallery'
+      // Layers L4 (DESIGN 2026-12-24-027 item 5).
+      && D.draftSourceLabel({ kind: 'aseprite' }) === 'from an Aseprite file'
       && D.draftSourceLabel(undefined) === 'from the editor');
   check('ages: just now, minutes, hours, days, singular and plural',
     D.formatDraftAge(NOW - 30_000, NOW) === 'just now' && D.formatDraftAge(NOW - MIN, NOW) === '1 minute ago'

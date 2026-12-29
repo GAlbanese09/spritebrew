@@ -14,6 +14,9 @@ import type { SpriteProjectSource } from '@/lib/spriteProject';
 import { dropForResize, sendToResize } from '@/lib/editorResizeHandoff';
 import { draftHeading, draftListLine, draftSentence, type RecoveryManifestV1 } from '@/lib/editorRecovery';
 import { discardDraftText } from '@/lib/editorCopy';
+import { readAsepriteLayersInWorker } from '@/lib/asepriteImportClient';
+import { ASE_IMPORT_WORDS } from '@/lib/asepriteImport';
+import type { OpenedSprite } from '@/lib/asepriteLayers';
 
 /**
  * Landing UI for the /editor route. Lets the user choose how to start
@@ -52,6 +55,10 @@ interface EditorLandingProps {
   onRestoreDraft?: (draftId: string) => void;
   /** Discard a draft (parent deletes it from IndexedDB). */
   onDiscardDraft?: (draftId: string) => void;
+  /** Layers L4 (S3): an .aseprite file read with its layers, handed to the
+   *  parent to open, with the several-files note when it came in a drop of
+   *  several. Where given, the upload card takes Aseprite files. */
+  onAsepriteReady?: (sprite: OpenedSprite, fileName: string, dropNote: string | null) => void;
 }
 
 export default function EditorLanding({
@@ -60,6 +67,7 @@ export default function EditorLanding({
   drafts = [],
   onRestoreDraft,
   onDiscardDraft,
+  onAsepriteReady,
 }: EditorLandingProps) {
   const [newest, ...older] = drafts;
   // The user's choices here (a blank canvas, an upload, a restore): the
@@ -117,6 +125,38 @@ export default function EditorLanding({
     refusedRef.current = null;
     dropForResize();
     onChoose?.();
+  }
+
+  // Layers L4 (S3): an .aseprite file opens with its layers, read in the
+  // import's Worker with its limit. The latest choice wins, as for images.
+  // Too many layers for the editor's memory shows under the card with its
+  // link to Upload & Slice; every other refusal shows in the zone.
+  async function handleAsepriteFile(file: File, dropNote: string | null): Promise<string | null> {
+    const choice = ++choiceRef.current;
+    uploadRef.current = null;
+    refusedRef.current = null;
+    dropForResize();
+    setUploadError(null);
+    onChoose?.();
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await file.arrayBuffer();
+    } catch {
+      return liveRef.current && choice === choiceRef.current ? ASE_IMPORT_WORDS.readFailed : null;
+    }
+    if (!liveRef.current || choice !== choiceRef.current) return null;
+    const read = await readAsepriteLayersInWorker(bytes, file.name);
+    if (!liveRef.current || choice !== choiceRef.current) return null;
+    if (!read.ok) {
+      if (read.error === 'aborted') return null;
+      if (read.error === 'layers-dont-fit') {
+        setUploadError(read.message);
+        return null;
+      }
+      return read.message;
+    }
+    onAsepriteReady?.(read.sprite, file.name, dropNote);
+    return null;
   }
 
   function handleUploadLoaded(file: File, blobUrl: string, w: number, h: number) {
@@ -260,7 +300,7 @@ export default function EditorLanding({
                   Upload image to edit
                 </h2>
                 <p className="text-[11px] font-mono text-text-muted">
-                  Open a PNG, WEBP or GIF and start editing pixel by pixel.
+                  {onAsepriteReady ? ASE_IMPORT_WORDS.editorCard : 'Open a PNG, WEBP or GIF and start editing pixel by pixel.'}
                 </p>
               </div>
             </div>
@@ -268,6 +308,7 @@ export default function EditorLanding({
             <UploadZone
               onImageLoaded={handleUploadLoaded}
               onLoadStart={handleUploadStart}
+              onAsepriteFile={onAsepriteReady ? handleAsepriteFile : undefined}
               currentImage={null}
               onRemove={() => {}}
             />

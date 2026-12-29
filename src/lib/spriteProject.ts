@@ -15,6 +15,7 @@
  * Pure module — no React, no Zustand. Safe to call from any context.
  */
 
+import { tagsError, type SpriteTag } from './spriteTags';
 import { EDITOR_MAX_DIMENSION, EDITOR_MAX_PIXELS, editorSizeRefusal } from '@/lib/editorConstants';
 import { hexToRgb } from '@/lib/colorUtils';
 
@@ -59,7 +60,10 @@ export type SpriteProjectSource =
   | { kind: 'upload' }
   | { kind: 'generation'; generationId?: string; promptPreview?: string }
   | { kind: 'gallery'; galleryImageId?: string }
-  | { kind: 'sheet-import' };
+  | { kind: 'sheet-import' }
+  /** Layers L4: an .aseprite file opened in the editor (DESIGN
+   *  2026-12-24-027 item 5). An older site reads it as "from the editor". */
+  | { kind: 'aseprite' };
 
 // ── Frame — one cell in the animation strip ─────────────────────────────────
 
@@ -217,6 +221,22 @@ export interface SpriteProjectV2 extends Omit<SpriteProjectV1, 'schemaVersion' |
   readonly schemaVersion: typeof SPRITE_PROJECT_SCHEMA_VERSION_LAYERS;
   layers: SpriteLayerV2[];
   frames: SpriteFrameV2[];
+  /** Layers L4 (HQ 2026-12-23-069): an opened file's tags, by frame index,
+   *  kept and written back but not shown. Optional, so an older version
+   *  still opens the document (it saves it without them). */
+  tags?: SpriteTag[];
+  /** Layers L4: what an opened .aseprite file had that its download names
+   *  or writes back: its own palette, what a save drops, and each layer's
+   *  marks from the open, by layer id. Optional, as tags. */
+  asepriteFile?: SpriteAsepriteFileV2;
+}
+
+/** See SpriteProjectV2.asepriteFile. */
+export interface SpriteAsepriteFileV2 {
+  /** The file's palette entry by entry (r, g, b, a), as read. */
+  palette?: [number, number, number, number][];
+  fromFile: { indexed: boolean; grayscale: boolean; slices: boolean; pixelRatio: [number, number] | null; notes: ('layers' | 'cels' | 'tags' | 'sprite')[] };
+  layers: Record<string, { asNormal?: boolean; inGroup?: boolean; reordered?: boolean; background?: boolean }>;
 }
 
 /** Either schema; readers take both. */
@@ -402,6 +422,25 @@ const isOffset = (o: unknown): boolean => {
 /** Layers and cels in a v2 document: at least one layer with unique ids, a
  *  name, booleans and a known role; every frame's cels in the layers' order,
  *  each with a valid pixelRef. Null when they hold, else the error. */
+/** Layers L4: SpriteProjectV2.asepriteFile checked; null when it holds. */
+function asepriteFileError(input: unknown): string | null {
+  if (!input || typeof input !== 'object') return 'asepriteFile must be an object.';
+  const a = input as Record<string, unknown>;
+  if (a.palette !== undefined && !(Array.isArray(a.palette) && a.palette.length >= 1 && a.palette.length <= 256 && a.palette.every((e) => Array.isArray(e) && e.length === 4 && e.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)))) return 'asepriteFile palette must be 1 to 256 entries of red, green, blue and alpha.';
+  const f = a.fromFile as Record<string, unknown> | undefined;
+  if (!f || typeof f !== 'object' || !['indexed', 'grayscale', 'slices'].every((k) => typeof f[k] === 'boolean')) return 'asepriteFile fromFile is invalid.';
+  const kinds = ['layers', 'cels', 'tags', 'sprite'];
+  if (!Array.isArray(f.notes) || !f.notes.every((k, i, all) => typeof k === 'string' && kinds.includes(k) && all.indexOf(k) === i)) return 'asepriteFile fromFile is invalid.';
+  const pr = f.pixelRatio;
+  if (pr !== null && !(Array.isArray(pr) && pr.length === 2 && pr.every((v) => Number.isInteger(v) && v >= 1 && v <= 255))) return 'asepriteFile pixelRatio is invalid.';
+  const ls = a.layers;
+  if (!ls || typeof ls !== 'object' || Array.isArray(ls)) return 'asepriteFile layers must be an object.';
+  for (const v of Object.values(ls as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object' || Object.entries(v as Record<string, unknown>).some(([k, b]) => !['asNormal', 'inGroup', 'reordered', 'background'].includes(k) || typeof b !== 'boolean')) return 'asepriteFile layer marks are invalid.';
+  }
+  return null;
+}
+
 function layersError(p: Record<string, unknown>): string | null {
   if (!Array.isArray(p.layers) || p.layers.length === 0) return 'Project must have at least one layer.';
   const ids: string[] = [];
@@ -595,6 +634,15 @@ export function validateProject(input: unknown): ValidateProjectResult {
   if (p.schemaVersion === SPRITE_PROJECT_SCHEMA_VERSION_LAYERS) {
     const e = layersError(p);
     if (e) return { ok: false, error: e };
+    // Layers L4: the optional tags and the opened file's record.
+    if (p.tags !== undefined) {
+      const te = tagsError(p.tags, p.frames.length);
+      if (te) return { ok: false, error: te };
+    }
+    if (p.asepriteFile !== undefined) {
+      const ae = asepriteFileError(p.asepriteFile);
+      if (ae) return { ok: false, error: ae };
+    }
   }
 
   // Optional fields — type-check only when present.

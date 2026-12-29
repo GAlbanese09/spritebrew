@@ -190,6 +190,30 @@ export function lockLabel(name: string, locked: boolean): string {
   return `${locked ? 'Unlock' : 'Lock'} layer ${name}`;
 }
 
+/** The project palette's snap offer (DESIGN 2026-12-24-028, AUDIT p4
+ *  R2-L1): the layer drawn on while it has colors outside the palette;
+ *  otherwise the first shown, unlocked art layer, top to bottom, that has
+ *  some. Reference layers never count. `outsideOn(k)` counts the colors
+ *  outside on layer k as Remap colors would list them. */
+export function snapOfferLayer(
+  active: number,
+  layers: readonly Pick<EditorLayer, 'visible' | 'locked' | 'role'>[],
+  outsideOn: (k: number) => number,
+): { layer: number; n: number } {
+  const n = outsideOn(active);
+  if (n > 0) return { layer: active, n };
+  for (let k = layers.length - 1; k >= 0; k--) {
+    const l = layers[k];
+    if (k === active || !l.visible || l.locked || l.role === 'reference') continue;
+    const m = outsideOn(k);
+    if (m > 0) return { layer: k, n: m };
+  }
+  return { layer: active, n: 0 };
+}
+
+/** Said when "Preview snap" moves the drawing to the layer it named. */
+export const nowDrawingOnLine = (name: string) => `Now drawing on "${name}".`;
+
 export interface EditorLayer {
   id: string;
   name: string;

@@ -246,7 +246,7 @@ import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { saveFrameLabel, sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
-import { blockedReason, celsOf, compositePixel, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
+import { blockedReason, celsOf, compositePixel, cutName, nowDrawingOnLine, snapOfferLayer, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
 import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, countOutside, flagStep, offPalette, offPaletteLine, offPaletteOverlay, projectColorsFirst, scopeFrames, shouldOffer, snapOfferLine, snapScope } from '@/lib/projectPalette';
@@ -260,6 +260,10 @@ import EditorRefusalText from './EditorRefusalText';
 import { isDevHost } from '@/lib/isDevHost';
 import { devRecoverySelfTest } from '@/lib/editorRecovery';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
+import EditorAsepriteDialog, { ASEPRITE_DOWNLOAD_LABEL, ASEPRITE_DOWNLOAD_SHORT } from './EditorAsepriteDialog';
+import { asepriteLayersDocument, downloadLines } from '@/lib/asepriteLayers';
+import { encodeAsepriteLayers } from '@/lib/asepriteWriter';
+import { ASE_LAYERS_WORDS } from '@/lib/asepriteWords';
 import { DOWNLOAD_PNG_LABEL, DOWNLOAD_PNG_SHORT, downloadPngHint, discardBrokenDraftText, MAKE_OPAQUE_LABEL, colorControlName, opacityLine } from '@/lib/editorCopy';
 import { hexAlpha, opaqueHex } from '@/lib/colorUtils';
 import { REPLACE_COLOR_LABEL, REPLACE_EVERYWHERE_LABEL, SHEET_VIEW_START, hexFromRgb, sheetClosed, sheetFitted, sheetInset, type SheetView } from '@/lib/replaceColor';
@@ -361,6 +365,12 @@ interface PixelEditorBodyProps {
    *  backdrop, the browser's Back): Remap colors is cancelled first, so the
    *  question shows what will be kept (AUDIT -184, M1). */
   leaving?: boolean;
+  /**
+   * Layers L4 (specs/layers-l3-l4-words.md 2.1): an .aseprite file opened
+   * with its layers (mounted through `restore`): its notice, a title and the
+   * lines that apply, shown under the header until closed.
+   */
+  openedNotice?: { title: string; lines: string[] };
 }
 
 export default function PixelEditorBody({
@@ -382,6 +392,7 @@ export default function PixelEditorBody({
   onSaveFrames,
   onSaveCopy,
   leaving,
+  openedNotice,
 }: PixelEditorBodyProps) {
   // ED-11: opened on an animation's frames (mount-stable, as the image is).
   // ED-11: an animation's frames, or a draft of several restored (spec
@@ -579,7 +590,7 @@ export default function PixelEditorBody({
   const openCheckedRef = useRef(false);
   // How many colors the offer names, and the layer it names when there
   // are several art layers (AUDIT p4 r1 M1).
-  const [snapOffer, setSnapOffer] = useState<{ n: number; layer: string | null; many: boolean } | null>(null);
+  const [snapOffer, setSnapOffer] = useState<{ n: number; layer: string | null; layerIndex: number; many: boolean } | null>(null);
   // With several frames the flag says "in this frame" (DESIGN -094).
   const frameCount = useEditorStore((s) => s.frames.length);
   const offerUpRef = useRef(false);
@@ -954,7 +965,8 @@ export default function PixelEditorBody({
     if (restore) {
       const ok = loadProject(restore.envelope, restore.bytes, restore.frames);
       if (!ok) {
-        setLoadError('That recovery draft could not be restored.');
+        // Layers L4: an opened .aseprite file goes through here too.
+        setLoadError(openedNotice ? ASE_LAYERS_WORDS.readFailed : 'That recovery draft could not be restored.');
       } else {
         // toProject() emits an empty palette, so the controller merged the
         // live palette into the envelope at save time; seed it back here.
@@ -1258,17 +1270,19 @@ export default function PixelEditorBody({
   }, []);
 
   // What the offer counts: the colors Remap colors will list on the layer
-  // drawn on, from the frames it starts on, that are outside the project
-  // palette, so "Preview snap" covers all it names (AUDIT p4 r1 M1). With
-  // several art layers it names that layer.
-  const offerCount = useCallback((): { n: number; layer: string | null; many: boolean } | null => {
+  // it names, from the frames it starts on, that are outside the project
+  // palette, so "Preview snap" covers all it names (AUDIT p4 r1 M1). That
+  // layer is the one drawn on, or, when that one is clean, the first shown
+  // art layer with colors outside (DESIGN 2026-12-24-028). With several art
+  // layers it names it.
+  const offerCount = useCallback((): { n: number; layer: string | null; layerIndex: number; many: boolean } | null => {
     const project = palettesRef.current.project;
     const st = useEditorStore.getState();
     if (!project || !st.pixels) return null;
     const scope = snapScope(st.selectedFrameIds.length, st.frames.length);
-    const n = countOutside(st.remapColorsIn(scope).map((c) => c.key), project.colors);
+    const { layer: k, n } = snapOfferLayer(st.activeLayer, st.layers, (j) => countOutside(st.remapColorsInLayer(scope, j).map((c) => c.key), project.colors));
     const art = st.layers.filter((l) => l.role !== 'reference');
-    return { n, layer: art.length > 1 ? st.layers[st.activeLayer]?.name ?? null : null, many: scopeFrames(scope, st.selectedFrameIds.length, st.frames.length) > 1 };
+    return { n, layer: art.length > 1 ? st.layers[k]?.name ?? null : null, layerIndex: k, many: scopeFrames(scope, st.selectedFrameIds.length, st.frames.length) > 1 };
   }, []);
 
   // The snap offer, on opening art: once per art, only while "Snap new art
@@ -1294,7 +1308,7 @@ export default function PixelEditorBody({
       offerUpRef.current = false;
       return;
     }
-    setSnapOffer((prev) => (prev && prev.n === o.n && prev.layer === o.layer && prev.many === o.many ? prev : o));
+    setSnapOffer((prev) => (prev && prev.n === o.n && prev.layer === o.layer && prev.layerIndex === o.layerIndex && prev.many === o.many ? prev : o));
   }, [offerCount]);
 
   const scheduleOffPalette = useCallback(() => {
@@ -2486,14 +2500,23 @@ export default function PixelEditorBody({
   // opens on the project palette with every color matched, so the picture
   // shows the snap and nothing is kept until Apply. The focus comes back to
   // the canvas.
+  // When the offer named another layer than the one drawn on, that layer
+  // becomes the one drawn on first, and one line says so (DESIGN -028).
   const previewSnap = useCallback(() => {
     const project = palettesRef.current.project;
     setSnapOffer(null);
     offerUpRef.current = false;
     if (!project) return;
+    const o = offerCount();
+    const st = useEditorStore.getState();
+    if (o && o.n > 0 && o.layerIndex !== st.activeLayer) {
+      st.setActiveLayer(o.layerIndex);
+      const now = useEditorStore.getState();
+      if (now.activeLayer === o.layerIndex) say(nowDrawingOnLine(now.layers[o.layerIndex]?.name ?? ''), PALETTE_LINE_MS);
+    }
     setRemapMatch(project.id);
     openRemap({ returnTo: () => containerRef.current });
-  }, [openRemap]);
+  }, [openRemap, offerCount, say]);
   // "Not now" closes the offer and changes nothing; a keyboard's focus,
   // which would fall to the page with the button, goes to the canvas.
   const notNowSnap = useCallback(() => {
@@ -3226,6 +3249,8 @@ export default function PixelEditorBody({
   // While Remap colors is open, the line that says why Save and the rest
   // wait describes each of them (DESIGN 2026-12-01-201).
   const holdLineId = useId();
+  // The Aseprite download's description and tooltip (DESIGN 2026-12-24-027).
+  const keepsLineId = useId();
   const downloadHint = downloadPngHint(source);
 
   // Serialize current store pixels to a PNG dataURL (Layers L1: the
@@ -3336,6 +3361,40 @@ export default function PixelEditorBody({
     a.click();
     document.body.removeChild(a);
   }, [renderToDataUrl]);
+
+  // Layers L4 (2.2): the Aseprite download, every layer with its tags and
+  // frame timing; asked in a dialog that names what the save drops from
+  // the file as opened (HQ 2026-12-23-098). The file's own palette, when
+  // it had one, is written back (HQ 2026-12-24-009). Full color in L4.
+  // The dialog's lines and short list, worked out as it opens; null while
+  // it is closed.
+  const [asepriteAsk, setAsepriteAsk] = useState<{ lines: string[]; notKept: string[] } | null>(null);
+  const [noticeOpen, setNoticeOpen] = useState(true);
+  const doAsepriteDownload = useCallback(async () => {
+    setAsepriteAsk(null);
+    const s = useEditorStore.getState();
+    if (!s.pixels) return;
+    const frames = s.getFrames().map((f) => ({ id: f.id, durationMs: f.durationMs, cels: f.cels ?? [f.pixels] }));
+    const doc = asepriteLayersDocument({ width: s.width, height: s.height, layers: s.layers, frames, tags: s.tags, palette: s.asepriteFile?.palette });
+    const bytes = await encodeAsepriteLayers(doc);
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${cutName((s.projectName || 'sprite').replace(/[\\/:*?"<>|]+/g, '-'), 80)}.aseprite`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }, []);
+  // With nothing to say, the press downloads at once (DESIGN 2026-12-24-027
+  // item 1); otherwise the dialog names what the save leaves out.
+  const askAseprite = useCallback(() => {
+    const s = useEditorStore.getState();
+    const rec = s.asepriteFile;
+    const ask = rec ? downloadLines(s.layers.map((l) => ({ name: l.name, ...(rec.layers[l.id] ?? {}) })), rec.fromFile) : null;
+    if (!ask || (ask.lines.length === 0 && ask.notKept.length === 0)) { void doAsepriteDownload(); return; }
+    setAsepriteAsk(ask);
+  }, [doAsepriteDownload]);
 
   // beforeunload guard — fires in BOTH layouts. Wave 1 invariant: register
   // only while dirty so a clean editor session doesn't pollute navigation.
@@ -4217,8 +4276,9 @@ export default function PixelEditorBody({
       style={{ touchAction: 'none' }}
       className="h-full grid bg-bg-primary grid-rows-[auto_minmax(0,1fr)_auto] grid-cols-1 [grid-template-areas:'header''canvas''bottombar'] md:grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[56px_1fr_280px] md:pointer-coarse:grid-cols-[60px_1fr_280px] md:[grid-template-areas:'header_header_header''toolbar_canvas_sidepanel']"
     >
-      {/* Header */}
-      <header className="[grid-area:header] flex items-center justify-between gap-2 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-3 border-b border-border-default bg-bg-primary">
+      {/* Header, and under it an opened file's notice (Layers L4). */}
+      <div className="[grid-area:header] flex flex-col min-w-0">
+      <header className="flex items-center justify-between gap-2 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-3 border-b border-border-default bg-bg-primary">
         {/* The page's own heading while editing: an h1 on /editor, which has
             no other (AUDIT 2026-12-14-046 L1); an h2 in the dialog, over a
             page with its own. */}
@@ -4289,6 +4349,17 @@ export default function PixelEditorBody({
                 Send to Animator
               </Button>
             )}
+            {/* Layers L4: the Aseprite download (2.2), asked in a dialog. */}
+            {layout === 'page' && (
+              // From 768 px in the header; on phones the header is full, so it
+              // sits in More tools, beside the image actions.
+              <span className="hidden md:contents">
+                <Button variant="ghost" size="sm" onClick={heldWhileRemap(askAseprite)} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? `${holdLineId} ${keepsLineId}` : keepsLineId} title={ASE_LAYERS_WORDS.download} className={`shrink-0 whitespace-nowrap ${remapOpen ? HELD : ''}`} data-aseprite-button="">
+                  <Download size={14} />
+                  {ASEPRITE_DOWNLOAD_LABEL}
+                </Button>
+              </span>
+            )}
             {/* With several frames it names the frame it downloads (DESIGN
                 2026-12-01-044, item 4). */}
             <Button variant="primary" size="sm" onClick={heldWhileRemap(doSaveAsDownload)} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? holdLineId : undefined} className={remapOpen ? HELD : ''} aria-label={storeFrames.length > 1 ? saveFrameLabel(storeActive + 1) : undefined}>
@@ -4299,7 +4370,30 @@ export default function PixelEditorBody({
           </div>
         )}
         <span id={holdLineId} hidden>{REMAP_HOLD_LINE}</span>
+        <span id={keepsLineId} hidden>{ASE_LAYERS_WORDS.download}</span>
       </header>
+      {/* Only once the file has opened (AUDIT p2 L1). */}
+      {openedNotice && noticeOpen && !loadError && (
+        <div role="status" data-opened-notice="" className="flex items-start gap-3 px-4 py-2 border-b border-accent-amber/40 bg-bg-surface max-h-40 overflow-auto">
+          <div className="flex-1 min-w-0 text-xs font-mono">
+            <p className="font-semibold text-text-primary">{openedNotice.title}</p>
+            {openedNotice.lines.length > 0 && (
+              <ul className="mt-1 flex flex-col gap-1 text-text-secondary leading-relaxed">
+                {openedNotice.lines.map((l) => <li key={l}>{l}</li>)}
+              </ul>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setNoticeOpen(false)}
+            aria-label="Close notice"
+            className="shrink-0 p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer min-h-11 min-w-11 flex items-center justify-center md:min-h-0 md:min-w-0 md:pointer-coarse:min-h-11 md:pointer-coarse:min-w-11"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      </div>
 
       {/* The tools (DESIGN's tools batch, A5). By mouse or touch from 768 px:
           a column on the left holding only what is used every few seconds,
@@ -5644,6 +5738,12 @@ export default function PixelEditorBody({
         <button type="button" onClick={fromMore(handleRevert)} disabled={!isDirty || noOriginal} aria-label="Revert to original" className={SHEET_BUTTON}>
           <History size={18} /><span>Revert</span>
         </button>
+        {/* Layers L4: the Aseprite download, on phones (2.2). */}
+        {layout === 'page' && (
+          <button type="button" onClick={fromMore(heldWhileRemap(askAseprite))} disabled={!hasPixels} aria-disabled={remapOpen || undefined} aria-describedby={remapOpen ? `${holdLineId} ${keepsLineId}` : keepsLineId} title={ASE_LAYERS_WORDS.download} aria-label={ASEPRITE_DOWNLOAD_LABEL} className={`${SHEET_BUTTON} ${remapOpen ? HELD : ''}`} data-aseprite-sheet-button="">
+            <Download size={18} /><span>{ASEPRITE_DOWNLOAD_SHORT}</span>
+          </button>
+        )}
       </div>
     </EditorSheet>
     {/* A bar tool's options on a phone: press the tool in use again (A5). */}
@@ -5713,6 +5813,9 @@ export default function PixelEditorBody({
     <ToolCardFloat state={cards.state} info={cards.state ? floatFor(cards.state.id) : null} anchorOf={cards.anchorOf} />
     {layout === 'page' && (
       <EditorLeaveDialog open={leaveAsk !== null} saveState={leaveSaveState} onStay={stayInEditor} onLeave={leaveEditor} onDownload={doSaveAsDownload} />
+    )}
+    {layout === 'page' && (
+      <EditorAsepriteDialog open={asepriteAsk !== null} lines={asepriteAsk?.lines ?? []} notKept={asepriteAsk?.notKept ?? []} onCancel={() => setAsepriteAsk(null)} onDownload={() => void doAsepriteDownload()} />
     )}
     </>
   );

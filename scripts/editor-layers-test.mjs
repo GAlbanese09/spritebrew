@@ -1628,5 +1628,17 @@ await attempt('s1 (sweep M1, DESIGN -125): with an empty layer active, Remap say
   return { ok: other && hidden && ref && own && one && eqOwn && words && wired, detail: { other, hidden, ref, own, one, eqOwn, words, wired } };
 });
 
+await attempt('s2 (REV-L1, REV 2026-12-22-173): Remap\'s line follows its scope: "This frame" on a frame where the layer drawn on is empty says the colors are on another layer, while "All frames", where it holds a color on another frame, says nothing', () => {
+  // Layer 0 has blue on both frames; layer 1, drawn on, has red on frame 2 only.
+  fresh(2); stroke(1, 1, '#0000ff'); st().setActiveFrame(1); stroke(1, 1, '#0000ff');
+  st().addLayer(); stroke(2, 2, '#ff0000');
+  st().setActiveFrame(0);
+  const frame = st().remapElsewhere('frame') === 'other' && st().remapColorsIn('frame').length === 0;
+  const all = st().remapElsewhere('all') === null && st().remapColorsIn('all').length === 1;
+  st().setActiveFrame(1);
+  const own = st().remapElsewhere('frame') === null;
+  return { ok: frame && all && own, detail: { frame, all, own, f: st().remapElsewhere('frame'), a: st().remapElsewhere('all') } };
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

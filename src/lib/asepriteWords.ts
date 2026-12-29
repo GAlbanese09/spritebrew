@@ -25,3 +25,47 @@ export const ASE_ERROR_WORDS: Record<AseErrorCode, string> = {
   tilemap: 'This file uses tilemap layers, which cannot be opened yet. Convert them to normal layers in Aseprite, then try again.',
   'no-inflate': 'This browser cannot unpack Aseprite images. Try a current version of Chrome, Edge, Firefox or Safari.',
 };
+
+/** Layers L4, the editor opening and saving .aseprite with layers: DESIGN's
+ *  words (specs/layers-l3-l4-words.md part 2, draft 3, b9d54377). */
+/** Where a file's User Data notes sit (Layers L4, DESIGN 2026-12-24-027). */
+export type AseNoteKind = 'layers' | 'cels' | 'tags' | 'sprite';
+/** The kinds, in the order the download's list names them. */
+export const NOTE_KINDS: readonly AseNoteKind[] = ['layers', 'cels', 'tags', 'sprite'];
+
+/** "a", "a and b", "a, b and c". */
+function andList(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+export const ASE_LAYERS_WORDS = {
+  opened: (name: string, layers: number) => `Opened ${name} with ${layers} ${layers === 1 ? 'layer' : 'layers'}. Your file is unchanged.`,
+  blend: (names: string) => `These layers use a blend mode SpriteBrew draws as Normal: ${names}.`,
+  opacity: (names: string) => `These layers have opacity below 100%, which SpriteBrew draws at full: ${names}.`,
+  reordered: (names: string) => `Some cels in these layers are set to sit above or below other layers. SpriteBrew draws them in plain layer order: ${names}.`,
+  groups: (names: string) => `Groups were opened as plain layers: ${names}.`,
+  tags: (names: string) => `These tags point past the last frame and were left out: ${names}.`,
+  tagsKept: (names: string) => `This file's tags are kept and saved back with it, but this editor does not show them: ${names}.`,
+  equipmentChanged: (name: string) => `${name} was changed in Aseprite, so it opened as an art layer, not equipment.`,
+  equipmentAsReference: (name: string) => `${name} opened as a reference layer, because it is marked as one in Aseprite.`,
+  tooManyLayers: 'This file has too many layers to edit at this size and frame count. Merge some layers in Aseprite, or open it in Upload & Slice, which brings it in as one image.',
+  download: 'Keeps your layers, tags and frame timing.',
+  savedAsNormal: (names: string) => `These layers are saved as Normal at full opacity: ${names}.`,
+  savedFlat: (names: string) => `Groups are saved as plain layers: ${names}.`,
+  savedInLayerOrder: (names: string) => `These layers are saved in plain layer order, without their cels' own order: ${names}.`,
+  /** The heading of the dialog's short list of what the file had that the
+   *  save leaves out, one item each (DESIGN 2026-12-24-027 item 2). */
+  notKeptHeading: 'Saving does not keep:',
+  notKeptBackground: (names: string) => `the Background setting on ${names}`,
+  notKeptIndexed: 'Indexed color mode (saved as full color)',
+  notKeptGrayscale: 'Grayscale color mode (saved as full color)',
+  notKeptPixelRatio: (w: number, h: number) => `its ${w}:${h} pixel shape (saved as square pixels)`,
+  notKeptSlices: 'slices',
+  /** Only the kinds this file had, in the order layers, cels, the sprite
+   *  (DESIGN 2026-12-24-057). */
+  notKeptNotes: (kinds: readonly Exclude<AseNoteKind, 'tags'>[]) => `notes, colors and properties on ${andList(kinds.map((k) => (k === 'sprite' ? 'the sprite' : k)))}`,
+  /** A tag's color is kept, so only its notes and properties go (BUILD-2's
+   *  reading of -057, for DESIGN to correct). */
+  notKeptTagNotes: 'notes and properties on tags',
+  readFailed: 'This file could not be read. Try again, or re-save it in Aseprite.',
+} as const;

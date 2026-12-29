@@ -41,12 +41,22 @@
  * readCelChunk). The z-index order counts groups in the layer index (the
  * spec's NOTE.2 and NOTE.5).
  *
+ * Layers L4 (HQ 2026-12-23-061): with `layers`, the sprite also carries
+ * every layer's cels, hidden and reference layers included, each as its
+ * whole image in RGBA at its place, so the editor can open the file with
+ * its layers (src/lib/asepriteLayers.ts). Linked cels share their source's
+ * image. Each layer also gives its lock (Aseprite's "editable" flag), its
+ * parent group and the text of its User Data, which is where SpriteBrew's
+ * own marks are kept; a User Data chunk belongs to a layer as Aseprite's
+ * decoder decides. The images kept, and the RGBA copies of indexed and
+ * grayscale ones, are counted with the rest before anything is inflated.
+ *
  * Inflating uses the browser's DecompressionStream('deflate'), the zlib
  * format a cel holds; no dependency. Pure apart from that, which callers
  * may replace; tested in node by scripts/aseprite-reader-test.mjs.
  */
 
-import { ASE_ERROR_WORDS, type AseErrorCode } from './asepriteWords';
+import { ASE_ERROR_WORDS, NOTE_KINDS, type AseErrorCode, type AseNoteKind } from './asepriteWords';
 import { clipToCanvas, drawRegion, mulUn8, type Rect } from './compositor';
 import type { AseTagDirection } from './asepriteWriter';
 
@@ -83,7 +93,7 @@ export const ASE_LIMITS = {
 } as const;
 export type AseLimits = { -readonly [K in keyof typeof ASE_LIMITS]: number };
 
-export type { AseErrorCode } from './asepriteWords';
+export type { AseErrorCode, AseNoteKind } from './asepriteWords';
 export { ASE_ERROR_WORDS } from './asepriteWords';
 
 export interface AseReadFrame {
@@ -98,6 +108,9 @@ export interface AseReadTag {
   direction: AseTagDirection;
   /** 0 plays forever. */
   repeat: number;
+  /** Its color in Aseprite's timeline: its User Data color (1.3), else the
+   *  older color in the tag itself; absent when black (Layers L4). */
+  color?: [number, number, number];
 }
 export interface AseReadLayer {
   name: string;
@@ -109,11 +122,40 @@ export interface AseReadLayer {
   drawn: boolean;
   reference: boolean;
   background: boolean;
-  /** Aseprite's blend mode number; 0 is Normal. */
+  /** Aseprite's blend mode number; 0 is Normal. A group's is 0 unless the
+   *  header says groups are drawn on their own (flag 2), as drawn. */
   blend: number;
-  /** As drawn: 255 when the header says layer opacity is not valid. */
+  /** As drawn: 255 when the header says layer opacity is not valid, and for
+   *  a group unless groups are drawn on their own. */
   opacity: number;
   level: number;
+  /** The group it sits in (an index into layers), or -1 (Layers L4). */
+  parent: number;
+  /** Aseprite's "editable" flag, on it and every group above it: false
+   *  means locked (Layers L4). */
+  editable: boolean;
+  /** The text of the layer's User Data, if any: where SpriteBrew writes its
+   *  marks, in a User Data chunk right after the layer's (Layers L4). */
+  userData?: string;
+}
+/** One layer's cel on one frame, kept by a read with `layers` (Layers L4). */
+export interface AseReadCel {
+  /** Where the image's top left sits on the canvas; it may reach past it. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The whole image, w by h RGBA (indexed and grayscale converted through
+   *  the frame's palette). Shared, never to be changed: linked cels, and
+   *  cels of one image under one palette, hold the same array. */
+  image: Uint8ClampedArray;
+  /** Which image it shows: equal for a linked cel and its source. */
+  source: number;
+  /** The cel's own opacity, 0 to 255. */
+  opacity: number;
+  /** Aseprite 1.3's z-index: where it is drawn among the layers, relative
+   *  to its own layer (0 for its own place). */
+  z: number;
 }
 export type AseNoteCode = 'hidden-left-out' | 'reference-left-out' | 'blend-as-normal' | 'tags-left-out';
 export interface AseNote {
@@ -124,6 +166,22 @@ export interface AseSprite {
   width: number;
   height: number;
   colorDepth: 8 | 16 | 32;
+  /** How many slices the file has, when it has any (Layers L4: the editor's
+   *  download does not keep them). */
+  slices?: number;
+  /** The first frame's palette as the file holds it, entry by entry, with
+   *  repeats, clear entries and alpha (Layers L4: written back by the
+   *  editor's download). Only on a layered read; absent when the file has
+   *  none. */
+  paletteEntries?: [number, number, number, number][];
+  /** The header's pixel width and height, when not 1:1 (Layers L4: the
+   *  download writes square pixels). */
+  pixelRatio?: [number, number];
+  /** The kinds of object holding User Data the editor does not keep: text,
+   *  a color or properties on the sprite, a cel or a layer (other than
+   *  SpriteBrew's marks), or text or properties on a tag (AUDIT R2-L1), in
+   *  DESIGN's order (2026-12-24-027 item 2). Absent when none. */
+  userDataNotes?: AseNoteKind[];
   frames: AseReadFrame[];
   tags: AseReadTag[];
   layers: AseReadLayer[];
@@ -133,6 +191,9 @@ export interface AseSprite {
    *  out, and each color once. Absent when the file has none. For "Use this
    *  file's palette as the project palette" (project palette, slice P3). */
   palette?: string[];
+  /** With `layers` only: by frame, then by layer (groups included, always
+   *  null), each layer's cel or null (Layers L4). */
+  cels?: (AseReadCel | null)[][];
 }
 export type AseReadResult = { ok: true; sprite: AseSprite } | { ok: false; error: AseErrorCode; message: string };
 
@@ -154,6 +215,9 @@ export interface AseReadOptions {
   inflate?: ZlibInflate | null;
   limits?: Partial<AseLimits>;
   stats?: AseReadStats;
+  /** Also keep every layer's cels (AseSprite.cels), for the editor's open
+   *  with layers (Layers L4). Off for Upload & Slice, which flattens. */
+  layers?: boolean;
 }
 
 /** The work one compressed cel costs before a pixel is drawn: starting an
@@ -252,6 +316,7 @@ interface Layer {
   blend: number;
   opacity: number;
   parent: number;
+  userData?: string;
 }
 interface Cel {
   layer: number;
@@ -276,22 +341,46 @@ interface Parsed {
   transparent: number;
   layers: Layer[];
   frames: { durationMs: number; cels: Map<number, Cel>; palette: Palette }[];
-  rawTags: { name: string; from: number; to: number; dir: number; repeat: number }[];
+  rawTags: { name: string; from: number; to: number; dir: number; repeat: number; color: [number, number, number] }[];
+  /** Slice chunks seen (Layers L4: the editor's download names what it
+   *  does not keep). */
+  slices: number;
+  pixelRatio: [number, number];
+  userDataNotes: Set<AseNoteKind>;
+  /** Frame 1's palette size, as Aseprite reads it, and the entries its
+   *  chunks set (Layers L4). */
+  paletteSize: number;
+  paletteSet: Uint8Array;
 }
 
-function readPaletteNew(c: Cursor, pal: Palette): void {
-  c.u32();
+/** Reads a new palette chunk into `pal`, marking each entry it sets in
+ *  `set` when given; returns the chunk's size field (0: unchanged). */
+function readPaletteNew(c: Cursor, pal: Palette, set?: Uint8Array): number {
+  const size = c.u32();
   const first = c.u32();
   const last = c.u32();
   c.skip(8);
-  if (last < first) return;
+  if (last < first) return size;
   if ((last - first + 1) * 6 > c.left) throw new AseError('bad-chunk');
   for (let i = first; i <= last; i++) {
     const flags = c.u16();
     const r = c.u8(), g = c.u8(), b = c.u8(), a = c.u8();
     if (flags & 1) c.str();
-    if (i < 256) pal.set([r, g, b, a], i * 4);
+    if (i < 256) {
+      pal.set([r, g, b, a], i * 4);
+      if (set) set[i] = 1;
+    }
   }
+  return size;
+}
+
+/** The first `n` palette entries as read, repeats, clear entries and alpha
+ *  kept: what the editor's download writes back (Layers L4, AUDIT p2 L2).
+ *  An entry no chunk set is black and opaque, as Aseprite has it. */
+function paletteEntries(pal: Palette, n: number, set: Uint8Array): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [];
+  for (let i = 0; i < n; i++) out.push(set[i] ? [pal[i * 4], pal[i * 4 + 1], pal[i * 4 + 2], pal[i * 4 + 3]] : [0, 0, 0, 255]);
+  return out;
 }
 
 /** The palette's colors as '#rrggbb', in order: see-through entries and an
@@ -310,7 +399,9 @@ function paletteColors(pal: Palette | undefined, depth: 8 | 16 | 32, transparent
   return out;
 }
 
-function readPaletteOld(c: Cursor, pal: Palette, sixBits: boolean): void {
+/** Reads an old palette chunk into `pal`, marking each entry it sets in
+ *  `set` when given; returns how far it reached. */
+function readPaletteOld(c: Cursor, pal: Palette, sixBits: boolean, set?: Uint8Array): number {
   const packets = c.u16();
   let index = 0;
   const scale = (v: number) => (sixBits ? ((v & 63) << 2) | ((v & 63) >> 4) : v);
@@ -320,9 +411,13 @@ function readPaletteOld(c: Cursor, pal: Palette, sixBits: boolean): void {
     if (n === 0) n = 256;
     for (let i = 0; i < n; i++, index++) {
       const r = c.u8(), g = c.u8(), b = c.u8();
-      if (index < 256) pal.set([scale(r), scale(g), scale(b), 255], index * 4);
+      if (index < 256) {
+        pal.set([scale(r), scale(g), scale(b), 255], index * 4);
+        if (set) set[index] = 1;
+      }
     }
   }
+  return Math.min(index, 256);
 }
 
 function parse(bytes: Uint8Array, L: AseLimits): Parsed {
@@ -341,6 +436,11 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   const speed = h.u16();
   h.skip(8);
   const transparent = h.u8();
+  h.skip(3);
+  // The header's color count (0 means 256), capped where it is read, as
+  // a palette here holds 256 (AUDIT p2 r2 R2-L1).
+  const headerColors = Math.min(h.u16() || 256, 256);
+  const pixelRatio: [number, number] = [h.u8(), h.u8()];
   if (depth !== 8 && depth !== 16 && depth !== 32) throw new AseError('bad-depth');
   if (width < 1 || height < 1 || width > L.maxSide || height > L.maxSide) throw new AseError('too-large-canvas');
   if (frameCount > L.maxFrames) throw new AseError('too-many-frames');
@@ -353,8 +453,26 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
   const groupAt: number[] = [];
   const frames: Parsed['frames'] = [];
   const rawTags: Parsed['rawTags'] = [];
+  let slices = 0;
+  // Frame 1's palette size and the entries its chunks set, as Aseprite's
+  // decoder keeps them (aseprite_decoder.cpp): it starts at the header's
+  // color count (0 means 256), black and opaque; a new palette chunk with a
+  // size sets the size, an old one grows it to what it reaches. 0 here: no
+  // palette chunk in frame 1 (Layers L4, AUDIT p2 L2).
+  let paletteSize = 0;
+  const paletteSet = new Uint8Array(256);
   let palette: Palette = new Uint8Array(256 * 4);
   let chunks = 0;
+  // The layer a User Data chunk would belong to, as Aseprite's decoder keeps
+  // it (aseprite_decoder.cpp, last_object_with_user_data): set by a layer,
+  // cleared by a cel, tags, a slice or a tileset, kept by anything else and
+  // across frames (Layers L4). What the rest belongs to only matters for
+  // userDataNotes: `owner` is the kind of the last object, and after a tags
+  // chunk each User Data chunk goes to the next tag in turn.
+  let lastLayer = -1;
+  let owner: 'sprite' | 'layer' | 'cel' | 'tag' | 'other' = 'sprite';
+  let tagCursor = -1;
+  const userDataNotes = new Set<AseNoteKind>();
   let off = HEADER;
   for (let fi = 0; fi < frameCount; fi++) {
     if (off + FRAME_HEADER > end) throw new AseError('truncated');
@@ -383,6 +501,11 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
       const type = ch.u16();
       if (size < CHUNK_HEADER || p + size > frameEnd) throw new AseError('bad-chunk');
       const c = new Cursor(bytes, p + CHUNK_HEADER, p + size);
+      if (type === 0x2005 || type === 0x2018 || type === 0x2022 || type === 0x2023) lastLayer = -1;
+      if (type === 0x2004) owner = 'layer';
+      else if (type === 0x2005) owner = 'cel';
+      else if (type === 0x2022 || type === 0x2023) owner = 'other';
+      if (type !== 0x2020 && type !== 0x2018) tagCursor = -1;
       switch (type) {
         case 0x2004: {
           if (layers.length >= L.maxLayers) throw new AseError('too-many-layers');
@@ -402,6 +525,37 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
           layers.push({ name, flags: lf, kind, level, blend, opacity, parent });
           groupAt.length = level;
           if (kind === 'group') groupAt[level] = index;
+          lastLayer = index;
+          break;
+        }
+        case 0x2020: {
+          // User Data: a layer's text is kept (flag 1), a later one
+          // replacing it, as in Aseprite; a tag's color is kept (flag 2).
+          // Anything else only sets userDataNotes. A short or damaged chunk
+          // is skipped as any unknown chunk is, as before L4.
+          if (c.left < 4) break;
+          const uf = c.u32();
+          let text: string | undefined;
+          if ((uf & 1) !== 0 && c.left >= 2) {
+            const n = c.u16();
+            if (n <= c.left) text = new TextDecoder('utf-8').decode(c.bytes(n));
+          }
+          const color = (uf & 2) !== 0 && c.left >= 4 ? [c.u8(), c.u8(), c.u8()] as [number, number, number] : null;
+          if (tagCursor >= 0) {
+            const t = rawTags[tagCursor];
+            if (color) t.color = color;
+            if (text || (uf & 4) !== 0) userDataNotes.add('tags');
+            tagCursor = tagCursor + 1 < rawTags.length ? tagCursor + 1 : -1;
+            break;
+          }
+          if (lastLayer >= 0) {
+            if (text !== undefined) layers[lastLayer].userData = text;
+            else delete layers[lastLayer].userData;
+            const mark = text === 'spritebrew:equipment' || text === 'spritebrew:generated';
+            if ((text && !mark) || (uf & 6) !== 0) userDataNotes.add('layers');
+            break;
+          }
+          if (owner !== 'other' && (text || (uf & 6) !== 0)) userDataNotes.add(owner === 'cel' ? 'cels' : owner === 'tag' ? 'tags' : owner === 'layer' ? 'layers' : 'sprite');
           break;
         }
         case 0x2005: {
@@ -429,6 +583,9 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
           }
           break;
         }
+        case 0x2022:
+          slices++;
+          break;
         case 0x2018: {
           const n = c.u16();
           if (rawTags.length + n > L.maxTags) throw new AseError('too-complex');
@@ -438,15 +595,20 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
             const to = c.u16();
             const dir = c.u8();
             const repeat = c.u16();
-            c.skip(6 + 3 + 1);
-            rawTags.push({ name: c.str(), from, to, dir, repeat });
+            c.skip(6);
+            const color: [number, number, number] = [c.u8(), c.u8(), c.u8()];
+            c.skip(1);
+            rawTags.push({ name: c.str(), from, to, dir, repeat, color });
           }
+          tagCursor = n > 0 ? rawTags.length - n : -1;
+          owner = 'tag';
           break;
         }
         case 0x2019:
           if (!newPalette) palette = palette.slice();
           newPalette = true;
-          readPaletteNew(c, palette);
+          const n = readPaletteNew(c, palette, fi === 0 ? paletteSet : undefined);
+          if (fi === 0) paletteSize = n > 0 ? Math.min(n, 256) : paletteSize || headerColors;
           break;
         case 0x0004:
         case 0x0011:
@@ -459,12 +621,23 @@ function parse(bytes: Uint8Array, L: AseLimits): Parsed {
     }
     if (!newPalette && oldPalettes.length > 0) {
       palette = palette.slice();
-      for (const op of oldPalettes) readPaletteOld(op.c, palette, op.six);
+      for (const op of oldPalettes) {
+        const n = readPaletteOld(op.c, palette, op.six, fi === 0 ? paletteSet : undefined);
+        if (fi === 0) paletteSize = Math.min(Math.max(paletteSize || headerColors, n), 256);
+      }
     }
     frames.push({ durationMs: duration > 0 ? duration : speed > 0 ? speed : 100, cels, palette });
     off = frameEnd;
   }
-  return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags };
+  return { width, height, depth: depth as 8 | 16 | 32, flags, transparent, layers, frames, rawTags, slices, pixelRatio, userDataNotes, paletteSize, paletteSet };
+}
+
+/** A whole cel image as RGBA (Layers L4): the inflated bytes themselves for
+ *  RGBA sprites, else converted through the palette, as regionRgba does. */
+function wholeRgba(src: Cel, depth: 8 | 16 | 32, palette: Palette, transparent: number, background: boolean): Uint8ClampedArray {
+  const img = src.image as Uint8Array;
+  if (depth === 32) return new Uint8ClampedArray(img.buffer, img.byteOffset, img.length);
+  return new Uint8ClampedArray(regionRgba(src, depth, palette, transparent, background, { x: 0, y: 0, w: src.w, h: src.h }).buffer);
 }
 
 /**
@@ -572,7 +745,9 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
   const groupsOnTheirOwn = (s.flags & 2) !== 0;
   const eye: boolean[] = [];
   const visible: boolean[] = [];
+  const editable: boolean[] = [];
   layers.forEach((l, i) => {
+    editable[i] = (l.flags & 2) !== 0 && (l.parent < 0 || editable[l.parent]);
     eye[i] = (l.flags & 1) !== 0 && (l.parent < 0 || eye[l.parent]);
     visible[i] = (l.flags & 1) !== 0 && (l.flags & 64) === 0 && (l.parent < 0 || visible[l.parent]);
   });
@@ -655,6 +830,23 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       if (cel.kind === 2) toInflate++;
     }
   }
+  // Layers L4: the cels kept as whole RGBA images. A raw RGBA cel is copied
+  // out of the file; an indexed or grayscale one is converted once per
+  // image and palette, and shared by its links (a link stays on its own
+  // layer, so its background flag is its source's). Each copy counts as
+  // memory and as work.
+  const keepKey = (fi: number, src: Cel) => `${id(src)}:${depth === 8 ? id(frames[fi].palette) : 0}`;
+  const kept = new Map<string, number>();
+  if (opts.layers) {
+    frames.forEach((f, fi) => {
+      for (const cel of f.cels.values()) {
+        const src = resolve(fi, cel);
+        if (!src || (depth === 32 && src.kind !== 0)) continue;
+        kept.set(keepKey(fi, src), src.w * src.h);
+      }
+    });
+    for (const n of kept.values()) { memory += n * 4; work += n; }
+  }
   const stats = opts.stats;
   if (stats) { stats.plannedWork = work; stats.inflateWork = toInflate * INFLATE_CEL_WORK; stats.drawnPixels = 0; stats.convertedPixels = 0; }
   if (memory > L.maxDecodedBytes) return fail('too-much-data');
@@ -715,12 +907,31 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
     return { durationMs: f.durationMs, pixels };
   });
 
+  // Layers L4: every layer's cel, hidden and reference ones included.
+  let cels: (AseReadCel | null)[][] | undefined;
+  if (opts.layers) {
+    const images = new Map<string, Uint8ClampedArray>();
+    cels = frames.map((f, fi) => layers.map((l, li) => {
+      const cel = f.cels.get(li);
+      if (l.kind !== 'normal' || !cel) return null;
+      const src = resolve(fi, cel);
+      if (!src) return null;
+      const key = keepKey(fi, src);
+      let image = images.get(key);
+      if (!image) {
+        image = depth === 32 && src.kind === 0 ? Uint8ClampedArray.from(src.image as Uint8Array) : wholeRgba(src, depth, f.palette, s.transparent, (l.flags & 8) !== 0);
+        images.set(key, image);
+      }
+      return { x: cel.x, y: cel.y, w: src.w, h: src.h, image, source: id(src), opacity: cel.opacity, z: cel.z };
+    }));
+  }
+
   // Tags, and the notes.
   const tags: AseReadTag[] = [];
   const badTags: string[] = [];
   for (const t of s.rawTags) {
     if (t.from > t.to || t.to >= frames.length) badTags.push(t.name);
-    else tags.push({ name: t.name, from: t.from, to: t.to, direction: DIRECTIONS[t.dir] ?? 'forward', repeat: t.repeat });
+    else tags.push({ name: t.name, from: t.from, to: t.to, direction: DIRECTIONS[t.dir] ?? 'forward', repeat: t.repeat, ...(t.color.some((v) => v !== 0) ? { color: t.color } : {}) });
   }
   const notes: AseNote[] = [];
   const named = (code: AseNoteCode, names: string[]) => { if (names.length) notes.push({ code, names }); };
@@ -736,14 +947,25 @@ async function readInner(bytes: Uint8Array, opts: AseReadOptions): Promise<AseRe
       width: W,
       height: H,
       colorDepth: depth,
+      ...(s.slices > 0 ? { slices: s.slices } : {}),
+      ...(s.pixelRatio[0] > 0 && s.pixelRatio[1] > 0 && s.pixelRatio[0] !== s.pixelRatio[1] ? { pixelRatio: s.pixelRatio } : {}),
+      ...(s.userDataNotes.size ? { userDataNotes: NOTE_KINDS.filter((k) => s.userDataNotes.has(k)) } : {}),
+      ...(opts.layers && s.paletteSize > 0 && s.frames[0] ? { paletteEntries: paletteEntries(s.frames[0].palette, s.paletteSize, s.paletteSet) } : {}),
       frames: out,
       tags,
       layers: layers.map((l, i) => ({
         name: l.name, kind: l.kind, visible: eye[i], drawn: visible[i],
-        reference: (l.flags & 64) !== 0, background: (l.flags & 8) !== 0, blend: l.blend, opacity: layerOpacity(l), level: l.level,
+        reference: (l.flags & 64) !== 0, background: (l.flags & 8) !== 0,
+        // A group's blend and opacity count only when groups are drawn on
+        // their own (Layers L4: the editor's notice names what is not drawn).
+        blend: l.kind === 'group' && !groupsOnTheirOwn ? 0 : l.blend,
+        opacity: l.kind === 'group' && !groupsOnTheirOwn ? 255 : layerOpacity(l),
+        level: l.level, parent: l.parent, editable: editable[i],
+        ...(l.userData !== undefined ? { userData: l.userData } : {}),
       })),
       notes,
       ...(palette.length > 0 ? { palette } : {}),
+      ...(cels ? { cels } : {}),
     },
   };
 }

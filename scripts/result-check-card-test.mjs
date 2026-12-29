@@ -269,6 +269,34 @@ check('1m: the card has one reason only: "a different character" and "something 
     back[4].data.every((v) => v === 7) && [0, 1, 2, 3].every((i) => eq(Array.from(back[i].data), Array.from(img.cutFrames(px, W, H, g)[i].data))), Array.from(back[4].data));
 }
 
+{
+  // The delivered sheet the check and the clean count pink against (REV
+  // 2026-12-27-047 LO6-L1; AUDIT 2026-12-29-310, FU2-L2): used only when it
+  // is given, is another picture than the one checked, and has its size.
+  // Run here with the picture loader handed in, so no DOM is needed.
+  const W = 6, H = 4, g = { frameW: 2, frameH: 2, cols: 3, rows: 2, frames: 5 };
+  const sheet = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
+  const d = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).map((_, i) => (i * 7) & 255) };
+  const asked = [];
+  const loader = (pic) => async (url) => { asked.push(url); return pic; };
+  const run = async (url, pic) => (typeof img.deliveredFramesOf === 'function' ? img.deliveredFramesOf(url, 'blob:sheet', sheet, g, loader(pic)) : 'missing');
+  const got = await run('blob:delivered', d);
+  check('4h: a delivered sheet of the same size, another picture: its frames, cut by the card\'s geometry',
+    Array.isArray(got) && got.length === 5 && eq(Array.from(got[1].data), Array.from(img.cutFrames(d.data, W, H, g)[1].data)) && eq(asked, ['blob:delivered']), { got: Array.isArray(got) ? got.length : got, asked });
+  asked.length = 0;
+  const same = await run('blob:sheet', d), none = await run(null, d);
+  check('4i: the same picture as the one checked, or none: not used, and not even read', same === undefined && none === undefined && asked.length === 0, { same, none, asked });
+  const other = await run('blob:delivered', { width: W, height: H * 2, data: new Uint8ClampedArray(W * H * 8) });
+  const broken = await run('blob:delivered', null);
+  const tiny = await run('blob:delivered', { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) });
+  check('4j: a delivered sheet of another size, or one that does not decode: not used; one of the same size is used',
+    other === undefined && broken === undefined && Array.isArray(tiny) && tiny.length === 5, { other, broken, tiny: Array.isArray(tiny) ? tiny.length : tiny });
+  const cut = typeof img.deliveredFramesFrom === 'function' ? img.deliveredFramesFrom : () => 'missing';
+  check('4k: the size and cut decision is a pure helper: same size gives the cut frames, another size or none gives nothing, a geometry the sheet cannot hold gives nothing',
+    cut(d, sheet, g)?.length === 5 && cut(null, sheet, g) === undefined && cut({ ...d, width: W + 1 }, sheet, g) === undefined
+    && cut(d, sheet, { frameW: 4, frameH: 2, cols: 3, rows: 2, frames: 6 }) === undefined);
+}
+
 // ── 5. Source pins ──
 
 {
@@ -337,8 +365,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /const snapBaseUrl = leftoverCleanedUrl \?\? handedOrigin \?\? snapRawUrl;/.test(card));
   check('5u: pink a person draws is not leftover: the card hands the delivered sheet to the check and the clean, which count only pink it had at that pixel; a delivered sheet of another size, or the same picture, is not used (REV 2026-12-27-047 LO6-L1, option 2)',
     /deliveredUrl: deliveredOf\(card\),/.test(card)
-    && /async function deliveredFramesOf\(url: string \| null, sheetUrl: string, sheet: RgbaImage, g: CheckGeometry\): Promise<RgbaImage\[\] \| undefined> \{/.test(image)
-    && /if \(!url \|\| url === sheetUrl\) return undefined;/.test(image) && /if \(!d \|\| d\.width !== sheet\.width \|\| d\.height !== sheet\.height\) return undefined;/.test(image)
+    && /export async function deliveredFramesOf\(\s*url: string \| null,\s*sheetUrl: string,\s*sheet: RgbaImage,\s*g: CheckGeometry,\s*load: PixelsLoader = loadPixels,?\s*\): Promise<RgbaImage\[\] \| undefined> \{/.test(image)
     && (image.match(/const delivered = await deliveredFramesOf\(opts\.deliveredUrl, opts\.sheetUrl, sheet, opts\.geometry\);/g) ?? []).length === 2
     && /checkLeftover: opts\.checkLeftover,\s*delivered,\s*\}\);/.test(image));
   check('5aa: Clean outline after Clean keeps the clean: a clean held for the picture before Clean outline is made again on the new picture, for the same frames, and the card shows it meanwhile (REV 2026-12-27-042 L1)',

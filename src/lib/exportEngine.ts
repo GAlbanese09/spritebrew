@@ -141,9 +141,13 @@ async function paletteFiles(opts: ExportOptions, taken: readonly ExportFile[]): 
 /** Downloads the files, with the palette files when asked: one file alone,
  *  else a zip (raw frames always zip). Every PNG and GIF of the art carries
  *  the AI mark when the art does; the palette files are the person's own
- *  colors and data files hold no picture, so neither is marked. */
-async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions, alwaysZip = false): Promise<void> {
-  const art = await markFiles(files, opts.aiMark);
+ *  colors and data files hold no picture, so neither is marked. `plain`
+ *  names files of the person's own colors among `files` (Godot's palette
+ *  swap texture), left as they are too, in their place. */
+async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set()): Promise<void> {
+  const marked = await markFiles(files.filter((f) => !plain.has(f.name)), opts.aiMark);
+  let k = 0;
+  const art = files.map((f) => (plain.has(f.name) ? f : marked[k++]));
   const all = [...art, ...(await paletteFiles(opts, files))];
   if (all.length === 1 && !alwaysZip) downloadFile(all[0].data, all[0].name);
   else await downloadAsZip(all, zipName);
@@ -580,6 +584,9 @@ export async function exportGodot(opts: ExportOptions): Promise<{ warnings: stri
   const warnings: string[] = [];
   const swapFiles: ExportFile[] = [];
   let swapScene: StarterSceneInput['swap'];
+  // The palettes texture is the variants' colors, the person's own: no AI
+  // mark, as the palette files. The index sheet is the art in another form.
+  let swapPalettes: string | null = null;
   if (includeMetadata && opts.paletteSwap && opts.paletteSwap.variants.length > 0) {
     const sheetPx = sheet.getContext('2d')!.getImageData(0, 0, sheet.width, sheet.height).data;
     const swap = paletteSwap({ width: sheet.width, height: sheet.height, data: sheetPx }, opts.paletteSwap.palette, opts.paletteSwap.variants);
@@ -591,6 +598,7 @@ export async function exportGodot(opts: ExportOptions): Promise<{ warnings: stri
         { name: names.shader, data: PALETTE_SWAP_SHADER },
       );
       swapScene = { shaderFile: names.shader, indexedFile: names.indexed, palettesFile: names.palettes, bands: swap.bands, rowNames: rowNames(opts.paletteSwap.variants) };
+      swapPalettes = names.palettes;
     } else {
       warnings.push(SWAP_WORDS.tooMany(sheetColorCount({ width: sheet.width, height: sheet.height, data: sheetPx })));
     }
@@ -658,7 +666,7 @@ animations = [${animEntries.join(', ')}]
       ...swapFiles,
     );
   }
-  await deliver(files, 'spritebrew_export_godot.zip', opts);
+  await deliver(files, 'spritebrew_export_godot.zip', opts, false, new Set(swapPalettes ? [swapPalettes] : []));
   return { warnings };
 }
 

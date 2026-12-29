@@ -144,7 +144,7 @@ check('5.7 Gallery: the backup zip marks each picture with its saved time', /mar
 check('5.7b Gallery: Send to Slicer and Edit carry the item\'s source', /setGeneratedImage\(url, url, gallerySource\(entry\)\)/.test(GP) && /aiMark: gallerySource\(entry\)/.test(GP));
 const EE = read('src/lib/exportEngine.ts');
 check('5.13 Export: every engine writes through deliver, which marks the art and not the palette files',
-  /const art = await markFiles\(files, opts\.aiMark\);\s*const all = \[\.\.\.art, \.\.\.\(await paletteFiles\(opts, files\)\)\]/.test(EE) && (EE.match(/await deliver\(/g) || []).length === 6 && !/downloadFile\(|downloadAsZip\(/.test(EE.replace(/async function deliver[\s\S]*?\n}\n/, '')));
+  /const marked = await markFiles\(files\.filter\(\(f\) => !plain\.has\(f\.name\)\), opts\.aiMark\);\s*let k = 0;\s*const art = files\.map\(\(f\) => \(plain\.has\(f\.name\) \? f : marked\[k\+\+\]\)\);\s*const all = \[\.\.\.art, \.\.\.\(await paletteFiles\(opts, files\)\)\]/.test(EE) && (EE.match(/await deliver\(/g) || []).length === 6 && !/downloadFile\(|downloadAsZip\(/.test(EE.replace(/async function deliver[\s\S]*?\n}\n/, '')));
 const EC = read('src/components/sprites/ExportConfig.tsx');
 check('5.13b Export: the engines get the Slicer\'s source', /aiMark: sheetAi,\s*\};/.test(EC) && /useSpriteStore\(\(s\) => s\.sheetAi\)/.test(EC));
 check('5.14 Export: the GIFs', /const marked = await markFiles\(files, opts\.aiMark\)/.test(EC) && /aiMark: sheetAi,\s*\}\);/.test(EC));

@@ -30,6 +30,7 @@ export default function EditorMarksMenu({
   buttonClass,
   icon,
   describedBy,
+  onOpenChange,
 }: {
   where: 'rail' | 'sheet';
   offered: MarkKind[];
@@ -40,10 +41,15 @@ export default function EditorMarksMenu({
   icon: ReactNode;
   /** The rail's tool card, which names the button on hover. */
   describedBy?: string;
+  /** The menu opened or closed: the editor's one-key tools wait while it
+   *  is open (REV 2026-12-29-199, 3). */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [opened, setOpen] = useState(false);
   // The button goes disabled (no pixels): the menu goes with it.
   const open = opened && !disabled;
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
+  useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();

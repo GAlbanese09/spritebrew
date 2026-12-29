@@ -235,7 +235,7 @@ attempt('ED-09 e6: a long press opens the remove menu and its ending click picks
   /document\.addEventListener\('click', swallow, \{ capture: true, once: true \}\);/.test(comp)
   && /focus\(\{ preventScroll: true \}\)/.test(comp) && /if \(!saved \|\| e\.pointerType === 'mouse'\) return;/.test(comp));
 attempt('ED-09 e7: the menu, a dialog or the remove menu holds the editor\'s keys', () =>
-  /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen \|\| paletteUiOpen( \|\| framesUiOpen)?( \|\| downloadOpen)?( \|\| helpOpen)?;/.test(body)
+  /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen \|\| paletteUiOpen( \|\| framesUiOpen)?( \|\| downloadOpen)?( \|\| helpOpen)?( \|\| marksOpen)?( \|\| layerMenuOpen)?;/.test(body)
   && /onOpenChange\(menuOpen \|\| dialog !== null \|\| removeAt !== null\);/.test(comp));
 
 // AUDIT ED-09 r1: M1 two tabs, M2 the phone's Import dialog, L1 a refused

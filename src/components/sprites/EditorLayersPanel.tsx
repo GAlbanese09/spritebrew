@@ -77,7 +77,7 @@ const LINE_MS = 5000;
  *  the list; the rest are in one "Layer menu", in today's order and words.
  *  An item that cannot run stays pressable and says why in the status line,
  *  as the buttons did. */
-export default function EditorLayersPanel({ where, bare = false, menuHost = null }: { where: 'panel' | 'sheet'; bare?: boolean; menuHost?: HTMLElement | null }) {
+export default function EditorLayersPanel({ where, bare = false, menuHost = null, onMenuOpenChange }: { where: 'panel' | 'sheet'; bare?: boolean; menuHost?: HTMLElement | null; onMenuOpenChange?: (open: boolean) => void }) {
   const layers = useEditorStore((s) => s.layers);
   const active = useEditorStore((s) => s.activeLayer);
   const frames = useEditorStore((s) => s.frames.length);
@@ -229,6 +229,9 @@ export default function EditorLayersPanel({ where, bare = false, menuHost = null
   // The layer menu: Arrow keys, Home and End move; Escape closes and gives
   // the focus back; Tab or a press outside closes.
   const [menuOpen, setMenuOpen] = useState(false);
+  // While it is open the editor's one-key tools wait (REV 2026-12-29-199, 3).
+  useEffect(() => { onMenuOpenChange?.(menuOpen); }, [menuOpen, onMenuOpenChange]);
+  useEffect(() => () => onMenuOpenChange?.(false), [onMenuOpenChange]);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();

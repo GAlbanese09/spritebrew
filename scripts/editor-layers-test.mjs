@@ -898,7 +898,7 @@ await attempt('e4: a refused press says why in the status toast', () =>
   /useEditorStore\.subscribe\(\(st\) => st\.drawRefused, \(\) => \{\s*const st = useEditorStore\.getState\(\);\s*const why = blockedReason\(st\.layers\[st\.activeLayer\]\);\s*if \(why\) say\(why, 3000\);/.test(body));
 await attempt('e5: the Layers group: below Color in the panel (DESIGN -084) and a section of More tools; Delete and Add stay pressable when refused and say why in the group', () => {
   // In its own section since the editor panel (DESIGN design/editor-panel.md), before Fix and check.
-  const panelAt = body.indexOf('<EditorLayersPanel where="panel" bare menuHost={layerMenuHost} />'), colorAt = body.indexOf('<div role="group" aria-label="Color"');
+  const panelAt = body.indexOf('<EditorLayersPanel where="panel" bare menuHost={layerMenuHost} onMenuOpenChange={setLayerMenuOpen} />'), colorAt = body.indexOf('<div role="group" aria-label="Color"');
   const imageAt = body.indexOf("{panelSection('fix'");
   const sheetAt = body.indexOf('<EditorSheet open={moreOpen}') > 0 ? body.indexOf('<EditorLayersPanel where="sheet" />') : -1, moreAt = body.indexOf('<EditorSheet open={moreOpen}');
   return panelAt > colorAt && colorAt > 0 && panelAt < imageAt && sheetAt > moreAt && moreAt > 0

@@ -662,6 +662,9 @@ export default function PixelEditorBody({
   const [downloadOpen, setDownloadOpen] = useState(false);
   // The header's "?" menu is open: the one-key tools wait too.
   const [helpOpen, setHelpOpen] = useState(false);
+  // So do the rail's "Show marks" and the Layers section's layer menu.
+  const [marksOpen, setMarksOpen] = useState(false);
+  const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   // The palette panel shows in parts now (Draw's swatches, "Colors and
   // palettes", Recolor's ramps) and in the Colors sheet: the editor's keys
   // wait while any one of them has a menu or a dialog open.
@@ -3892,9 +3895,9 @@ export default function PixelEditorBody({
   // at the editor (or at nothing), never while the zoom menu, the Colors
   // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
   useLayoutEffect(() => {
-    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen || downloadOpen || helpOpen;
+    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen || downloadOpen || helpOpen || marksOpen || layerMenuOpen;
     leaveAskOpenRef.current = leaveAsk !== null;
-  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, downloadOpen, helpOpen, leaveAsk]);
+  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, downloadOpen, helpOpen, marksOpen, layerMenuOpen, leaveAsk]);
   // A sheet that opens takes the one-line hint away, so it never sits
   // behind one (DESIGN 2026-11-30-049).
   useEffect(() => {
@@ -4761,6 +4764,7 @@ export default function PixelEditorBody({
                   <EditorMarksMenu
                     where="rail"
                     describedBy={cards.describedBy('showmarks')}
+                    onOpenChange={setMarksOpen}
                     offered={marksOffered(!!palettes.project)}
                     showing={shownMark}
                     onChoose={pickMark}
@@ -5713,7 +5717,7 @@ export default function PixelEditorBody({
             straight after Color. */}
         {/* Layers folds; with one layer it starts folded, never gone (HQ
             -100 item 2), so "Add layer" is a press away. */}
-        {panelSection('layers', <EditorLayersPanel where="panel" bare menuHost={layerMenuHost} />, { count: layerCount, action: <span ref={setLayerMenuHost} className="flex" /> })}
+        {panelSection('layers', <EditorLayersPanel where="panel" bare menuHost={layerMenuHost} onMenuOpenChange={setLayerMenuOpen} />, { count: layerCount, action: <span ref={setLayerMenuHost} className="flex" /> })}
 
         {/* Fix and check, Recolor and Image (DESIGN design/editor-panel.md,
             picks 5 and 6): what was one "Image" group, in three sections.

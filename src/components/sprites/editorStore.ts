@@ -459,6 +459,10 @@ export interface PixelEditorState {
    *  picture (Layers L1), with whether that differs from what it opened
    *  with (true for a frame added here). */
   getFramesForSave: () => (EditorFrame & { changed: boolean })[];
+  /** The frames as the canvas shows them (as Save writes them), without the
+   *  comparison with the frame as opened: for counting, not saving (AUDIT
+   *  VAR-M1). */
+  getFramesShown: () => { id: string; durationMs: number; pixels: Uint8ClampedArray }[];
   /** Revert to original: the frame drawn on as opened, as one step. With
    *  layers (DESIGN 2026-12-21-084), the picture as opened: the layers as
    *  opened (added ones removed, deleted ones back, the opened order,
@@ -1669,6 +1673,11 @@ export const useEditorStore = create<PixelEditorState>()(
         const before = lf ? frameImage(lf, st.loadedLayers, W, H) : null;
         return { id: f.id, durationMs: f.durationMs, pixels, changed: !pixelsMatchOriginal(pixels, before) };
       });
+    },
+
+    getFramesShown: () => {
+      const st = get();
+      return liveFrames(st).map((f) => ({ id: f.id, durationMs: f.durationMs, pixels: frameImage(f, st.layers, st.width, st.height) }));
     },
 
     addLayer: () => {

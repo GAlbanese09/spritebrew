@@ -184,5 +184,37 @@ check('8e: "Shift ramp"\'s own readouts', Wd.hueReadout(-110) === 'Hue: -110°' 
   check('9a: REV-RV-L1: a pending change is written as the panel closes', /useEffect\(\(\) => \(\) => \{\s*const p = pendingRef\.current;\s*if \(p\) writeVariants\(browserStorage\(\), p\.palette, p\.variants\);\s*\}, \[\]\);/.test(ui) && /pendingRef\.current = \{ palette, variants \};/.test(ui));
   check('9b: REV-RV-L2: the tile canvas is never forced square', !/<canvas[^>]*aspect-square/.test(ui.replace(/\n/g, ' ')) && /className="w-full h-auto bg-\[repeating-conic-gradient/.test(ui));
 }
+// AUDIT 2026-12-29-309 (ship 3, round 1): VAR-M1, VAR-L1, VAR-L2, VAR-L3.
+{
+  const keptQ = JSON.stringify({ v: 1, byPalette: { p1: { colors: palette.colors.length, variants: [{ id: 'q', name: 'q', shifts: [{ hue: 20, brightness: 0, places: [0, 1, 2], colors: palette.colors.slice(0, 3) }] }] } } });
+  store.set(R.VARIANTS_KEY, keptQ);
+  const oneShared = { ...palette, rows: [[3, 4], [1, 5, 6]] };
+  const kq = R.readVariants(storage, 'p1', oneShared);
+  check('10a: VAR-L2: a deleted ramp does not reattach to another ramp that shares one of its colors and one of its places', kq.length === 1 && kq[0].shifts.length === 0, kq[0] && kq[0].shifts);
+  const most = { ...palette, rows: [[3, 4], [0, 1, 6]] };
+  const km = R.readVariants(storage, 'p1', most);
+  check('10b: a ramp that keeps most of its colors is still followed', km[0].shifts.length === 1 && km[0].shifts[0].row === 1, km[0].shifts);
+  const other = JSON.stringify({ v: 2, byPalette: { p1: { colors: 7, variants: [{ id: 'z', name: 'two', shifts: [] }] } } });
+  store.set(R.VARIANTS_KEY, other);
+  check('10c: VAR-L3: a value of another version is not read as this one', same(R.readVariants(storage, 'p1', palette), []));
+  store.delete(R.VARIANTS_ASIDE_KEY);
+  R.writeVariants(storage, palette, [v1]);
+  check('10d: writing over it first keeps the old value aside, whole', store.get(R.VARIANTS_ASIDE_KEY) === other && JSON.parse(store.get(R.VARIANTS_KEY)).v === 1 && same(R.readVariants(storage, 'p1', palette), [v1]));
+  R.writeVariants(storage, palette, [v1, two]);
+  check('10e: a value of this version is written over as before, with nothing more put aside', store.get(R.VARIANTS_ASIDE_KEY) === other);
+  store.set(R.VARIANTS_KEY, '{not json');
+  store.delete(R.VARIANTS_ASIDE_KEY);
+  R.writeVariants(storage, palette, [v1]);
+  check('10f: so is a value that cannot be read at all', store.get(R.VARIANTS_ASIDE_KEY) === '{not json');
+  store.set(R.VARIANTS_KEY, JSON.stringify({ v: 3 }));
+  R.writeVariants(storage, palette, [v1]);
+  check('10g: a value already put aside is never written over', store.get(R.VARIANTS_ASIDE_KEY) === '{not json');
+  const ui = (await import('node:fs')).readFileSync((await import('node:path')).join(process.cwd(), 'src/components/sprites/RecolorVariants.tsx'), 'utf8');
+  check('10h: VAR-M1: one count for every "Make variants" on the page, only while one is on screen, from the frames as shown, in idle time',
+    /function useShare\(palette: SavedPalette \| null, onScreen: boolean\): RampShare \| null \{/.test(ui) && /if \(!palette \|\| !onScreen\) return;/.test(ui) && /requestShare\(palette, art\);/.test(ui) && /requestIdleCallback/.test(ui) && /st\.getFramesShown\(\)/.test(ui) && !/getFramesForSave/.test(ui) && /const onScreen = useOnScreen\(rootRef\);/.test(ui) && /const share = useShare\(palette, onScreen\);/.test(ui) && /closest\('\[inert\]'\)/.test(ui));
+  check('10i: VAR-L1: the editor\'s key scope is off while the panel is open, and back on as it closes', /disableScope\(EDITOR_SCOPE\)/.test(ui) && /if \(wasOn\) enableScope\(EDITOR_SCOPE\);/.test(ui));
+  const st = (await import('node:fs')).readFileSync((await import('node:path')).join(process.cwd(), 'src/components/sprites/editorStore.ts'), 'utf8');
+  check('10j: the store gives the frames as shown, without the comparison with the frame as opened', /getFramesShown: \(\) => \{\s*const st = get\(\);\s*return liveFrames\(st\)\.map\(\(f\) => \(\{ id: f\.id, durationMs: f\.durationMs, pixels: frameImage\(f, st\.layers, st\.width, st\.height\) \}\)\);/.test(st));
+}
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

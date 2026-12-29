@@ -214,6 +214,9 @@ export function zipName(base: string): string {
 // ---- Kept, per project palette, in this browser ----
 
 export const VARIANTS_KEY = 'spritebrew_recolor_variants';
+/** Where a stored value this version cannot read is kept, untouched, the
+ *  first time variants are written over it (AUDIT VAR-L3). */
+export const VARIANTS_ASIDE_KEY = 'spritebrew_recolor_variants_unread';
 
 interface Entry { colors: number | null; variants: unknown }
 
@@ -238,11 +241,24 @@ function readAll(storage: StorageLike | null): Record<string, Entry> {
   }
 }
 
+function isThisVersion(raw: string): boolean {
+  try {
+    const v = JSON.parse(raw);
+    return !!v && v.v === 1 && typeof v.byPalette === 'object' && v.byPalette !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Keep this palette's variants; the others stay as they are. False when the
  *  browser will not keep them. */
 export function writeVariants(storage: StorageLike | null, palette: SavedPalette, variants: readonly RecolorVariant[]): boolean {
   if (!storage) return false;
   try {
+    // A value of another version, or one that does not parse, is kept aside
+    // once rather than written over (AUDIT VAR-L3).
+    const raw = storage.getItem(VARIANTS_KEY);
+    if (raw !== null && !isThisVersion(raw) && storage.getItem(VARIANTS_ASIDE_KEY) === null) storage.setItem(VARIANTS_ASIDE_KEY, raw);
     const all = readAll(storage);
     all[palette.id] = { colors: palette.colors.length, variants: variants.slice(0, MAX_VARIANTS) };
     storage.setItem(VARIANTS_KEY, JSON.stringify({ v: 1, byPalette: all }));
@@ -259,10 +275,12 @@ const hexes = (v: unknown) => (Array.isArray(v) ? v.filter((h): h is string => t
 /** A kept shift's ramp in the palette as it is now: the ramp sharing the most
  *  colors with it; or, when none does and the palette has as many colors as
  *  when it was kept (a ramp recolored in place), the one sharing the most
- *  places. -1 when there is none: the ramp was deleted. */
+ *  places. Either only when it holds most of the kept ramp's colors or
+ *  places, so one shared color never reattaches a deleted ramp to another
+ *  (AUDIT VAR-L2). -1 when there is none: the ramp was deleted. */
 function findRamp(s: { places: number[]; colors: string[] }, palette: SavedPalette, keptCount: number | null): number {
   const rows = rowsOf(palette).rows;
-  const best = (score: (row: number[]) => number) => {
+  const best = (score: (row: number[]) => number, of: number) => {
     let at = -1;
     let top = 0;
     rows.forEach((row, r) => {
@@ -272,14 +290,14 @@ function findRamp(s: { places: number[]; colors: string[] }, palette: SavedPalet
         at = r;
       }
     });
-    return at;
+    return top * 2 > of ? at : -1;
   };
   const want = new Set(s.colors);
-  const byColor = best((row) => row.filter((i) => want.has((palette.colors[i] ?? '').toLowerCase())).length);
+  const byColor = best((row) => row.filter((i) => want.has((palette.colors[i] ?? '').toLowerCase())).length, want.size);
   if (byColor >= 0) return byColor;
   if (keptCount !== null && keptCount === palette.colors.length) {
     const places = new Set(s.places);
-    return best((row) => row.filter((i) => places.has(i)).length);
+    return best((row) => row.filter((i) => places.has(i)).length, places.size);
   }
   return -1;
 }

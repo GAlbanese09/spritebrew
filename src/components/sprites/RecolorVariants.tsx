@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useHotkeysContext } from 'react-hotkeys-hook';
 import { Dialog } from '@headlessui/react';
 import { X } from 'lucide-react';
 import type { SavedPalette } from '@/lib/palettes';
@@ -37,6 +38,10 @@ const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-a
 const TAP = 'min-h-11 md:min-h-8 pointer-coarse:min-h-11';
 const REDUCE_QUERY = '(prefers-reduced-motion: reduce)';
 const SHARE_WAIT_MS = 250;
+/** The longest the count waits for the browser to be idle. */
+const SHARE_IDLE_MS = 1000;
+/** The editor's hotkeys scope (PixelEditorBody's EDITOR_HOTKEY_SCOPE). */
+const EDITOR_SCOPE = 'editor';
 const KEEP_WAIT_MS = 300;
 
 function browserStorage(): Storage | null {
@@ -69,38 +74,110 @@ interface Sheet {
 }
 
 /** The frames as they download (every visible layer but reference layers,
- *  laid down), or the one picture. */
+ *  laid down), or the one picture. Read as shown, without the comparison
+ *  with the frame as opened that Save makes (AUDIT VAR-M1). */
 function readSheet(): Sheet | null {
   const st = useEditorStore.getState();
   if (!st.pixels || st.width <= 0 || st.height <= 0) return null;
-  const saved = st.getFramesForSave();
+  const saved = st.getFramesShown();
   const frames = saved.length > 0 ? saved.map((f) => f.pixels) : [st.getShownPixels() ?? st.pixels];
   const durations = saved.length > 0 ? saved.map((f) => (f.durationMs > 0 ? f.durationMs : 100)) : [100];
   return { width: st.width, height: st.height, frames, durations, name: st.projectName || 'sprite' };
 }
 
-/** The share of the art in a ramp, worked out a moment after the art or the
- *  palette changes. */
-function useShare(palette: SavedPalette | null): RampShare | null {
+// The share of the art in a ramp (AUDIT VAR-M1): counted once for every
+// "Make variants" on the page (the side panel's and the Colors sheet's), only
+// while one is on screen, a moment after the art or the palette last changed
+// and then when the browser is idle. Never while drawing with Recolor folded.
+type Art = readonly unknown[];
+const sameArt = (a: Art, b: Art) => a.length === b.length && a.every((x, i) => x === b[i]);
+const shareCount = {
+  done: null as { palette: SavedPalette; art: Art; share: RampShare | null } | null,
+  pending: null as { palette: SavedPalette; art: Art; cancel: () => void } | null,
+  watchers: 0,
+  version: 0,
+  listeners: new Set<() => void>(),
+};
+function whenIdle(run: () => void): () => void {
+  let idle = 0;
+  const w = window as Window & { requestIdleCallback?: (cb: () => void, o: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+  const t = setTimeout(() => {
+    if (w.requestIdleCallback) idle = w.requestIdleCallback(run, { timeout: SHARE_IDLE_MS });
+    else run();
+  }, SHARE_WAIT_MS);
+  return () => {
+    clearTimeout(t);
+    if (idle) w.cancelIdleCallback?.(idle);
+  };
+}
+function requestShare(palette: SavedPalette, art: Art) {
+  const d = shareCount.done;
+  if (d && d.palette === palette && sameArt(d.art, art)) return;
+  const p = shareCount.pending;
+  if (p && p.palette === palette && sameArt(p.art, art)) return;
+  p?.cancel();
+  const job = { palette, art, cancel: () => {} };
+  job.cancel = whenIdle(() => {
+    if (shareCount.pending !== job) return;
+    shareCount.pending = null;
+    const sheet = readSheet();
+    shareCount.done = { palette, art, share: sheet ? rampShare(sheet.frames, palette) : null };
+    shareCount.version++;
+    shareCount.listeners.forEach((l) => l());
+  });
+  shareCount.pending = job;
+}
+const subscribeShare = (l: () => void) => {
+  shareCount.listeners.add(l);
+  return () => { shareCount.listeners.delete(l); };
+};
+const shareVersion = () => shareCount.version;
+
+/** Whether the element is on screen: in view, not hidden (a folded section),
+ *  not slid away and not inert (the closed Colors sheet). */
+function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
+  const [on, setOn] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => {
+      const e = entries[entries.length - 1];
+      setOn(!!e && e.isIntersecting && !el.closest('[inert]'));
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  return on;
+}
+
+function useShare(palette: SavedPalette | null, onScreen: boolean): RampShare | null {
   const history = useEditorStore((s) => s.historyIndex);
   const frames = useEditorStore((s) => s.frames);
   const layers = useEditorStore((s) => s.layers);
   const pixels = useEditorStore((s) => s.pixels);
-  const [share, setShare] = useState<{ of: SavedPalette; share: RampShare | null } | null>(null);
+  useSyncExternalStore(subscribeShare, shareVersion, shareVersion);
+  const art = useMemo<Art>(() => [history, frames, layers, pixels], [history, frames, layers, pixels]);
   useEffect(() => {
-    if (!palette) return;
-    const t = setTimeout(() => {
-      const sheet = readSheet();
-      setShare({ of: palette, share: sheet ? rampShare(sheet.frames, palette) : null });
-    }, SHARE_WAIT_MS);
-    return () => clearTimeout(t);
-  }, [palette, history, frames, layers, pixels]);
-  return palette && share && share.of === palette ? share.share : null;
+    if (!palette || !onScreen) return;
+    shareCount.watchers++;
+    requestShare(palette, art);
+    return () => {
+      shareCount.watchers--;
+      if (shareCount.watchers === 0 && shareCount.pending) {
+        shareCount.pending.cancel();
+        shareCount.pending = null;
+      }
+    };
+  }, [palette, onScreen, art]);
+  const d = shareCount.done;
+  return palette && d && d.palette === palette && sameArt(d.art, art) ? d.share : null;
 }
 
 /** "Make variants" and the line under it, by DESIGN's table. */
 export default function MakeVariants({ palette, onPreviewSnap }: { palette: SavedPalette | null; onPreviewSnap?: () => void }) {
-  const share = useShare(palette);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const onScreen = useOnScreen(rootRef);
+  const share = useShare(palette, onScreen);
   const state = makeState(palette, share);
   const counting = !!palette && rowsOf(palette).rows.length > 0 && share === null;
   const enabled = !counting && (state === 'ready' || state === 'low');
@@ -108,7 +185,7 @@ export default function MakeVariants({ palette, onPreviewSnap }: { palette: Save
   const [open, setOpen] = useState(false);
   const hintId = useId();
   return (
-    <div data-make-variants="" data-make-state={counting ? 'counting' : state} className="flex flex-col gap-1">
+    <div ref={rootRef} data-make-variants="" data-make-state={counting ? 'counting' : state} className="flex flex-col gap-1">
       <button
         type="button"
         disabled={!enabled}
@@ -159,6 +236,15 @@ function TileCanvas({ sheet, step, frameOf, label }: { sheet: Sheet; step: numbe
 }
 
 function VariantsPanel({ palette, onClose }: { palette: SavedPalette; onClose: () => void }) {
+  // The editor's keys wait while the panel is open, so Ctrl+Z behind it
+  // never undoes a stroke (AUDIT VAR-L1); only this panel's own scope turn.
+  const { activeScopes, enableScope, disableScope } = useHotkeysContext();
+  const scopeWasOn = useRef(activeScopes.includes(EDITOR_SCOPE));
+  useEffect(() => {
+    const wasOn = scopeWasOn.current;
+    if (wasOn) disableScope(EDITOR_SCOPE);
+    return () => { if (wasOn) enableScope(EDITOR_SCOPE); };
+  }, [enableScope, disableScope]);
   const sheet = useMemo(readSheet, []);
   const share = useMemo(() => (sheet ? rampShare(sheet.frames, palette) : null), [sheet, palette]);
   const [variants, setVariants] = useState<RecolorVariant[]>(() => readVariants(browserStorage(), palette.id, palette));

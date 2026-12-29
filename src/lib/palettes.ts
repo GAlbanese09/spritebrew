@@ -9,6 +9,7 @@
  */
 
 import { hexToRgb } from './colorUtils';
+import { cleanRows, rowsWithout } from './paletteRamps';
 
 // ---- Words (drafts for HQ, C23; DESIGN 2026-11-30-132) ----
 export const PALETTE_LABEL = 'Palette';
@@ -71,6 +72,9 @@ export interface SavedPalette {
   /** Each color's name, in the same order, when the palette came from a
    *  .gpl file; '' for a color without one. Absent otherwise. */
   names?: string[];
+  /** The palette's ramps (P5): rows of its colors by place, dark to light,
+   *  each color in one row at most. Absent when it has none. */
+  rows?: number[][];
 }
 
 /** The part of the browser's storage this module uses. */
@@ -254,9 +258,13 @@ export function addColor(palettes: SavedPalette[], id: string, hex: string): Sav
 export function removeColorAt(palettes: SavedPalette[], id: string, index: number): SavedPalette[] {
   const p = palettes.find((q) => q.id === id);
   if (!p || index < 0 || index >= p.colors.length) return palettes;
-  return palettes.map((q) => (q.id === id
-    ? { ...q, colors: q.colors.filter((_, i) => i !== index), ...(q.names ? { names: q.names.filter((_, i) => i !== index) } : {}) }
-    : q));
+  return palettes.map((q) => {
+    if (q.id !== id) return q;
+    const { rows: _rows, ...rest } = q;
+    void _rows;
+    const rows = rowsWithout(q.rows, index);
+    return { ...rest, colors: q.colors.filter((_, i) => i !== index), ...(q.names ? { names: q.names.filter((_, i) => i !== index) } : {}), ...(rows ? { rows } : {}) };
+  });
 }
 
 /** The last used first, each once, RECENT_MAX at most, opaque. */
@@ -291,6 +299,8 @@ export function readPalettes(storage: StorageLike | null, fallback: SavedPalette
       const out: SavedPalette = { id: p.id, name: p.name, colors: [...p.colors] };
       const nm: unknown = (p as unknown as Record<string, unknown>).names;
       if (Array.isArray(nm) && nm.length === p.colors.length && nm.every((x) => typeof x === 'string')) out.names = [...nm];
+      const rows = cleanRows((p as unknown as Record<string, unknown>).rows, p.colors.length);
+      if (rows) out.rows = rows;
       return out;
     });
   } catch {

@@ -150,7 +150,9 @@ function TileCanvas({ sheet, step, frameOf, label }: { sheet: Sheet; step: numbe
       height={sheet.height}
       role="img"
       aria-label={label}
-      className="w-full h-auto aspect-square bg-[repeating-conic-gradient(#2a2a2a_0_25%,#1f1f1f_0_50%)] bg-[length:16px_16px] rounded"
+      // Its own shape, never forced square: a 64 x 32 sprite draws twice as
+      // wide as tall (REV-RV-L2).
+      className="w-full h-auto bg-[repeating-conic-gradient(#2a2a2a_0_25%,#1f1f1f_0_50%)] bg-[length:16px_16px] rounded"
       style={{ imageRendering: 'pixelated' }}
     />
   );
@@ -165,11 +167,21 @@ function VariantsPanel({ palette, onClose }: { palette: SavedPalette; onClose: (
   const headingRef = useRef<HTMLHeadingElement>(null);
   const nameId = useId();
 
-  // Kept with the project palette, a moment after each change.
+  // Kept with the project palette, a moment after each change. A change
+  // still waiting when the panel closes (Done, X or Escape within the
+  // moment) is kept as it closes (REV-RV-L1).
+  const firstVariants = useRef(variants);
+  const pendingRef = useRef<{ palette: SavedPalette; variants: RecolorVariant[] } | null>(null);
   useEffect(() => {
-    const t = setTimeout(() => writeVariants(browserStorage(), palette, variants), KEEP_WAIT_MS);
+    if (variants === firstVariants.current) return;
+    pendingRef.current = { palette, variants };
+    const t = setTimeout(() => { writeVariants(browserStorage(), palette, variants); pendingRef.current = null; }, KEEP_WAIT_MS);
     return () => clearTimeout(t);
   }, [variants, palette]);
+  useEffect(() => () => {
+    const p = pendingRef.current;
+    if (p) writeVariants(browserStorage(), p.palette, p.variants);
+  }, []);
 
   const mappings = useMemo(() => new Map(variants.map((v) => [v.id, variantMapping(palette, v.shifts)])), [variants, palette]);
   const files = useMemo(() => variantFileNames(sheet?.name ?? 'sprite', variants.map((v) => v.name)), [sheet, variants]);

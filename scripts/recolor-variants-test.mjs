@@ -177,5 +177,12 @@ check('8h: DESIGN -058: under Original, the name the files are built from', R.sh
 check('8d: the colors in no ramp, one and many', Wd.loose(1) === '1 color is not in a ramp and stays as it is.' && Wd.loose(2) === '2 colors are not in a ramp and stay as they are.');
 check('8e: "Shift ramp"\'s own readouts', Wd.hueReadout(-110) === 'Hue: -110°' && Wd.hueReadout(0) === 'Hue: 0°' && Wd.brightnessReadout(5) === 'Brightness: +5' && Wd.ramp(1) === 'Ramp 1' && Wd.unchanged === 'Unchanged.');
 
+// REV 2026-12-29-199: REV-RV-L1 (a change waiting when the panel closes is kept)
+// and REV-RV-L2 (a tile keeps the sprite's shape). The browser checks both too.
+{
+  const ui = (await import('node:fs')).readFileSync((await import('node:path')).join(process.cwd(), 'src/components/sprites/RecolorVariants.tsx'), 'utf8');
+  check('9a: REV-RV-L1: a pending change is written as the panel closes', /useEffect\(\(\) => \(\) => \{\s*const p = pendingRef\.current;\s*if \(p\) writeVariants\(browserStorage\(\), p\.palette, p\.variants\);\s*\}, \[\]\);/.test(ui) && /pendingRef\.current = \{ palette, variants \};/.test(ui));
+  check('9b: REV-RV-L2: the tile canvas is never forced square', !/<canvas[^>]*aspect-square/.test(ui.replace(/\n/g, ' ')) && /className="w-full h-auto bg-\[repeating-conic-gradient/.test(ui));
+}
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

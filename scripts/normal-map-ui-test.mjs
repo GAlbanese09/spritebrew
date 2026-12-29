@@ -115,7 +115,7 @@ check('3e RPG Maker and the GIF say why, in place of the box', page.includes('no
 check('3f the preset note gains its sentence while the box is on, after the palette swap\'s line when that is chosen too',
   page.includes("? presetNote(noteWithNormalMap(activePreset.id, `${activePreset.note}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`, normalOn && normalMapOffered(activePreset.target)), sheetFileBase(spriteSheet?.name))"));
 check('3g the choice carries over between format picks: only the checkbox sets it', (page.match(/setNormalOn\(/g) || []).length === 1 && /onChange=\{\(e\) => setNormalOn\(e\.target\.checked\)\}/.test(page));
-check('3h the preview shows the first chosen animation, under Strength, only with the box on', /<NormalMapPreview\s+animation=\{activeAnimations\[0\]\}/.test(page));
+check('3h the preview shows the first chosen animation, under Strength, only with the box on', /<NormalMapPreview\s+key=\{`\$\{previewW\}x\$\{previewH\}`\}\s+animation=\{activeAnimations\[0\]\}/.test(page));
 
 // ── 4. The preview ──
 check('4a it is named for its animation ("Lit preview of walk"), and takes the keyboard', prev.includes('aria-label={previewName(animation.name)}') && prev.includes('tabIndex={0}') && prev.includes('role="img"'));
@@ -132,7 +132,8 @@ check('4j Strength changes the preview live: the maps are made again when it cha
   const sets = prev.match(/setLight\(/g) ?? [], gated = prev.match(/setLight\(\(prev\) => \(sameLight\(prev, /g) ?? [];
   check('4k it draws only on a change: the light is set only when it moves, by the circle, a point or a key', sets.length === 3 && gated.length === 3, { sets: sets.length, gated: gated.length });
   check('4l the loop stops when nothing more can change: the light moved and only one frame', prev.includes('if (moved.current && normals.length < 2) return;'));
-  check('4m the canvas is sized only when its size changes', prev.includes('if (canvas.width !== w) canvas.width = w;') && prev.includes('if (canvas.height !== h) canvas.height = h;') && !/\n\s*canvas\.width = w;/.test(prev));
+  const lightSrc = read('src/lib/normalLight.ts');
+  check('4m the canvas is sized only when its size changes, from the picture drawn', lightSrc.includes('if (canvas.width !== pic.width) canvas.width = pic.width;') && lightSrc.includes('if (canvas.height !== pic.height) canvas.height = pic.height;') && !/\n\s*canvas\.width = (w|pic\.width);/.test(lightSrc + prev));
 }
 
 // ── 5. Both with the palette swap, and a normal map that fails (HQ 2026-12-29-252; REV 2026-12-29-233 nit) ──
@@ -146,6 +147,66 @@ check('4j Strength changes the preview live: the maps are made again when it cha
   const shown = (fn, arg) => new RegExp(`const result = await ${fn}\\(${arg}\\);\\s*if \\(result\\.warnings\\.length > 0\\) setWarnings\\(result\\.warnings\\);`).test(page);
   check('5b TexturePacker, Aseprite, GameMaker and raw frames show their lines, as Godot does',
     shown('exportTexturePacker', 'baseOpts') && shown('exportAseprite', 'baseOpts') && shown('exportGameMaker', 'baseOpts') && shown('exportRawFrames', '\\{ \\.\\.\\.baseOpts, includeManifest \\}') && shown('exportGodot', 'baseOpts'));
+}
+
+// ── 6. A size change while the preview runs (AUDIT 2026-12-29-337, S4NM-H1; HQ -339) ──
+// The Export page died ("offset is out of bounds") when the frame size went
+// down with the lit preview on: the draw ran at the new size with the old,
+// larger pictures. Now the preview is keyed on its size, it draws only
+// pictures of its current size, and it builds the picture from that picture.
+{
+  const pic = (w, h, v = 0) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(v) });
+  const color = (w, h) => { const p = pic(w, h); for (let i = 0; i < w * h; i++) p.data.set([200, 100, 50, 255], i * 4); return p; };
+  const flat = (w, h) => { const p = pic(w, h); for (let i = 0; i < w * h; i++) p.data.set([128, 128, 255, 255], i * 4); return p; };
+  const pp = typeof L.previewPicture === 'function' ? L.previewPicture : () => 'missing';
+  const light = { x: 4, y: 4 };
+  const lit32 = pp(color(32, 32), flat(32, 32), 'lit', light, 32, 32), map32 = flat(32, 32);
+  check('6a the preview\'s picture: lit or the map when both pictures are its size; nothing while they are another size or missing',
+    lit32 && lit32.width === 32 && lit32.height === 32 && pp(color(32, 32), map32, 'normal', light, 32, 32) === map32
+    && pp(color(32, 32), flat(32, 32), 'lit', light, 16, 16) === null && pp(color(16, 16), flat(32, 32), 'lit', light, 16, 16) === null
+    && pp(color(8, 8), flat(8, 8), 'lit', light, 16, 16) === null && pp(undefined, flat(16, 16), 'lit', light, 16, 16) === null
+    && pp({ width: 16, height: 16, data: new Uint8ClampedArray(10) }, flat(16, 16), 'lit', light, 16, 16) === null);
+  // A canvas like the browser's: its picture data is a real typed array, so
+  // writing a larger picture into it throws "offset is out of bounds".
+  const fakeCanvas = () => {
+    const drawn = [];
+    const c = { width: 0, height: 0, drawn, getContext: () => ({ createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }), putImageData: (img) => drawn.push(`${img.width}x${img.height}`) }) };
+    return c;
+  };
+  const paint = typeof L.paintPreview === 'function' ? L.paintPreview : null;
+  let threw = null;
+  const c = fakeCanvas();
+  try {
+    if (!paint) throw new Error('paintPreview missing');
+    const old = [color(32, 32)], oldN = [flat(32, 32)];
+    // AUDIT's steps: shrink to 16; type 24 key by key (2, then 24); grow to 48; the pictures stay 32 until remade.
+    for (const size of [32, 16, 2, 24, 48]) paint(c, old[0], oldN[0], 'lit', light, size, size);
+    paint(c, color(16, 16), flat(16, 16), 'normal', light, 16, 16);
+  } catch (err) { threw = String(err); }
+  check('6b the size goes down, key by key, and up, while the preview runs with the old pictures: nothing throws, nothing is drawn at a size its pictures are not; the new pictures draw at their size',
+    threw === null && JSON.stringify(c.drawn) === '["32x32","16x16"]' && c.width === 16 && c.height === 16, { threw, drawn: c.drawn });
+  check('6c the page keys the preview on its size, so a new size starts it afresh',
+    /const previewW = resizeEnabled && resizeW > 0 \? resizeW : fw;/.test(page) && /const previewH = resizeEnabled && resizeH > 0 \? resizeH : fh;/.test(page)
+    && /<NormalMapPreview\s+key=\{`\$\{previewW\}x\$\{previewH\}`\}/.test(page) && /width=\{previewW\}\s+height=\{previewH\}/.test(page));
+  check('6d the preview draws through paintPreview, and makes its maps only from pictures of its current size',
+    /paintPreview\(canvas, colors\[i\], normals\[i\], view, light, w, h\);/.test(prev) && !/img\.data\.set\(pic\.data\)/.test(prev)
+    && /if \(colors\.length === 0 \|\| colors\.some\(\(c\) => c\.width !== w \|\| c\.height !== h\)\) return;/.test(prev));
+}
+
+// ── 7. The preview on a phone, and its motion guards (AUDIT 2026-12-29-337, S4NM-L4, L5) ──
+{
+  const ds = typeof L.drawnSize === 'function' ? L.drawnSize : () => ({ w: NaN, h: NaN });
+  const big = ds(292, 400, 400), wide = ds(292, 600, 200), small = ds(360, 32, 32), mid = ds(360, 64, 48);
+  check('7a frames wider than the box are drawn to fit it, keeping their shape (400 px frames in a 292 px box on a phone)',
+    big.w <= 292 && Math.abs(big.w / big.h - 1) < 0.01 && wide.w <= 292 && Math.abs(wide.w / wide.h - 3) < 0.02, { big, wide });
+  check('7b frames that fit keep whole-pixel steps and at least 200 px of height where they fit',
+    small.w === 32 * 11 && small.h === 32 * 11 && mid.w === 64 * 5 && mid.h === 48 * 5, { small, mid });
+  check('7c the canvas takes its drawn size from drawnSize and never runs past its box', /const drawn = drawnSize\(/.test(prev) && /maxWidth: '100%'/.test(prev));
+  const plays = typeof L.previewPlays === 'function' ? L.previewPlays : () => 'missing';
+  check('7d it plays and circles only on screen, without reduced motion, with frames to show',
+    plays(false, true, 3) === true && plays(true, true, 3) === false && plays(false, false, 3) === false && plays(false, true, 0) === false && plays(true, false, 0) === false);
+  check('7e the play loop asks previewPlays, and on screen comes from the observer\'s own answer',
+    /if \(!previewPlays\(reduced, onScreen, normals\.length\)\) return;/.test(prev) && prev.includes('new IntersectionObserver((entries) => setOnScreen(entries.some((e) => e.isIntersecting)))') && prev.includes('const update = () => setReduced(mq.matches);'));
 }
 
 console.log(`\n${failed} failed`);

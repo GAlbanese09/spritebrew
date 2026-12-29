@@ -239,6 +239,17 @@ function expected(blob, cells, slopePx, strength = 0.5) {
   check('4d the manifest lists the color frames as before', same(man.animations[0].files, ['Walk_00.png', 'Walk_01.png']));
 }
 
+// ── 4x. GameMaker: a normal strip never takes a color strip's name (AUDIT 2026-12-29-337, S4NM-L1) ──
+{
+  const walk = anim('w', 'walk', 4), wn = anim('n', 'walk normal', 4, '32x32', 6);
+  await engine.exportGameMaker(opts([walk, wn], { normalMap: { strength: 0.5 } }));
+  const files = last(), ns = names(files);
+  const colorWn = file(files, 'walk_normal_strip4.png');
+  check('4x GameMaker with "walk" and "walk normal": four files, every name its own; the color strip of "walk normal" is kept, walk\'s normal strip takes a free name that still ends in _strip4',
+    files.length === 4 && new Set(ns).size === 4 && same(ns, ['walk_normal2_strip4.png', 'walk_normal_normal_strip4.png', 'walk_normal_strip4.png', 'walk_strip4.png'])
+    && colorWn && colorWn.data.data[0] !== 128, ns);
+}
+
 // ── 5. Strength, and RPG Maker ──
 {
   const walk = anim('w', 'Walk', 2);

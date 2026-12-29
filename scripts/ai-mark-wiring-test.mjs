@@ -171,6 +171,30 @@ check('6e editor page: a reopened draft forgets "as made" (HQ -356 item 2)', /dr
 check('6f editor: a file opened marked keeps it', /void sourceOfFile\(file\)\.then\(\(aiMark\) =>/.test(read('src/components/sprites/EditorLanding.tsx')));
 check('6g Help never says what a held file says: no held file touched', ['src/components/sprites/AnimateForm.tsx', 'src/components/sprites/GenerationForm.tsx', 'src/app/generate/page.tsx', 'src/app/buy-tokens/page.tsx', 'src/components/sprites/TextAnimationForm.tsx'].every((f) => !/aiMark|AiSource/.test(read(f))));
 
+// ─── 6b. Every export call states its mark (HQ 2026-12-29-375, AUDIT S4AIM-H1) ───
+// Upload and slice's "Download all frames" was a seventeenth button. aiMark is
+// now required in ExportOptions, so the type check refuses a call that forgets
+// it; these pin that, and list every call so a new one is looked at here.
+
+const UPL = read('src/app/upload/page.tsx');
+check('6h S4AIM-H1 Upload and slice: Download all frames carries the Slicer\'s source', /aiMark: sheetAi,/.test(body(UPL, 'handleDownloadAllFrames')) && /const sheetAi = useSpriteStore\(\(s\) => s\.sheetAi\);/.test(UPL), body(UPL, 'handleDownloadAllFrames').slice(0, 300));
+const EEX = read('src/lib/exportEngine.ts');
+check('6i every export call states its mark: aiMark is required in ExportOptions, and the card\'s loop options leave it to their caller',
+  /\n  aiMark: AiSource \| null;\n/.test(EEX) && !/aiMark\?: AiSource/.test(EEX) && /\): Omit<ExportOptions, 'aiMark'> \{/.test(read('src/lib/loopExport.ts')));
+const srcFiles = [];
+(function walk(d) { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (/\.tsx?$/.test(e.name)) srcFiles.push(r); } })('src');
+const sites = [];
+for (const f of srcFiles.sort()) {
+  const t = read(f);
+  for (const m of t.matchAll(/(function\s+)?\bexport(TexturePacker|Aseprite|GameMaker|RPGMaker|Godot|RawFrames|AnimatedGifs)\(/g)) if (!m[1]) sites.push(`${f}:${m[2]}`);
+}
+check('6j the export calls are the eleven known; each states its mark', JSON.stringify(sites) === JSON.stringify([
+  'src/app/upload/page.tsx:RawFrames',
+  'src/components/sprites/ExportConfig.tsx:TexturePacker', 'src/components/sprites/ExportConfig.tsx:Aseprite', 'src/components/sprites/ExportConfig.tsx:GameMaker',
+  'src/components/sprites/ExportConfig.tsx:RPGMaker', 'src/components/sprites/ExportConfig.tsx:Godot', 'src/components/sprites/ExportConfig.tsx:RawFrames', 'src/components/sprites/ExportConfig.tsx:AnimatedGifs',
+  'src/components/sprites/GenerationResult.tsx:Godot', 'src/components/sprites/GenerationResult.tsx:Aseprite',
+]) && /aiMark: cardAi \}/.test(body(read('src/components/sprites/GenerationResult.tsx'), 'handleDownloadFor')), sites);
+
 // ─── 7. The Export line, only when that export is marked ───
 
 check('7a Export: the line and its link, only with a source', /\{sheetAi && \(\s*<p data-ai-mark-line="" [^>]*>\s*\{EXPORT_MARK_LINE\}\{' '\}<a href=\{AI_MARK_PATH\} className=\{TEXT_LINK\}>\{EXPORT_MARK_LINK\}<\/a>/.test(EC));

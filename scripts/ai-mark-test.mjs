@@ -320,6 +320,46 @@ let gone;
 try { gone = await F.sourceOfFile({ type: 'image/png', name: 'gone.png', arrayBuffer: () => Promise.reject(new Error('the file went away')) }); } catch { gone = 'threw'; }
 check('6v a file that cannot be read any more never throws', gone === null, gone);
 
+// ─── 9. A hostile packet (HQ 2026-12-29-375, AUDIT S4AIM-M1) ───
+// A packet over 64 KB is not read, and what is read is read in one pass, so a
+// file anyone can make cannot hold the tab. Timed: the fastest of three runs.
+
+async function fastest(fn) {
+  let best = Infinity, out;
+  for (let k = 0; k < 3; k++) { const t0 = performance.now(); out = await fn(); best = Math.min(best, performance.now() - t0); }
+  return { ms: best, out };
+}
+const HEAD_X = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/">';
+const hostile = (bytes, unit) => HEAD_X + unit.repeat(Math.ceil((bytes - HEAD_X.length) / unit.length));
+/** A GIF holding one XMP extension with this packet, after its image. */
+function gifWithPacket(packet) {
+  const base = Buffer.from(gif(2, 2, 1));
+  const body = Buffer.from(packet, 'utf8');
+  const trailer = Buffer.from(M.xmpGifTrailer());
+  const ext = Buffer.concat([Buffer.from([0x21, 0xff, 11]), Buffer.from('XMP DataXMP', 'latin1'), body, trailer]);
+  return new Uint8Array(Buffer.concat([base.subarray(0, base.length - 1), ext, Buffer.from([0x3b])]));
+}
+const units = ['<xmp:CreatorTool ', ' xmp:CreatorTool="', '<Iptc4xmpExt:DigitalSourceType x '];
+for (const [i, unit] of units.entries()) {
+  const big = hostile(256 * 1024, unit);
+  const g256 = await fastest(() => M.readMark(gifWithPacket(big), { type: 'image/gif' }));
+  const p256 = await fastest(() => M.readMark(png(2, 2, () => [0, 0, 0, 255], [itxt(0, big)])));
+  check(`9a${i} S4AIM-M1 a 256 KB hostile packet (${unit.trim()}) in a GIF and a PNG is read in under 50 ms, not as ours`,
+    g256.ms < 50 && p256.ms < 50 && g256.out.kind !== 'ours' && p256.out.kind !== 'ours', { gif: Math.round(g256.ms), png: Math.round(p256.ms), kinds: [g256.out.kind, p256.out.kind] });
+  const near = hostile(60 * 1024, unit);
+  const n60 = await fastest(() => M.fieldsOfXmp(near));
+  check(`9b${i} one just under the 64 KB cap is read in one pass, under 25 ms`, n60.ms < 25, Math.round(n60.ms));
+}
+check('9c a packet over 64 KB is not read; ours is far under it', JSON.stringify(M.fieldsOfXmp(M.xmpPacket(f1) + ' '.repeat(65 * 1024))) === '{}' && M.xmpPacket(f1).length < 2048 && M.MAX_PACKET === 64 * 1024);
+const z = zlib.deflateSync(Buffer.from(hostile(300 * 1024, units[0])));
+const zp = await fastest(() => M.readMark(png(2, 2, () => [0, 0, 0, 255], [itxt(1, hostile(300 * 1024, units[0]))]), {}, nodeInflate));
+check('9d a compressed packet that inflates past the cap stops at it', zp.ms < 50 && zp.out.kind === 'none' && z.length < 64 * 1024, { ms: Math.round(zp.ms), kind: zp.out.kind });
+const forms = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:I="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreateDate=\'2026-01-02T03:04:05Z\'><I:DigitalSourceType rdf:resource="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/><t:CreatorTool>Tool &amp; Co</t:CreatorTool></rdf:Description></rdf:RDF></x:xmpmeta>';
+const ff = M.fieldsOfXmp(forms);
+check('9e the one-pass reader still reads an attribute in single quotes, an element with an entity, and a resource', ff.createDate === '2026-01-02T03:04:05Z' && ff.creatorTool === 'Tool & Co' && ff.digitalSourceType === M.DST_TRAINED, ff);
+const twoPrefixes = M.fieldsOfXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreatorTool="First"/><rdf:Description xmlns:u="http://ns.adobe.com/xap/1.0/" u:ModifyDate="2026-01-01T00:00:00Z"/></rdf:RDF></x:xmpmeta>');
+check('9f a namespace given two prefixes is read by the first, as before', twoPrefixes.creatorTool === 'First' && !('modifyDate' in twoPrefixes), twoPrefixes);
+
 // ─── 7. No em dash ───
 
 for (const f of ['src/lib/aiMark.ts', 'src/lib/aiMarkFile.ts', 'scripts/ai-mark-test.mjs']) {

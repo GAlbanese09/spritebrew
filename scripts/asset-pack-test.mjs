@@ -253,6 +253,17 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
   const wrong = L.cells.filter((c) => at(c.x + 1, c.y + 1) !== [...frames[c.i].data.slice(0, 3)].join() || at(c.x + c.w - 2, c.y + c.h - 2) !== [...frames[c.i].data.slice(0, 3)].join());
   let white = 0; for (let k = 0; k < A.COVER_W * A.COVER_H; k++) if (px[k * 4] === 250 && px[k * 4 + 1] === 250 && px[k * 4 + 2] === 250) white++;
   check('16c: REV-PK2-L1: with a sprite passed over, every cell draws its own sprite, and the one passed over is drawn nowhere', L.cells.length === 11 && L.cells.every((c, k) => c.i === k + 1) && wrong.length === 0 && white === 0, { cells: L.cells.length, wrong: wrong.map((c) => c.i), white });
+  // REV-S5-L1 (ship 5): among grids that show as many sprites at the same scale, the one with fewest empty cells wins.
+  const emptyBad = [];
+  for (let n = 1; n <= 12; n++) for (const s of [8, 16, 24, 32, 48, 64, 96, 128, 200, 256]) {
+    const sizes = same(n, s); const Lc = A.coverLayout(sizes); const opts = [];
+    for (let c = 1; c <= 12; c++) for (let r = 1; c * r <= 12; r++) { const cw = Math.floor(A.COVER_W / c), ch = Math.floor(A.COVER_H / r); const shown = sizes.slice(0, 12).filter((z) => z.w + 8 <= cw && z.h + 8 <= ch).slice(0, c * r); if (shown.length) opts.push({ shown: shown.length, scale: Math.min(...shown.map((z) => Math.max(1, Math.floor(Math.min((cw - 8) / z.w, (ch - 8) / z.h))))), empty: c * r - shown.length }); }
+    const most = Math.max(...opts.map((o) => o.shown)); const top = Math.max(...opts.filter((o) => o.shown === most).map((o) => o.scale));
+    const fewest = Math.min(...opts.filter((o) => o.shown === most && o.scale === top).map((o) => o.empty));
+    if (Lc.columns * Lc.rows - Lc.cells.length !== fewest) emptyBad.push({ n, s, grid: `${Lc.columns}x${Lc.rows}`, fewest });
+  }
+  const three = A.coverLayout(same(3, 64));
+  check('16d: REV-S5-L1: for every same-size pack up to 12, a tie in count and scale goes to the grid with fewest empty cells: three 64 px sprites are 3 x 1, not 3 x 2', emptyBad.length === 0 && three.columns === 3 && three.rows === 1, { emptyBad: emptyBad.slice(0, 4), three: [three.columns, three.rows] });
   const g = fs.readFileSync(path.join(ROOT, 'src/app/gallery/page.tsx'), 'utf8');
   const c = fs.readFileSync(path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx'), 'utf8');
   check('16d: L2\'s last place: "Make an asset pack" puts the focus on the first card\'s box, and Cancel gives it back to "Make an asset pack"', /onClick=\{\(\) => \{ setChoosing\(true\); refocus\('\[data-pack-pick\]'\); \}\}/.test(g) && /onClick=\{\(\) => \{ stopChoosing\(\); refocus\('\[data-make-pack\]'\); \}\}/.test(g));

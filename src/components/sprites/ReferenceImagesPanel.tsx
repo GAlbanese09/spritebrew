@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { X, ImagePlus, AlertCircle } from 'lucide-react';
 import { TEXT_LINK } from '@/lib/textLink';
+import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
 
 interface ReferenceImagesPanelProps {
   /** Array of base64 PNG strings (no `data:` prefix), preprocessed and ready for API submission */
@@ -322,7 +323,11 @@ export default function ReferenceImagesPanel({
           {error && (
             <div className="flex items-start gap-2 rounded-lg bg-red-500/10 border border-red-500/20 px-3 py-2 mt-2">
               <AlertCircle size={12} className="text-red-400 flex-shrink-0 mt-0.5" />
-              <p className="text-xs font-mono text-red-400 leading-relaxed">{error}</p>
+              <p className="text-xs font-mono text-red-400 leading-relaxed">
+                {error}
+                {/* DESIGN help-page section 4: which pictures it takes (SUP -167). */}
+                {(error === 'Could not read image file.' || error === 'Could not process image.') && <>{' '}<WhatToDo to={HELP_LINKS.uploadFormats} /></>}
+              </p>
             </div>
           )}
         </div>

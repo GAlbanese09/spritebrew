@@ -53,6 +53,7 @@ import { exportDurations, groupHasOwnTiming } from '@/lib/groupEditing';
 import { RPG_COLS, RPG_ROWS, isRpgCutNote, rpgChoices, rpgCutNote, rpgHasRow, rpgMapInUse, rpgRows } from '@/lib/rpgDirections';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
+import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
 
 // The engine targets plus Animated GIF, which lives only on this page.
 const TARGETS = [
@@ -907,7 +908,7 @@ export default function ExportConfig() {
 
       {/* GIF error */}
       {gifError && selectedEngine === 'animated-gif' && (
-        <p className="text-xs font-mono text-red-400" role="alert">{gifError}</p>
+        <p className="text-xs font-mono text-red-400" role="alert">{gifError}{' '}<WhatToDo to={HELP_LINKS.export} /></p>
       )}
 
       {/* Success toast */}

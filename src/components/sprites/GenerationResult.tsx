@@ -60,6 +60,7 @@ import {
   type FailedSave,
   type GenerationHistoryEntry,
 } from '@/lib/generationHistory';
+import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
 
 const ZOOM_OPTIONS = [1, 2, 4, 8] as const;
 
@@ -1854,7 +1855,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
         </div>
       )}
       {gifError && gifError.src === generatedImageDataUrl && (
-        <p className="text-xs font-mono text-red-400" role="alert">{gifError.message}</p>
+        <p className="text-xs font-mono text-red-400" role="alert">{gifError.message}{' '}<WhatToDo to={HELP_LINKS.export} /></p>
       )}
       {slicerFailedSrc !== null && slicerFailedSrc === generatedImageDataUrl && (
         <p className="text-xs font-mono text-red-400" role="alert">{SLICER_ERROR}</p>

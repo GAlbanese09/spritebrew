@@ -22,6 +22,10 @@ import {
 import { frameToDataURL, imageToCanvas, loadImage } from '@/lib/spriteUtils';
 import { useSpriteStore } from '@/stores/spriteStore';
 import type { SpriteAnimation, SpriteFrame, SpriteSheet } from '@/lib/types';
+import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
+
+/** Frames it could not read; "What to do" follows (DESIGN help-page section 4). */
+const FRAMES_UNREAD = 'Could not read these frames. Try slicing again.';
 
 /** The sheet's pixels after Align, or before it for Undo. */
 export interface AlignedSheet {
@@ -433,7 +437,7 @@ export default function AlignFramesPanel({
         const frames = new Map(entries);
         setDecoded({ urls: frameDataUrls, frames, measured: measureAll(frames) });
       } catch {
-        if (!cancelled) setStatus('Could not read these frames. Try slicing again.');
+        if (!cancelled) setStatus(FRAMES_UNREAD);
       } finally {
         if (!cancelled) setReading(false);
       }
@@ -805,6 +809,7 @@ export default function AlignFramesPanel({
         {/* Always rendered, so each result is announced once. */}
         <p role="status" className="text-xs font-mono text-text-secondary min-h-4">
           {line}
+          {status === FRAMES_UNREAD && <>{' '}<WhatToDo to={HELP_LINKS.checkSheet} /></>}
         </p>
         {offersRemoveBackground && (
           <Button variant="secondary" size="sm" className={TOUCH} onClick={onRemoveBackground}>

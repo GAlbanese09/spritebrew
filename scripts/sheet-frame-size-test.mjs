@@ -436,6 +436,30 @@ check('6h American spelling in the library', !/colour/i.test(src('src/lib/sheetF
   const one = sheet(SOURCES.wizard, 128, 1, 4);
   check('9g the one-frame guard answers on its own: one figure in four cells is no animation, and the half check does not fire at 128 px',
     F.animateSheetFrameSize(one) === null && two(one, 128) === false, { got: F.animateSheetFrameSize(one), half: two(one, 128) });
+  // REV 2026-12-29-315, REV-GSF-L1: two sheets that pin the check's two
+  // halves REV's mutants left loose.
+  // Column lines need art on both sides too: a torch on the left wall of
+  // each 128 px cell leaves the column half line clear, with art on its left
+  // only. It is one frame a cell.
+  const torches = blank(512, 256);
+  for (let i = 0; i < 8; i++) for (let y = 40; y <= 90; y++) for (let x = 10; x <= 50; x++) put(torches, (i % 4) * 128 + x, Math.floor(i / 4) * 128 + y, [230, 160, 40, 255]);
+  const tt = F.animateSheetFrameSize(torches);
+  check('9h a torch on the left wall of each 128 px cell plays at 128 px, 8 frames: a clear column half line with art on one side does not count', tt?.frameSize === 128 && tt?.frames === 8, tt);
+  // Every cell along a half line is looked at, not only the first: 64 px
+  // frames in pairs joined by a beam (so the column half lines of 128 px
+  // cells are crossed), with the lower pair of the first 128 px cell in each
+  // row empty. The first cell along each row half line has art on one side
+  // only; the second has it on both, so 128 px may hold two frames a cell.
+  const pairs = blank(256, 256);
+  for (let i = 0; i < 16; i++) {
+    if ([4, 5, 12, 13].includes(i)) continue;
+    const c = i % 4, ox = c * 64, oy = Math.floor(i / 4) * 64;
+    for (let y = 16; y < 48; y++) for (let x = 24; x < 40; x++) put(pairs, ox + x, oy + y, [200, 80, 40, 255]);
+    const [x0, x1] = c % 2 === 0 ? [32, 64] : [0, 32];
+    for (let y = 28; y < 36; y++) for (let x = x0; x < x1; x++) put(pairs, ox + x, oy + y, [200, 80, 40, 255]);
+  }
+  const pp = F.animateSheetFrameSize(pairs);
+  check('9i every cell along a half line counts, not only the first: pairs of 64 px frames with the first pair\'s lower frames empty are never read at 128 px', pp === null || pp.frameSize === 64, pp);
 }
 
 // ── 10. Every action we sell, and a sheet that falls to crumbs (HQ 2026-12-29-330) ──

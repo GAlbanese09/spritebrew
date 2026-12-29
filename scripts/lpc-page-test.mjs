@@ -35,23 +35,31 @@ try {
 const page = read('src/app/lpc-to-godot/page.tsx');
 const tool = read('src/components/lpc/LpcToGodot.tsx');
 
-// ── 1. The page ──
-check('1a its title and description, within 60 and 155 characters',
-  W?.metaTitle === 'LPC Spritesheet to Godot 4: Free Converter | SpriteBrew' && W.metaTitle.length <= 60 &&
-  W?.metaDescription === 'Drop an LPC character sheet and get Godot 4 files: the sheet, its SpriteFrames and a starter scene. Free, in your browser, nothing uploaded.' && W.metaDescription.length <= 155, [W?.metaTitle, W?.metaDescription?.length]);
-check('1b the page uses them, and shows its heading, the tool, the not-the-LPC-project line and the licenses line',
-  /pageMetadata\(W\.metaTitle, W\.metaDescription\)/.test(page) && /\{W\.title\}/.test(page) && /<LpcToGodot \/>/.test(page) && /\{W\.notTheProject\}/.test(page) && /\{W\.licenses\}/.test(page));
-check('1c public and in the sitemap', /SITEMAP_PATHS = \[[^\]]*'\/lpc-to-godot'[^\]]*\]/.test(read('src/lib/seo.ts')) && !/NOINDEX|robots/.test(page));
+// ── 1. The page (DESIGN's ticket, design/tickets/lpc-to-godot.md 2458bf54, approved in HQ -410) ──
+check('1a its title tag as the ticket has it, its H1 and the line under it',
+  W?.metaTitle === 'LPC sprite sheet to Godot 4 SpriteFrames, free, in your browser | SpriteBrew' && W?.title === 'LPC sprite sheet to Godot 4' &&
+  W?.intro === 'Drop a Universal LPC character sheet and get Godot 4 SpriteFrames, with every action and direction named. It runs in your browser: no sign-up, and your sheet is not uploaded.', [W?.metaTitle, W?.title]);
+check('1b its description, within 155 characters, from the line under the H1', typeof W?.metaDescription === 'string' && W.metaDescription.length <= 155 && W.metaDescription.startsWith('Drop a Universal LPC character sheet and get Godot 4 SpriteFrames'), W?.metaDescription?.length);
+check('1c the page uses them, shows the tool, and the four answers under it in the Help page\'s details',
+  /pageMetadata\(W\.metaTitle, W\.metaDescription\)/.test(page) && /\{W\.title\}/.test(page) && /\{W\.intro\}/.test(page) && /<LpcToGodot \/>/.test(page) && /W\.answers\.map/.test(page) && /<details/.test(page) &&
+  W?.answers?.length === 4 && W.answers.map((a) => a.q).join('|') === 'Does it upload my sheet?|Which Godot version?|What about credits?|Can I make my own sprites in this layout?' && W.answers[3].href === '/');
+check('1d public and in the sitemap', /SITEMAP_PATHS = \[[^\]]*'\/lpc-to-godot'[^\]]*\]/.test(read('src/lib/seo.ts')) && !/NOINDEX|robots/.test(page));
+check('1e the home page\'s free tools link it, beside the resizer', /Free tools \(slicer, editor, exporter,\{' '\}\s*<Link href="\/resize"[^>]*>resizer<\/Link>,\{' '\}\s*<Link href="\/lpc-to-godot"[^>]*>LPC to Godot<\/Link>\s*\) work without AI and without an account\./.test(read('src/app/page.tsx')));
 
 // ── 2. The tool ──
 check('2a one chooser takes the sheet and a credits file: PNG, CSV or text, several at once', /'use client'/.test(tool) && /type="file"/.test(tool) && /\bmultiple\b/.test(tool) && /accept="image\/png,\.png,\.csv,\.txt"/.test(tool));
 check('2b a drop works the same as choosing, and the zone is a label for the chooser', /onDrop=/.test(tool) && /<label[^>]*data-lpc-drop/.test(tool) && /takeFiles\(Array\.from\(e\.dataTransfer\.files/.test(tool) && /takeFiles\(Array\.from\(e\.target\.files/.test(tool));
-check('2c what it found, or why not, is said in a live region', /aria-live="polite"/.test(tool) && /data-lpc-status/.test(tool));
-check('2d the actions play at the sheet\'s speed, stilled when motion is reduced, with a button to play or pause', /LPC_FPS/.test(tool) && /prefers-reduced-motion: reduce/.test(tool) && /data-lpc-play/.test(tool) && /aria-pressed/.test(tool));
-check('2e the download is the library\'s zip, saved in the browser: nothing is fetched or uploaded, and nothing is marked',
+check('2c a small second chooser for the credits file alone', /data-lpc-credits-drop/.test(tool) && /accept="\.txt,\.csv"/.test(tool) && /\{W\.creditsDrop\}/.test(tool));
+check('2d what it found, or why not, is said in a live region', /aria-live="polite"/.test(tool) && /data-lpc-status/.test(tool));
+check('2e action chips and direction buttons, pressed when chosen, 44 px on a phone', /data-lpc-chip/.test(tool) && /data-lpc-facing/.test(tool) && (tool.match(/aria-pressed/g) ?? []).length >= 3 && (tool.match(/min-h-11/g) ?? []).length >= 4);
+check('2f one speed for the page, 1 to 30, and a loop per action, used by the download', /data-lpc-speed/.test(tool) && /min=\{1\}/.test(tool) && /max=\{30\}/.test(tool) && /data-lpc-loop/.test(tool) && /lpcWithSettings\(/.test(tool));
+check('2g the preview plays at 4x on the editor\'s checker, stilled when motion is reduced, with a button to play or pause', /PREVIEW_SCALE = 4/.test(tool) && /linear-gradient\(45deg, #2a2725 25%/.test(tool) && /prefers-reduced-motion: reduce/.test(tool) && /data-lpc-play/.test(tool));
+check('2h the download is the library\'s zip, saved in the browser: nothing is fetched or uploaded, and nothing is marked',
   /lpcZipEntries\(/.test(tool) && /downloadAsZip\(/.test(tool) && !/fetch\(|XMLHttpRequest|sendBeacon/.test(tool) && !/aiMark|markFiles/.test(tool));
-check('2f the layout picture is a plain grid, labelled by action, with no picture in it', /data-lpc-layout/.test(tool) && /LPC_ACTIONS\.map/.test(tool) && !/<img\b|backgroundImage/.test(tool));
-check('2g the sheet is read from the file the person chose, as bytes, so it goes into the zip as it came', /arrayBuffer\(\)/.test(tool) && /png: sheet\.bytes/.test(tool));
+check('2i the layout before a sheet is plain cells with labels, the full sheet\'s rows in a fold, and no picture', /data-lpc-layout/.test(tool) && /LPC_ACTIONS/.test(tool) && /\{W\.fullRows\}/.test(tool) && /<details/.test(tool) && !/<img\b|url\(/.test(tool));
+check('2j the sheet is read as the bytes chosen, so it goes into the zip as it came', /arrayBuffer\(\)/.test(tool) && /png: sheet\.bytes/.test(tool));
+check('2k the credit line above the download, always shown, with "Not legal advice"; the files listed under the button', /\{W\.credit\}/.test(tool) && /\{W\.notLegalAdvice\}/.test(tool) && /W\.files\(/.test(tool));
+check('2l a Name field, filled from the file\'s name', /data-lpc-name/.test(tool) && /lpcFileStem\(file\.name\)/.test(tool));
 
 // ── 3. Words ──
 check('3a no em dash on the page or in the tool', !page.includes(DASH) && !tool.includes(DASH));

@@ -9,6 +9,10 @@
 // sources/state/constants.ts, Dec 23, 2026). The download is the sheet
 // itself, byte for byte, a SpriteFrames that points into it, a starter
 // scene and a README; a credits file dropped with it goes in unchanged.
+// DESIGN's ticket (design/tickets/lpc-to-godot.md 2458bf54, approved in HQ
+// -410): on a classic sheet, Idle from Walk's standing frame; on a full
+// sheet, Walk plays all nine; the scene shows walk down; one speed and a
+// loop per action, chosen on the page; the ticket's words.
 // Run from the repo root: `node scripts/lpc-test.mjs`. Bundles with esbuild
 // into local/.lpc-test/ (gitignored). Prints only case names and pass or
 // fail.
@@ -66,16 +70,21 @@ for (const a of L.LPC_ACTIONS) for (let f = 0; f < a.facings; f++) { const r = a
 check('1c the full sheet\'s 54 rows each belong to exactly one action; the classic sheet\'s 21 to spellcast through hurt',
   range(0, 53).every((r) => owner.get(r) === 1) && L.LPC_ACTIONS.filter((a) => a.row + a.facings <= 21).map((a) => a.name).join() === 'spellcast,thrust,walk,slash,shoot,hurt');
 check('1d every frame the actions play is one of the row\'s 13', L.LPC_ACTIONS.every((a) => a.frames.every((c) => Number.isInteger(c) && c >= 0 && c < 13)));
+check('1e on a full sheet Walk plays all nine (DESIGN\'s ticket); no other action changes', JSON.stringify(L.LPC_ACTIONS.find((a) => a.name === 'walk').fullSheetFrames) === JSON.stringify(range(0, 8)) && L.LPC_ACTIONS.filter((a) => a.fullSheetFrames).length === 1);
+check('1f each action has its label: Combat idle, Backslash, ...', L.LPC_ACTIONS.map((a) => a.label).join() === 'Spellcast,Thrust,Walk,Slash,Shoot,Hurt,Climb,Idle,Jump,Sit,Emote,Run,Combat idle,Backslash,Halfslash');
 
 // ── 2. What size of sheet is read, and what is said otherwise ──
 const lay = (w, h) => L.lpcLayoutOf(w, h);
-const classic = lay(832, 1344), full = lay(832, 3456), tall = lay(832, 3456 + 192);
+const classic = lay(832, 1344), full = lay(832, 3456), tall = lay(832, 3456 + 192), tallOdd = lay(832, 3456 + 100);
 check('2a 832 x 1344 is a classic sheet of 21 rows; 832 x 3456 a full sheet of 54', classic.ok && classic.kind === 'classic' && classic.rows === 21 && !classic.rowsBelow && full.ok && full.kind === 'full' && full.rows === 54 && !full.rowsBelow, { classic, full });
-check('2b a full sheet with rows below it (the larger weapon frames) is read to row 54, and says the rest is not read', tall.ok && tall.kind === 'full' && tall.rows === 54 && tall.rowsBelow === true, tall);
-const odd = [[800, 1344], [832, 1400], [832, 2000], [832, 2048], [832, 1280], [832, 1408], [1152, 3456], [0, 0], [832, 3456 + 100]].map(([w, h]) => [w, h, lay(w, h)]);
-check('2c any other size is refused, never guessed: the words say what was expected and what came',
-  odd.every(([w, h, r]) => !r.ok && typeof r.reason === 'string' && r.reason.includes(`${w}`) && r.reason.includes(`${h}`) && r.reason.includes('832') && r.reason.includes('1,344') && r.reason.includes('3,456')), odd.map(([w, h, r]) => [w, h, r.ok, r.reason]));
-check('2d the words for a wrong size', W.LPC_WORDS.wrongSize(800, 1344) === 'This picture is 800 x 1344 px. The page reads LPC sheets 832 px wide and 1,344 px (21 rows) or 3,456 px (54 rows) tall.');
+check('2b a sheet 832 wide and taller than the full one (the larger weapon frames) is read to row 54, and says the rest was left out', tall.ok && tall.kind === 'full' && tall.rows === 54 && tall.rowsBelow === true && tallOdd.ok && tallOdd.rowsBelow === true, { tall, tallOdd });
+const odd = [[800, 1344], [832, 1400], [832, 2000], [832, 2048], [832, 1280], [832, 1408], [832, 3392], [1152, 3456], [0, 0]].map(([w, h]) => [w, h, lay(w, h)]);
+check('2c any other size is refused, never guessed: the words say what came and what the page reads',
+  odd.every(([w, h, r]) => !r.ok && typeof r.reason === 'string' && r.reason.includes(`${w} \u00d7 ${h}`) && r.reason.includes('832 \u00d7 1344') && r.reason.includes('832 \u00d7 3456')), odd.map(([w, h, r]) => [w, h, r.ok, r.reason]));
+check('2d the ticket\'s words for a wrong size and for rows past the full layout',
+  W.LPC_WORDS.wrongSize(640, 640) === 'This sheet is 640 \u00d7 640. This page reads LPC sheets of 832 \u00d7 1344 or 832 \u00d7 3456.' &&
+  W.LPC_WORDS.rowsBelow === 'This sheet has rows past the full layout, such as large weapon frames. This page reads the first 54 rows; the rest were left out.' &&
+  W.LPC_WORDS.notPng === 'This page reads PNG sheets only.' && W.LPC_WORDS.nothingDrawn === 'No art was found in this sheet.' && W.LPC_WORDS.unreadable === 'This file could not be read as a PNG.');
 
 // ── 3. Which rows are drawn ──
 function picture(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
@@ -92,11 +101,19 @@ check('3b a mark only in a column the action never plays does not count it as dr
 check('3c the empty rows are listed by name, in the sheet\'s order', found.empty[0] === 'spellcast_up' && found.empty.length === 54 - 6 && !found.empty.includes('walk_up') && found.empty.includes('climb') && found.empty.at(-1) === 'halfslash_right', found.empty.length);
 const pWalkStand = picture(832, 1344);
 dot(pWalkStand, 10, 64 * 10 + 10); // walk down, column 0: the standing frame, which walk does not play
-check('3d a walk row with only its standing frame drawn is empty (walk plays columns 1 to 8)', L.lpcAnimations(pWalkStand, classic).animations.length === 0);
+const standOnly = L.lpcAnimations(pWalkStand, classic);
+check('3d a classic walk row with only its standing frame drawn makes Idle down from it, and no Walk (walk plays columns 1 to 8)', JSON.stringify(standOnly.animations.map((a) => a.name)) === '["idle_down"]' && standOnly.empty.includes('walk_down'), standOnly.animations.map((a) => a.name));
 const cAll = picture(832, 1344);
 for (let r = 0; r < 21; r++) dot(cAll, 64 * 1 + 1, 64 * r + 1);
 const classicFound = L.lpcAnimations(cAll, classic);
-check('3e a classic sheet drawn in every row gives its 21 animations, and reads no row past 21', classicFound.animations.length === 21 && classicFound.empty.length === 0 && classicFound.animations.at(-1).name === 'hurt', classicFound.animations.map((a) => a.name));
+check('3e a classic sheet drawn in every row gives its 21 animations, and reads no row past 21; no Idle without the standing frame', classicFound.animations.length === 21 && classicFound.empty.length === 0 && classicFound.animations.at(-1).name === 'hurt' && !classicFound.animations.some((a) => a.action === 'idle'), classicFound.animations.map((a) => a.name));
+const cWhole = picture(832, 1344);
+for (let r = 0; r < 21; r++) for (let c = 0; c < 13; c++) dot(cWhole, 64 * c + 1, 64 * r + 1);
+const whole = L.lpcAnimations(cWhole, classic).animations;
+const idleUp = whole.find((a) => a.name === 'idle_up'), walkUp = whole.find((a) => a.name === 'walk_up');
+check('3f a classic sheet: Idle up to right from Walk\'s standing frame, first; Walk plays the other eight',
+  whole.slice(0, 4).map((a) => a.name).join() === 'idle_up,idle_left,idle_down,idle_right' && whole.length === 25 && idleUp.row === 8 && JSON.stringify(idleUp.frames) === '[{"column":0,"duration":1}]' && idleUp.loop === true &&
+  JSON.stringify(walkUp.frames.map((f) => f.column)) === JSON.stringify(range(1, 8)), whole.slice(0, 5).map((a) => a.name));
 
 // ── 4. Frames and their timing ──
 const pAll = picture(832, 3456);
@@ -107,8 +124,8 @@ const frames = (n) => byName(n).frames.map((f) => [f.column, f.duration]);
 check('4a every action and facing of a full sheet drawn whole: 54 animations', all.length === 54 && all.every((a) => a.fps === 8));
 check('4b a frame the generator shows twice in a row is one frame that lasts twice as long: idle down is frame 0 for 2, then frame 1',
   JSON.stringify(frames('idle_down')) === '[[0,2],[1,1]]' && JSON.stringify(frames('sit_left')) === '[[0,5],[1,5],[2,5]]', [frames('idle_down'), frames('sit_left')]);
-check('4c a frame shown again later is listed again: jump plays 0 1 2 3 4 1; walk 1 to 8; backslash skips 6',
-  JSON.stringify(frames('jump_down').map((f) => f[0])) === '[0,1,2,3,4,1]' && JSON.stringify(frames('walk_right').map((f) => f[0])) === '[1,2,3,4,5,6,7,8]' && !frames('backslash_up').some((f) => f[0] === 6));
+check('4c a frame shown again later is listed again: jump plays 0 1 2 3 4 1; on a full sheet walk plays all nine; backslash skips 6',
+  JSON.stringify(frames('jump_down').map((f) => f[0])) === '[0,1,2,3,4,1]' && JSON.stringify(frames('walk_right').map((f) => f[0])) === JSON.stringify(range(0, 8)) && !frames('backslash_up').some((f) => f[0] === 6) && byName('idle_up').row === 22);
 check('4d each animation knows its row: walk down is row 10, hurt 20, halfslash right 53', byName('walk_down').row === 10 && byName('hurt').row === 20 && byName('halfslash_right').row === 53);
 
 // ── 5. The SpriteFrames: it points into the sheet as it is ──
@@ -127,10 +144,15 @@ const quoted = L.lpcSpriteFrames(all.slice(0, 1), 'my "hero".png');
 check('5d a file name with a quote is written as a Godot string', quoted.includes('path="res://my \\"hero\\".png"'));
 
 // ── 6. The starter scene, the file names ──
-check('6a the first animation shown is idle down, else walk down, else the first there is',
-  L.firstAnimation(all) === 'idle_down' && L.firstAnimation(all.filter((a) => !a.name.startsWith('idle'))) === 'walk_down' && L.firstAnimation(found.animations.filter((a) => a.name === 'hurt')) === 'hurt' && L.firstAnimation([]) === null);
-check('6b the file stem comes from the dropped file\'s name, made safe; with nothing left, lpc_character',
-  L.lpcFileStem('My Hero (v2).png') === 'my_hero_v2' && L.lpcFileStem('walk.PNG') === 'walk' && L.lpcFileStem('.png') === 'lpc_character' && L.lpcFileStem('??.png') === 'lpc_character');
+check('6a the first animation shown and played is walk down, else the first there is (DESIGN\'s check 2)',
+  L.firstAnimation(all) === 'walk_down' && L.firstAnimation(all.filter((a) => a.action !== 'walk')) === 'spellcast_up' && L.firstAnimation(found.animations.filter((a) => a.name === 'hurt')) === 'hurt' && L.firstAnimation([]) === null);
+check('6b the file stem comes from the dropped file\'s name, made safe as Export\'s names are; with nothing left, lpc_character',
+  L.lpcFileStem('My Hero (v2).png') === 'my_hero_v2' && L.lpcFileStem('walk.PNG') === 'walk' && L.lpcFileStem('.png') === 'lpc_character' && L.lpcFileStem('??.png') === 'lpc_character' && L.lpcFileStem('hero-v1.2.png') === 'hero-v1.2');
+const set = L.lpcWithSettings(all, { fps: 12, loops: { walk: false, slash: true } });
+check('6c one speed for the page and a loop per action: chosen ones change, the rest keep the ticket\'s',
+  set.every((a) => a.fps === 12) && set.filter((a) => a.action === 'walk').every((a) => a.loop === false) && set.filter((a) => a.action === 'slash').every((a) => a.loop === true) && set.find((a) => a.name === 'run_up').loop === true && set.find((a) => a.name === 'thrust_up').loop === false && all.every((a) => a.fps === 8));
+check('6d the speed stays a whole number from 1 to 30', L.lpcWithSettings(all, { fps: 0, loops: {} })[0].fps === 1 && L.lpcWithSettings(all, { fps: 99, loops: {} })[0].fps === 30 && L.lpcWithSettings(all, { fps: 7.6, loops: {} })[0].fps === 8 && L.lpcWithSettings(all, { fps: NaN, loops: {} })[0].fps === 8);
+check('6e the default loops: walk, run, idle, combat idle and climb', JSON.stringify(L.defaultLoops()) === JSON.stringify(Object.fromEntries(L.LPC_ACTIONS.map((a) => [a.name, LOOPS.includes(a.name)]))));
 
 // ── 7. The zip: the sheet byte for byte, never marked ──
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]);
@@ -140,23 +162,30 @@ const entry = (n) => entries.find((e) => e.name === n);
 check('7a the zip holds the sheet, its SpriteFrames, a starter scene, a README and the credits file',
   JSON.stringify(entries.map((e) => e.name)) === JSON.stringify(['hero.png', 'hero.tres', 'hero.tscn', 'README.txt', 'CREDITS.csv']), entries.map((e) => e.name));
 check('7b the sheet and the credits file go in as they came: the same bytes, untouched', entry('hero.png').data === png && entry('CREDITS.csv').data === credits.data);
-check('7c the scene loads hero.tres and shows idle down, crisp and standing on the frame\'s bottom edge',
-  /path="res:\/\/hero\.tres"/.test(entry('hero.tscn').data) && /animation = &"idle_down"/.test(entry('hero.tscn').data) && /texture_filter = 1/.test(entry('hero.tscn').data) && /offset = Vector2\(-32, -64\)/.test(entry('hero.tscn').data), entry('hero.tscn').data.slice(0, 300));
-check('7d without a credits file, no credits entry; the README asks to keep the generator\'s', !L.lpcZipEntries({ png, fileName: 'Hero.png', animations: all }).some((e) => /credit/i.test(e.name)) && entry('README.txt').data.includes(W.LPC_WORDS.keepCredits));
+check('7c the scene loads hero.tres and plays walk down, crisp and standing on the frame\'s bottom edge',
+  /path="res:\/\/hero\.tres"/.test(entry('hero.tscn').data) && /animation = &"walk_down"/.test(entry('hero.tscn').data) && /autoplay = "walk_down"/.test(entry('hero.tscn').data) && /texture_filter = 1/.test(entry('hero.tscn').data) && /offset = Vector2\(-32, -64\)/.test(entry('hero.tscn').data), entry('hero.tscn').data.slice(0, 300));
+const noCredits = L.lpcZipEntries({ png, fileName: 'Hero.png', animations: all });
+check('7d without a credits file, no credits entry; the README still asks to keep the one that came with the sheet', !noCredits.some((e) => /credit/i.test(e.name)) && noCredits.at(-1).data.includes('Keep the credits file that came with your sheet') && noCredits.at(-1).data.includes(W.LPC_WORDS.creditsFileLine));
 const twin = L.lpcZipEntries({ png, fileName: 'credits.png', animations: all, credits: { name: 'credits.png', data: credits.data } });
 check('7e a credits file that shares a name with the sheet keeps both, the credits one renamed', JSON.stringify(twin.map((e) => e.name)) === JSON.stringify(['credits.png', 'credits.tres', 'credits.tscn', 'README.txt', 'credits_credits.png']), twin.map((e) => e.name));
 check('7f the library never touches the AI mark: the art is not our AI\'s', !/aiMark|markFiles|deliver\(/.test(read('src/lib/lpc.ts')));
+const named = L.lpcZipEntries({ png, fileName: 'Hero.png', stem: 'Knight Blue', animations: all });
+check('7g the Name field names the files, made safe', JSON.stringify(named.map((e) => e.name)) === JSON.stringify(['knight_blue.png', 'knight_blue.tres', 'knight_blue.tscn', 'README.txt']) && named[1].data.includes('res://knight_blue.png'), named.map((e) => e.name));
 
 // ── 8. The words ──
 const words = W.LPC_WORDS;
 const readme = entry('README.txt').data;
-check('8a the page says we are not the LPC project, and that its art has its own licenses the person must follow', typeof words.notTheProject === 'string' && /not the LPC project|not part of the Liberated Pixel Cup/i.test(words.notTheProject) && typeof words.licenses === 'string' && /licen[cs]e/i.test(words.licenses) && /follow/i.test(words.licenses));
-check('8b the README carries both lines and what each file is', readme.includes(words.notTheProject) && readme.includes(words.licenses) && ['hero.png', 'hero.tres', 'hero.tscn'].every((n) => readme.includes(n)));
+check('8a the credit line, the ticket\'s: not part of the LPC project, its own licenses which differ by part, and you must follow them',
+  words.credit === 'SpriteBrew is not part of the LPC project. LPC art comes under its own licenses, which differ from part to part, and you must follow them: they ask you to credit the artists, and some ask you to share changes under the same license. Keep the credits file that came with your sheet; add it here and it goes in the zip.');
+check('8b the README carries the credit line and what each file is, in the ticket\'s words',
+  readme.includes(words.credit) && readme.includes('hero.png: your sheet, byte for byte') && readme.includes('hero.tres: SpriteFrames, one animation per action and direction, such as walk_down') && readme.includes('hero.tscn: an AnimatedSprite2D that plays it. Open it in Godot 4 and press play.') && readme.includes('CREDITS.csv'), readme.slice(0, 300));
 const LICENSE_NAMES = /\bCC[- ]?BY|\bCC0\b|Creative Commons|\bGPL\b|\bOGA\b|Attribution-ShareAlike/i;
 const sample = (v) => { try { return v(1, 2); } catch { return v(['walk_up', 'hurt'], 2); } };
 const allWords = JSON.stringify(words, (k, v) => (typeof v === 'function' ? sample(v) : v));
 check('8c no license is named as the one: they differ by part', !LICENSE_NAMES.test(allWords) && !LICENSE_NAMES.test(readme));
 check('8d no em dash in the words or the README', !allWords.includes(DASH) && !readme.includes(DASH));
+check('8e what was left out, by action in the sheet\'s order: whole actions as the ticket says, one-row actions and single facings too',
+  JSON.stringify(L.lpcLeftOut(['shoot_up', 'shoot_left', 'shoot_down', 'shoot_right', 'hurt', 'walk_up'])) === JSON.stringify(['Left out Walk up: its row is empty.', 'Left out Shoot: its rows are empty.', 'Left out Hurt: its row is empty.']), L.lpcLeftOut(['shoot_up', 'shoot_left', 'shoot_down', 'shoot_right', 'hurt', 'walk_up']));
 
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

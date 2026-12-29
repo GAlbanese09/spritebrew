@@ -226,6 +226,8 @@ export function coverLayout(sizes: readonly { w: number; h: number }[]): { colum
 export const PACK_WORDS = {
   galleryButton: 'Make an asset pack',
   chosen: (n: number) => `${n} chosen`,
+  makePack: 'Make pack',
+  cancel: 'Cancel',
   atCap: (n: number) => `${n} chosen · the most is ${PACK_MAX}`,
   checkbox: (firstWords: string) => `Add ${firstWords} to the pack`,
   title: 'Make an asset pack',

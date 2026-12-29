@@ -84,6 +84,16 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
   check('1h: the entries match zipFiles for the same pack', JSON.stringify(A.packEntries({ packName: 'P', choice: 'own', aiNote: true, cover: png, sprites: sprites.map((s) => ({ ...s, png, gif: s.animated ? png : undefined })) }).map((x) => x.path)) === JSON.stringify(A.zipFiles({ packName: 'P', sprites, aiNote: true })));
 }
 
+// ── Step 1 of the flow, choosing on the Gallery (read from the page; a browser check comes with the pack page).
+{
+  const g = fs.existsSync(path.join(ROOT, 'src/app/gallery/page.tsx')) ? fs.readFileSync(path.join(ROOT, 'src/app/gallery/page.tsx'), 'utf8') : '';
+  if (g.includes('PACK_WORDS')) {
+    check('10a: "Make an asset pack" in the header, not shown with nothing to pack or while choosing', /\{entries\.length > 0 && !choosing && \(\s*<Button variant="secondary" onClick=\{\(\) => setChoosing\(true\)\} data-make-pack=""/.test(g) && /\{PACK_WORDS\.galleryButton\}/.test(g));
+    check('10b: each card a checkbox named "Add {first words} to the pack"; past 60 the others disable; its own buttons step back', /aria-label=\{PACK_WORDS\.checkbox\(entry\.prompt\.trim\(\)\.split\(\/\\s\+\/\)\.slice\(0, 4\)\.join\(' '\)\)\}/.test(g) && /disabled: !chosen\.includes\(entry\.jobId\) && chosen\.length >= PACK_MAX/.test(g) && /<div inert=\{!!choose\}/.test(g));
+    check('10c: the bar: "{n} chosen", at the cap "{n} chosen · the most is 60", then Make pack and Cancel; the choice is by job, so a filter keeps it', /\{chosen\.length >= PACK_MAX \? PACK_WORDS\.atCap\(chosen\.length\) : PACK_WORDS\.chosen\(chosen\.length\)\}/.test(g) && /c\.length >= PACK_MAX \? c : \[\.\.\.c, jobId\]/.test(g) && /\{PACK_WORDS\.makePack\}/.test(g) && /\{PACK_WORDS\.cancel\}/.test(g));
+  }
+}
+
 // ── Words and no em dash.
 check('8: DESIGN\'s words', A.PACK_WORDS.rights === 'I have the right to share every picture in this pack, including any I uploaded.' && A.PACK_WORDS.notAdvice === 'SpriteBrew does not give legal advice, and makes no promise that these sprites are unique or free of anyone else\'s rights.' && A.PACK_WORDS.licenses.own.label === 'I\'ll write my own' && A.PACK_WORDS.download === 'Download pack (.zip)');
 for (const f of ['src/lib/assetPack.ts', 'scripts/asset-pack-test.mjs']) check(`9: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));

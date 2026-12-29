@@ -516,7 +516,7 @@ export const OUTLINE_RESTORED = 'Outline restored.';
 export const SHOW_WHITE_EDGE = 'Show white edge';
 export const CLEAN_WHITE_EDGE = 'Clean white edge';
 export function editorOutlineCleaned(n: number): string {
-  return `Cleaned ${n.toLocaleString('en-US')} white edge ${n === 1 ? 'pixel' : 'pixels'}.`;
+  return `Removed ${pixels(n)} of white edge.`;
 }
 /** On a touch screen, the status after a first tap with "Erase area": the
  *  run is marked, and a second tap inside the mark erases it (DESIGN,

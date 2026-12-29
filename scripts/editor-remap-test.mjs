@@ -437,7 +437,7 @@ attempt('d15: (M1) while the panel is open, Save, Download PNG, "Save (download 
       // The page's Save became the Download menu (HQ 2026-12-29-083): its
       // items are held the same way, and so is its button.
       && (body.match(/onClick=\{heldWhileRemap\((?:doSaveAsDownload|doSaveAndDismiss|handleSendToAnimator)\)\}/g) || []).length === 3
-      && /onSheet=\{heldWhileRemap\(doSheetDownload\)\}/.test(body) && /onFrame=\{heldWhileRemap\(doSaveAsDownload\)\}/.test(body) && /held=\{remapOpen\}/.test(body)
+      && /onSheet=\{heldWhileRemap\(doSheetDownload\)\}/.test(body) && /onFrame=\{heldWhileRemap\(doFrameDownload\)\}/.test(body) && /held=\{remapOpen\}/.test(body)
       && (body.match(/aria-disabled=\{remapOpen \|\| undefined\}/g) || []).length >= 3
     : false,
 }));

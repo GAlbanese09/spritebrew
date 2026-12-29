@@ -565,7 +565,7 @@ check('G1: the card\'s words', outlineFoundLine(2834) === 'A white outline is le
   && outlineFoundLine(1) === 'A white outline is left around the sprite: 1 pixel.'
   && outlineCleanedLine(1428) === 'Outline cleaned: 1,428 pixels.' && OUTLINE_RESTORED === 'Outline restored.');
 // "White edge" in the editor (DESIGN pick 2, HQ 2026-12-29-083).
-check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Cleaned 12 white edge pixels.' && editorOutlineCleaned(1) === 'Cleaned 1 white edge pixel.'
+check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Removed 12 pixels of white edge.' && editorOutlineCleaned(1) === 'Removed 1 pixel of white edge.' && editorOutlineCleaned(1402) === 'Removed 1,402 pixels of white edge.'
   && erasedLine(40) === 'Erased 40 pixels.' && erasedLine(1) === 'Erased 1 pixel.' && NO_OUTLINE_TITLE === 'No white edge found.'
   && tapAgainLine(1402) === 'Tap again to erase 1,402 pixels.' && tapAgainLine(1) === 'Tap again to erase 1 pixel.');
 {

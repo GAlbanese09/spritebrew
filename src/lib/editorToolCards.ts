@@ -50,7 +50,7 @@ export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
   magicfix: { line: sentence(MAGIC_FIX_HINT) },
   mirror: { line: 'Mirrors what you draw, erase or fill onto the other side.' },
   showleftover: { line: 'Marks leftover background pixels so you can see them.', greyed: HAS_PIXELS },
-  showoutline: { line: 'Marks the white edge a removed background can leave around the art, if it has one.', greyed: HAS_PIXELS },
+  showoutline: { line: 'Marks any white edge left around the art when a background was removed.', greyed: HAS_PIXELS },
   onion: { line: 'Shows the frames before and after this one, faintly, to line up a motion.' },
   undo: { line: 'Takes back your last change.' },
   redo: { line: 'Puts back a change you took back.' },
@@ -59,7 +59,7 @@ export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
   replace: { line: 'Swaps one color for another, in the frames or selection you choose.', greyed: HAS_PIXELS },
   remap: { line: "Matches the image's colors to a palette you choose.", greyed: HAS_PIXELS },
   cleanleftover: { line: 'Removes stray background pixels left around the sprite.', greyed: HAS_PIXELS },
-  cleanoutline: { line: 'Removes the white edge a removed background left around the art.', greyed: 'No white edge found, so there is nothing to clean.' },
+  cleanoutline: { line: 'Removes the white edge left around the art when a background was removed.', greyed: 'No white edge found, so there is nothing to clean.' },
   // Project palette, slice P4 (DESIGN's spec, section 3).
   showoffpalette: { line: 'Marks pixels whose colors are not in your project palette.' },
 };

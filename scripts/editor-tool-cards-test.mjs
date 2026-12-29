@@ -64,7 +64,7 @@ const APPROVED = {
   mirror: ['Mirrors what you draw, erase or fill onto the other side.'],
   showleftover: ['Marks leftover background pixels so you can see them.', 'Available once the image has pixels.'],
   // "White edge" (DESIGN pick 2, HQ 2026-12-29-083).
-  showoutline: ['Marks the white edge a removed background can leave around the art, if it has one.', 'Available once the image has pixels.'],
+  showoutline: ['Marks any white edge left around the art when a background was removed.', 'Available once the image has pixels.'],
   onion: ['Shows the frames before and after this one, faintly, to line up a motion.'],
   undo: ['Takes back your last change.'],
   redo: ['Puts back a change you took back.'],
@@ -73,7 +73,7 @@ const APPROVED = {
   replace: ['Swaps one color for another, in the frames or selection you choose.', 'Available once the image has pixels.'],
   remap: ["Matches the image's colors to a palette you choose.", 'Available once the image has pixels.'],
   cleanleftover: ['Removes stray background pixels left around the sprite.', 'Available once the image has pixels.'],
-  cleanoutline: ['Removes the white edge a removed background left around the art.', 'No white edge found, so there is nothing to clean.'],
+  cleanoutline: ['Removes the white edge left around the art when a background was removed.', 'No white edge found, so there is nothing to clean.'],
   // Project palette P4 (DESIGN's spec, section 3).
   showoffpalette: ['Marks pixels whose colors are not in your project palette.'],
 };

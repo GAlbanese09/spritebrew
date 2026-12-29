@@ -48,7 +48,9 @@ check('3b: the line under "Sheet (PNG)" with the real numbers', W.sheetLine(12, 
 check('3c: the other lines', W.frameLine(3) === 'Frame 3 only' && W.asepriteLine === 'Keeps layers and frame timing');
 check('3d: the status by the title', W.kept === 'Kept in this browser');
 check('3e: the heading\'s frame count, at 1280 and on a phone', W.framesTitle(12) === ' · 12 frames' && W.framesShort(12) === ' · 12' && W.framesTitle(1) === '');
-check('3f: the sheet\'s file name, from the project name', D.sheetFileName('Slime walk') === 'Slime walk.png' && D.sheetFileName('a/b:c') === 'a-b-c.png' && D.sheetFileName('') === 'sprite.png');
+check('3f: the file names by kind (DESIGN -129): {name}.png, {name}_frame-3.png, "sprite" with no name', D.sheetFileName('Slime walk') === 'Slime walk.png' && D.sheetFileName('a/b:c') === 'a-b-c.png' && D.sheetFileName('') === 'sprite.png'
+  && D.frameFileName('Slime walk', 3) === 'Slime walk_frame-3.png' && D.frameFileName('', 1) === 'sprite_frame-1.png');
+check('3g: one picture: "Image (PNG)" with its size under it (DESIGN -129)', W.image === 'Image (PNG)' && W.imageLine(64, 32) === '64 × 32');
 
 // ── 4. The keys, named for the machine (HQ -086).
 check('4a: Cmd on a Mac, Ctrl elsewhere', K.keyCombo(true, 'Z') === 'Cmd+Z' && K.keyCombo(false, 'Z') === 'Ctrl+Z');

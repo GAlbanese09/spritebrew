@@ -18,6 +18,9 @@ export interface DownloadMenuProps {
   frame: number;
   /** The sheet's frames per row, for the line under "Sheet (PNG)". */
   across: number;
+  /** The picture's size, under "Image (PNG)" when there are no frames. */
+  width: number;
+  height: number;
   onSheet: () => void;
   onFrame: () => void;
   onAseprite: () => void;
@@ -29,7 +32,7 @@ export interface DownloadMenuProps {
   onHeld?: () => void;
 }
 
-export default function EditorDownloadMenu({ frames, frame, across, onSheet, onFrame, onAseprite, held, heldClass, describedBy, onHeld }: DownloadMenuProps) {
+export default function EditorDownloadMenu({ frames, frame, across, width, height, onSheet, onFrame, onAseprite, held, heldClass, describedBy, onHeld }: DownloadMenuProps) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -108,7 +111,7 @@ export default function EditorDownloadMenu({ frames, frame, across, onSheet, onF
         <div ref={menuRef} id={menuId} role="menu" aria-label={W.button} data-download-menu="" className="absolute right-0 top-full mt-1 z-[60] w-64 max-w-[calc(100vw-2rem)] rounded border border-border-default bg-bg-secondary p-1 shadow-xl flex flex-col">
           {frames > 1
             ? [item('sheet', W.sheet, W.sheetLine(frames, across), onSheet), item('frame', W.frame, W.frameLine(frame), onFrame)]
-            : [item('image', W.image, W.frameLine(1), onFrame)]}
+            : [item('image', W.image, W.imageLine(width, height), onSheet)]}
           {item('aseprite', W.aseprite, W.asepriteLine, onAseprite)}
         </div>
       )}

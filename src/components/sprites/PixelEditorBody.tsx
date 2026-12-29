@@ -265,7 +265,7 @@ import EditorRefusalText from './EditorRefusalText';
 import { isDevHost } from '@/lib/isDevHost';
 import { devRecoverySelfTest } from '@/lib/editorRecovery';
 import { pixelsToPngDataUrl } from '@/lib/editorImage';
-import { assembleSheet, DOWNLOAD_WORDS, sheetAcross, sheetFileName } from '@/lib/editorDownload';
+import { assembleSheet, DOWNLOAD_WORDS, frameFileName, sheetAcross, sheetFileName } from '@/lib/editorDownload';
 import { isAppleAgent, redoTitle, undoTitle } from '@/lib/editorKeys';
 import EditorDownloadMenu from './EditorDownloadMenu';
 import EditorAsepriteDialog from './EditorAsepriteDialog';
@@ -3552,6 +3552,19 @@ export default function PixelEditorBody({
     a.click();
     document.body.removeChild(a);
   }, []);
+  // The Download menu's "This frame (PNG)": {name}_frame-3.png (DESIGN
+  // 2026-12-29-129). Modal mode's Download PNG keeps its own name.
+  const doFrameDownload = useCallback(() => {
+    const st = useEditorStore.getState();
+    const dataUrl = renderToDataUrl();
+    if (!dataUrl) return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = frameFileName(st.projectName, st.activeFrame + 1);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }, [renderToDataUrl]);
   // Keys named for the machine (HQ 2026-12-29-086): Cmd on Apple devices.
   // Read after the first paint, so the server's page and the first render
   // agree.
@@ -4572,8 +4585,10 @@ export default function PixelEditorBody({
               frames={storeFrames.length}
               frame={storeActive + 1}
               across={sheetAcross(storeFrames.length, frameWidth)}
+              width={frameWidth}
+              height={frameHeight}
               onSheet={heldWhileRemap(doSheetDownload)}
-              onFrame={heldWhileRemap(doSaveAsDownload)}
+              onFrame={heldWhileRemap(doFrameDownload)}
               onAseprite={heldWhileRemap(askAseprite)}
               held={remapOpen}
               heldClass={HELD}

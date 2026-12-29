@@ -36,10 +36,20 @@ export function assembleSheet(frames: readonly Uint8ClampedArray[], width: numbe
   return { width: W, height: rows * height, data };
 }
 
-/** The sheet's file name: the project's name, made safe for a file. */
+/** The project's name made safe for a file; "sprite" with none. */
+function fileBaseOf(projectName: string): string {
+  return (projectName || '').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'sprite';
+}
+
+/** "Sheet (PNG)" and "Image (PNG)": {name}.png (DESIGN 2026-12-29-129). */
 export function sheetFileName(projectName: string): string {
-  const base = (projectName || '').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80);
-  return `${base || 'sprite'}.png`;
+  return `${fileBaseOf(projectName)}.png`;
+}
+
+/** "This frame (PNG)": {name}_frame-3.png, so it never takes the sheet's
+ *  place in the same folder. */
+export function frameFileName(projectName: string, frame: number): string {
+  return `${fileBaseOf(projectName)}_frame-${frame}.png`;
 }
 
 export const DOWNLOAD_WORDS = {
@@ -48,8 +58,9 @@ export const DOWNLOAD_WORDS = {
   sheetLine: (frames: number, across: number) => (across >= frames ? `${frames} frames in one row` : `${frames} frames, ${across} across`),
   frame: 'This frame (PNG)',
   frameLine: (n: number) => `Frame ${n} only`,
-  /** One picture, no frames: the PNG of it. */
+  /** One picture, no frames: the PNG of it, with its size under it. */
   image: 'Image (PNG)',
+  imageLine: (width: number, height: number) => `${width} × ${height}`,
   aseprite: 'Aseprite file',
   asepriteLine: 'Keeps layers and frame timing',
   kept: 'Kept in this browser',

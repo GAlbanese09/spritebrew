@@ -72,7 +72,8 @@ export const RELEASES: Release[] = [
   {
     // The Privacy Policy corrected (support/drafts/privacy-rd-training-fix.md,
     // SUP draft 3, 4b21c221; HQ 2026-12-29-089, -094) and the Gallery's loops
-    // (HQ 2026-12-29-107: its own entry, with HQ's words). The Gallery fix
+    // (HQ 2026-12-29-107: its own entry, with HQ's words; -302: a sheet whose
+    // frames cannot be told stands still, and the line says so). The Gallery fix
     // ships first, so this line is never up before it.
     version: '0.7.1',
     date: 'DEC 29, 2026',
@@ -89,7 +90,7 @@ export const RELEASES: Release[] = [
         emoji: '\u{1F39E}\u{FE0F}',
         title: 'Gallery animations fixed',
         description:
-          'Animations in your Gallery play as they should. Some jumped between pieces of the picture; that is fixed, at every size. Send to Slicer cuts them right too.',
+          'Animations in your Gallery no longer jump between pieces of the picture, at any size. If we can\'t tell where the frames are, the card shows the whole sheet, and the Slicer asks you for the size.',
         links: [{ label: 'Gallery', href: '/gallery' }],
       },
     ],

@@ -28,12 +28,13 @@ async function load(entry, name) {
   return import(pathToFileURL(outfile).href);
 }
 const read = (f) => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
-let W, L, N, P;
+let W, L, N, P, SW;
 try {
   W = await load('src/lib/normalMapWords.ts', 'words');
   L = await load('src/lib/normalLight.ts', 'light');
   N = await load('src/lib/normalMap.ts', 'normalMap');
   P = await load('src/lib/exportPresets.ts', 'presets');
+  SW = await load('src/lib/paletteSwap.ts', 'paletteSwap');
 } catch (err) {
   check('the modules build', false, String(err).slice(0, 200));
   console.log(`\n${failed} failed`);
@@ -57,8 +58,13 @@ check('1c every format but RPG Maker and the GIF offers it; those two say why',
 {
   const godot = P.enginePreset('godot').note, unity = P.enginePreset('unity').note, gm = P.enginePreset('gamemaker').note;
   const g = W.noteWithNormalMap('godot', godot, true);
-  const after = 'so it stands on the floor where you place it. With a normal map, NAME.tscn is already set up for light: add a PointLight2D to see it. For crisp pixels';
-  check('1d Godot\'s note: the sentence comes right after the starter scene\'s', g.includes(after) && g.length === godot.length + 1 + W.GODOT_NORMAL_NOTE.length, g.slice(300, 520));
+  // DESIGN 2026-12-29-276: what holds for every Godot zip first (the starter scene, then the crisp-pixels advice),
+  // then each extra in the page's order. The page shows the palette swap's box (with Godot's options) above the
+  // 2D lighting block, so palette_row comes before lighting, as DESIGN says to follow the page.
+  check('1d Godot\'s note: the lighting sentence comes after the crisp-pixels advice, at the end', g === `${godot} ${W.GODOT_NORMAL_NOTE}` && godot.trim().endsWith('Default Texture Filter to Nearest.'), g.slice(-300));
+  const both = P.presetNote(W.noteWithNormalMap('godot', `${godot} ${SW.SWAP_WORDS.note}`, true), 'hero');
+  const order = ['so it stands on the floor where you place it.', 'Default Texture Filter to Nearest.', 'change palette_row on its material', 'With a normal map, hero.tscn is already set up for light'].map((t) => both.indexOf(t));
+  check('1h with both extras, as the page puts them together: starter scene, crisp pixels, palette_row, lighting', order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), order);
   check('1e Unity\'s note ends with what the .aseprite file cannot carry and how to light it', W.noteWithNormalMap('unity', unity, true) === `${unity} ${W.UNITY_NORMAL_NOTE}`
     && W.UNITY_NORMAL_NOTE === "The .aseprite file cannot carry a normal map. For lighting, use the PNG sliced by cell size: set NAME_normal.png's Texture Type to Normal Map (sRGB off), then add it in the Sprite Editor's Secondary Textures as _NormalMap. Lights need URP's 2D Renderer.");
   check('1f off, or GameMaker, the note is as before', W.noteWithNormalMap('godot', godot, false) === godot && W.noteWithNormalMap('unity', unity, false) === unity && W.noteWithNormalMap('gamemaker', gm, true) === gm);
@@ -106,7 +112,8 @@ check('3c Strength, from Soft to Strong, shows only with the box on', /\{normalO
 check('3d the export gets a normal map only when the format can carry one and the box is on',
   page.includes('normalMap: normalMapOffered(selectedEngine) && normalOn ? { strength: normalStrength / 100 } : undefined,'));
 check('3e RPG Maker and the GIF say why, in place of the box', page.includes('noNormalLine(selectedEngine)'));
-check('3f the preset note gains its sentence while the box is on', page.includes('noteWithNormalMap(activePreset.id, activePreset.note, normalOn && normalMapOffered(activePreset.target))'));
+check('3f the preset note gains its sentence while the box is on, after the palette swap\'s line when that is chosen too',
+  page.includes("? presetNote(noteWithNormalMap(activePreset.id, `${activePreset.note}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`, normalOn && normalMapOffered(activePreset.target)), sheetFileBase(spriteSheet?.name))"));
 check('3g the choice carries over between format picks: only the checkbox sets it', (page.match(/setNormalOn\(/g) || []).length === 1 && /onChange=\{\(e\) => setNormalOn\(e\.target\.checked\)\}/.test(page));
 check('3h the preview shows the first chosen animation, under Strength, only with the box on', /<NormalMapPreview\s+animation=\{activeAnimations\[0\]\}/.test(page));
 

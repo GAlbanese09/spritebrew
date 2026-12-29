@@ -88,7 +88,8 @@ check('1i: a see-through pixel points at place 0', swap.indexed.data[(3 * W + 0)
 {
   const t = SW.PALETTE_SWAP_SHADER;
   check('3a: a canvas_item shader with the index sheet, the palette, palette_row and palette_bands', /^shader_type canvas_item;/m.test(t) && /uniform sampler2D index_sheet : filter_nearest;/.test(t) && /uniform sampler2D palette : filter_nearest;/.test(t) && /uniform int palette_row = 0;/.test(t) && /uniform int palette_bands = 1;/.test(t), t);
-  check('3b: it reads the index at the sprite\'s own UV, the color by texelFetch, the alpha from the sprite, and clamps the row', /texture\(index_sheet, UV\)/.test(t) && /texelFetch\(palette, at, 0\)/.test(t) && /COLOR = vec4\(p\.rgb, c\.a\);/.test(t) && /clamp\(palette_row, 0, rows - 1\)/.test(t) && /round\(i\.r \* 255\.0\)/.test(t) && /round\(i\.g \* 255\.0\)/.test(t), t);
+  check('3b: it reads the index at the sprite\'s own UV, the color by texelFetch, the alpha from the sprite, and clamps the row', /texture\(index_sheet, UV\)/.test(t) && /texelFetch\(palette, at, 0\)/.test(t) && /COLOR = vec4\(p\.rgb, c\.a\) \* v_modulate;/.test(t) && /clamp\(palette_row, 0, rows - 1\)/.test(t) && /round\(i\.r \* 255\.0\)/.test(t) && /round\(i\.g \* 255\.0\)/.test(t), t);
+  check('3d: modulate and self_modulate still apply (REV-VG-L1): the vertex color is kept in a varying and multiplied in', /varying vec4 v_modulate;/.test(t) && /void vertex\(\) \{\s*v_modulate = COLOR;\s*\}/.test(t) && (t.match(/COLOR =/g) || []).length === 1, t);
   check('3c: plain ASCII, no em dash', /^[\x09\x0a\x20-\x7e]*$/.test(t));
 }
 

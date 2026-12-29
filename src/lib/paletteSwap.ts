@@ -14,7 +14,9 @@
  *   one band each, so the texture is never wider than 256.
  * - palette_swap.gdshader: reads the index sheet at the sprite's own UV (an
  *   AtlasTexture's UV is the whole sheet's), the color from the chosen row by
- *   texelFetch, and the alpha from the sprite.
+ *   texelFetch, and the alpha from the sprite, times the node's modulate and
+ *   self_modulate, kept from the vertex (REV-VG-L1), so a fade or a hurt
+ *   flash still works.
  *
  * Only exact ramp colors change in a variant (variantMapping), so each row
  * draws what the editor's download of that variant holds. Pure, so it is
@@ -112,11 +114,18 @@ export const PALETTE_SWAP_SHADER = `shader_type canvas_item;
 // SpriteBrew's palette swap, for Godot 4.
 // index_sheet is the sheet with each pixel's place in the palette: red is the
 // column, green the band. palette has a row per variant, the original first.
-// Set palette_row on this material: 0 is the original.
+// Set palette_row on this material: 0 is the original. The node's modulate
+// and self_modulate still apply.
 uniform sampler2D index_sheet : filter_nearest;
 uniform sampler2D palette : filter_nearest;
 uniform int palette_row = 0;
 uniform int palette_bands = 1;
+
+varying vec4 v_modulate;
+
+void vertex() {
+	v_modulate = COLOR;
+}
 
 void fragment() {
 	vec4 c = texture(TEXTURE, UV);
@@ -125,6 +134,6 @@ void fragment() {
 	int row = clamp(palette_row, 0, rows - 1);
 	ivec2 at = ivec2(int(round(i.r * 255.0)), row * max(palette_bands, 1) + int(round(i.g * 255.0)));
 	vec4 p = texelFetch(palette, at, 0);
-	COLOR = vec4(p.rgb, c.a);
+	COLOR = vec4(p.rgb, c.a) * v_modulate;
 }
 `;

@@ -171,6 +171,7 @@ check('8a: the five hints, word for word, with this art\'s number', Wd.hint('no-
   && Wd.hint('ready', 94) === "Recolors your ramps on copies of this sheet. 94% of this art's pixels are in a ramp.");
 check('8b: the limit line and the button', Wd.limit === 'Art with many near colors maps badly until it is snapped to the project palette.' && Wd.button === 'Make variants');
 check('8c: the panel\'s lines', Wd.heading('slime') === 'Variants of slime' && Wd.under === 'Each is a recolored copy. Your sheet does not change.' && Wd.tileName('green') === 'green, variant' && Wd.add === '+ Add a variant' && Wd.downloadAll === 'Download all (.zip)' && Wd.downloaded('slime_green.png') === 'Downloaded slime_green.png.');
+check('8f: the layout under a file name (ticket draft 2)', Wd.layout('slime_green.png', 8) === 'slime_green.png · 8 frames in a row' && Wd.layout('a.png', 1) === 'a.png · 1 frame in a row');
 check('8d: the colors in no ramp, one and many', Wd.loose(1) === '1 color is not in a ramp and stays as it is.' && Wd.loose(2) === '2 colors are not in a ramp and stay as they are.');
 check('8e: "Shift ramp"\'s own readouts', Wd.hueReadout(-110) === 'Hue: -110°' && Wd.hueReadout(0) === 'Hue: 0°' && Wd.brightnessReadout(5) === 'Brightness: +5' && Wd.ramp(1) === 'Ramp 1' && Wd.unchanged === 'Unchanged.');
 

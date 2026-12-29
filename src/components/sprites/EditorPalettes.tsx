@@ -132,6 +132,7 @@ import {
   type RampArt,
   type RampArtStep,
 } from '@/lib/paletteRamps';
+import MakeVariants from './RecolorVariants';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
 const LONG_PRESS_MS = 500;
@@ -318,6 +319,7 @@ export default function EditorPalettes({
   dialogHost,
   art,
   part = 'all',
+  onPreviewSnap,
 }: {
   book: PaletteBook;
   imageColors: string[];
@@ -344,6 +346,9 @@ export default function EditorPalettes({
    *  ramp", in Recolor, only with a project palette. "all" is everything,
    *  as the phone's Colors sheet shows it. */
   part?: 'all' | 'swatches' | 'palettes' | 'ramps';
+  /** "Preview snap" under "Make variants", when too little of the art is in
+   *  a ramp (recolor variants, DESIGN's ticket). */
+  onPreviewSnap?: () => void;
 }) {
   const { palettes, recent, view } = book;
   // The ramps part works on the project palette, whichever palette Draw
@@ -897,6 +902,12 @@ export default function EditorPalettes({
           </button>
         </div>
       )}
+
+      {/* Recolor variants (HQ 2026-12-29-006): with the project palette's
+          ramps, in Recolor in the side column (DESIGN design/editor-panel.md)
+          and in the phone's Colors sheet; what it would do is said before
+          the press. */}
+      {(part === 'all' || part === 'ramps') && <MakeVariants palette={book.project} onPreviewSnap={onPreviewSnap} />}
 
       {showPalettes && (
       <div className="flex flex-col gap-2">

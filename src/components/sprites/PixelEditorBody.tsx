@@ -5828,6 +5828,7 @@ export default function PixelEditorBody({
             emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
             art={rampArt}
             onOpenChange={paletteOpenFor.ramps}
+            onPreviewSnap={previewSnap}
           />
         </>), { bodyProps: cards.groupProps(), action: linesSwitch })}
 
@@ -6029,6 +6030,7 @@ export default function PixelEditorBody({
           dialogHost={paletteDialogHost}
           emptyText="Colors from your source image appear here when you upload one."
           art={rampArt}
+          onPreviewSnap={() => { setSheetOpen(false); previewSnap(); }}
         />
       </div>
     </div>

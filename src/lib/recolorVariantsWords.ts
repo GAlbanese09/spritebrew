@@ -38,6 +38,8 @@ export const RV_WORDS = {
   loose: colorsLine,
   remove: 'Remove variant',
   download: 'Download',
+  /** Under each variant's file name: its layout (DESIGN ticket draft 2). */
+  layout: (file: string, frames: number) => `${file} · ${frames} ${frames === 1 ? 'frame' : 'frames'} in a row`,
   downloadAll: 'Download all (.zip)',
   done: 'Done',
   downloaded: (file: string) => `Downloaded ${file}.`,

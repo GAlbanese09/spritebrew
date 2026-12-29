@@ -129,5 +129,13 @@ for (const f of ['src/lib/suggestRamps.ts', 'scripts/suggest-ramps-test.mjs']) {
   check(`6c: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));
 }
 
+// ── 7. The button's wiring (HQ 2026-12-29-205: build the button); the browser checks the rest.
+{
+  const ep = fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorPalettes.tsx'), 'utf8');
+  const rv = fs.readFileSync(path.join(ROOT, 'src/components/sprites/RecolorVariants.tsx'), 'utf8');
+  check('7a: under "Not in a ramp", while 3 colors or more are there', /\{canSuggest\(p\) && \(\s*<div className="flex flex-col gap-1 pt-1" data-suggest-ramps="">/.test(ep) && ep.indexOf('data-suggest-ramps') > ep.indexOf('{NOT_IN_RAMP_LABEL}</span>'));
+  check('7b: nothing groups: the "No ramps found" line and no Undo; else the palette, the line and one Undo', /if \(s\.made === 0\) \{ setSuggested\(null\); sayLine\(SUGGEST_WORDS\.none\); return; \}/.test(ep) && /\{suggested && suggestUndoStands\(p, suggested\.after\) && \(/.test(ep));
+  check('7c: the way in from "Make variants": its line, then "Suggest ramps"; with under 3 colors the other line and no button', /state === 'no-ramps' && onSuggest \? \(few \? SUGGEST_WORDS\.variantsFew : SUGGEST_WORDS\.variantsNone\)/.test(rv) && /state === 'no-ramps' && onSuggest && !few && \(/.test(rv) && /if \(!book\.ramps\) book\.setRamps\(true\); runSuggest\(pr\);/.test(ep));
+}
 console.log(failed === 0 ? 'all passed' : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

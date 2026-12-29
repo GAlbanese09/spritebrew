@@ -60,8 +60,12 @@ import {
   type GalleryFilter,
   type GalleryListPage,
 } from '@/lib/galleryPaging';
+import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
 
 type FilterMode = GalleryFilter;
+
+/** The failed read's line; "What to do" follows it (DESIGN help-page section 4). */
+const LOAD_FAILED = 'Could not load your gallery. Please try again.';
 
 /** The signed-out line (DESIGN 2026-12-29-103 part 1). */
 const SIGNED_OUT = 'Sign in to see your gallery.';
@@ -682,7 +686,7 @@ export default function GalleryPage() {
         void Promise.all([worker(), worker()]);
       } catch {
         if (!cancelled) {
-          setError('Could not load your gallery. Please try again.');
+          setError(LOAD_FAILED);
           setLoading(false);
         }
       }
@@ -1484,7 +1488,11 @@ export default function GalleryPage() {
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3 text-text-secondary">
-        <p className="text-sm">{error}</p>
+        <p className="text-sm">
+          {error}
+          {/* DESIGN help-page section 4: the sprites are still saved (SUP -167). */}
+          {error === LOAD_FAILED && <>{' '}<WhatToDo to={HELP_LINKS.whereIsMyWork} /></>}
+        </p>
         <Button onClick={() => window.location.reload()}>Try again</Button>
       </div>
     );

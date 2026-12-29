@@ -21,7 +21,7 @@ export const HOME_DESCRIPTION =
 /** The public pages search engines are asked to list (`/sitemap.xml`).
  *  /editor and /export joined with HQ 2026-12-14-016 ruling 3: the free
  *  tools are kept in search. */
-export const SITEMAP_PATHS = ['/', '/upload', '/generate', '/resize', '/updates', '/terms', '/privacy', '/refund-policy', '/editor', '/export'];
+export const SITEMAP_PATHS = ['/', '/upload', '/generate', '/resize', '/updates', '/terms', '/privacy', '/refund-policy', '/editor', '/export', '/help'];
 
 /** A page's title and description, with its share card in the same words.
  *  With no description, the page keeps the home description. */

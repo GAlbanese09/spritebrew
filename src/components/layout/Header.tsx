@@ -15,6 +15,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/buy-tokens': 'Buy Tokens',
   '/refund-policy': 'Refund Policy',
   '/updates': 'Updates',
+  '/help': 'Help',
 };
 
 interface HeaderProps {

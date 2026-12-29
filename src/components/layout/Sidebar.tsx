@@ -16,6 +16,7 @@ import {
   Scaling,
   X,
   LogIn,
+  CircleHelp,
 } from 'lucide-react';
 import { Show, SignInButton, useClerk, useUser, useAuth } from '@clerk/react';
 import Badge from '@/components/ui/Badge';
@@ -37,6 +38,8 @@ const NAV_ITEMS = [
   { href: '/resize', label: 'Resize', icon: Scaling, soon: false },
   { href: '/generate', label: 'Generate', icon: Sparkles, soon: false },
   { href: '/buy-tokens', label: 'Buy Tokens', icon: Coins, soon: false },
+  // DESIGN design/tickets/help-page.md section 3 (approved HQ 2026-12-29-150).
+  { href: '/help', label: 'Help', icon: CircleHelp, soon: false },
 ];
 
 interface SidebarProps {

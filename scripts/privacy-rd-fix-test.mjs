@@ -82,7 +82,7 @@ check('4c one "Sign in" button, the sidebar\'s modal sign-in, and the line under
   /<SignInButton mode="modal">/.test(so) && (so.match(/Sign in\s*<\/button>/g) ?? []).length === 1 &&
   so.includes('Everything you generate while signed in is kept here.') && so.includes('text-[11px] font-mono text-text-muted') && !so.includes('Try again'));
 check('4d the button is 44 px tall at least', /min-h-11/.test(so));
-check('4e a real failure keeps its "Try again"', /if \(error\) \{[\s\S]{0,300}Try again/.test(gallery.slice(gallery.indexOf('// Render: error'))));
+check('4e a real failure keeps its "Try again"', /if \(error\) \{[\s\S]{0,700}Try again/.test(gallery.slice(gallery.indexOf('// Render: error'))));
 check('4f signed out comes before the error branch', gallery.indexOf('if (error === SIGNED_OUT) {') > 0 && gallery.indexOf('if (error === SIGNED_OUT) {') < gallery.indexOf('// Render: error'));
 
 console.log(`\n${failed} failed`);

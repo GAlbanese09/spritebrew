@@ -248,13 +248,17 @@ export function motionDirectionCatch(text: string, action: string): 'directions'
 }
 
 /** How long after the last key the line is worked out, so it does not
- *  flicker or get read out on every key. */
-export const MOTION_CATCH_DELAY_MS = 400;
+ *  flicker or get read out on every key: typing has to pause for a second,
+ *  so a line never shows, or is read out, while a sentence is still coming
+ *  ("the " is one word only for a moment; DESIGN 2026-12-29-313, AUDIT
+ *  2026-12-29-310 FU2-L3). Every line in the motion box keeps this one
+ *  rhythm. */
+export const MOTION_CATCH_DELAY_MS = 1000;
 
 /** A line is read out once. The same line coming back is read out again
  *  only after it has been gone this long, so a word that grows ("turn" to
- *  "turning") is not announced twice. */
-export const MOTION_SPEAK_AGAIN_MS = 3000;
+ *  "turning") is not announced twice. More than four times the pause. */
+export const MOTION_SPEAK_AGAIN_MS = 5000;
 
 /** How long the words stay in the read-out element: long enough to be
  *  picked up, then gone, so the line is not found twice on the page. */

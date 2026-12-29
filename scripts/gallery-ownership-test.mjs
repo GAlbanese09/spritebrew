@@ -365,7 +365,7 @@ export function mount(component) {
     // account when it is called, as Clerk's does, so a switch shows in the
     // next token before React has committed it; it is one function for the
     // whole run, as Clerk's is stable, so nothing masks a missing dependency.
-    'clerk-stub.mjs': lines("const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'); const getToken = async () => { const now = globalThis.__galleryTokenUser ?? globalThis.__galleryUser; globalThis.__galleryTokens = (globalThis.__galleryTokens || 0) + 1; return now ? b64({ alg: 'RS256' }) + '.' + b64({ sub: now, n: globalThis.__galleryTokens }) + '.sig' : null; }; export function useAuth() { return { userId: globalThis.__galleryUser, getToken }; }"),
+    'clerk-stub.mjs': lines("const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'); const getToken = async () => { const now = globalThis.__galleryTokenUser ?? globalThis.__galleryUser; globalThis.__galleryTokens = (globalThis.__galleryTokens || 0) + 1; return now ? b64({ alg: 'RS256' }) + '.' + b64({ sub: now, n: globalThis.__galleryTokens }) + '.sig' : null; }; export function useAuth() { return { userId: globalThis.__galleryUser, getToken }; } export function SignInButton({ children }) { return children; }"),
     'next-navigation-stub.mjs': lines('export function useRouter() { return globalThis.__galleryRouter; }'),
     'next-link-stub.mjs': lines('export default function Link() { return null; }'),
     // A portal renders in place here, so a case finds the top bar's button in the tree.

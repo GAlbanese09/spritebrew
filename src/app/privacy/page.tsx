@@ -13,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <div className="max-w-2xl mx-auto px-6 py-12">
       <h1 className="text-lg font-display text-accent-amber mb-1">Privacy Policy</h1>
-      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 13, 2026</p>
+      <p className="text-xs font-mono text-text-muted mb-8">Last updated: December 29, 2026</p>
 
       <div className="space-y-6 text-sm font-mono text-text-secondary leading-relaxed">
         <p>
@@ -47,16 +47,20 @@ export default function PrivacyPage() {
           </div>
         </section>
 
-        <section>
+        <section id="what-you-create">
           <h2 className="text-sm font-display text-text-primary mb-3">2. What you create</h2>
           <div className="space-y-3">
             <p>
               When you generate, your prompt, the style and size you chose, and any image you upload
               (a character to animate or a reference image) are sent to Retro Diffusion, which
               creates the art. We do not send them your name, email address or account id. Retro
-              Diffusion&apos;s terms say it does not train AI on your prompts or uploaded images.
-              They do let it use the art it creates to train and improve its own models. That is up
-              to Retro Diffusion, not us.
+              Diffusion&apos;s terms let it use prompts and uploaded images to train and improve its
+              own models, if they are anonymized and cannot identify a person. Yours may be among
+              them. The terms say it does not train on prompts or images that can identify a person.
+              They let it use the art it creates to train and improve its own models. They also give
+              Retro Diffusion a lasting license to what you send and what it makes, to run its
+              service and to train its models. That license cannot be taken back, and Retro Diffusion
+              can pass it on to others. That is up to Retro Diffusion, not us.
             </p>
             <p>
               Each finished generation is saved to your account: the image in Cloudflare R2
@@ -209,7 +213,13 @@ export default function PrivacyPage() {
               We do not sell or rent your data, and we do not share it with anyone for their own
               marketing. We do not track you across other websites.
             </p>
-            <p>We do not use your prompts or images to train AI models.</p>
+            <p>
+              We do not use your prompts or images to train AI models. Retro Diffusion may; see{' '}
+              <a href="#what-you-create" className={TEXT_LINK}>
+                section 2
+              </a>
+              .
+            </p>
           </div>
         </section>
 

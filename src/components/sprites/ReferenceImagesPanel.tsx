@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { X, ImagePlus, AlertCircle } from 'lucide-react';
+import { TEXT_LINK } from '@/lib/textLink';
 
 interface ReferenceImagesPanelProps {
   /** Array of base64 PNG strings (no `data:` prefix), preprocessed and ready for API submission */
@@ -304,6 +305,19 @@ export default function ReferenceImagesPanel({
               </div>
             </div>
           )}
+
+          {/* DESIGN 2026-12-29-084, approved HQ -086: what happens to an
+              upload, said where it is uploaded. No service name, as in the
+              Updates line. 12 px, the form's floor (scripts/generate-picker-
+              test.mjs, check 5), where DESIGN asked 11. A new tab, so the
+              form and its images stay. */}
+          <p className="mt-2 text-xs font-mono text-text-muted leading-relaxed">
+            Uploads go to the service that makes the art, which may use them to train its models
+            if they cannot identify a person.{' '}
+            <a href="/privacy#what-you-create" target="_blank" rel="noopener" className={TEXT_LINK}>
+              Privacy Policy
+            </a>
+          </p>
 
           {error && (
             <div className="flex items-start gap-2 rounded-lg bg-red-500/10 border border-red-500/20 px-3 py-2 mt-2">

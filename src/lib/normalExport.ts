@@ -7,7 +7,7 @@
  * frame and every file. It is always plain RGBA: a normal map cannot be
  * palette-indexed.
  */
-import { cellDepth, normalMap, slopeFromDepth, type CellRect } from '@/lib/normalMap';
+import { cellDepth, normalCell, normalMap, slopeFromDepth, type CellRect } from '@/lib/normalMap';
 
 /** What the Export page asks for: absent means no normal map. */
 export interface NormalMapChoice {
@@ -56,12 +56,18 @@ function pixelsOf(canvas: HTMLCanvasElement): { width: number; height: number; d
   return { width: canvas.width, height: canvas.height, data: img.data };
 }
 
-/** The slope for an export: from the deepest of its frames. */
-export function exportSlope(frames: readonly HTMLCanvasElement[]): number {
+/** Lets the page answer between two pieces of work: the normal maps are
+ *  made a frame or a cell per task, not in one go (AUDIT S4NM-L3). */
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** The slope for an export: from the deepest of its frames, read a frame
+ *  per task. */
+export async function exportSlope(frames: readonly HTMLCanvasElement[]): Promise<number> {
   let depth = 0;
   for (const f of frames) {
     if (f.width < 1 || f.height < 1) continue;
     depth = Math.max(depth, cellDepth(pixelsOf(f), { x: 0, y: 0, w: f.width, h: f.height }));
+    await nextTask();
   }
   return slopeFromDepth(depth);
 }
@@ -76,9 +82,16 @@ export function stripCells(count: number, fw: number, fh: number): CellRect[] {
   return Array.from({ length: count }, (_, i) => ({ x: i * fw, y: 0, w: fw, h: fh }));
 }
 
-/** The normal map of a written canvas, as a canvas of the same size. */
-export function normalCanvas(source: HTMLCanvasElement, cells: readonly CellRect[], slopePx: number, choice: NormalMapChoice): HTMLCanvasElement {
-  const map = normalMap(pixelsOf(source), cells, { strength: choice.strength, slopePx });
+/** The normal map of a written canvas, as a canvas of the same size: flat,
+ *  then a cell per task, so the page answers while it is made (AUDIT
+ *  S4NM-L3). The pixels are the library's normalMap at this slope. */
+export async function normalCanvas(source: HTMLCanvasElement, cells: readonly CellRect[], slopePx: number, choice: NormalMapChoice): Promise<HTMLCanvasElement> {
+  const src = pixelsOf(source);
+  const map = normalMap(src, [], { strength: choice.strength, slopePx });
+  for (const cell of cells) {
+    normalCell(src, cell, map.data, { strength: choice.strength, slopePx });
+    await nextTask();
+  }
   const out = document.createElement('canvas');
   out.width = source.width;
   out.height = source.height;

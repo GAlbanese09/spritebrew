@@ -8,7 +8,7 @@ import { Download, Scissors, Trash2, Images, Sparkles, Play, Loader2, LogIn, Pen
 import { SignInButton, useAuth } from '@clerk/react';
 import JSZip from 'jszip';
 import { type GalleryEntryV1, deriveSlicerHints } from '@/lib/galleryTypes';
-import { GALLERY_FPS, askSlicerForEditor, editorNameOf, sendGalleryToEditor } from '@/lib/galleryEditorHandoff';
+import { GALLERY_FPS, askSlicerForEditor, editorNameOf, editorTagOf, sendGalleryToEditor } from '@/lib/galleryEditorHandoff';
 import { loadHistory, type GenerationHistoryEntry } from '@/lib/generationHistory';
 import { useSpriteStore } from '@/stores/spriteStore';
 import Button from '@/components/ui/Button';
@@ -1026,7 +1026,7 @@ export default function GalleryPage() {
         sendGalleryToEditor({
           url,
           grid: entry.mode === 'animate' && read ? { frameW: read.frameSize, frameH: read.frameSize, offsetX: 0, offsetY: 0, padding: 0, count: read.frames } : null,
-          tag: entry.mode === 'animate' ? entry.action ?? null : null,
+          tag: entry.mode === 'animate' ? editorTagOf(entry.action) : null,
           fps: GALLERY_FPS,
           name,
           jobId: entry.jobId,
@@ -1037,7 +1037,7 @@ export default function GalleryPage() {
       setGeneratedImage(url, url);
       setGenerationStyle(entry.style);
       setCurrentSheetMetadata(deriveSlicerHints(entry, read));
-      if (edit) askSlicerForEditor({ name, tag: entry.action ?? null, jobId: entry.jobId });
+      if (edit) askSlicerForEditor({ name, tag: editorTagOf(entry.action), jobId: entry.jobId });
       router.push('/upload');
     },
   ), [imageUrls, cleanedUrl, ownership, setGeneratedImage, setGenerationStyle, setCurrentSheetMetadata, router]);

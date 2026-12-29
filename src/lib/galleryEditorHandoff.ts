@@ -15,6 +15,7 @@
 import type { OpenedSprite } from '@/lib/asepriteLayers';
 import { framesAlong } from '@/lib/sliceGrid';
 import type { SheetPixels } from '@/lib/sheetFrameSize';
+import { ANIMATE_ACTION_TO_SLICER_TYPE } from '@/lib/galleryTypes';
 
 /** Where the frames sit on the sheet, read row-major (the Slicer's grid). */
 export interface EditorGrid {
@@ -44,6 +45,14 @@ export interface GalleryEditorHandoff {
 
 /** The Gallery card's speed (src/app/gallery/page.tsx, SheetLoop fps). */
 export const GALLERY_FPS = 8;
+
+/** The tag's name for an Animate action, by the Slicer's own map ("walking"
+ *  is "walk"; AUDIT 2026-12-29-293, ED1-L1); an action the map lacks keeps
+ *  its name; none, no tag. */
+export function editorTagOf(action: string | null | undefined): string | null {
+  if (!action) return null;
+  return ANIMATE_ACTION_TO_SLICER_TYPE[action] ?? action;
+}
 
 /** What the Slicer needs to hand the sheet on: the project's name, the tag
  *  and the Gallery entry. */

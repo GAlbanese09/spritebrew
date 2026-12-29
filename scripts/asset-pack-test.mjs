@@ -278,6 +278,13 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
   check('17d: the text files are left as they are: only pictures are marked', !/markedBytes\([^)]*(licenseText|readmeText|aiNoteText)/.test(c));
 }
 
+// ── The pack page shows Export's line about the hidden mark (HQ 2026-12-29-375), the same words.
+{
+  const c = fs.readFileSync(path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx'), 'utf8');
+  check('18a: under Download, Export\'s line and its link, the same words, while the pack has a sprite in it', /\{items\.length > 0 && \(\s*<p data-ai-mark-line="" className="[^"]*">\s*\{EXPORT_MARK_LINE\}\{' '\}<a href=\{AI_MARK_PATH\}/.test(c) && /import \{ AI_MARK_PATH, EXPORT_MARK_LINE, EXPORT_MARK_LINK \} from '@\/lib\/aiMarkWords';/.test(c) && c.indexOf('data-pack-download') < c.indexOf('data-ai-mark-line'));
+  check('18b: the link opens in a new tab and says so, so the pack being made is not lost', /<a href=\{AI_MARK_PATH\} target="_blank" rel="noopener noreferrer" aria-label=\{`\$\{EXPORT_MARK_LINK\} \(opens in a new tab\)`\} className=\{TEXT_LINK\}>\{EXPORT_MARK_LINK\}<\/a>/.test(c));
+}
+
 // ── Words and no em dash.
 check('8: DESIGN\'s words', A.PACK_WORDS.rights === 'I have the right to share every picture in this pack, including any I uploaded.' && A.PACK_WORDS.notAdvice === 'SpriteBrew does not give legal advice, and makes no promise that these sprites are unique or free of anyone else\'s rights.' && A.PACK_WORDS.licenses.own.label === 'I\'ll write my own' && A.PACK_WORDS.download === 'Download pack (.zip)');
 for (const f of ['src/lib/assetPack.ts', 'scripts/asset-pack-test.mjs', 'src/components/gallery/AssetPackPanel.tsx']) check(`9: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));

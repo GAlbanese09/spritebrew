@@ -53,6 +53,19 @@ import { useContainerWidth } from '@/lib/useCanvasFitScale';
 import { ONE_SPEED_FORMATS, oneSpeedText } from '@/lib/editorFrames';
 import { exportDurations, groupHasOwnTiming } from '@/lib/groupEditing';
 import { RPG_COLS, RPG_ROWS, isRpgCutNote, rpgChoices, rpgCutNote, rpgHasRow, rpgMapInUse, rpgRows } from '@/lib/rpgDirections';
+import NormalMapPreview from '@/components/sprites/NormalMapPreview';
+import {
+  DEFAULT_STRENGTH_PERCENT,
+  LIGHTING_HEADING,
+  NORMAL_MAP_HINT,
+  NORMAL_MAP_LABEL,
+  STRENGTH_LABEL,
+  STRENGTH_SOFT,
+  STRENGTH_STRONG,
+  noNormalLine,
+  normalMapOffered,
+  noteWithNormalMap,
+} from '@/lib/normalMapWords';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
@@ -167,6 +180,10 @@ export default function ExportConfig() {
   const [rpgFrameH, setRpgFrameH] = useState(48);
   const [directionMap, setDirectionMap] = useState<(string | null)[]>([null, null, null, null]);
   const [includeManifest, setIncludeManifest] = useState(true);
+  // Normal maps (specs/normal-maps.md; DESIGN room 2026-12-29-014): off by
+  // default, and kept across format picks.
+  const [normalOn, setNormalOn] = useState(false);
+  const [normalStrength, setNormalStrength] = useState(DEFAULT_STRENGTH_PERCENT);
   const [gifScale, setGifScale] = useState<GifScale>(GIF_SCALE_DEFAULT);
   const [gifError, setGifError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -188,6 +205,7 @@ export default function ExportConfig() {
   const [variants, setVariants] = useState<RecolorVariant[]>([]);
   const [swapOn, setSwapOn] = useState(false);
   const swapHintId = useId();
+  const strengthId = useId();
 
   useEffect(() => {
     const read = () => {
@@ -435,6 +453,7 @@ export default function ExportConfig() {
         sheetName: spriteSheet?.name ?? 'spritesheet',
         snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,
         paletteSwap: swapChosen && projectPalette ? { palette: projectPalette, variants } : undefined,
+        normalMap: normalMapOffered(selectedEngine) && normalOn ? { strength: normalStrength / 100 } : undefined,
         aiMark: sheetAi,
       };
 
@@ -517,7 +536,7 @@ export default function ExportConfig() {
     activeAnimations, frameDataUrls, fw, fh, padding, powerOfTwo,
     resizeEnabled, resizeW, resizeH, includeMetadata, snakeNames, selectedEngine,
     spriteSheet, rpgFrameW, rpgFrameH, rpgMap, includeManifest, gifScale, rpgBlank,
-    projectPalette, indexedChosen, filesChosen, swapChosen, variants, sheetAi,
+    projectPalette, indexedChosen, filesChosen, swapChosen, variants, normalOn, normalStrength, sheetAi,
   ]);
   const handleExport = useCallback(() => runExport('check'), [runExport]);
 
@@ -576,7 +595,7 @@ export default function ExportConfig() {
           aria-live="polite"
         >
           {activePreset
-            ? `${presetNote(activePreset.note, sheetFileBase(spriteSheet?.name))}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`
+            ? `${presetNote(noteWithNormalMap(activePreset.id, activePreset.note, normalOn && normalMapOffered(activePreset.target)), sheetFileBase(spriteSheet?.name))}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`
             : 'Pick your engine to choose the format and settings for it, or pick a format below.'}
         </p>
       </div>
@@ -916,6 +935,63 @@ export default function ExportConfig() {
             />
             Include manifest.json
           </label>
+        )}
+      </div>
+
+      {/* 2D lighting: a normal map beside each PNG, below the format settings
+          (DESIGN room 2026-12-29-014 parts 3 to 5). */}
+      <div>
+        <label className="block text-xs font-mono text-text-secondary uppercase tracking-wider mb-3">
+          {LIGHTING_HEADING}
+        </label>
+        {noNormalLine(selectedEngine) ? (
+          <p className="text-xs font-mono text-text-muted">{noNormalLine(selectedEngine)}</p>
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
+                <input
+                  type="checkbox"
+                  checked={normalOn}
+                  onChange={(e) => setNormalOn(e.target.checked)}
+                  className="accent-[var(--accent-amber)] cursor-pointer"
+                />
+                {NORMAL_MAP_LABEL}
+              </label>
+              <p className="mt-1 text-[11px] font-mono leading-relaxed text-text-muted max-w-2xl">{NORMAL_MAP_HINT}</p>
+            </div>
+            {normalOn && (
+              <div className="space-y-3">
+                <div className="max-w-sm">
+                  <label htmlFor={strengthId} className="block text-[10px] font-mono text-text-muted mb-1">{STRENGTH_LABEL}</label>
+                  <input
+                    id={strengthId}
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={normalStrength}
+                    onChange={(e) => setNormalStrength(wholeNumberIn(e.target.value, 0, 100))}
+                    aria-valuetext={normalStrength <= 33 ? STRENGTH_SOFT : normalStrength >= 67 ? STRENGTH_STRONG : `${normalStrength}%`}
+                    className="w-full accent-[var(--accent-amber)] pointer-coarse:min-h-11"
+                  />
+                  <div className="flex justify-between text-[10px] font-mono text-text-muted">
+                    <span>{STRENGTH_SOFT}</span>
+                    <span>{STRENGTH_STRONG}</span>
+                  </div>
+                </div>
+                {activeAnimations.length > 0 && (
+                  <NormalMapPreview
+                    animation={activeAnimations[0]}
+                    frameDataUrls={frameDataUrls}
+                    width={resizeEnabled && resizeW > 0 ? resizeW : fw}
+                    height={resizeEnabled && resizeH > 0 ? resizeH : fh}
+                    strength={normalStrength / 100}
+                  />
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
 

@@ -622,6 +622,8 @@ export default function PixelEditorBody({
     },
   }), [rampNow]);
   const [paletteUiOpen, setPaletteUiOpen] = useState(false);
+  // The header's Download menu is open: the one-key tools wait.
+  const [downloadOpen, setDownloadOpen] = useState(false);
   // The palette dialogs open here, beside the keys list, outside the Colors
   // sheet whose slide would hold them (AUDIT ED-09 r1 M2).
   const [paletteDialogHost, setPaletteDialogHost] = useState<HTMLDivElement | null>(null);
@@ -3829,9 +3831,9 @@ export default function PixelEditorBody({
   // at the editor (or at nothing), never while the zoom menu, the Colors
   // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
   useLayoutEffect(() => {
-    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen;
+    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen || downloadOpen;
     leaveAskOpenRef.current = leaveAsk !== null;
-  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, leaveAsk]);
+  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, downloadOpen, leaveAsk]);
   // A sheet that opens takes the one-line hint away, so it never sits
   // behind one (DESIGN 2026-11-30-049).
   useEffect(() => {
@@ -4582,6 +4584,7 @@ export default function PixelEditorBody({
                 sheet first, then the frame showing and the Aseprite file.
                 "Save" gave one frame of twelve. */}
             <EditorDownloadMenu
+              onOpenChange={setDownloadOpen}
               frames={storeFrames.length}
               frame={storeActive + 1}
               across={sheetAcross(storeFrames.length, frameWidth)}

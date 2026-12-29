@@ -10,6 +10,8 @@
  * Pure, so it is tested offline (scripts/editor-download-test.mjs).
  */
 
+import { cutName } from './editorLayers';
+
 export const SHEET_MAX_PX = 4096;
 
 /** Frames per row: all of them, unless a row would pass 4,096 px. */
@@ -38,7 +40,8 @@ export function assembleSheet(frames: readonly Uint8ClampedArray[], width: numbe
 
 /** The project's name made safe for a file; "sprite" with none. */
 function fileBaseOf(projectName: string): string {
-  return (projectName || '').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'sprite';
+  // Cut at 80 as the Aseprite name is, never inside an emoji (REV-DM-L1).
+  return cutName((projectName || '').replace(/[\\/:*?"<>|]+/g, '-').trim(), 80) || 'sprite';
 }
 
 /** "Sheet (PNG)" and "Image (PNG)": {name}.png (DESIGN 2026-12-29-129). */

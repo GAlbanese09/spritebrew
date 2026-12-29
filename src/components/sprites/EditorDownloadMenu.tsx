@@ -30,10 +30,15 @@ export interface DownloadMenuProps {
   describedBy?: string;
   /** A press while held: the caller says to apply or cancel first. */
   onHeld?: () => void;
+  /** The menu opened or closed: the editor's one-key tools wait while it
+   *  is open (REV 2026-12-29-175, nit). */
+  onOpenChange?: (open: boolean) => void;
 }
 
-export default function EditorDownloadMenu({ frames, frame, across, width, height, onSheet, onFrame, onAseprite, held, heldClass, describedBy, onHeld }: DownloadMenuProps) {
+export default function EditorDownloadMenu({ frames, frame, across, width, height, onSheet, onFrame, onAseprite, held, heldClass, describedBy, onHeld, onOpenChange }: DownloadMenuProps) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
+  useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();

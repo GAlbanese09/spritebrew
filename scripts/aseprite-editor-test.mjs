@@ -417,8 +417,10 @@ await attempt('8e (-027 item 1): with nothing to say the press downloads at once
   const dialog = read7('src/components/sprites/EditorAsepriteDialog.tsx');
   return /if \(!ask \|\| \(ask\.lines\.length === 0 && ask\.notKept\.length === 0\)\) \{ void doAsepriteDownload\(\); return; \}/.test(body)
     && /autoFocus\s*onClick=\{onDownload\}/.test(dialog) && !/autoFocus\s*onClick=\{onCancel\}/.test(dialog)
-    && (body.match(/aria-describedby=\{remapOpen \? `\$\{holdLineId\} \$\{keepsLineId\}` : keepsLineId\} title=\{ASE_LAYERS_WORDS\.download\}/g) ?? []).length === 2
-    && /<span id=\{keepsLineId\} hidden>\{ASE_LAYERS_WORDS\.download\}<\/span>/.test(body)
+    // The Download menu (HQ 2026-12-29-083): the Aseprite file is its third
+    // item, with "Keeps layers and frame timing" under its name.
+    && /onAseprite=\{heldWhileRemap\(askAseprite\)\}/.test(body)
+    && /item\('aseprite', W\.aseprite, W\.asepriteLine, onAseprite\)/.test(read7('src/components/sprites/EditorDownloadMenu.tsx'))
     && /\{ASE_LAYERS_WORDS\.notKeptHeading\}/.test(dialog) && /notKept\.map\(\(l\) => <li key=\{l\}>\{l\}<\/li>\)/.test(dialog);
 });
 await attempt('8f (-027 item 5): an opened Aseprite file\'s draft is "from an Aseprite file", and the document keeps the kinds of notes; a bad kind is refused', () => {

@@ -510,8 +510,13 @@ export function outlineCleanedLine(n: number): string {
   return `Outline cleaned: ${pixels(n)}.`;
 }
 export const OUTLINE_RESTORED = 'Outline restored.';
+/** The editor's words say "white edge" (DESIGN design/editor-crowded.md
+ *  pick 2, HQ 2026-12-29-083): to a pixel artist "outline" is the dark line
+ *  around the sprite. The result card keeps its own words. */
+export const SHOW_WHITE_EDGE = 'Show white edge';
+export const CLEAN_WHITE_EDGE = 'Clean white edge';
 export function editorOutlineCleaned(n: number): string {
-  return `Cleaned ${n.toLocaleString('en-US')} outline ${n === 1 ? 'pixel' : 'pixels'}.`;
+  return `Cleaned ${n.toLocaleString('en-US')} white edge ${n === 1 ? 'pixel' : 'pixels'}.`;
 }
 /** On a touch screen, the status after a first tap with "Erase area": the
  *  run is marked, and a second tap inside the mark erases it (DESIGN,
@@ -523,4 +528,4 @@ export function tapAgainLine(n: number): string {
 export function erasedLine(n: number): string {
   return `Erased ${pixels(n)}.`;
 }
-export const NO_OUTLINE_TITLE = 'No white outline found.';
+export const NO_OUTLINE_TITLE = 'No white edge found.';

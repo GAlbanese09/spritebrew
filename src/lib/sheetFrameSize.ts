@@ -17,12 +17,16 @@
  *      meets art: it is a cut. A line between two frames rarely does.
  *   4. A candidate with a cut on any of its lines is wrong. The answer is the
  *      smallest candidate left, and only when every one of its lines is
- *      clearly not a cut and no cell before the last one with art is empty.
+ *      clearly not a cut, no line of half its size inside its cells reads
+ *      clear (else its cells may hold two frames side by side or stacked:
+ *      a Jump crosses only every other line of the true grid, AUDIT
+ *      2026-12-29-285), and no cell before the last one with art is empty.
  *      Anything less sure gives null: the caller shows the still sheet,
  *      which is better than a loop that jumps.
  */
 
 import { ADVANCED_ANIM_MAX_SIZE, ADVANCED_ANIM_MIN_SIZE } from '@/lib/styleRegistry';
+import { sheetGeometry, type SheetGeometry } from '@/lib/animationGeometry';
 
 export interface SheetPixels {
   width: number;
@@ -132,6 +136,43 @@ function framesWithArt(mask: Uint8Array, w: number, h: number, size: number): nu
   return Math.max(1, last);
 }
 
+/** Line verdicts, read once each. */
+function verdictReader(mask: Uint8Array, w: number, h: number): (p: number, vertical: boolean) => LineVerdict {
+  const verdicts = new Map<string, LineVerdict>();
+  return (p, vertical) => {
+    const key = `${vertical ? 'x' : 'y'}${p}`;
+    let v = verdicts.get(key);
+    if (v === undefined) {
+      v = lineVerdict(mask, w, h, p, vertical);
+      verdicts.set(key, v);
+    }
+    return v;
+  };
+}
+
+/** Whether cells of `size` may hold two frames side by side or stacked: half
+ *  the size is a candidate too, and one of its lines inside these cells reads
+ *  clear. Twice the true size passes the other checks when the art crosses
+ *  only every other line of the true grid: a Jump puts feet over one row
+ *  line and a head under the next, and the line between is clear (AUDIT
+ *  2026-12-29-285, GF1-M1). */
+function halfLineClear(verdictAt: (p: number, vertical: boolean) => LineVerdict, w: number, h: number, size: number, candidates: readonly number[]): boolean {
+  const half = size / 2;
+  if (!candidates.includes(half)) return false;
+  for (let x = half; x < w; x += size) if (verdictAt(x, true) === 'clear') return true;
+  for (let y = half; y < h; y += size) if (verdictAt(y, false) === 'clear') return true;
+  return false;
+}
+
+/** The same question for a size found some other way, as the Slicer's general
+ *  detection finds one: true means do not trust it for an Animate sheet. */
+export function mayHoldTwoFrames(sheet: SheetPixels, size: number): boolean {
+  const { width: w, height: h, data } = sheet;
+  if (!isPositiveInt(w) || !isPositiveInt(h) || !isPositiveInt(size) || data.length < w * h * 4 || w % size !== 0 || h % size !== 0) return false;
+  const mask = artMask(sheet);
+  return halfLineClear(verdictReader(mask, w, h), w, h, size, frameSizeCandidates(w, h));
+}
+
 /**
  * The frame size of an Animate sheet with no recorded size, or null when the
  * pixels do not say it clearly (show the still sheet then).
@@ -155,16 +196,7 @@ export function animateSheetFrameSize(sheet: SheetPixels, known?: KnownFrames | 
   if (candidates.length === 0) return null;
   const mask = artMask(sheet);
   if (!mask.some((v) => v === 1)) return null;
-  const verdicts = new Map<string, LineVerdict>();
-  const verdictAt = (p: number, vertical: boolean) => {
-    const key = `${vertical ? 'x' : 'y'}${p}`;
-    let v = verdicts.get(key);
-    if (v === undefined) {
-      v = lineVerdict(mask, w, h, p, vertical);
-      verdicts.set(key, v);
-    }
-    return v;
-  };
+  const verdictAt = verdictReader(mask, w, h);
   for (const s of candidates) {
     let worst: LineVerdict = 'clear';
     for (let x = s; x < w && worst !== 'cut'; x += s) {
@@ -177,6 +209,8 @@ export function animateSheetFrameSize(sheet: SheetPixels, known?: KnownFrames | 
     }
     if (worst === 'cut') continue;
     if (worst === 'unsure') return null;
+    // These cells may hold two frames each: not sure, so the still sheet.
+    if (halfLineClear(verdictAt, w, h, s, candidates)) return null;
     const frames = framesWithArt(mask, w, h, s);
     // An empty cell before the last one with art: the cells are likely
     // smaller than the frames, as when the figure keeps to one part of each
@@ -186,4 +220,32 @@ export function animateSheetFrameSize(sheet: SheetPixels, known?: KnownFrames | 
     return frames >= 2 ? { frameSize: s, frames } : null;
   }
   return null;
+}
+
+/** What the Slicer knows when it opens an Animate sheet. */
+export interface AnimateSlicerInput {
+  imageW: number;
+  imageH: number;
+  /** The size handed over (the result card, or the Gallery card that read it). */
+  hintedFrameSize?: number;
+  hintedFrameCount?: number;
+  /** The sheet's pixels once loaded; null before. */
+  pixels: SheetPixels | null;
+}
+
+/**
+ * The Slicer's own read of an Animate sheet (AUDIT 2026-12-29-285, GF1-L1):
+ * the size handed over when there is one, with its count, and no pixels
+ * needed; else, once the pixels are loaded, the size read from them. Null
+ * when neither says it: the Slicer then runs its general detection, which
+ * the person can correct.
+ */
+export function animateSlicerGeometry(input: AnimateSlicerInput): SheetGeometry | null {
+  const { imageW, imageH, hintedFrameSize, hintedFrameCount, pixels } = input;
+  if (hintedFrameSize !== undefined) {
+    return sheetGeometry({ imageW, imageH, frameSize: hintedFrameSize, frameCount: hintedFrameCount });
+  }
+  if (!pixels) return null;
+  const read = animateSheetFrameSize(pixels);
+  return read ? sheetGeometry({ imageW: pixels.width, imageH: pixels.height, frameSize: read.frameSize, frameCount: read.frames }) : null;
 }

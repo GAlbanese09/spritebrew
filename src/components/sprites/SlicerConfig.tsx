@@ -5,7 +5,7 @@ import { Grid3X3, Scan, Scissors, AlertTriangle, X } from 'lucide-react';
 import { SLICER_FRAME_PRESETS } from '@/lib/constants';
 import { detectSlicerGrid, loadImage, imageToCanvas } from '@/lib/spriteUtils';
 import { sheetGeometry, type SheetGeometry } from '@/lib/animationGeometry';
-import { animateSheetFrameSize } from '@/lib/sheetFrameSize';
+import { animateSlicerGeometry, mayHoldTwoFrames } from '@/lib/sheetFrameSize';
 import { useSpriteStore } from '@/stores/spriteStore';
 import { useCanvasFitScale } from '@/lib/useCanvasFitScale';
 import Button from '@/components/ui/Button';
@@ -130,14 +130,13 @@ export default function SlicerConfig({
       // 2026-12-29-077: the old guess cut 256 px frames into quarters).
       // Skips KNOWN_LAYOUTS and gutter detection, which guess wrong for
       // these sheets. When the pixels do not say it clearly, the general
-      // detection below runs and the person can correct it.
-      if (isAnimateSheet && hintedFrameSize !== undefined) {
-        const g = sheetGeometry({
-          imageW: imageWidth,
-          imageH: imageHeight,
-          frameSize: hintedFrameSize,
-          frameCount: currentSheetMetadata?.frameCount,
-        });
+      // detection below runs and the person can correct it. The read is
+      // animateSlicerGeometry, which the tests run (AUDIT 2026-12-29-285,
+      // GF1-L1): first with no pixels (a size handed over needs none), then
+      // with the loaded pixels.
+      const animateInput = { imageW: imageWidth, imageH: imageHeight, hintedFrameSize, hintedFrameCount: currentSheetMetadata?.frameCount };
+      if (isAnimateSheet) {
+        const g = animateSlicerGeometry({ ...animateInput, pixels: null });
         if (g) {
           applyGeometry(g);
           setOtherSizeChosen(false);
@@ -151,11 +150,8 @@ export default function SlicerConfig({
       const canvas = imageToCanvas(img);
       const ctx = canvas.getContext('2d')!;
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      if (isAnimateSheet && hintedFrameSize === undefined) {
-        const read = animateSheetFrameSize(imgData);
-        const g = read
-          ? sheetGeometry({ imageW: imgData.width, imageH: imgData.height, frameSize: read.frameSize, frameCount: read.frames })
-          : null;
+      if (isAnimateSheet) {
+        const g = animateSlicerGeometry({ ...animateInput, pixels: imgData });
         if (g) {
           applyGeometry(g);
           setOtherSizeChosen(false);
@@ -165,6 +161,16 @@ export default function SlicerConfig({
       const kept = initialFrameWidth && initialFrameHeight ? { width: initialFrameWidth, height: initialFrameHeight } : null;
       const result = detectSlicerGrid(imgData, kept);
       if (!result) {
+        setSanityWarning({
+          message: 'Auto-detect could not determine frame size.',
+          suggestion: 'Try entering values manually or pick a preset below.',
+        });
+        return;
+      }
+      // An Animate sheet whose read was not sure: the general detection would
+      // take twice the size where cells may hold two frames (a Jump; AUDIT
+      // 2026-12-29-285, GF1-M1), so it says it could not tell instead.
+      if (isAnimateSheet && result.width === result.height && mayHoldTwoFrames(imgData, result.width)) {
         setSanityWarning({
           message: 'Auto-detect could not determine frame size.',
           suggestion: 'Try entering values manually or pick a preset below.',

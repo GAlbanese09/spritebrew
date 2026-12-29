@@ -122,6 +122,18 @@ function pixelsOf(el: HTMLImageElement): RgbaImage | null {
   return { width: W, height: H, data: ctx.getImageData(0, 0, W, H).data };
 }
 
+/** The delivered sheet's frames, when it is given, is another picture than
+ *  the one checked, and has its size; else undefined, and every pink counts
+ *  (REV 2026-12-27-047 LO6-L1). */
+async function deliveredFramesOf(url: string | null, sheetUrl: string, sheet: RgbaImage, g: CheckGeometry): Promise<RgbaImage[] | undefined> {
+  if (!url || url === sheetUrl) return undefined;
+  const el = await decode(url).catch(() => null);
+  const d = el ? pixelsOf(el) : null;
+  if (!d || d.width !== sheet.width || d.height !== sheet.height) return undefined;
+  const frames = cutFrames(d.data, d.width, d.height, g);
+  return frames.length > 0 ? frames : undefined;
+}
+
 /**
  * Runs the check on a sheet as delivered, against the start when there is
  * one. Null when a picture does not decode or the sheet cannot hold the
@@ -129,6 +141,8 @@ function pixelsOf(el: HTMLImageElement): RgbaImage | null {
  */
 export async function runResultCheck(opts: {
   sheetUrl: string;
+  /** The sheet as delivered, so pink drawn on a later picture is not leftover. */
+  deliveredUrl: string | null;
   startUrl: string | null;
   geometry: CheckGeometry;
   checkLeftover: boolean;
@@ -145,11 +159,13 @@ export async function runResultCheck(opts: {
       const decoded = el ? pixelsOf(el) : null;
       start = decoded ? keyedStart(decoded) : null;
     }
+    const delivered = await deliveredFramesOf(opts.deliveredUrl, opts.sheetUrl, sheet, opts.geometry);
     return checkResult({
       frames,
       start,
       background: sheetBackground(sheet.data, sheet.width, sheet.height),
       checkLeftover: opts.checkLeftover,
+      delivered,
     });
   } catch {
     return null;
@@ -166,6 +182,7 @@ export async function runResultCheck(opts: {
  */
 export async function runLeftoverClean(opts: {
   sheetUrl: string;
+  deliveredUrl: string | null;
   startUrl: string | null;
   geometry: CheckGeometry;
   frames: readonly number[];
@@ -181,7 +198,8 @@ export async function runLeftoverClean(opts: {
     const decoded = pixelsOf(await decode(opts.startUrl));
     if (!decoded) return null;
     const start = keyedStart(decoded);
-    const input = { frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover };
+    const delivered = await deliveredFramesOf(opts.deliveredUrl, opts.sheetUrl, sheet, opts.geometry);
+    const input = { frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover, delivered };
     const done = cleanLeftover(input, opts.frames);
     if (done.cleared + done.despilled === 0) return null;
     const left = checkResult(input).leftover.filter((f) => opts.frames.includes(f));

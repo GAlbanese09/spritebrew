@@ -292,8 +292,10 @@ export function shouldOffer(outside: number, hasProject: boolean, snapNew: boole
 }
 
 /** One step of the flag (DESIGN -075): what is said, only between none and
- *  some (nothing once the project palette is gone), and whether "Show
- *  them" stays pressed (it goes with the flag). */
+ *  some, and whether "Show them" stays pressed (it goes with the flag).
+ *  Once the project palette is gone the read-out is emptied ('') rather than
+ *  left saying the last count (PILOT 2026-12-27-012); null leaves it as it
+ *  is. */
 export function flagStep(
   prev: { pixels: number; colors: number } | null,
   next: { pixels: number; colors: number } | null,
@@ -302,7 +304,7 @@ export function flagStep(
   manyFrames = false,
 ): { say: string | null; show: boolean } {
   if (!prev && next) return { say: offPaletteLine(next.pixels, next.colors, manyFrames), show };
-  if (prev && !next) return { say: hasProject ? ALL_IN_PALETTE_LINE : null, show: false };
+  if (prev && !next) return { say: hasProject ? ALL_IN_PALETTE_LINE : '', show: false };
   return { say: null, show: next ? show : false };
 }
 

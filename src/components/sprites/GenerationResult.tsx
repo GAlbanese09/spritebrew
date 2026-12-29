@@ -539,7 +539,14 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const leftoverSource = handedOrigin ?? outlineCleanedUrl ?? bgShownUrl;
   const [leftoverCleaned, setLeftoverCleaned] = useState<LeftoverCleanedPicture | null>(null);
   const leftoverHeld = leftoverCleaned !== null && leftoverCleaned.src === leftoverSource && leftoverCleaned.key === resultKey ? leftoverCleaned : null;
-  const leftoverCleanedUrl = leftoverHeld ? leftoverHeld.url : null;
+  // Clean outline after Clean (REV 2026-12-27-042 L1): while the picture
+  // before Clean outline stays, a clean made on the other side of it is
+  // made again here, and shown meanwhile. An edit or a hand-on changes that
+  // picture, and the clean goes (REV H1).
+  const leftoverRoot = handedOrigin ?? bgShownUrl;
+  const leftoverCarry = leftoverCleaned !== null && leftoverHeld === null && leftoverCleaned.key === resultKey && leftoverCleaned.root === leftoverRoot ? leftoverCleaned : null;
+  const leftoverShown = leftoverHeld ?? leftoverCarry;
+  const leftoverCleanedUrl = leftoverShown ? leftoverShown.url : null;
   const snapRawUrl = leftoverCleanedUrl ?? outlineCleanedUrl ?? bgShownUrl;
   const snapBaseUrl = leftoverCleanedUrl ?? handedOrigin ?? snapRawUrl;
   const [snapPressedFor, setSnapPressedFor] = useState<string | null>(() => (snapMemory?.pressed ? snapMemory.key : null));
@@ -659,13 +666,16 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     enabled: kind === 'D',
     resultKey,
     pictureUrl: leftoverSource,
+    deliveredUrl: deliveredOf(card),
+    rootUrl: leftoverRoot,
     startUrl: cardStartDataUrl,
     geometry: loopGeometry,
     checkLeftover: leftoverCheckOn(resultStyle),
     sequence: loopSeq,
     onChange: handleLoopChange,
-    cleaned: leftoverHeld ? { words: leftoverHeld.words, left: leftoverHeld.left, heldBack: leftoverHeld.heldBack, asDelivered: playedSheetReady } : null,
+    cleaned: leftoverShown ? { words: leftoverShown.words, left: leftoverShown.left, heldBack: leftoverShown.heldBack, asDelivered: playedSheetReady } : null,
     onCleaned: setLeftoverCleaned,
+    carry: leftoverCarry,
   });
   // An Animate card loads the writers for Download for when it shows, so a
   // press later needs nothing more from the server (AUDIT engine-downloads-1

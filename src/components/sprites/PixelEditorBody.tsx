@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso, ListChecks, Layers2 } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso, ListChecks, Layers2, CircleHelp } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
 import EditorSheet from './EditorSheet';
@@ -12,10 +12,11 @@ import EditorReplaceColor from './EditorReplaceColor';
 import EditorRemapColors from './EditorRemapColors';
 import EditorPanelSection from './EditorPanelSection';
 import EditorMarksMenu from './EditorMarksMenu';
+import EditorHelpMenu from './EditorHelpMenu';
+import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
 import { PANEL_STORE_KEY, PANEL_WORDS, SHOW_MARKS_LABEL, chooseMark, layersInBar, marksOffered, parseSections, sectionOpen, sectionTitle, serializeSections, showingLine, toggleSection, type MarkKind, type PanelSectionId, type SectionState } from '@/lib/editorPanel';
 import { CHECKERBOARD_STYLE, EditorToolDemo, ToolCardFloat, useCoarsePointer, useToolCards, type FloatInfo } from './EditorToolCards';
 import {
-  CARDS_SWITCH_LABEL,
   CARD_WORDS,
   IMAGE_LINES_LABEL,
   cardLine,
@@ -89,7 +90,6 @@ import {
 import { PIXEL_PERFECT_HELP, PIXEL_PERFECT_HELP_WIDE, PIXEL_PERFECT_LABEL, PIXEL_PERFECT_TITLE } from '@/lib/pixelPerfect';
 import {
   TOOL_DEFS,
-  KEYS_LINK_LABEL,
   MIRROR_KEY,
   MORE_TOOLS_LABEL,
   OPTIONS_HINT,
@@ -220,6 +220,8 @@ const MIRROR_NOTE_KEY = 'spritebrew_mirror_note_seen';
 const OPTIONS_HINT_KEY = 'spritebrew_tool_options_hint_';
 /** The Pencil's Pixel-perfect (ED-17), kept per browser as Fill's options are. */
 const PIXEL_PERFECT_KEY = 'spritebrew_pixel_perfect';
+/** A draft that would not open; its line gets "What to do" (help ticket, section 4). */
+const RECOVERY_FAILED = 'That recovery draft could not be restored.';
 
 // Wave 2a continuous-zoom range. Buttons remain as preset shortcuts inside
 // [4, 16], but pinch/wheel can land anywhere from the smallest zoom to
@@ -658,6 +660,8 @@ export default function PixelEditorBody({
   const [paletteUiOpen, setPaletteUiOpen] = useState(false);
   // The header's Download menu is open: the one-key tools wait.
   const [downloadOpen, setDownloadOpen] = useState(false);
+  // The header's "?" menu is open: the one-key tools wait too.
+  const [helpOpen, setHelpOpen] = useState(false);
   // The palette panel shows in parts now (Draw's swatches, "Colors and
   // palettes", Recolor's ramps) and in the Colors sheet: the editor's keys
   // wait while any one of them has a menu or a dialog open.
@@ -1091,7 +1095,7 @@ export default function PixelEditorBody({
       const ok = loadProject(restore.envelope, restore.bytes, restore.frames);
       if (!ok) {
         // Layers L4: an opened .aseprite file goes through here too.
-        setLoadError(openedNotice ? ASE_LAYERS_WORDS.readFailed : 'That recovery draft could not be restored.');
+        setLoadError(openedNotice ? ASE_LAYERS_WORDS.readFailed : RECOVERY_FAILED);
       } else {
         // toProject() emits an empty palette, so the controller merged the
         // live palette into the envelope at save time; seed it back here.
@@ -3888,9 +3892,9 @@ export default function PixelEditorBody({
   // at the editor (or at nothing), never while the zoom menu, the Colors
   // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
   useLayoutEffect(() => {
-    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen || downloadOpen;
+    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen || downloadOpen || helpOpen;
     leaveAskOpenRef.current = leaveAsk !== null;
-  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, downloadOpen, leaveAsk]);
+  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, downloadOpen, helpOpen, leaveAsk]);
   // A sheet that opens takes the one-line hint away, so it never sits
   // behind one (DESIGN 2026-11-30-049).
   useEffect(() => {
@@ -4350,7 +4354,10 @@ export default function PixelEditorBody({
             />
             {PIXEL_PERFECT_LABEL}
           </label>
-          <p id={`${pixelPerfectId}-${where}`} className="text-xs font-mono text-text-muted">
+          {/* In the column the note is the Pencil's card's now (DESIGN
+              2026-12-29-174, 4), and stays for screen readers; on a phone,
+              with no cards, it shows. */}
+          <p id={`${pixelPerfectId}-${where}`} className={where === 'panel' ? 'sr-only' : 'text-xs font-mono text-text-muted'}>
             {brushSize === 1 ? PIXEL_PERFECT_HELP : PIXEL_PERFECT_HELP_WIDE}
           </p>
         </div>,
@@ -4474,14 +4481,20 @@ export default function PixelEditorBody({
   );
   // "What do these do?": one switch, shown at the top of Fix and check,
   // Recolor and Image, opens the lines under their actions.
+  // DESIGN 2026-12-29-174, 3: a "?" on each section's heading that has the
+  // lines, keeping the full words as its name and tooltip; pressed, the
+  // lines show in all three.
   const linesSwitch = (
     <button
       type="button"
       onClick={() => setImageLinesOpen((v) => !v)}
-      aria-expanded={imageLinesOpen}
-      className={`self-start mb-1 text-[11px] font-mono text-text-muted hover:text-text-primary underline underline-offset-2 cursor-pointer rounded pointer-coarse:min-h-11 ${FOCUS_RING}`}
+      aria-pressed={imageLinesOpen}
+      aria-label={IMAGE_LINES_LABEL}
+      title={IMAGE_LINES_LABEL}
+      data-lines-button=""
+      className={`flex items-center justify-center h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 rounded cursor-pointer ${imageLinesOpen ? 'text-accent-amber bg-accent-amber/15' : 'text-text-muted hover:text-text-primary hover:bg-bg-hover'} ${FOCUS_RING}`}
     >
-      {IMAGE_LINES_LABEL}
+      <CircleHelp size={14} aria-hidden="true" />
     </button>
   );
   // The lines, under "What do these do?".
@@ -4605,6 +4618,7 @@ export default function PixelEditorBody({
               <span className="hidden md:inline">{DOWNLOAD_PNG_LABEL}</span>
             </Button>
             <span id={downloadHintId} hidden>{downloadHint}</span>
+            <EditorHelpMenu coarse={coarse} onKeys={openKeys} cardsOn={cardsOn} onCardsChange={changeCardsOn} onOpenChange={setHelpOpen} />
             {/* Primary Save in the always-visible header — replaces the
                 sidepanel footer Save, which lived under `hidden md:flex`
                 and was inaccessible on mobile. Routes through the same
@@ -4639,6 +4653,9 @@ export default function PixelEditorBody({
                 <span className="sr-only md:not-sr-only">Send to Animator</span>
               </Button>
             )}
+            {/* The "?" (DESIGN 2026-12-29-174, 1): the help page, the keys
+                and the tool cards' switch, beside "Download". */}
+            <EditorHelpMenu coarse={coarse} onKeys={openKeys} cardsOn={cardsOn} onCardsChange={changeCardsOn} onOpenChange={setHelpOpen} />
             {/* The Download menu (DESIGN pick 1; HQ 2026-12-29-083): the
                 sheet first, then the frame showing and the Aseprite file.
                 "Save" gave one frame of twelve. */}
@@ -4907,6 +4924,7 @@ export default function PixelEditorBody({
                 </p>
                 <p className="text-[11px] font-mono text-text-secondary leading-relaxed">
                   <EditorRefusalText message={loadError} />
+                  {loadError === RECOVERY_FAILED && <>{' '}<WhatToDo to={HELP_LINKS.whereIsMyWork} /></>}
                 </p>
                 <div className="mt-3 flex items-center gap-3">
                   <button
@@ -5607,9 +5625,8 @@ export default function PixelEditorBody({
           />
         ) : (
         <div role="group" aria-label="Tool" className="flex flex-col gap-2">
-          <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
-            Tool
-          </div>
+          {/* No "Tool" label to the eye: "Draw" names the section; the group
+              keeps its name for screen readers (DESIGN 2026-12-29-174, 2). */}
           {activeDef && (
             <div className="text-xs font-mono text-text-primary">{toolTitle(activeDef.label, activeDef.key)}</div>
           )}
@@ -5629,36 +5646,16 @@ export default function PixelEditorBody({
               {mirrorOptions}
             </div>
           )}
-          {/* The keys list, on fine pointers only (DESIGN -049, 7). */}
-          <button
-            type="button"
-            onClick={openKeys}
-            aria-haspopup="dialog"
-            className={`pointer-coarse:hidden self-start text-[11px] font-mono text-text-muted hover:text-text-primary underline underline-offset-2 cursor-pointer rounded ${FOCUS_RING}`}
-          >
-            {KEYS_LINK_LABEL}
-          </button>
-          {/* The off switch (section 7): cards on hover, on fine pointers
-              only. The tips and this panel stay either way. */}
-          <label className="pointer-coarse:hidden flex items-center gap-2 min-h-8 text-[11px] font-mono text-text-secondary cursor-pointer">
-            <input
-              type="checkbox"
-              checked={cardsOn}
-              onChange={(e) => changeCardsOn(e.target.checked)}
-              className="accent-[var(--accent-amber)] w-4 h-4 cursor-pointer"
-            />
-            {CARDS_SWITCH_LABEL}
-          </label>
+          {/* "Keyboard shortcuts" and "Show tool cards on hover" moved into
+              the header's "?" (DESIGN 2026-12-29-174, 1). */}
         </div>
         )}
 
         {/* Color: the current colour and its hex, then the palette under it
             (one group). */}
         <div role="group" aria-label="Color" className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-[9px] font-mono text-text-muted uppercase tracking-wider">
-            <span>Color</span>
-            <span className="normal-case tracking-normal text-[11px] text-text-secondary">{color}</span>
-          </div>
+          {/* No "Color" label to the eye (DESIGN 2026-12-29-174, 2); the hex
+              sits under "Click to pick". */}
           <div className="flex items-center gap-2">
             <span className="block w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded" style={seeThrough ? CHECKERBOARD_STYLE : undefined}>
               <input
@@ -5671,7 +5668,10 @@ export default function PixelEditorBody({
                 title="Click to pick a foreground color"
               />
             </span>
-            <span className="text-xs font-mono text-text-muted">Click to pick</span>
+            <span className="flex flex-col">
+              <span className="text-xs font-mono text-text-muted">Click to pick</span>
+              <span data-color-hex="" className="text-[11px] font-mono text-text-secondary">{color}</span>
+            </span>
           </div>
           {seeThrough && (
             <div className="flex items-center gap-2">
@@ -5721,7 +5721,6 @@ export default function PixelEditorBody({
             (DESIGN's tool cards, section 4: closed, and open the first time
             on a touch device); one switch opens the lines in all three. */}
         {panelSection('fix', (<>
-          {linesSwitch}
           <span {...cards.anchorProps('cleanleftover', true)} className={IMAGE_ANCHOR}>
             <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-describedby={cards.describedBy('cleanleftover')} className={PANEL_BUTTON}>
               <Sparkles size={14} /> {CLEAN_LEFTOVER_LABEL}
@@ -5753,7 +5752,7 @@ export default function PixelEditorBody({
             <ListChecks size={14} /> {SHEET_CHECK_WORDS.button}
           </button>
           <p data-fix-line="" className="px-2 text-[11px] font-mono leading-snug text-text-muted">{PANEL_WORDS.fixLine}</p>
-        </>), { bodyProps: cards.groupProps() })}
+        </>), { bodyProps: cards.groupProps(), action: linesSwitch })}
 
         {/* "Colors and palettes" (DESIGN design/editor-panel.md, pick 4):
             the project palette's line and setting, the palette menu and
@@ -5775,7 +5774,6 @@ export default function PixelEditorBody({
         ))}
 
         {panelSection('recolor', (<>
-          {linesSwitch}
           <span {...cards.anchorProps('replace', true)} className={IMAGE_ANCHOR}>
             <button
               type="button"
@@ -5818,10 +5816,9 @@ export default function PixelEditorBody({
             art={rampArt}
             onOpenChange={paletteOpenFor.ramps}
           />
-        </>), { bodyProps: cards.groupProps() })}
+        </>), { bodyProps: cards.groupProps(), action: linesSwitch })}
 
         {panelSection('image', (<>
-          {linesSwitch}
           {/* "Flip image", as in More tools on a phone: the selection bar's
               "Flip horizontally" flips only the piece (DESIGN 2026-11-30-102). */}
           <span {...cards.anchorProps('flip', true)} className={IMAGE_ANCHOR}>
@@ -5836,7 +5833,7 @@ export default function PixelEditorBody({
             </button>
           </span>
           {imageLine('revert', !isDirty)}
-        </>), { bodyProps: cards.groupProps() })}
+        </>), { bodyProps: cards.groupProps(), action: linesSwitch })}
 
         {/* Onion skin settings (desktop; phones use the defaults). */}
         {onionAvailable && (

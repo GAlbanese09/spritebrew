@@ -379,7 +379,7 @@ attempt('ED-05 d: a tool key is a plain letter: never with Ctrl, Cmd or Alt, nev
 });
 attempt('ED-05 e: the key handler skips fields and keys aimed outside the editor, and waits while a sheet, the zoom menu or the leave question is open', () =>
   /if \(sheetOpenRef\.current \|\| leaveAskOpenRef\.current \|\| zoomMenuOpenRef\.current\) return;\s*const t = e\.target as HTMLElement \| null;[\s\S]{0,160}?const root = rootRef\.current;\s*const host = root\?\.closest\('\[role="dialog"\]'\) \?\? root;\s*if \(t && t !== document\.body && !\(host && host\.contains\(t\)\)\) return;\s*if \(t && \(t\.isContentEditable \|\| \/\^\(INPUT\|TEXTAREA\|SELECT\)\$\/\.test\(t\.tagName\)\)\) return;/.test(body)
-  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen( \|\| paletteUiOpen)?( \|\| framesUiOpen)?( \|\| downloadOpen)?;/.test(body));
+  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen( \|\| paletteUiOpen)?( \|\| framesUiOpen)?( \|\| downloadOpen)?( \|\| helpOpen)?;/.test(body));
 attempt('ED-05 f: no unseen control takes the focus: the phone bar and the tool column each exist only in their own layout, and a closed sheet is inert', () =>
   /className="\[grid-area:toolbar\] hidden md:flex/.test(body) && /className="\[grid-area:bottombar\] md:hidden flex/.test(body)
   && /inert=\{!open\}/.test(sheetSrc) && /aria-hidden=\{!open\}/.test(sheetSrc));
@@ -414,12 +414,14 @@ attempt('ED-05 l: the keys list on a Mac says Cmd keys', () => {
   const all = TB.keyGroups(true).flatMap((x) => x.rows.map((r) => r.keys)).join(' ');
   return all.includes('Cmd+A') && all.includes('Cmd+Shift+Z') && !all.includes('Ctrl+');
 });
-attempt('ED-05 m: ? opens the list; its link sits at the foot of the Tool group on fine pointers only; Escape closes the list alone and the focus comes back', () =>
+// The link moved into the header's "?" menu (DESIGN 2026-12-29-174, 1), which
+// a fine pointer opens; the focus goes back to "Help" before the list opens.
+attempt('ED-05 m: ? opens the list; its link is in the header\'s "?" menu on fine pointers; Escape closes the list alone and the focus comes back', () =>
   /if \(e\.key === '\?' && !e\.ctrlKey && !e\.metaKey && !e\.altKey\) \{\s*e\.preventDefault\(\);\s*openKeys\(\);/.test(body)
-  && /className=\{`pointer-coarse:hidden[^`]*`\}[^>]*>\s*\{KEYS_LINK_LABEL\}/.test(body)
+  && /data-help-item="keys" onClick=\{\(\) => \{ close\(true\); onKeys\(\); \}\}[^>]*>\s*<span className="flex-1">\{KEYS_LINK_LABEL\}<\/span>/.test(fs.readFileSync(path.join(ROOT, 'src/components/sprites/EditorHelpMenu.tsx'), 'utf8')) && /onKeys=\{openKeys\}/.test(body)
   && /window\.addEventListener\('keydown', onKey, true\);/.test(keysSrc) && /e\.stopPropagation\(\);\s*onClose\(\);/.test(keysSrc)
   && /const back = returnFocusTo;\s*return \(\) => \{\s*back\.current\?\.focus\(\);/.test(keysSrc) && /role="dialog"/.test(keysSrc) && /aria-modal="true"/.test(keysSrc)
-  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen( \|\| paletteUiOpen)?( \|\| framesUiOpen)?( \|\| downloadOpen)?;/.test(body));
+  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen( \|\| paletteUiOpen)?( \|\| framesUiOpen)?( \|\| downloadOpen)?( \|\| helpOpen)?;/.test(body));
 attempt('ED-05 n: More tools\' Flip reads "Flip image" (it flips the whole picture)', () => /aria-label="Flip image" className=\{SHEET_BUTTON\}>\s*<FlipHorizontal size=\{18\} \/><span>Flip image<\/span>/.test(body));
 // AUDIT 2026-11-30-100 L1, DESIGN's word: the side panel's flip of the whole
 // picture is "Flip image" too, so the selection bar's "Flip horizontally" is

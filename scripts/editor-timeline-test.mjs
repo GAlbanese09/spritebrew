@@ -351,7 +351,7 @@ attempt('c9: onion skin reads the editor\'s own neighbouring frames when frames 
   && /const frames = framesMode\s*\? \{ back: \[own\(-1\), own\(-2\), own\(-3\)\], ahead: \[own\(1\), own\(2\), own\(3\)\] \}/.test(body));
 attempt('c10: the strip\'s keys and sheet: Enter on the strip plays or pauses; the Frames sheet holds the editor\'s keys and traps the focus', () =>
   /if \(e\.key === 'Enter'\) \{ e\.preventDefault\(\); onPlayingChange\(!playing\); \}/.test(strip)
-  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen \|\| paletteUiOpen \|\| framesUiOpen( \|\| downloadOpen)?;/.test(body)
+  && /sheetOpenRef\.current = sheetOpen \|\| moreOpen \|\| optionsOpen \|\| keysOpen \|\| paletteUiOpen \|\| framesUiOpen( \|\| downloadOpen)?( \|\| helpOpen)?;/.test(body)
   && /onSheetChange=\{setFramesUiOpen\}/.test(body) && /nextTrapIndex\(items\.length/.test(strip) && /inert=\{!sheetOpen\}/.test(strip));
 attempt('c11: no em dash in the new files', () => ![strip, read('src/lib/editorFrames.ts')].some((t) => t.includes('\u2014')));
 

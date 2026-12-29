@@ -91,8 +91,27 @@ check('5k: one layer, or under 360 px: Layers stays in More', !P.layersInBar(1, 
   check('5n: an Escape inside a menu in a sheet closes the menu, not the sheet', /if \(e\.key === 'Escape'\) \{[\s\S]{0,200}?if \(target instanceof Element && target\.closest\('\[role="menu"\]'\)\) return;/.test(sheet));
 }
 
+// ── 5d. DESIGN 2026-12-29-174 (HQ -177) and the help ticket's three bits (HQ -164).
+{
+  const rd = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+  check('5o: the "?" menu\'s words: "Help"; on a phone "Help (opens in a new tab)"; "Help page (opens in a new tab)" to /help#fixing-and-editing',
+    P.HELP_MENU.label === 'Help' && P.HELP_MENU.pageButton === 'Help (opens in a new tab)' && P.HELP_MENU.page === 'Help page (opens in a new tab)' && P.HELP_MENU.href === '/help#fixing-and-editing');
+  const help = rd('src/components/sprites/EditorHelpMenu.tsx');
+  check('5p: the menu holds the page (a new tab), Keyboard shortcuts and the cards switch, in that order',
+    help.indexOf('data-help-item="page"') < help.indexOf('data-help-item="keys"') && help.indexOf('data-help-item="keys"') < help.indexOf('data-help-item="cards"') && /href=\{HELP_MENU\.href\} target="_blank" rel="noopener noreferrer"/.test(help));
+  const side = rd('src/components/layout/Sidebar.tsx');
+  check('5q: the footer reads Privacy, Terms, Refunds, Help', side.indexOf('href="/privacy"') < side.indexOf('href="/terms"') && side.indexOf('href="/terms"') < side.indexOf('href="/refund-policy"') && side.indexOf('href="/refund-policy"') < side.indexOf('<a href="/help" onClick={close}'));
+  const body = rd('src/components/sprites/PixelEditorBody.tsx');
+  check('5r: the recovery draft that would not open gets "What to do" to where-is-my-work', /\{loadError === RECOVERY_FAILED && <>\{' '\}<WhatToDo to=\{HELP_LINKS\.whereIsMyWork\} \/><\/>\}/.test(body) && body.includes("const RECOVERY_FAILED = 'That recovery draft could not be restored.';"));
+  const lb = rd('src/components/sprites/LeftoverBackground.tsx');
+  check('5s: the sheet check\'s failed clean gets "What to do" to leftover-background, in both its places', (lb.match(/\{note === CLEAN_FAILED && <>\{' '\}<WhatToDo to=\{HELP_LINKS\.leftoverBackground\} \/><\/>\}/g) ?? []).length === 2);
+  const cards = rd('src/lib/editorToolCards.ts');
+  check('5t: the Pencil\'s card carries the Pixel-perfect note, words unchanged; the column keeps it for screen readers only', /pencil: \{ line: '[^']+', more: PIXEL_PERFECT_HELP \}/.test(cards) && /className=\{where === 'panel' \? 'sr-only' : 'text-xs font-mono text-text-muted'\}/.test(body));
+  check('5u: "What do these do?" is a pressed "?" with its words as name and tooltip, on three headings', /aria-pressed=\{imageLinesOpen\}\s*aria-label=\{IMAGE_LINES_LABEL\}\s*title=\{IMAGE_LINES_LABEL\}/.test(body) && (body.match(/action: linesSwitch \}/g) ?? []).length === 3);
+}
+
 // ── 6. No em dash in the new files.
-for (const f of ['src/lib/editorPanel.ts', 'scripts/editor-panel-test.mjs', 'src/components/sprites/EditorPanelSection.tsx', 'src/components/sprites/EditorMarksMenu.tsx', 'src/components/sprites/EditorLayersPanel.tsx', 'src/components/sprites/EditorFrameStrip.tsx']) {
+for (const f of ['src/lib/editorPanel.ts', 'scripts/editor-panel-test.mjs', 'src/components/sprites/EditorPanelSection.tsx', 'src/components/sprites/EditorMarksMenu.tsx', 'src/components/sprites/EditorLayersPanel.tsx', 'src/components/sprites/EditorFrameStrip.tsx', 'src/components/sprites/EditorHelpMenu.tsx']) {
   check(`6: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));
 }
 

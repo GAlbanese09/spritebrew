@@ -419,10 +419,14 @@ attempt('7d: the card is a tooltip that never takes the pointer or the focus', (
   /role="tooltip"/.test(cardsUi) && /pointer-events-none/.test(cardsUi) && !/tabIndex=\{0\}/.test(cardsUi) && /aria-describedby/.test(body + cardsUi));
 attempt('7e: the demo is a plain img, async, pixelated, on a checkerboard', () =>
   /<img/.test(cardsUi) && /decoding="async"/.test(cardsUi) && /pixelated/.test(cardsUi) && /CHECKER|checker/i.test(cardsUi));
-attempt('7f: the off switch sits under Tool, on fine pointers only', () =>
-  /<label[^>]*pointer-coarse:hidden[^>]*>[\s\S]{0,700}?\{CARDS_SWITCH_LABEL\}/.test(body)
-  && body.indexOf('{CARDS_SWITCH_LABEL}') > body.indexOf('role="group" aria-label="Tool"')
-  && body.indexOf('{CARDS_SWITCH_LABEL}') < body.indexOf('role="group" aria-label="Color"'));
+// Since DESIGN 2026-12-29-174, 1 (HQ -177) the switch is in the header's "?"
+// menu, checked when on; on a touch screen the "?" is a link to the help page.
+attempt('7f: the off switch is the header\'s "?" menu\'s checked item, on fine pointers only', () => {
+  const help = read('src/components/sprites/EditorHelpMenu.tsx');
+  return /role="menuitemcheckbox" aria-checked=\{cardsOn\}[^>]*onClick=\{\(\) => \{ onCardsChange\(!cardsOn\); close\(true\); \}\}[\s\S]{0,200}\{CARDS_SWITCH_LABEL\}/.test(help)
+    && /if \(coarse\) \{\s*return \(\s*<a href=\{HELP_MENU\.href\} target="_blank"/.test(help)
+    && /<EditorHelpMenu coarse=\{coarse\} onKeys=\{openKeys\} cardsOn=\{cardsOn\} onCardsChange=\{changeCardsOn\}/.test(body) && !/\{CARDS_SWITCH_LABEL\}/.test(body);
+});
 attempt('7h: in the card the greyed sentence is its own line, in the same 11 px (DESIGN -018)', () =>
   /info\.greyed && \(\s*<p className="[^"]*text-\[11px\][^"]*">\{info\.greyed\}<\/p>/.test(cardsUi));
 attempt('7i: More tools is back to icon and name: no line row (DESIGN -018)', () => {

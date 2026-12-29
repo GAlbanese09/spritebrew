@@ -107,6 +107,17 @@ export function layersInBar(layerCount: number, narrow: boolean): boolean {
   return layerCount > 1 && !narrow;
 }
 
+// ── The header's "?" (DESIGN 2026-12-29-174, 1; HQ -177): a short menu named
+// "Help" on a fine pointer; on a touch screen it goes straight to the page.
+
+export const HELP_MENU = {
+  label: 'Help',
+  /** On a touch screen, the button's own name. */
+  pageButton: 'Help (opens in a new tab)',
+  page: 'Help page (opens in a new tab)',
+  href: '/help#fixing-and-editing',
+};
+
 // ── Show marks (pick 7).
 
 export type MarkKind = 'whiteedge' | 'leftover' | 'offpalette';

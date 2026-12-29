@@ -61,11 +61,11 @@ After Animate My Character, the result is checked for bits of the old background
 
 ### How do I open an Aseprite file and keep its layers? {#aseprite}
 
-Go to Edit, then drop the file on "Upload image to edit" or press "Browse files" (.aseprite files up to 50 MB). A line says what opened, for example "Opened two-layers.aseprite with 4 layers. Your file is unchanged." Hidden and reference layers come in as they were. To save it back with its layers, tags and frame timing, press "Download .aseprite"; if the save would drop something the file had, a box lists it first under "Saving does not keep:". Upload & Slice also opens Aseprite files, but flattens them to one image and leaves hidden and reference layers out.
+Go to Edit, then drop the file on "Upload image to edit" or press "Browse files" (.aseprite files up to 50 MB). A line says what opened, for example "Opened two-layers.aseprite with 4 layers. Your file is unchanged." Hidden and reference layers come in as they were. To save it back with its layers, tags and frame timing, press Download and choose "Aseprite file"; if the save would drop something the file had, a box lists it first under "Saving does not keep:". Upload & Slice also opens Aseprite files, but flattens them to one image and leaves hidden and reference layers out.
 
-### I pressed Save and got only one frame. {#download-frames}
+### How do I download every frame? {#download-frames}
 
-With several frames, the button says which frame it saves, for example "Save frame 3 (download PNG)", and saves only that one. To keep every frame and your layers, use "Download .aseprite".
+Press Download in the editor and choose "Sheet (PNG)" for every frame in one picture (the line under it says how they're laid out, for example "12 frames, 4 across"), "This frame (PNG)" for the frame you're on, or "Aseprite file" to keep your layers. A sprite with one frame shows "Image (PNG)" instead.
 
 ### How do I check and clean up my sheet? {#check-sheet}
 

@@ -380,7 +380,7 @@ export default function LandingPage() {
             <ul className="space-y-2 text-xs text-[#9a918a]">
               {[
                 `${SIGNUP_BONUS_TOKENS} tokens to start`,
-                'Enough for 3 Retro Arcade sprites on your first visit',
+                `Enough for ${retroSprites(retroCount(SIGNUP_BONUS_TOKENS))} on your first visit`,
                 `${DAILY_LOGIN_TOKENS} free tokens each day, ${STREAK_WEEKLY_BONUS_TOKENS} on every ${ordinal(STREAK_INTERVAL_DAYS)} day in a row`,
                 `+${EMAIL_LIST_BONUS_TOKENS} for joining the newsletter`,
                 'Sprite slicer, pixel editor, BG removal: free forever',

@@ -42,11 +42,17 @@ check('2d: blank names count as none', id.identityName({ firstName: '   ', usern
 check('2e: a name holding an @ is never shown (it may be an address)', id.identityName({ firstName: 'ada@example.com', username: 'ada@example.com' }) === 'Signed in'
   && id.identityName({ firstName: 'x@y', username: 'ada99' }) === 'ada99');
 check('2f: names are trimmed', id.identityName({ firstName: '  Ada ' }) === 'Ada');
+check('2g: a user with an email and no names reads "Signed in", never a part of the email (REV 2026-12-24-042 L1)', (() => {
+  const u = { firstName: null, username: null, primaryEmailAddress: { emailAddress: 'zq7mail@example.com' }, emailAddresses: [{ emailAddress: 'zq7mail@example.com' }] };
+  const n = id.identityName(u);
+  return n === 'Signed in' && !n.includes('zq7mail') && id.identityName({ ...u, firstName: 'Ada' }) === 'Ada';
+})());
 check('2g: the avatar letter follows the name: "S" for "Signed in"', id.avatarLetter('Signed in') === 'S' && id.avatarLetter('ada99') === 'A');
 
 // ── 3. The sidebar ──
-check('3a: the name comes from identityName, and no part of the email is used as a name',
-  /const name = identityName\(user\);/.test(ui) && !/email\.split\(/.test(side) && !/split\('@'\)/.test(ui));
+check('3a: the name comes from identityName, and no part of the email is used as a name, in the sidebar or in identityName',
+  /const name = identityName\(user\);/.test(ui) && !/email\.split\(/.test(side) && !/split\('@'\)/.test(ui)
+  && !/\.split\(|emailAddress/.test(fs.readFileSync(path.join(ROOT, 'src/lib/accountIdentity.ts'), 'utf8')));
 check('3b: the email starts hidden on every page load: plain state, never stored',
   /const \[emailShown, setEmailShown\] = useState\(false\);/.test(ui)
   && !/localStorage|sessionStorage|document\.cookie/.test(ui));

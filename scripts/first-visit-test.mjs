@@ -11,8 +11,8 @@
 //    timers as they were; the main button, "Maybe later", Escape and the
 //    backdrop; focus held inside and given back; the page behind inert; the
 //    queue held while the person is taken to /generate; reduced motion.
-// 4. The home page: "Open App" goes to /generate; the hero line takes the
-//    computed count.
+// 4. The home page: "Open App" goes to /generate; the hero line and the
+//    Free box's line take the computed count (HQ 2026-12-26-004).
 //
 // The harness writes only its esbuild bundle, to local/.first-visit-test
 // (gitignored), and prints only case names and pass or fail.
@@ -78,6 +78,9 @@ check('2e where it leads', () => f.GENERATE_PATH === '/generate' && f.FIRST_FIEL
   check('3c the main button "Make your first sprite" and "Maybe later", 44 px by touch', /\{FIRST_SPRITE_LABEL\}/.test(md) && /\{MAYBE_LATER_LABEL\}/.test(md) && (md.match(/pointer-coarse:min-h-11/g) || []).length >= 2);
   check('3d the main button: on /generate it closes and puts focus in the field; elsewhere it goes to /generate', /pathname === GENERATE_PATH/.test(md) && /router\.push\(GENERATE_PATH\)/.test(md) && /getElementById\(FIRST_FIELD_ID\)/.test(md));
   check('3e Escape and the backdrop do what "Maybe later" does', /e\.key === 'Escape'/.test(md) && /onClick=\{signup \? later : handleDismiss\}/.test(md));
+  // REV-L1 (first-visit-rev.md): Escape's branch itself calls later(), so a
+  // handler that stops calling it fails here.
+  check('3e2 (REV-L1) Escape calls later(): the default is stopped, later() runs, and nothing else follows', /if \(e\.key === 'Escape'\) \{\s*e\.preventDefault\(\);\s*later\(\);\s*return;\s*\}/.test(md));
   check('3f focus starts on the main button', /mainRef\.current\?\.focus\(\);/.test(md));
   check('3f2 Tab and Shift+Tab are held: the default move is stopped and the next button is focused by trapStep', /if \(e\.key !== 'Tab'\) return;[\s\S]{0,240}e\.preventDefault\(\);\s*const at = order\.indexOf\(document\.activeElement as HTMLButtonElement\);\s*order\[trapStep\(at, order\.length, e\.shiftKey\)\]\?\.focus\(\);/.test(md));
   check('3f3 focus goes back: the opener is kept when the window opens, and focused again when it closes', /openerRef\.current = document\.activeElement instanceof HTMLElement \? document\.activeElement : null;/.test(md) && /const opener = openerRef\.current;\s*setCurrent\(null\);\s*requestAnimationFrame\(\(\) => \{\s*if \(opener && opener\.isConnected && opener !== document\.body\) opener\.focus\(\);\s*else focusHeading\(\);/.test(md));
@@ -98,6 +101,7 @@ check('2e where it leads', () => f.GENERATE_PATH === '/generate' && f.FIRST_FIEL
   check('4a "Open App" goes to /generate', openApp === '/generate');
   check('4b the hero line takes the computed count from SIGNUP_BONUS_TOKENS', /Start free with \{SIGNUP_BONUS_TOKENS\} tokens, enough for \{retroSprites\(retroCount\(SIGNUP_BONUS_TOKENS\)\)\}, and more every day you visit\. No credit card required\./.test(home));
   check('4c ...which reads as before with today\'s constants', () => `enough for ${f.retroSprites(f.retroCount(BONUS))},` === 'enough for 3 Retro Arcade sprites,');
+  check('4d the Free box\'s line takes the same computed count; no typed "3" is left', /`Enough for \$\{retroSprites\(retroCount\(SIGNUP_BONUS_TOKENS\)\)\} on your first visit`/.test(home) && !/'Enough for 3 Retro Arcade sprites on your first visit'/.test(home));
 }
 
 if (failed) {

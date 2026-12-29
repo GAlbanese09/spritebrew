@@ -160,6 +160,9 @@ check('1g: every color is #rrggbb, lower case, once per palette', s.SHELF.every(
   check('5b: links open in a new tab without the opener', (ui.match(/target="_blank"/g) ?? []).length >= 3 && (ui.match(/rel="noopener noreferrer"/g) ?? []).length === (ui.match(/target="_blank"/g) ?? []).length);
   check('5c: the click uses a saved palette with those colors, or saves it, then makes it the project palette and says so',
     /savedMatch\(book\.palettes, p\)/.test(ui) && /book\.save\(p\.name, p\.colors\)/.test(ui) && /book\.useAsProject\(/.test(ui) && /sayLine\(adoptedLine\(p\)\)/.test(ui));
+  check('5c2: a click uses the saved palette with the same colors rather than saving a copy (REV 2026-12-24-048 L1)',
+    /const have = savedMatch\(book\.palettes, p\);[\s\S]{0,80}if \(have\) \{\s*book\.useAsProject\(have\.id\);[\s\S]{0,120}return;\s*\}\s*const r = book\.save\(p\.name, p\.colors\);/.test(ui));
+  check('5c3: the Lospec line renders its words before the link, the link, and its words after', /\{LOSPEC_MORE\.before\}\s*<a href=\{LOSPEC_MORE\.href\}[\s\S]{0,240}\{LOSPEC_MORE\.link\}\s*<\/a>\s*\{LOSPEC_MORE\.after\}/.test(ui));
   check('5d: the palette already in use shows "Your project palette", not a button', /\{YOUR_PROJECT_PALETTE\}/.test(ui) && /sameColors\(book\.project\.colors, p\.colors\)/.test(ui));
   check('5f: in the Colors sheet, which does not scroll, the shelf scrolls in its own box', /where === 'sheet' \? ' max-h-\[min\(40dvh,24rem\)\] overflow-y-auto overscroll-contain/.test(ui));
   check('5e: no network and no em dash in the shelf', ![ui, lib].some((t) => /\bfetch\(|XMLHttpRequest/.test(t)) && ![lib].some((t) => t.includes('\u2014')));

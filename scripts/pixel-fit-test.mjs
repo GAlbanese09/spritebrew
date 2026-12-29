@@ -235,13 +235,22 @@ check('4b: Auto-Prep\'s row at 2x', words.characterSizeDetail(plan(25, 54, 128, 
 check('4c: Auto-Prep\'s row for a shrink', words.characterSizeDetail(plan(55, 140, 128, 100), 100) === '55% of the frame, shrunk by half. Room to move is 100%.');
 check('4d: Auto-Prep\'s row when the size used is the setting', words.characterSizeDetail(plan(32, 64, 64, 100), 100) === '100% of the frame, at its own pixel size');
 check('4e: Auto-Prep\'s row before any fit says "up to" (DESIGN 2026-12-23-013, section 4)', words.characterSizeDetail(null, 100) === 'up to 100% of the frame, set in step 2' && words.characterSizeDetail(null, 75) === 'up to 75% of the frame, set in step 2');
-attempt('4f: under Room to move, larger than the setting, with the bigger frame named', () => {
+// Larger than the setting at its own pixel size (design/forms-after-jan30.md
+// item B; HQ 2026-12-26-021): the picture's own size stops it, so the line
+// says so, then the larger frame, or a smaller picture when there is none.
+// Pins changed on purpose: 4f and 4g said "the largest size".
+attempt('4f: under Room to move, larger than the setting at its own pixel size, with the bigger frame named', () => {
   const l = words.usedLine(plan(50, 108, 128, 65), 65, 128);
-  return l.amber === false && l.text === 'Used: 84%, the largest size that keeps every pixel whole. For more room, pick 256 under More settings.';
+  return l.amber === false && l.text === 'Used: 84%. At its own pixel size this picture fills 84% of the frame, and any smaller would drop pixels. For more room, pick 256 under More settings.';
 });
-attempt('4g: larger than the setting at 256: the line ends after "whole."', () => {
+attempt('4g: larger than the setting at its own pixel size at 256, the largest frame: "start from a smaller picture"', () => {
   const l = words.usedLine(plan(100, 230, 256, 65), 65, 256);
-  return l.amber === false && l.text === 'Used: 90%, the largest size that keeps every pixel whole.';
+  return l.amber === false && l.text === 'Used: 90%. At its own pixel size this picture fills 90% of the frame, and any smaller would drop pixels. For more room, start from a smaller picture.';
+});
+attempt('4g2: the 201-pixel knight in 256 (PILOT 2026-12-24-137): 79% under 75 and under 65', () => {
+  const a = words.usedLine(plan(120, 201, 256, 75), 75, 256), b = words.usedLine(plan(120, 201, 256, 65), 65, 256);
+  const want = 'Used: 79%. At its own pixel size this picture fills 79% of the frame, and any smaller would drop pixels. For more room, start from a smaller picture.';
+  return a.amber === false && a.text === want && b.text === want;
 });
 attempt('4h: smaller than the setting', () => {
   const l = words.usedLine(plan(25, 54, 128, 65), 65, 128);
@@ -275,6 +284,25 @@ check('4q: no line when the character is not the frame\'s size (the bar\'s size 
 attempt('4r: smaller than the setting never names a frame, whatever the plan carries', () => {
   const l = words.usedLine({ ...plan(25, 54, 128, 65), betterFrame: 256 }, 65, 128);
   return l !== null && l.text === 'Used: 42%, the largest size that keeps every pixel whole.';
+});
+// At 2x or more the fit is the largest whole scale within one slider step
+// over the setting, so a smaller whole size exists (DESIGN 2026-12-26-031).
+attempt('4t: larger than the setting at 25x in 256: the 2x-and-more line, nothing after it with no larger frame', () => {
+  const f = plan(8, 8, 256, 75); // 25x, 200 px, 78%
+  const l = words.usedLine(f, 75, 256);
+  return f.k === 25 && f.usedPct === 78 && f.betterFrame === null && l.amber === false
+    && l.text === 'Used: 78%. At 25x this picture fills 78% of the frame, the largest whole-pixel size within one slider step of your 75%.';
+});
+attempt('4t2: the same pattern at 34x, 80%', () => {
+  const f = plan(6, 6, 256, 75); // 34x, 204 px, 80%
+  const l = words.usedLine(f, 75, 256);
+  return f.k === 34 && f.usedPct === 80 && l.text === 'Used: 80%. At 34x this picture fills 80% of the frame, the largest whole-pixel size within one slider step of your 75%.';
+});
+attempt('4t3: at 2x or more with a larger frame: the line, then the frame sentence', () => {
+  const f = plan(9, 9, 64, 65); // 5x, 45 px, 70%; 128 reaches 65 with no shrink
+  const l = words.usedLine(f, 65, 64);
+  return f.k === 5 && f.usedPct === 70 && f.betterFrame === 128
+    && l.text === 'Used: 70%. At 5x this picture fills 70% of the frame, the largest whole-pixel size within one slider step of your 65%. For more room, pick 128 under More settings.';
 });
 check('4o: shrink words for 2 to 5', ['by half', 'to a third', 'to a quarter', 'to a fifth'].every((w, i) => pf.shrinkWords(i + 2) === w));
 

@@ -69,10 +69,10 @@ export function defaultSpriteName(prompt: string, action?: string): string {
   return [words || 'sprite', act].filter(Boolean).join('-');
 }
 
-/** Names as typed, hyphenated; a repeat gets "-2", "-3" and so on, in order. */
 /** Names Windows keeps for devices; a file or folder so named breaks there. */
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
+/** Names as typed, hyphenated; a repeat gets "-2", "-3" and so on, in order. */
 export function uniqueNames(names: readonly string[]): string[] {
   const seen = new Set<string>();
   return names.map((n) => {
@@ -248,24 +248,31 @@ export const NEVER_WORDS = ['comply', 'compliant', 'compliance', 'certified', 'c
  *  never past the edge (AUDIT S4AP-M2). The grid is the one that shows the
  *  most sprites that fit their cells at scale 1, in order (one too big for
  *  that grid's cells is passed over, so fewer are shown rather than any
- *  shrunk), then the one with fewest empty cells, then the one closest to
- *  the cover's shape. Only a frame too big for the whole cover is shrunk,
+ *  shrunk), then the one whose smallest sprite is drawn largest (AUDIT
+ *  S4R2-AP-L1), then the one with fewest empty cells, then the one closest
+ *  to the cover's shape. Only a frame too big for the whole cover is shrunk,
  *  by a whole divisor. `sizes` are the first frames' sizes; each cell says
  *  which sprite it shows (`i`). */
 export function coverLayout(sizes: readonly { w: number; h: number }[]): { columns: number; rows: number; cells: { i: number; x: number; y: number; scale: number; divisor: number; w: number; h: number }[] } {
   const all = sizes.slice(0, COVER_MAX);
   if (all.length === 0) return { columns: 0, rows: 0, cells: [] };
   const pad = 8;
-  let best: { columns: number; rows: number; shown: number[]; empty: number; shape: number } | null = null;
+  const scaleIn = (s: { w: number; h: number }, cw: number, ch: number) => Math.max(1, Math.floor(Math.min((cw - pad) / Math.max(1, s.w), (ch - pad) / Math.max(1, s.h))));
+  let best: { columns: number; rows: number; shown: number[]; scale: number; empty: number; shape: number } | null = null;
   for (let c = 1; c <= COVER_MAX; c++) {
     for (let r = 1; c * r <= COVER_MAX; r++) {
       const cw = Math.floor(COVER_W / c);
       const ch = Math.floor(COVER_H / r);
       const shown = all.map((s, i) => (s.w + pad <= cw && s.h + pad <= ch ? i : -1)).filter((i) => i >= 0).slice(0, c * r);
       if (shown.length === 0) continue;
+      const scale = Math.min(...shown.map((i) => scaleIn(all[i], cw, ch)));
       const empty = c * r - shown.length;
       const shape = Math.abs(Math.log(cw / ch));
-      if (!best || shown.length > best.shown.length || (shown.length === best.shown.length && (empty < best.empty || (empty === best.empty && shape < best.shape)))) best = { columns: c, rows: r, shown, empty, shape };
+      const better = !best
+        || shown.length > best.shown.length
+        || (shown.length === best.shown.length && (scale > best.scale
+          || (scale === best.scale && (empty < best.empty || (empty === best.empty && shape < best.shape)))));
+      if (better) best = { columns: c, rows: r, shown, scale, empty, shape };
     }
   }
   if (!best) {
@@ -281,7 +288,7 @@ export function coverLayout(sizes: readonly { w: number; h: number }[]): { colum
   const ch = Math.floor(COVER_H / rows);
   const cells = shown.map((i, k) => {
     const s = all[i];
-    const scale = Math.max(1, Math.floor(Math.min((cw - pad) / Math.max(1, s.w), (ch - pad) / Math.max(1, s.h))));
+    const scale = scaleIn(s, cw, ch);
     const w = s.w * scale;
     const h = s.h * scale;
     const col = k % columns;

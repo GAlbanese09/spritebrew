@@ -1627,7 +1627,7 @@ export default function GalleryPage() {
           </div>
           {/* "Make an asset pack": not shown with nothing to pack. */}
           {entries.length > 0 && !choosing && (
-            <Button variant="secondary" onClick={() => setChoosing(true)} data-make-pack="" className="flex-shrink-0 whitespace-nowrap pointer-coarse:min-h-11">
+            <Button variant="secondary" onClick={() => { setChoosing(true); refocus('[data-pack-pick]'); }} data-make-pack="" className="flex-shrink-0 whitespace-nowrap pointer-coarse:min-h-11">
               {PACK_WORDS.galleryButton}
             </Button>
           )}
@@ -1812,7 +1812,7 @@ export default function GalleryPage() {
             >
               {PACK_WORDS.makePack}
             </Button>
-            <Button variant="ghost" onClick={stopChoosing} className="pointer-coarse:min-h-11">{PACK_WORDS.cancel}</Button>
+            <Button variant="ghost" onClick={() => { stopChoosing(); refocus('[data-make-pack]'); }} className="pointer-coarse:min-h-11">{PACK_WORDS.cancel}</Button>
           </div>
         </div>
       )}

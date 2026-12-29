@@ -283,7 +283,7 @@ export default function AssetPackPanel({ items: chosen, missing, onClose, onDone
                 <li key={id} className="flex items-center gap-2" data-pack-sprite={id}>
                   <Thumb url={it.url} first={reads.get(id)?.first} />
                   <label className="flex-1 flex flex-col gap-0.5 text-[11px] font-mono text-text-muted">File name
-                    <input value={names[id] ?? ''} onChange={(e) => setNames((n) => ({ ...n, [id]: e.target.value }))} aria-label={`File name for ${it.entry.prompt}`} className={FIELD} />
+                    <input value={names[id] ?? ''} onChange={(e) => setNames((n) => ({ ...n, [id]: e.target.value }))} aria-label={`File name for ${it.name}`} className={FIELD} />
                   </label>
                   <Button variant="ghost" size="sm" onClick={() => remove(id)} aria-label={`Remove ${names[id] || it.entry.prompt}`} className="min-h-11">Remove</Button>
                 </li>

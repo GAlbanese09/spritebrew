@@ -66,15 +66,33 @@ if (E && ES) {
   check('1e an upload without our mark: no mark', E.editorMarkNow() === null);
   set({ source: null }, painted);
   check('1f no source: no mark', E.editorMarkNow() === null);
+
+  // HQ 2026-12-29-364 items 1 and 2 (BUILD-2 -363): the picture Save would
+  // write decides, and per file: the shown frame's own change for a file of
+  // the shown frame, the whole picture for the Sheet.
+  const st = () => ES.getState();
+  const px = (v) => new Uint8ClampedArray([v, 0, 0, 255, v, 0, 0, 255]);
+  const two = () => st().loadFrames([{ id: 'f1', pixels: px(10), durationMs: 100 }, { id: 'f2', pixels: px(20), durationMs: 100 }], 2, 1, { source: { kind: 'gallery', aiMark: made } });
+  two();
+  check('1g two frames as opened: the shown frame and the Sheet as made', E.editorMarkNow('shown').editedByPerson === false && E.editorMarkNow('sheet').editedByPerson === false);
+  // Frame 2 painted (its stored pixels changed), frame 1 shown and untouched.
+  ES.setState({ frames: st().frames.map((f) => (f.id === 'f2' ? { ...f, pixels: px(99), cels: undefined } : f)) });
+  check('1h frame 1 shown, untouched, frame 2 painted: frame 1\'s own file says as made, the Sheet edited (per file)', E.editorMarkNow('shown').editedByPerson === false && E.editorMarkNow('sheet').editedByPerson === true && E.editorMarkNow().editedByPerson === true);
+  st().setActiveFrame(1);
+  check('1i frame 2 shown: its own file says edited', E.editorMarkNow('shown').editedByPerson === true && E.editorMarkNow('sheet').editedByPerson === true);
+  two();
+  const added = typeof st().addLayer === 'function' ? st().addLayer() : false;
+  check('1j an empty layer added changes no picture: as made (B2-AIM-L1)', added && E.editorMarkNow('sheet').editedByPerson === false && E.editorMarkNow('shown').editedByPerson === false, { added, sheet: E.editorMarkNow('sheet') });
 }
 
 // ─── 2. The four lines ───
 
 const B = read('src/components/sprites/PixelEditorBody.tsx');
-check('2a Save and Download PNG', /savePicture\(dataUrl, `spritebrew-edit-[^`]*`, editorMarkNow\(\)\)/.test(body(B, 'doSaveAsDownload')));
-check('2b the Download menu\'s Sheet (PNG)', /savePicture\(pixelsToPngDataUrl\(sheet\.data, sheet\.width, sheet\.height\), sheetFileName\(st\.projectName\), editorMarkNow\(\)\)/.test(body(B, 'doSheetDownload')));
-check('2c the Download menu\'s This frame (PNG)', /savePicture\(dataUrl, frameFileName\(st\.projectName, st\.activeFrame \+ 1\), editorMarkNow\(\)\)/.test(body(B, 'doFrameDownload')));
-check('2d Send to Animator hands the card the editor sprite\'s source', /setGeneratedImage\(dataUrl, dataUrl, editorMarkNow\(\)\)/.test(body(B, 'handleSendToAnimator')));
+// Per file (HQ -364 item 2): the shown frame's own change for Save and Download PNG, This frame and Send to Animator; the whole picture for the Sheet.
+check('2a Save and Download PNG: the shown frame', /savePicture\(dataUrl, `spritebrew-edit-[^`]*`, editorMarkNow\('shown'\)\)/.test(body(B, 'doSaveAsDownload')));
+check('2b the Download menu\'s Sheet (PNG): the whole picture', /savePicture\(pixelsToPngDataUrl\(sheet\.data, sheet\.width, sheet\.height\), sheetFileName\(st\.projectName\), editorMarkNow\('sheet'\)\)/.test(body(B, 'doSheetDownload')));
+check('2c the Download menu\'s This frame (PNG): the shown frame', /savePicture\(dataUrl, frameFileName\(st\.projectName, st\.activeFrame \+ 1\), editorMarkNow\('shown'\)\)/.test(body(B, 'doFrameDownload')));
+check('2d Send to Animator hands the card the shown frame\'s source', /setGeneratedImage\(dataUrl, dataUrl, editorMarkNow\('shown'\)\)/.test(body(B, 'handleSendToAnimator')));
 check('2e the Aseprite download stays unmarked in version one', !/editorMarkNow|savePicture|markBlob/.test(body(B, 'doAsepriteDownload')));
 check('2f no other place in the body writes a download name', (B.match(/a\.download = /g) || []).length === 1);
 check('3 no em dash in the editor\'s new lines or this test', !read('src/components/sprites/editorAiMark.ts').includes('\u2014') && !read('scripts/ai-mark-editor-test.mjs').includes('\u2014') &&

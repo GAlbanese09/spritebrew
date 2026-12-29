@@ -151,8 +151,25 @@ const pLeak = M.xmpPacket(M.markFields(leaky, AT));
 check('2f a person\'s details on the source never reach the packet', ['Gareth', 'knight', 'user_2qXyZ', 'job_8f3e', 'George', 'example.com', 'my-hero', 'iPhone', 'Norwalk'].every((w) => !pLeak.includes(w)) && pLeak === p1);
 const ids = new Set(Array.from({ length: 50 }, () => F.fieldsNow(SRC).instanceId));
 check('2g every file gets a new random id', ids.size === 50 && [...ids].every((id) => /^xmp\.iid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)));
-const now1 = F.fieldsNow(SRC);
-check('2h the tool is SpriteBrew and the current version', /^SpriteBrew \d+\.\d+(\.\d+)?$/.test(now1.creatorTool), now1.creatorTool);
+const now1 = F.fieldsNow({ ...SRC, createdAt: Date.UTC(2027, 0, 5, 12, 0, 0) });
+check('2h a picture made after this release\'s day: SpriteBrew and this version', /^SpriteBrew \d+\.\d+(\.\d+)?$/.test(now1.creatorTool), now1.creatorTool);
+
+// HQ 2026-12-29-364 item 3: the version the picture was made with, by its
+// day; silent where that cannot be told (DESIGN -365: a release dated by
+// month alone, or "Earlier", cannot tell).
+const RELS = [
+  { version: '0.7.1', date: 'DEC 29, 2026' }, { version: '0.7.0', date: 'DEC 23, 2026' }, { version: '0.6.6', date: 'DEC 13, 2026' },
+  { version: '0.5.12', date: 'MAY 31, 2026' }, { version: '0.5.11', date: 'MAY 31, 2026' }, { version: '0.5.0', date: 'May 10, 2026' }, { version: '0.4.0', date: 'May 2026' }, { version: '0.3.0', date: 'Earlier' },
+];
+const vOn = typeof F.versionOn === 'function' ? F.versionOn : () => 'missing';
+const on = (y, m, d, h = 12) => vOn(Date.UTC(y, m, d, h, 0, 0), RELS);
+check('2i a picture made between two releases\' days: the older release', on(2026, 11, 20) === '0.6.6' && on(2026, 11, 24) === '0.7.0' && on(2026, 11, 30) === '0.7.1' && on(2026, 5, 15) === '0.5.12' && on(2026, 4, 20) === '0.5.0', [on(2026, 11, 20), on(2026, 11, 24), on(2026, 11, 30), on(2026, 5, 15), on(2026, 4, 20)]);
+check('2j a picture made on a release\'s own day cannot tell before from after: no number', on(2026, 11, 29) === null && on(2026, 11, 23, 0) === null && on(2026, 4, 31) === null);
+check('2k before the releases with a day, or with no date at all: no number', on(2026, 3, 2) === null && on(2026, 4, 5) === null && vOn(undefined, RELS) === null && vOn(NaN, RELS) === null);
+const gap = [{ version: '1.0.0', date: 'DEC 1, 2026' }, { version: '0.9.0', date: 'Nov 2026' }, { version: '0.8.0', date: 'OCT 1, 2026' }];
+check('2k2 a release dated by month alone between them cannot tell, even with an older release dated to the day', vOn(Date.UTC(2026, 10, 10), gap) === null && vOn(Date.UTC(2026, 11, 5), gap) === '1.0.0');
+check('2l the real list: an Oct 1 picture was made with 0.6.0, a Dec 20 one with 0.6.6', vOn(Date.UTC(2026, 9, 1, 8), undefined) === '0.6.0' && vOn(Date.UTC(2026, 11, 20, 10), undefined) === '0.6.6');
+check('2m no number: the tool is "SpriteBrew" alone, and still reads as ours', F.fieldsNow({ editedByPerson: false }).creatorTool === 'SpriteBrew' && F.fieldsNow({ createdAt: Date.UTC(2026, 9, 1, 8) }).creatorTool === 'SpriteBrew 0.6.0');
 
 // ─── 3. PNG ───
 
@@ -252,10 +269,14 @@ check('5i a compressed XMP chunk is read too', r5.kind === 'ours' && r5.fields.i
 const r6 = await M.readMark(png(2, 2, () => [0, 0, 0, 255], [itxt(0, otherXmp.replace('trainedAlgorithmicMedia', 'digitalCapture'))]));
 check('5j a camera\'s source type is not an AI mark', r6.kind === 'none', r6);
 const nm = M.sourceOfReading(r1);
-check('5k a file opened marked keeps its date and action, and a person\'s hand', nm && nm.createdAt === Date.UTC(2026, 11, 29, 14, 2, 7) && nm.action === 'created' && nm.editedByPerson === true, nm);
+// DESIGN -365 (spec draft 3): what the file said of a person carries over; it turns true only by the per-file rule.
+check('5k a file opened marked keeps its date, action and what it said of a person', nm && nm.createdAt === Date.UTC(2026, 11, 29, 14, 2, 7) && nm.action === 'created' && nm.editedByPerson === false, nm);
+check('5k2 a marked file that said edited, or said nothing, keeps that', M.sourceOfReading({ kind: 'ours', fields: { editedByPerson: true } }).editedByPerson === true && !('editedByPerson' in M.sourceOfReading({ kind: 'ours', fields: {} })));
 check('5l a file without our mark keeps nothing', M.sourceOfReading(r4) === null && M.sourceOfReading({ kind: 'none' }) === null);
 const big = await M.readMark(M.markPng(png(64, 64, (x, y) => [x * 4, y * 4, (x * y) & 255, 255]), F.fieldsNow(SRC)));
 check('5m readMark reads back what fieldsNow wrote', big.kind === 'ours' && big.fields.createDate === '2026-12-29T14:02:07Z');
+const noNumber = await M.readMark(M.markPng(pic, M.markFields({}, { ...AT, version: null })));
+check('5n a file whose tool has no number reads as ours, "Made with" SpriteBrew', noNumber.kind === 'ours' && noNumber.fields.creatorTool === 'SpriteBrew', noNumber);
 
 // ─── 6. Where a picture came from ───
 
@@ -279,7 +300,7 @@ check('6j2 a card picture we do not know the AI made: no mark', F.editorSource({
 check('6j3 reopenedSource leaves other sources as they were', F.reopenedSource({ kind: 'blank' }).kind === 'blank' && F.reopenedSource(undefined) === undefined);
 check('6k blank, upload, Slicer frame and Aseprite without our mark: no mark',
   [{ kind: 'blank' }, { kind: 'upload' }, { kind: 'sheet-import' }, { kind: 'aseprite' }, null, undefined].every((s) => F.editorSource(s, true) === null));
-check('6l an upload that came in marked is marked', F.editorSource({ kind: 'upload', aiMark: nm }, false).editedByPerson === true);
+check('6l an upload that came in marked is marked, as it said, and edited once changed', F.editorSource({ kind: 'upload', aiMark: nm }, false).editedByPerson === false && F.editorSource({ kind: 'upload', aiMark: nm }, true).editedByPerson === true);
 check('6m editedSource', F.editedSource(js).editedByPerson === true && F.editedSource(null) === null);
 check('6n bytesOfDataUrl', Buffer.from(F.bytesOfDataUrl(`data:image/png;base64,${Buffer.from(pic).toString('base64')}`)).equals(Buffer.from(pic)) && F.bytesOfDataUrl('blob:https://x/1') === null);
 const mb = await F.markBlob(new Blob([pic], { type: 'image/png' }), js);
@@ -292,7 +313,7 @@ check('6q markFiles marks the PNGs and GIFs only', kinds.join() === 'ours,text,o
 const mu = await F.markUrl(`data:image/gif;base64,${Buffer.from(g).toString('base64')}`, old);
 check('6r markUrl on a data URL', mu.type === 'image/gif' && (await M.readMark(new Uint8Array(await mu.arrayBuffer()))).fields?.createDate === '2026-10-01T08:00:00Z');
 const sf = await F.sourceOfFile(Object.assign(new Blob([marked], { type: 'image/png' }), { name: 'hero.png' }));
-check('6s a marked file brought in keeps our mark, edited', sf && sf.editedByPerson === true && sf.createdAt === Date.UTC(2026, 11, 29, 14, 2, 7));
+check('6s a marked file brought in keeps our mark as it said', sf && sf.editedByPerson === false && sf.createdAt === Date.UTC(2026, 11, 29, 14, 2, 7));
 check('6t an unmarked file brought in has none', (await F.sourceOfFile(new Blob([pic], { type: 'image/png' }))) === null);
 check('6u a broken file never throws', (await F.sourceOfFile(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], { type: 'image/png' }))) === null);
 let gone;

@@ -149,8 +149,8 @@ const EC = read('src/components/sprites/ExportConfig.tsx');
 check('5.13b Export: the engines get the Slicer\'s source', /aiMark: sheetAi,\s*\};/.test(EC) && /useSpriteStore\(\(s\) => s\.sheetAi\)/.test(EC));
 check('5.14 Export: the GIFs', /const marked = await markFiles\(files, opts\.aiMark\)/.test(EC) && /aiMark: sheetAi,\s*\}\);/.test(EC));
 const RV = read('src/components/sprites/RecolorVariants.tsx');
-check('5.15 Recolor: one variant and the zip carry the editor sprite\'s source', /downloadFile\(await markBlob\(blob, editorMarkNow\(\)\), file\)/.test(RV) && /downloadAsZip\(await markFiles\(out, editorMarkNow\(\)\), zip\)/.test(RV) &&
-  /return editorSource\(st\.source, selectHasPixelChanges\(st\)\);/.test(read('src/components/sprites/editorAiMark.ts')));
+check('5.15 Recolor: one variant and the zip carry the editor sprite\'s source, the whole picture (HQ -364)', /downloadFile\(await markBlob\(blob, editorMarkNow\('sheet'\)\), file\)/.test(RV) && /downloadAsZip\(await markFiles\(out, editorMarkNow\('sheet'\)\), zip\)/.test(RV) &&
+  /return editorSource\(st\.source, scope === 'shown' \? shownChanged\(st\) : selectHasPictureChanges\(st\)\);/.test(read('src/components/sprites/editorAiMark.ts')));
 check('5.15b savePicture: marked for a source, byte for byte without, never held back', /if \(!source\) \{\s*plain\(\);\s*return;\s*\}\s*void saveMarkedUrl\(url, filename, source\)\.catch\(plain\);/.test(read('src/lib/aiMarkFile.ts')));
 const RS = read('src/app/resize/page.tsx');
 check('5.16 Resize: a file brought in marked keeps it, any other none', /const aiMark = await sourceOfFile\(file\)/.test(RS) && /markBlob\(blob, aiMark\)/.test(RS) && /aiMark: loaded\.aiMark \}\)/.test(RS));

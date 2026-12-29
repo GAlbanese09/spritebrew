@@ -110,6 +110,33 @@ check('6e: 630 × 500 and nothing on an empty pack', A.COVER_W === 630 && A.COVE
   }
 }
 
+// ── REV 2026-12-29-240: REV-AP-M1 (an animation whose frames are not known is never a still with a made-up size),
+// REV-AP-L1 (the Gallery is inert while the pack page is open), and the two nits.
+{
+  const known = { name: 'walk', columns: 4, rows: 4, frameWidth: 64, frameHeight: 64, animated: true };
+  const unknown = { name: 'wave', animated: true, framesKnown: false };
+  const still = { name: 'chest', columns: 1, rows: 1, frameWidth: 32, frameHeight: 32, animated: false };
+  const rd = A.readmeText({ packName: 'P', sprites: [known, unknown, still], aiNote: false });
+  check('12a: README gives a sheet\'s layout only when it is known; an animation of unknown frames gets no "1 × 1" and no GIF line', rd.includes('- sprites/walk.png: 4 × 4, frames 64 × 64') && rd.includes('- sprites/wave.png\n') && !rd.includes('wave.png: 1 × 1') && !rd.includes('wave.gif') && rd.includes('- sprites/walk.gif'), rd);
+  const pt = A.pageText({ packName: 'P', sprites: [known, unknown, still], choice: 'any' });
+  check('12b: the page text still counts it as an animation, gives no frame size, and drops "a GIF for each animation" when one has none', pt.includes('3 pixel art sprites: 2 animations and 1 still. Sheets are PNG.') && !/Frame size/.test(pt), pt);
+  const pt2 = A.pageText({ packName: 'P', sprites: [known, still], choice: 'any' });
+  check('12c: with every animation\'s frames known, as before', pt2.includes('Sheets are PNG, with a GIF preview for each animation. Frame sizes: 64 × 64 and 32 × 32.'), pt2);
+  check('12d: the zip lists no GIF for an animation without one', JSON.stringify(A.zipFiles({ packName: 'P', sprites: [known, unknown], aiNote: false })) === JSON.stringify(['p/sprites/walk.png', 'p/sprites/walk.gif', 'p/sprites/wave.png', 'p/p_cover.png', 'p/LICENSE.txt', 'p/README.txt']));
+  check('12e: a chosen sprite that could not be read is said, never dropped without a word', A.PACK_WORDS.missing(1) === '1 chosen sprite could not be read, so it is left out.' && A.PACK_WORDS.missing(2) === '2 chosen sprites could not be read, so they are left out.');
+  const f = path.join(ROOT, 'src/components/gallery/AssetPackPanel.tsx');
+  if (fs.existsSync(f)) {
+    const c = fs.readFileSync(f, 'utf8');
+    const g = fs.readFileSync(path.join(ROOT, 'src/app/gallery/page.tsx'), 'utf8');
+    check('12f: the kind is the Gallery\'s own (entryKind), so an Animate from Text sheet is read as an animation', /const kind = entryKind\(item\.entry\);/.test(c) && /kind === 'animate' \? animateSheetFrameSize\(/.test(c) && !/item\.entry\.mode === 'animate'/.test(c));
+    check('12g: an animation whose frames are not found keeps no layout and no size, and gets no GIF', /if \(kind === 'animate' && !size\) return \{ img, unknown: true/.test(c) || /unknown: kind === 'animate' && !size/.test(c));
+    check('12h: the page sits on the page\'s body through a portal, with everything else inert while it is open', /createPortal\(/.test(c) && /setAttribute\('inert', ''\)/.test(c) && /removeAttribute\('inert'\)/.test(c));
+    check('12i: "Back to Gallery" waits while the zip builds', /disabled=\{busy\} onClick=\{onClose\}/.test(c));
+    check('12j: the choice counts only sprites still in the Gallery; the cap is checked on those', /const chosen = useMemo\(\(\) => \{ const live = new Set\(entries\.map\(\(e\) => e\.jobId\)\); return chosenIds\.filter\(\(id\) => live\.has\(id\)\); \}, \[chosenIds, entries\]\);/.test(g) && /const c = all\.filter\(\(x\) => live\.has\(x\)\);/.test(g));
+    check('12k: sprites that could not be read are counted and said, on the page or in the Gallery when none could be', /missing=\{packMissing\}/.test(g) && /setPackLine\(PACK_WORDS\.missing\(chosen\.length\)\)/.test(g) && /\{missing > 0 && <p[^>]*data-pack-missing=""[^>]*>\{PACK_WORDS\.missing\(missing\)\}<\/p>\}/.test(c));
+  }
+}
+
 // ── Words and no em dash.
 check('8: DESIGN\'s words', A.PACK_WORDS.rights === 'I have the right to share every picture in this pack, including any I uploaded.' && A.PACK_WORDS.notAdvice === 'SpriteBrew does not give legal advice, and makes no promise that these sprites are unique or free of anyone else\'s rights.' && A.PACK_WORDS.licenses.own.label === 'I\'ll write my own' && A.PACK_WORDS.download === 'Download pack (.zip)');
 for (const f of ['src/lib/assetPack.ts', 'scripts/asset-pack-test.mjs', 'src/components/gallery/AssetPackPanel.tsx']) check(`9: no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(String.fromCharCode(0x2014)));

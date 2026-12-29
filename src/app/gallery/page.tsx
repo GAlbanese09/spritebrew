@@ -167,14 +167,22 @@ export default function GalleryPage() {
   // The asset pack (DESIGN design/tickets/asset-pack.md, step 1: choose on
   // the Gallery). The choice is by job, so it survives a change of filter.
   const [choosing, setChoosing] = useState(false);
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [chosenIds, setChosenIds] = useState<string[]>([]);
+  // Only sprites still in the Gallery count, so a delete or a list read
+  // again never leaves a chosen id behind (REV 2026-12-29-240's nit).
+  const chosen = useMemo(() => { const live = new Set(entries.map((e) => e.jobId)); return chosenIds.filter((id) => live.has(id)); }, [chosenIds, entries]);
   const togglePick = useCallback((jobId: string) => {
-    setChosen((c) => (c.includes(jobId) ? c.filter((x) => x !== jobId) : c.length >= PACK_MAX ? c : [...c, jobId]));
-  }, []);
-  const stopChoosing = useCallback(() => { setChoosing(false); setChosen([]); }, []);
+    const live = new Set(entries.map((e) => e.jobId));
+    setChosenIds((all) => {
+      const c = all.filter((x) => live.has(x));
+      return c.includes(jobId) ? c.filter((x) => x !== jobId) : c.length >= PACK_MAX ? c : [...c, jobId];
+    });
+  }, [entries]);
+  const stopChoosing = useCallback(() => { setChoosing(false); setChosenIds([]); }, []);
   // The pack page (step 2), with each chosen sheet as the Gallery downloads
   // it (cleaned for an animation); the line after the download.
   const [packItems, setPackItems] = useState<PackItem[] | null>(null);
+  const [packMissing, setPackMissing] = useState(0);
   const [packLine, setPackLine] = useState('');
   // Paging (HQ room 2026-11-11-013; DESIGN 2026-11-14-074). The list API
   // answers 50 at a time: cursor is where the next page starts, null once
@@ -1758,6 +1766,7 @@ export default function GalleryPage() {
       {packItems && packItems.length > 0 && (
         <AssetPackPanel
           items={packItems}
+          missing={packMissing}
           onClose={() => setPackItems(null)}
           onDone={(line) => { setPackItems(null); stopChoosing(); setPackLine(line); }}
         />
@@ -1779,7 +1788,13 @@ export default function GalleryPage() {
                   if (!entry) return null;
                   const url = entry.mode === 'animate' ? await cleanedUrl(id) : imageUrls[id];
                   return url ? { entry, url, known: knownFrames.get(id) } : null;
-                })).then((list) => setPackItems(list.filter((x): x is PackItem => x !== null)));
+                })).then((list) => {
+                  const items = list.filter((x): x is PackItem => x !== null);
+                  // A sprite whose picture could not be read is said, not dropped without a word.
+                  if (items.length === 0) { setPackLine(PACK_WORDS.missing(chosen.length)); return; }
+                  setPackMissing(chosen.length - items.length);
+                  setPackItems(items);
+                });
               }}
             >
               {PACK_WORDS.makePack}

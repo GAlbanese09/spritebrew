@@ -29,13 +29,21 @@ export const NO_TRAINING_LINE = [
 export interface PackSprite {
   /** The file name the person kept, without the extension. */
   name: string;
-  /** Frames across and down in the sheet; 1 x 1 for a still. */
-  columns: number;
-  rows: number;
+  /** Frames across and down in the sheet; 1 x 1 for a still. Absent for an
+   *  animation whose frames could not be found (REV-AP-M1): never guessed. */
+  columns?: number;
+  rows?: number;
   /** The frame size, only when the Gallery knows it. */
   frameWidth?: number;
   frameHeight?: number;
   animated: boolean;
+  /** False for an animation whose frames could not be found: it gets no GIF. */
+  framesKnown?: boolean;
+}
+
+/** Whether the pack holds a GIF for this sprite. */
+export function hasGif(s: PackSprite): boolean {
+  return s.animated && s.framesKnown !== false;
 }
 
 /** Lower case, words joined by hyphens, nothing a file system minds. */
@@ -120,6 +128,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function pageText(o: { packName: string; sprites: readonly PackSprite[]; choice: LicenseChoice; name?: string }): string {
   const n = o.sprites.length;
   const k = o.sprites.filter((s) => s.animated).length;
+  // "A GIF for each animation" only when each has one (REV-AP-M1).
+  const gifs = k > 0 && o.sprites.every((s) => !s.animated || hasGif(s));
   const m = n - k;
   const kinds = k > 0 && m > 0 ? `: ${plural(k, 'animation', 'animations')} and ${plural(m, 'still', 'stills')}` : '';
   const known = o.sprites.every((s) => s.frameWidth && s.frameHeight);
@@ -128,7 +138,7 @@ export function pageText(o: { packName: string; sprites: readonly PackSprite[]; 
   const license = o.choice === 'any' ? 'free for any project' : o.choice === 'credit' ? `free with credit to ${o.name?.trim() || 'the author'}` : 'see LICENSE.txt';
   return [
     o.packName.trim() || 'My pixel pack', '',
-    `${plural(n, 'pixel art sprite', 'pixel art sprites')}${kinds}. Sheets are PNG${k > 0 ? `, with a GIF preview for each animation` : ''}.${sizeLine}`, '',
+    `${plural(n, 'pixel art sprite', 'pixel art sprites')}${kinds}. Sheets are PNG${gifs ? `, with a GIF preview for each animation` : ''}.${sizeLine}`, '',
     'Made with SpriteBrew, which generates pixel art with Retro Diffusion\'s AI',
     `image models. Every sprite in this pack is AI-generated.`, '',
     `License: ${license}. Not for training AI.`,
@@ -141,7 +151,7 @@ export function zipFiles(o: { packName: string; sprites: readonly PackSprite[]; 
   const out: string[] = [];
   for (const s of o.sprites) {
     out.push(`${root}/sprites/${s.name}.png`);
-    if (s.animated) out.push(`${root}/sprites/${s.name}.gif`);
+    if (hasGif(s)) out.push(`${root}/sprites/${s.name}.gif`);
   }
   out.push(`${root}/${root}_cover.png`, `${root}/LICENSE.txt`);
   if (o.aiNote) out.push(`${root}/ai_disclosure.txt`);
@@ -155,8 +165,9 @@ export function readmeText(o: { packName: string; sprites: readonly PackSprite[]
   const lines = [byLine(o.packName), '', 'Files:'];
   for (const s of o.sprites) {
     const size = s.frameWidth && s.frameHeight ? `, frames ${s.frameWidth} × ${s.frameHeight}` : '';
-    lines.push(`- sprites/${s.name}.png: ${s.columns} × ${s.rows}${size}`);
-    if (s.animated) lines.push(`- sprites/${s.name}.gif: a preview of the animation`);
+    // The layout only when it is known (REV-AP-M1).
+    lines.push(s.columns && s.rows ? `- sprites/${s.name}.png: ${s.columns} × ${s.rows}${size}` : `- sprites/${s.name}.png`);
+    if (hasGif(s)) lines.push(`- sprites/${s.name}.gif: a preview of the animation`);
   }
   lines.push(`- ${root}_cover.png: the cover, ${COVER_W} × ${COVER_H}`, '- LICENSE.txt: the terms');
   if (o.aiNote) lines.push('- ai_disclosure.txt: a note about the AI in this art');
@@ -244,6 +255,9 @@ export const PACK_WORDS = {
   aiNoteHint: 'A factual note you can adapt for itch.io or Steam. Not legal advice.',
   download: 'Download pack (.zip)',
   back: 'Back to Gallery',
+  /** BUILD-2's draft (REV 2026-12-29-240's nit): chosen sprites whose
+   *  picture could not be read are said, not dropped without a word. */
+  missing: (n: number) => (n === 1 ? '1 chosen sprite could not be read, so it is left out.' : `${n} chosen sprites could not be read, so they are left out.`),
   done: (file: string, n: number, aiNote: boolean) => `Downloaded ${file}: ${plural(n, 'sprite', 'sprites')}, ${aiNote ? 'a cover, a license and an AI note' : 'a cover and a license'}.`,
 };
 
@@ -293,7 +307,7 @@ export function packEntries(o: {
   const out: { path: string; data: Uint8Array | string }[] = [];
   for (const s of o.sprites) {
     out.push({ path: `${root}/sprites/${s.name}.png`, data: s.png });
-    if (s.animated && s.gif) out.push({ path: `${root}/sprites/${s.name}.gif`, data: s.gif });
+    if (hasGif(s) && s.gif) out.push({ path: `${root}/sprites/${s.name}.gif`, data: s.gif });
   }
   out.push({ path: `${root}/${root}_cover.png`, data: o.cover });
   out.push({ path: `${root}/LICENSE.txt`, data: licenseText(o.choice, o.packName, o.name) });

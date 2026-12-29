@@ -15,9 +15,10 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import JSZip from 'jszip';
 import Button from '@/components/ui/Button';
-import type { GalleryEntryV1 } from '@/lib/galleryTypes';
+import { entryKind, type GalleryEntryV1 } from '@/lib/galleryTypes';
 import { animateSheetFrameSize, type KnownFrames } from '@/lib/sheetFrameSize';
 import { encodeGif, framesFromSheet } from '@/lib/gifExport';
 import { GALLERY_FPS } from '@/lib/galleryEditorHandoff';
@@ -54,6 +55,9 @@ interface Read {
   img: HTMLImageElement;
   columns: number;
   rows: number;
+  /** An animation whose frames could not be found: no layout, no size and
+   *  no GIF, never a guess (REV-AP-M1). */
+  unknown: boolean;
   frameW: number;
   frameH: number;
   frames: number;
@@ -77,7 +81,10 @@ async function readItem(item: PackItem): Promise<Read | null> {
   if (!ctx) return null;
   ctx.drawImage(img, 0, 0);
   const data = ctx.getImageData(0, 0, w, h).data;
-  const size = item.entry.mode === 'animate' ? animateSheetFrameSize({ width: w, height: h, data }, item.known ?? null) : null;
+  // The Gallery's own kind, so an Animate from Text sheet (mode create, an
+  // animation style) is read as the animation it is (REV-AP-M1).
+  const kind = entryKind(item.entry);
+  const size = kind === 'animate' ? animateSheetFrameSize({ width: w, height: h, data }, item.known ?? null) : null;
   const fw = size ? size.frameSize : w;
   const fh = size ? size.frameSize : h;
   const first = ctx.getImageData(0, 0, fw, fh);
@@ -88,9 +95,10 @@ async function readItem(item: PackItem): Promise<Read | null> {
     frameW: fw,
     frameH: fh,
     frames: size ? size.frames : 1,
-    animated: !!size && size.frames > 1,
+    animated: kind === 'animate',
+    unknown: kind === 'animate' && !size,
     first: { w: fw, h: fh, data: first.data },
-    sure: !!size || item.entry.mode !== 'animate',
+    sure: !!size || kind !== 'animate',
   };
 }
 
@@ -114,7 +122,7 @@ function safeGet(key: string): string {
   try { return window.localStorage.getItem(key) ?? ''; } catch { return ''; }
 }
 
-export default function AssetPackPanel({ items: chosen, onClose, onDone }: { items: PackItem[]; onClose: () => void; onDone: (line: string) => void }) {
+export default function AssetPackPanel({ items: chosen, missing, onClose, onDone }: { items: PackItem[]; missing: number; onClose: () => void; onDone: (line: string) => void }) {
   // One pack page at a time, so fixed ids.
   const titleId = 'asset-pack-title';
   const [items, setItems] = useState(chosen);
@@ -130,6 +138,17 @@ export default function AssetPackPanel({ items: chosen, onClose, onDone }: { ite
   const [said, setSaid] = useState('');
   const coverRef = useRef<HTMLCanvasElement>(null);
   const firstRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Everything else on the page steps back while the pack page is open, so
+  // Tab and a screen reader stay in it (REV-AP-L1).
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const others = [...document.body.children].filter((el) => el !== root && !el.hasAttribute('inert'));
+    for (const el of others) el.setAttribute('inert', '');
+    return () => { for (const el of others) el.removeAttribute('inert'); };
+  }, []);
 
   useEffect(() => { firstRef.current?.focus(); }, []);
   useEffect(() => { try { window.localStorage.setItem(AUTHOR_KEY, author); } catch { /* kept for this visit */ } }, [author]);
@@ -149,7 +168,8 @@ export default function AssetPackPanel({ items: chosen, onClose, onDone }: { ite
 
   const sprites: PackSprite[] = useMemo(() => items.map((it, k) => {
     const r = reads.get(it.entry.jobId);
-    return { name: names[k] ?? 'sprite', columns: r?.columns ?? 1, rows: r?.rows ?? 1, frameWidth: r?.sure ? r.frameW : undefined, frameHeight: r?.sure ? r.frameH : undefined, animated: !!r?.animated };
+    const known = !!r && !r.unknown;
+    return { name: names[k] ?? 'sprite', columns: known ? r.columns : undefined, rows: known ? r.rows : undefined, frameWidth: r?.sure ? r.frameW : undefined, frameHeight: r?.sure ? r.frameH : undefined, animated: r ? r.animated : entryKind(it.entry) === 'animate', framesKnown: r ? !r.unknown : undefined };
   }), [items, names, reads]);
   const finalNames = useMemo(() => uniqueNames(names), [names]);
   const ready = items.every((it) => reads.has(it.entry.jobId));
@@ -191,7 +211,7 @@ export default function AssetPackPanel({ items: chosen, onClose, onDone }: { ite
         const r = reads.get(it.entry.jobId);
         const png = new Uint8Array(await (await fetch(it.url)).arrayBuffer());
         let gif: Uint8Array | undefined;
-        if (r && r.animated) {
+        if (r && r.animated && !r.unknown) {
           const frames = framesFromSheet(r.img, { frameW: r.frameW, frameH: r.frameH, cols: r.columns, frames: r.frames }, Array.from({ length: r.frames }, (_, i) => i));
           gif = new Uint8Array(await encodeGif(frames, { scale: 1, fps: GALLERY_FPS }).arrayBuffer());
         }
@@ -223,10 +243,11 @@ export default function AssetPackPanel({ items: chosen, onClose, onDone }: { ite
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[120] flex justify-end bg-black/50" data-pack-page="">
+  return createPortal(
+    <div ref={rootRef} className="fixed inset-0 z-[120] flex justify-end bg-black/50" data-pack-page="">
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="h-full w-full md:w-[640px] overflow-y-auto overscroll-contain bg-bg-secondary border-l border-border-default p-4 md:p-6 flex flex-col gap-5">
         <h2 id={titleId} className="text-lg font-bold text-text-primary">{PACK_WORDS.title}</h2>
+        {missing > 0 && <p className="text-xs font-mono text-accent-amber" data-pack-missing="">{PACK_WORDS.missing(missing)}</p>}
 
         <label className="flex flex-col gap-1 text-xs font-mono text-text-secondary">Pack name
           <input ref={firstRef} value={packName} onChange={(e) => setPackName(e.target.value)} className={FIELD} data-pack-name="" />
@@ -297,9 +318,10 @@ export default function AssetPackPanel({ items: chosen, onClose, onDone }: { ite
         <p role="status" aria-live="polite" className="text-xs font-mono text-accent-amber min-h-4">{said}</p>
         <div className="flex flex-wrap gap-2 pb-4">
           <Button variant="primary" disabled={!allowed} onClick={() => void download()} className="min-h-11" data-pack-download="">{PACK_WORDS.download}</Button>
-          <Button variant="ghost" onClick={onClose} className="min-h-11">{PACK_WORDS.back}</Button>
+          <Button variant="ghost" disabled={busy} onClick={onClose} className="min-h-11">{PACK_WORDS.back}</Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

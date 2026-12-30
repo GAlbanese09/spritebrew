@@ -369,6 +369,14 @@ attempt('2t a flat dark magenta shadow under the feet (not pure key, used thickl
   const r = RC.cleanLeftover({ frames: [fr], start: { width: 64, height: 56, data: revFigure().d }, checkLeftover: true, artPixel: 1 }, [0]);
   return { ok: r.asked === 100 && r.cleared + r.despilled + r.filled === 0 && same(fr.data, p.d), detail: r };
 });
+attempt('2t2 the card names the frames where it left pink it could not tell from art (DESIGN\'s ticket leftover-on-open, section 8.1), and none when it left none', () => {
+  const p = revFigure(); p.rect(22, 46, 41, 50, [110, 0, 110]);
+  const fr = { width: 64, height: 56, data: new Uint8ClampedArray(p.d) };
+  const clean = { width: 64, height: 56, data: new Uint8ClampedArray(revFigure().d) };
+  const r = RC.cleanLeftover({ frames: [clean, fr], start: { width: 64, height: 56, data: revFigure().d }, checkLeftover: true, artPixel: 1 }, [0, 1]);
+  const none = RC.cleanLeftover({ frames: [new Uint8ClampedArray(revFigure().d)].map((d) => ({ width: 64, height: 56, data: d })), start: { width: 64, height: 56, data: revFigure().d }, checkLeftover: true, artPixel: 1 }, [0]);
+  return { ok: r.asked === 100 && Array.isArray(r.askedFrames) && r.askedFrames.join() === '1' && Array.isArray(none.askedFrames) && none.askedFrames.length === 0, detail: { r, none } };
+});
 attempt('2u a filled patch takes every pixel from art, never from a key pixel nearer in (REV-CR-L1): a 4 x 4 patch over two shades, its middle two steps in, each source outside the patch', () => {
   const p = pic(24, 24);
   block(p, 3, 3, 20, 20, MID);
@@ -673,7 +681,8 @@ attempt('9b the editor counts a fill as cleaned and says what was marked in the 
 attempt('9c the card\'s picture side gives the clean the frames\' art pixel, keeps a clean that only filled, and works in slices that a replaced result stops (HQ 2026-12-30-069)', () => {
   const s = src('src/lib/resultCheckImage.ts');
   return s.includes('reads.push(artPixelRead(f.data, f.width, f.height));') && s.includes('const artPixel = sheetArtPixel(reads);') && s.includes('delivered, artPixel };')
-    && s.includes('await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped)') && s.includes('!done || done.cleared + done.despilled + done.filled === 0') && s.includes('await checkResultInSlices(input, turnIfDue, stopped)')
+    // A clean that changed nothing hands back what it left, with no picture (DESIGN's ticket leftover-on-open, section 8.1).
+    && s.includes('await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped)') && s.includes('if (!done) return null;') && s.includes('if (done.cleared + done.despilled + done.filled === 0) return { url: null, left: [], ...done };') && s.includes('await checkResultInSlices(input, turnIfDue, stopped)')
     && !/[^.]cleanLeftover\(/.test(s) && !/checkResult\(input\)/.test(s);
 });
 attempt('9f the card\'s picture side reads each picture as a piece of its own, the sheet decoded once before it is drawn and read in bands of rows, the sheet\'s background too, and turns before it puts the frames back and before it makes the PNG (HQ 2026-12-30-069)', () => {
@@ -688,7 +697,8 @@ attempt('9f the card\'s picture side reads each picture as a piece of its own, t
 });
 attempt('9e the card\'s Clean says it is working after a blink, and a result replaced or left stops it (HQ 2026-12-30-069)', () => {
   const hook = src('src/components/sprites/useResultCheck.ts'), block = src('src/components/sprites/ResultCheckBlock.tsx'), card = src('src/components/sprites/GenerationResult.tsx');
-  return /const slow = setTimeout\(\(\) => setCleanBusy\(true\), CLEAN_BUSY_MS\);/.test(hook) && /const stopped = \(\) => keyNow\.current !== key;/.test(hook) && /clearTimeout\(slow\);\s*cleaning\.current = false;\s*setCleanBusy\(false\);\s*if \(stopped\(\)\) return;/.test(hook)
+  // DESIGN's ticket leftover-on-open, section 8.2: a picture that changes mid-read stops it too, and the card says so (result-check-card-test L3).
+  return /const slow = setTimeout\(\(\) => setCleanBusy\(true\), CLEAN_BUSY_MS\);/.test(hook) && /const stopped = \(\) => keyNow\.current !== key \|\| pictureNow\.current !== src;/.test(hook) && /clearTimeout\(slow\);\s*cleaning\.current = false;\s*setCleanBusy\(false\);\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(keyNow\.current !== key\) return;/.test(hook)
     && /cleanNow, cleanBusy, undoCleanNow/.test(hook) && (block.match(/\{cleaning \? CLEANING_LABEL : block\.clean\.label\}/g) ?? []).length === 2 && (block.match(/aria-busy=\{cleaning \|\| undefined\}/g) ?? []).length === 2
     && /cleaning=\{resultCheck\.cleanBusy\}/.test(card);
 });

@@ -44,7 +44,7 @@
 
 import { magentaExcess } from './fillCleanup';
 import { isResidueColour, scanResidue, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_KEEP, RESIDUE_REACH, type Rgb } from './residueCleanup';
-import { applySettled, drainSteps, settleSteps, stepsInSlices, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
+import { applySettledSteps, drainSteps, settleSteps, stepsInSlices, PASS_PIXELS, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
 import { artPixelRead, artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_HIGH, KEY_LOW, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
 
 // ---- The words (DESIGN ticket editor-magic-fix, Part 1) ----
@@ -360,11 +360,23 @@ function* scanLeftoverSteps(
 /** Makes the changes a scan of this picture found, in place (marked pixels
  *  are left). */
 export function applyLeftover(px: Uint8ClampedArray | Uint8Array, scan: LeftoverScan): void {
+  drainSteps(applyLeftoverSteps(px, scan));
+}
+
+/** applyLeftover in steps, a turn of the page every PASS_PIXELS pixels (HQ
+ *  2026-12-30-069); true when done. */
+export function* applyLeftoverSteps(px: Uint8ClampedArray | Uint8Array, scan: LeftoverScan): Generator<void, true, void> {
   // Pixels that take an art pixel's color first, each from that pixel as it
   // was (leftoverSettle's applySettled).
-  const copies = scan.kinds.map((k, p) => ((k === SETTLE_FILL || k === RESIDUE_DESPILL) && scan.from[p] >= 0 ? k : 0));
-  applySettled(px, { kinds: copies, from: scan.from, clear: 0, despill: 0, fill: 0, ask: 0, own: 0, pockets: [] });
+  const copies = new Uint8Array(scan.kinds.length);
+  for (let p = 0; p < scan.kinds.length; p++) {
+    if (p > 0 && p % PASS_PIXELS === 0) yield;
+    const k = scan.kinds[p];
+    if ((k === SETTLE_FILL || k === RESIDUE_DESPILL) && scan.from[p] >= 0) copies[p] = k;
+  }
+  yield* applySettledSteps(px, { kinds: copies, from: scan.from, clear: 0, despill: 0, fill: 0, ask: 0, own: 0, pockets: [] });
   for (let p = 0, i = 0; p < scan.kinds.length; p++, i += 4) {
+    if (p > 0 && p % PASS_PIXELS === 0) yield;
     const k = scan.kinds[p];
     if (copies[p] !== 0) continue;
     if (k === RESIDUE_CLEAR) {
@@ -379,6 +391,7 @@ export function applyLeftover(px: Uint8ClampedArray | Uint8Array, scan: Leftover
       px[i + 2] -= excess;
     }
   }
+  return true;
 }
 
 /**

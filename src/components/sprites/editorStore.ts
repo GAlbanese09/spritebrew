@@ -12,8 +12,9 @@ import type { SpriteAsepriteFileV2 } from '@/lib/spriteProject';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
-import { applyLeftover, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsGreenBlueCyan, holdsLeftoverColour, pocketSignsInSlices, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
+import { applyLeftover, applyLeftoverSteps, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsGreenBlueCyan, holdsLeftoverColour, pocketSignsInSlices, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
 import { turnIfDue } from '@/lib/normalExport';
+import { stepsInSlices } from '@/lib/leftoverSettle';
 import { artPixelRead, sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
 import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
@@ -1175,27 +1176,53 @@ async function leftoverScanInSlices(st: PixelEditorState, stopped: () => boolean
 /** Clean leftover background's change, from a scan of the frame showing
  *  (or, on an equipment layer, of its whole drawing): one history entry,
  *  none when nothing changes, and what it did. */
-function applyCleanScan(get: StoreGet, set: StoreSet, scan: LeftoverScan | null, onEquipment: boolean): { cleared: number; despilled: number; filled: number; asked: number; colors: number; left: KeyName[] } {
+type CleanDone = { cleared: number; despilled: number; filled: number; asked: number; colors: number; left: KeyName[] };
+
+function applyCleanScan(get: StoreGet, set: StoreSet, scan: LeftoverScan | null, onEquipment: boolean): CleanDone {
   if (!scan || scan.clear + scan.despill + scan.fill === 0) return { cleared: 0, despilled: 0, filled: 0, asked: scan?.ask ?? 0, colors: 0, left: scan?.left ?? [] };
-  const done = { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, asked: scan.ask, colors: scan.colors.length, left: scan.left };
-  const e = onEquipment ? eqActive(get()) : null;
-  if (e) {
-    const cleanedD = new Uint8ClampedArray(e.eq.drawing);
-    applyLeftover(cleanedD, scan);
-    commitDrawing(get, set, cleanedD);
-    return done;
-  }
-  const { pixels, originalPixels } = get();
-  if (!pixels) return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [] };
-  const cleaned = new Uint8ClampedArray(pixels);
+  const done: CleanDone = { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, asked: scan.ask, colors: scan.colors.length, left: scan.left };
+  const base = cleanBase(get, onEquipment);
+  if (!base) return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [] };
+  const cleaned = new Uint8ClampedArray(base.pixels);
   applyLeftover(cleaned, scan);
+  commitCleaned(get, set, cleaned, base.onDrawing);
+  return done;
+}
+
+/** applyCleanScan in slices (HQ 2026-12-30-069): the change made in steps,
+ *  then a turn of the page, then one history entry; null, changing nothing,
+ *  once `changed` says the picture changed meanwhile. */
+async function applyCleanScanInSlices(get: StoreGet, set: StoreSet, scan: LeftoverScan, onEquipment: boolean, changed: () => boolean): Promise<CleanDone | null> {
+  const base = scan.clear + scan.despill + scan.fill === 0 ? null : cleanBase(get, onEquipment);
+  if (!base) return applyCleanScan(get, set, scan, onEquipment);
+  const cleaned = new Uint8ClampedArray(base.pixels);
+  if (!(await stepsInSlices(applyLeftoverSteps(cleaned, scan), turnIfDue, changed))) return null;
+  await turnIfDue();
+  if (changed() || refusal(get, set)) return null;
+  commitCleaned(get, set, cleaned, base.onDrawing);
+  return { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, asked: scan.ask, colors: scan.colors.length, left: scan.left };
+}
+
+/** The pixels a Clean changes: on an equipment layer, its whole drawing. */
+function cleanBase(get: StoreGet, onEquipment: boolean): { pixels: Uint8ClampedArray; onDrawing: boolean } | null {
+  const e = onEquipment ? eqActive(get()) : null;
+  if (e) return { pixels: e.eq.drawing, onDrawing: true };
+  const { pixels } = get();
+  return pixels ? { pixels, onDrawing: false } : null;
+}
+
+/** A Clean's change as one history entry. */
+function commitCleaned(get: StoreGet, set: StoreSet, cleaned: Uint8ClampedArray, onDrawing: boolean): void {
+  if (onDrawing) {
+    commitDrawing(get, set, cleaned);
+    return;
+  }
   // Same shape as flipHorizontal: drop any redo branch, push, cap.
   pushPixels(get, set, new Uint8ClampedArray(cleaned), {
     pixels: cleaned,
     lastDirtyRect: null, // wholesale replacement, full repaint
-    hasAttemptedEdit: !pixelsMatchOriginal(cleaned, originalPixels),
+    hasAttemptedEdit: !pixelsMatchOriginal(cleaned, get().originalPixels),
   });
-  return done;
 }
 
 /** historyDocs as long as historyStack: an entry made without a document
@@ -2648,7 +2675,7 @@ export const useEditorStore = create<PixelEditorState>()(
       // The change is a piece of its own.
       if (scan) await turnIfDue();
       if (!scan || changed() || refusal(get, set)) return null;
-      return applyCleanScan(get, set, scan, !!e);
+      return applyCleanScanInSlices(get, set, scan, !!e, changed);
     },
 
     cleanResidue: () => {

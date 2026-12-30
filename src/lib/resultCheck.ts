@@ -46,7 +46,7 @@
 //     reads as the figure's edge mixing into it (as a fade does), so it is
 //     not counted; our renders come with a clear background.
 
-import { applySettled, settleSteps, type PocketSign } from './leftoverSettle';
+import { applySettledSteps, settleSteps, type PocketSign } from './leftoverSettle';
 
 /** An RGBA picture, straight (not premultiplied) alpha, as a canvas gives it. */
 export interface RgbaImage {
@@ -554,7 +554,7 @@ function* cleanLeftoverSteps(input: ResultCheckInput, which: readonly number[]):
     const { fig, pink, held } = looked[i];
     if (held >= heldMin) done.heldBack.push(i);
     const settled = yield* settleSteps(f.data, f.width, f.height, pink, fig.mask, size, pockets.filter((_, j) => j !== i));
-    applySettled(f.data, settled, background);
+    yield* applySettledSteps(f.data, settled, background);
     done.cleared += settled.clear;
     done.despilled += settled.despill;
     done.filled += settled.fill;

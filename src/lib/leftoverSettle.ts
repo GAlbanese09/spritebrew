@@ -187,8 +187,8 @@ export async function stepsInSlices<T>(steps: Generator<void, T, void>, turn: ()
 const PIECE_PIXELS = 512;
 
 /** Pixels a whole-picture pass reads between two turns of the page, at
- *  most (a 256 px frame is four). */
-const PASS_PIXELS = 16384;
+ *  most (a 256 px frame is eight). */
+export const PASS_PIXELS = 8192;
 
 /**
  * Settles the key pixels `cand` of a W x H RGBA picture (see the top of this
@@ -702,7 +702,14 @@ export function* settleSteps(
  * Every source is an art pixel no settle changes.
  */
 export function applySettled(px: Uint8ClampedArray | Uint8Array, s: Settled, background?: readonly [number, number, number] | null): void {
+  drainSteps(applySettledSteps(px, s, background));
+}
+
+/** applySettled in steps: a turn of the page every PASS_PIXELS pixels (HQ
+ *  2026-12-30-069). */
+export function* applySettledSteps(px: Uint8ClampedArray | Uint8Array, s: Settled, background?: readonly [number, number, number] | null): Generator<void, void, void> {
   for (let p = 0; p < s.kinds.length; p++) {
+    if (p > 0 && p % PASS_PIXELS === 0) yield;
     const k = s.kinds[p];
     const i = p * 4;
     if (k === SETTLE_CLEAR) {

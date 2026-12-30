@@ -9,6 +9,7 @@ import { checkLooksInSlices, checkResultInSlices, cleanLeftoverInSlices, type Le
 import { turnIfDue } from '@/lib/normalExport';
 import { artPixelRead, sheetArtPixel } from '@/lib/keyResidue';
 import type { LookGates } from '@/lib/resultCheckCard';
+import { isGecko } from '@/lib/browserEngine';
 
 export interface CheckGeometry {
   frameW: number;
@@ -131,16 +132,19 @@ const BAND_PIXELS = 262144;
 
 /** pixelsOf in bands of rows, the page given a turn before each (HQ
  *  2026-12-30-069): the same pixels. The picture is decoded once, as an
- *  ImageBitmap, before it is drawn (the picture itself where the browser
- *  makes none), so the first band does not decode it all. Null when it
- *  cannot be read, or once `stopped` says so. */
+ *  ImageBitmap, before it is drawn, so the first band does not decode it
+ *  all. Not premultiplied: Chromium's default bitmap changes see-through
+ *  pixels of a picture with a color profile inside, and 'none' gives the
+ *  picture's own bytes in Chromium and WebKit (HQ 2026-12-30-077). In Gecko,
+ *  where that was not checked, and where the browser makes none, the picture
+ *  itself is drawn. Null when it cannot be read, or once `stopped` says so. */
 async function pixelsInSlices(el: HTMLImageElement, stopped: () => boolean): Promise<RgbaImage | null> {
   const W = el.naturalWidth;
   const H = el.naturalHeight;
   if (W < 1 || H < 1) return null;
   let bitmap: ImageBitmap | null = null;
   try {
-    bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(el) : null;
+    bitmap = typeof createImageBitmap === 'function' && !isGecko() ? await createImageBitmap(el, { premultiplyAlpha: 'none' }) : null;
   } catch {
     bitmap = null;
   }

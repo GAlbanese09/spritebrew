@@ -19,6 +19,7 @@ import { discardDraftText } from '@/lib/editorCopy';
 import { readAsepriteLayersInWorker } from '@/lib/asepriteImportClient';
 import { ASE_IMPORT_WORDS } from '@/lib/asepriteImport';
 import type { OpenedSprite } from '@/lib/asepriteLayers';
+import { sourceOfFile } from '@/lib/aiMarkFile';
 
 /**
  * Landing UI for the /editor route. Lets the user choose how to start
@@ -178,7 +179,16 @@ export default function EditorLanding({
     }
     refusedRef.current = null;
     setUploadError(null);
-    onProjectReady(blobUrl, w, h, { kind: 'upload' });
+    // A file that already carries our AI mark keeps it (specs/ai-mark.md
+    // section 1); read before it opens, and only this choice opens.
+    const choice = upload.choice;
+    void sourceOfFile(file).then((aiMark) => {
+      if (!liveRef.current || choice !== choiceRef.current) {
+        URL.revokeObjectURL(blobUrl);
+        return;
+      }
+      onProjectReady(blobUrl, w, h, aiMark ? { kind: 'upload', aiMark } : { kind: 'upload' });
+    });
   }
 
   return (

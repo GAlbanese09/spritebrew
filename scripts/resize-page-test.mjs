@@ -173,7 +173,7 @@ check('never smoothing: the engine\'s mapping for every size, pixelated on scree
   (page.match(/imageSmoothingEnabled = false/g) ?? []).length === 2 && !/imageSmoothingEnabled = true/.test(page));
 check('the preview\'s choice: a labelled two-choice radio group above the pictures, shown when the sizes differ; arrow keys move and choose; the choice holds until another picture loads',
   /const showChoice = !!before && \(differ \|\| pans \|\| afterOver\);/.test(page) && /\{showChoice && \(/.test(page) && /role="radiogroup" aria-labelledby="resize-preview-label"/.test(page) && /role="radio"\s+aria-checked=\{mode === m\}\s+tabIndex=\{mode === m \? 0 : -1\}/.test(page) &&
-  /\['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'\]\.includes\(e\.key\)/.test(page) && /setLoaded\(\{ name: file\.name, image: out\.image, thumb: out\.thumb, gifFrames \}\);\s*setPreviewChoice\(null\);/.test(page) &&
+  /\['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'\]\.includes\(e\.key\)/.test(page) && /setLoaded\(\{ name: file\.name, image: out\.image, thumb: out\.thumb, gifFrames, aiMark \}\);\s*setPreviewChoice\(null\);/.test(page) &&
   /const mode: PreviewMode = showChoice \? previewChoice \?\? defaultPreviewMode\(pans, afterOver\) : 'same';/.test(page));
 check('Fit each draws boxes as wide as their column and no taller than the room inside a 4 px margin; a panning picture starts at its centre',
   /const fitBox = Math\.max\(0, Math\.min\(box\.width, box\.height\)\);\s*const fitRoom = \{ width: box\.width - 2 - 2 \* FIT_PAD, height: fitBox - 2 - 2 \* FIT_PAD \};/.test(page) &&

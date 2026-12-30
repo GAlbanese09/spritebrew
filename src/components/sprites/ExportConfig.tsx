@@ -54,6 +54,10 @@ import { RPG_COLS, RPG_ROWS, isRpgCutNote, rpgChoices, rpgCutNote, rpgHasRow, rp
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
+import { markFiles } from '@/lib/aiMarkFile';
+import type { AiSource } from '@/lib/aiMark';
+import { AI_MARK_PATH, EXPORT_MARK_LINE, EXPORT_MARK_LINK } from '@/lib/aiMarkWords';
+import { TEXT_LINK } from '@/lib/textLink';
 
 // The engine targets plus Animated GIF, which lives only on this page.
 const TARGETS = [
@@ -102,6 +106,8 @@ async function exportAnimatedGifs(opts: {
   height: number;
   scale: GifScale;
   sheetName: string;
+  /** Where the art came from: each GIF carries the AI mark when it does. */
+  aiMark: AiSource | null;
 }): Promise<void> {
   const files: { name: string; data: Blob }[] = [];
   const used = new Set<string>();
@@ -115,10 +121,11 @@ async function exportAnimatedGifs(opts: {
     files.push({ name, data: encodeGif(frames, { scale: opts.scale, fps: anim.fps, durationsMs: exportDurations(anim, opts.frameDataUrls) ?? undefined }) });
   }
   if (files.length === 0) throw new Error('No frames to export');
-  if (files.length === 1) {
-    downloadFile(files[0].data, files[0].name);
+  const marked = await markFiles(files, opts.aiMark);
+  if (marked.length === 1) {
+    downloadFile(marked[0].data, marked[0].name);
   } else {
-    await downloadAsZip(files, `${sheetFileBase(opts.sheetName)}_gifs.zip`);
+    await downloadAsZip(marked, `${sheetFileBase(opts.sheetName)}_gifs.zip`);
   }
 }
 
@@ -136,6 +143,9 @@ export default function ExportConfig() {
   const animations = useSpriteStore((s) => s.animations);
   const spriteSheet = useSpriteStore((s) => s.spriteSheet);
   const frameDataUrls = useSpriteStore((s) => s.frameDataUrls);
+  // Where the sheet came from: what this page writes carries the AI mark
+  // when the sheet does (specs/ai-mark.md).
+  const sheetAi = useSpriteStore((s) => s.sheetAi);
 
   const [selectedEngine, setSelectedEngine] = useState<EngineId>('texturepacker');
   // The engine preset last picked (exportPresets.ts); cleared when another
@@ -410,6 +420,7 @@ export default function ExportConfig() {
         includeMetadata,
         sheetName: spriteSheet?.name ?? 'spritesheet',
         snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,
+        aiMark: sheetAi,
       };
 
       if (plan.countFirst && plan.palette) {
@@ -465,6 +476,7 @@ export default function ExportConfig() {
               height: resizeEnabled ? resizeH : fh,
               scale: gifScale,
               sheetName: spriteSheet?.name ?? 'spritesheet',
+              aiMark: sheetAi,
             });
           } catch {
             setGifError('Could not make the GIF. Try a smaller scale.');
@@ -488,7 +500,7 @@ export default function ExportConfig() {
     activeAnimations, frameDataUrls, fw, fh, padding, powerOfTwo,
     resizeEnabled, resizeW, resizeH, includeMetadata, snakeNames, selectedEngine,
     spriteSheet, rpgFrameW, rpgFrameH, rpgMap, includeManifest, gifScale, rpgBlank,
-    projectPalette, indexedChosen, filesChosen,
+    projectPalette, indexedChosen, filesChosen, sheetAi,
   ]);
   const handleExport = useCallback(() => runExport('check'), [runExport]);
 
@@ -969,6 +981,12 @@ export default function ExportConfig() {
         {rpgBlank && (
           <p id={rpgBlankId} className="text-xs font-mono text-accent-amber text-right">
             Set at least one direction under Direction mapping to a checked animation to download the sheet.
+          </p>
+        )}
+        {/* Only when this export carries the mark (HQ 2026-12-29-356 item 4). */}
+        {sheetAi && (
+          <p data-ai-mark-line="" className="text-xs font-mono text-text-muted text-right">
+            {EXPORT_MARK_LINE}{' '}<a href={AI_MARK_PATH} className={TEXT_LINK}>{EXPORT_MARK_LINK}</a>
           </p>
         )}
       </div>

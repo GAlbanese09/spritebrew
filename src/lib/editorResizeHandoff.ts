@@ -7,12 +7,16 @@
  * it, and the person chooses the file again as before.
  */
 
+import type { AiSource } from '@/lib/aiMark';
+
 /** The resized image, as /editor opens it. */
 export interface EditorHandoffImage {
   dataUrl: string;
   width: number;
   height: number;
   name: string;
+  /** The file opened on /resize carried our AI mark (specs/ai-mark.md). */
+  aiMark?: AiSource | null;
 }
 
 let forResize: File | null = null;

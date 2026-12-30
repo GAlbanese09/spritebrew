@@ -11,6 +11,8 @@ import type { PollSuccessResult } from '@/hooks/useGenerationPoll';
 import type { RescueInfo } from '@/stores/spriteStore';
 import { finishedJob, isAnimateContext, type FinishedJob, type JobContext } from '@/lib/pollResume';
 import { rememberJobGuards } from '@/lib/jobGuards';
+import { jobSource } from '@/lib/aiMarkFile';
+import type { AiSource } from '@/lib/aiMark';
 
 /** The fill every animate request is flattened onto (AnimateForm's
  *  DEFAULT_BG_COLOR); the despill removes its rim from the returned sheet. */
@@ -92,7 +94,8 @@ export async function prepareJobResult(
 export interface JobFinishSink {
   setRescueInfo: (info: RescueInfo | null) => void;
   setOriginalCharacter: (dataUrl: string | null) => void;
-  setGeneratedImage: (url: string, dataUrl: string) => void;
+  /** The third value is where the picture came from, for the AI mark. */
+  setGeneratedImage: (url: string, dataUrl: string, ai?: AiSource | null) => void;
   setGenerationStyle: (style: string | null) => void;
   setCurrentSheetMetadata: (metadata: null) => void;
   fetchBalance: () => void;
@@ -120,7 +123,9 @@ export async function finishJob(
   }
   sink.setRescueInfo(rescueInfo);
   if (job.mode !== 'animate') sink.setOriginalCharacter(null);
-  sink.setGeneratedImage(dataUrl, dataUrl);
+  // The AI mark's source (specs/ai-mark.md): when the job finished, and what
+  // the AI did by the job's own mode.
+  sink.setGeneratedImage(dataUrl, dataUrl, jobSource(job.mode, job.result.completedAt));
   if (finished) {
     sink.setGenerationStyle(finished.style);
     sink.fetchBalance();

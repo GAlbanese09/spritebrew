@@ -7,6 +7,7 @@ import type { LoopSequence } from '@/lib/loopSequence';
 import { EMPTY_CARD, handOff, newResult, saveEdit, showVersion, type CardImage, type CardVersion } from '@/lib/cardImage';
 import type { AcceptedCharacter } from '@/lib/animateCharacter';
 import { durationFromFps } from '@/lib/editorFrames';
+import type { AiSource } from '@/lib/aiMark';
 
 /**
  * Rescue metadata for the current generation. Set by AnimateForm's poll-
@@ -100,6 +101,15 @@ interface SpriteStore {
    *  it completes, to tell whether the sheet it started for is still the
    *  current one (src/lib/sheetOwnership.ts). */
   sheetVersion: number;
+  /** Where the Slicer's sheet came from, for the AI mark on what it exports
+   *  (specs/ai-mark.md section 1): the result's or the Gallery's source when
+   *  one of them sent it, a file's own mark when it carried ours, else null
+   *  (no mark). Cleared with the sheet; kept in its saved session. */
+  sheetAi: AiSource | null;
+  /** Moves only when the Slicer's picture itself is replaced (cleared or a
+   *  session put back), so a mark read from a file lands only on that file's
+   *  sheet (setSheetAiFor). Slicing does not move it. */
+  sheetOrigin: number;
 
   // Generation state
   generatedImageUrl: string | null;
@@ -117,6 +127,11 @@ interface SpriteStore {
   editedImageDataUrl: string | null;
   beforeEditImageDataUrl: string | null;
   cardVersion: CardVersion | null;
+  /** Where the card's result came from, for the AI mark (specs/ai-mark.md):
+   *  a finished job's or a Gallery item's time and action. Null for a picture
+   *  we do not know the AI made. Set with every new result; the card's own
+   *  editor save is read from cardVersion when a file is written. */
+  resultAi: AiSource | null;
   isGenerating: boolean;
   generationError: string | null;
   generationStyle: string | null;
@@ -260,11 +275,16 @@ interface SpriteStore {
   setSelectedFrames: (frameIds: string[]) => void;
   toggleFrameSelection: (frameId: string) => void;
   updateFrameData: (frameId: string, newDataUrl: string) => void;
+  /** The Slicer's sheet source from a file's own mark, if the picture is
+   *  still the one it was read for (sheetOrigin). */
+  setSheetAiFor: (origin: number, ai: AiSource | null) => void;
 
   // Generation actions
   /** A new result on the card (a finished job, a Gallery sheet, an image the
-   *  editor page sends on): nothing of the previous result is kept. */
-  setGeneratedImage: (url: string, dataUrl: string) => void;
+   *  editor page sends on): nothing of the previous result is kept. `ai` is
+   *  where it came from for the AI mark; left out, it is a result the AI made
+   *  as delivered, its time and action unknown; null, no mark. */
+  setGeneratedImage: (url: string, dataUrl: string, ai?: AiSource | null) => void;
   /** An editor save from the card: the edit is shown and becomes the working
    *  image; the sheet from before it and the delivered sheet are kept. */
   saveEditedImage: (dataUrl: string) => void;
@@ -396,6 +416,8 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   slicerLoop: null,
   cardLoopEdit: null,
   sheetVersion: 0,
+  sheetAi: null,
+  sheetOrigin: 0,
 
   generatedImageUrl: null,
   generatedImageDataUrl: null,
@@ -403,6 +425,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   editedImageDataUrl: null,
   beforeEditImageDataUrl: null,
   cardVersion: null,
+  resultAi: null,
   isGenerating: false,
   generationError: null,
   generationStyle: null,
@@ -447,7 +470,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
     set((state) => ({ spriteSheet: sheet, selectedFrames: [], animations: [], sheetVersion: state.sheetVersion + 1 })),
 
   clearSpriteSheet: () =>
-    set((state) => ({ spriteSheet: null, selectedFrames: [], animations: [], frameDataUrls: new Map(), generationStyle: null, currentSheetMetadata: null, sheetVersion: state.sheetVersion + 1 })),
+    set((state) => ({ spriteSheet: null, selectedFrames: [], animations: [], frameDataUrls: new Map(), generationStyle: null, currentSheetMetadata: null, sheetAi: null, sheetOrigin: state.sheetOrigin + 1, sheetVersion: state.sheetVersion + 1 })),
 
   replaceSheetSource: (sourceImage, urls, expectedVersion) => {
     const state = get();
@@ -467,6 +490,8 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       frameDataUrls: session.frameDataUrls,
       currentSheetMetadata: session.currentSheetMetadata,
       generationStyle: session.generationStyle,
+      sheetAi: session.sheetAi ?? null,
+      sheetOrigin: state.sheetOrigin + 1,
       selectedFrames: [],
       sheetVersion: state.sheetVersion + 1,
     })),
@@ -545,16 +570,21 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       };
     }),
 
+  // An editor save into a frame: a person's hand is now in the sheet's
+  // pixels, so its AI mark says so (specs/ai-mark.md, EditedByPerson).
   updateFrameData: (frameId, newDataUrl) =>
     set((state) => {
       const urls = new Map(state.frameDataUrls);
       urls.set(frameId, newDataUrl);
-      return { frameDataUrls: urls };
+      return { frameDataUrls: urls, ...(state.sheetAi ? { sheetAi: { ...state.sheetAi, editedByPerson: true } } : {}) };
     }),
 
-  setGeneratedImage: (url, dataUrl) =>
+  setSheetAiFor: (origin, ai) => set((state) => (state.sheetOrigin === origin ? { sheetAi: ai } : {})),
+
+  setGeneratedImage: (url, dataUrl, ai) =>
     set((s) => ({
       ...cardFields(newResult(dataUrl)),
+      resultAi: ai === undefined ? { editedByPerson: false } : ai,
       ...loopAfter(s, dataUrl),
       generatedImageUrl: url,
       generationError: null,
@@ -576,6 +606,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       ...cardFields(EMPTY_CARD),
       ...loopAfter(state, null),
       cardLoopEdit: null,
+      resultAi: null,
       originalCharacterDataUrl: null,
       cardStartDataUrl: null,
       rescueInfo: null,

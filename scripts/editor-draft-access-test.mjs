@@ -646,6 +646,9 @@ function realLanding() {
   return { c, calls, zone, restore, blank };
 }
 const fileOf = (name) => ({ name });
+// An upload opens once its AI mark is read (specs/ai-mark.md: a file that
+// carries our mark keeps it), a tick after it decodes: each check waits that tick.
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 {
   const revoked = [];
   const realRevoke = URL.revokeObjectURL;
@@ -655,6 +658,7 @@ const fileOf = (name) => ({ name });
     const f = fileOf('b.png');
     l.zone().onLoadStart?.(f);
     l.zone().onImageLoaded(f, 'blob:b', 8, 8);
+    await tick();
     const control = same(l.calls.ready, ['blob:b']) && l.calls.chose === 1;
     l.c.unmountLayout(); l.c.unmountPassive();
 
@@ -664,6 +668,7 @@ const fileOf = (name) => ({ name });
     const loaded = m.zone().onImageLoaded;
     m.c.unmountLayout(); m.c.unmountPassive();
     loaded(g, 'blob:gone', 8, 8);
+    await tick();
     const afterGone = m.calls.ready.length === 0 && revoked.includes('blob:gone');
 
     const n = realLanding();
@@ -671,6 +676,7 @@ const fileOf = (name) => ({ name });
     n.zone().onLoadStart?.(h);
     n.restore();
     n.zone().onImageLoaded(h, 'blob:late', 8, 8);
+    await tick();
     const afterRestore = n.calls.ready.length === 0 && same(n.calls.restore, ['modal:a1']) && revoked.includes('blob:late');
     n.c.unmountLayout(); n.c.unmountPassive();
 
@@ -681,6 +687,7 @@ const fileOf = (name) => ({ name });
     o.zone().onLoadStart?.(second);
     o.zone().onImageLoaded(first, 'blob:first', 8, 8);
     o.zone().onImageLoaded(second, 'blob:second', 8, 8);
+    await tick();
     const latestUpload = same(o.calls.ready, ['blob:second']) && o.calls.chose === 2;
     o.c.unmountLayout(); o.c.unmountPassive();
 
@@ -691,6 +698,7 @@ const fileOf = (name) => ({ name });
     globalThis.document = { createElement: () => ({ width: 0, height: 0, toDataURL: () => 'data:blank' }) };
     try { q.blank(); } finally { globalThis.document = realDocument; }
     q.zone().onImageLoaded(k, 'blob:afterBlank', 8, 8);
+    await tick();
     const afterBlank = same(q.calls.ready, ['data:blank']) && revoked.includes('blob:afterBlank');
     q.c.unmountLayout(); q.c.unmountPassive();
     check("the landing's latest choice wins: an upload decoded after the landing went, after a Restore, a blank canvas or a newer upload opens nothing (its blob URL is let go); one decoded in time opens",
@@ -723,6 +731,7 @@ const fileOf = (name) => ({ name });
   const f = fileOf('b.png');
   l.zone().onLoadStart?.(f);
   l.zone().onImageLoaded(f, 'blob:strict', 8, 8);
+  await tick();
   const upload = same(l.calls.ready, ['blob:strict']);
   l.c.unmountLayout(); l.c.unmountPassive();
   check("under StrictMode's second run of effects, Generate's one-shot Restore still opens, and the banner's Discard and the landing's upload still act",

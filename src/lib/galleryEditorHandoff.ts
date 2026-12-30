@@ -16,6 +16,7 @@ import type { OpenedSprite } from '@/lib/asepriteLayers';
 import { framesAlong } from '@/lib/sliceGrid';
 import type { SheetPixels } from '@/lib/sheetFrameSize';
 import { ANIMATE_ACTION_TO_SLICER_TYPE } from '@/lib/galleryTypes';
+import type { AiSource } from '@/lib/aiMark';
 
 /** Where the frames sit on the sheet, read row-major (the Slicer's grid). */
 export interface EditorGrid {
@@ -41,6 +42,8 @@ export interface GalleryEditorHandoff {
   name: string;
   /** The Gallery entry, for the project's source. */
   jobId: string | null;
+  /** Where the picture came from, for the AI mark (specs/ai-mark.md). */
+  aiMark?: AiSource | null;
 }
 
 /** The Gallery card's speed (src/app/gallery/page.tsx, SheetLoop fps). */

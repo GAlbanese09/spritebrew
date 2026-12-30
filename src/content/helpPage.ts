@@ -16,7 +16,9 @@
  * Download menu are live (HQ -205's ships 2 and 3), and, with the editor's
  * new panel, that "Check this sheet" sits under Fix and check (SUP
  * 2026-12-29-208). SUP keeps the other versions in
- * support/help-page-draft.md.
+ * support/help-page-draft.md. The AI mark answer is DESIGN's
+ * (specs/ai-mark.md draft 2, section 3), under "Fixing and editing" (HQ
+ * 2026-12-29-356 item 4).
  */
 
 export const HELP_MARKDOWN = `## Making a sprite
@@ -80,6 +82,10 @@ Press Edit on the sprite in your Gallery. When SpriteBrew can tell its frame siz
 ### How do I export for Godot, or as a GIF? {#export}
 
 On export, choose the Godot 4 preset. You get the sheet, a SpriteFrames file with every animation, and a starter scene that plays the first one with crisp pixels; put all three in your project's top folder. For a GIF, choose Animated GIF. If it says "Could not make the GIF. Try a smaller scale.", pick a smaller GIF scale, such as 2x or 1x.
+
+### Do the files I download say they were made with AI? {#ai-mark}
+
+Yes. Every PNG and GIF with AI-made pixels carries a short hidden mark saying it was made with AI in SpriteBrew, when, and a random file id. It never holds your name, your account or your words. Sprites you start blank or bring in from a file get no mark. Game engines and some editors drop the mark when they re-pack a file. You can check any file on [Check a file's AI mark](/ai-mark).
 
 ## Tokens, payments and your account
 

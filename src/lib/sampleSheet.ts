@@ -56,6 +56,8 @@ export function sampleSessionFrom(frames: SpriteFrame[], frameDataUrls: Map<stri
     frameDataUrls,
     currentSheetMetadata: null,
     generationStyle: null,
+    // The sample is no one's generation or Gallery item: no AI mark.
+    sheetAi: null,
   };
 }
 

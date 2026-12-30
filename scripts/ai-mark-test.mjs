@@ -1,0 +1,370 @@
+// scripts/ai-mark-test.mjs
+//
+// Offline tests for the hidden AI mark (specs/ai-mark.md draft 2; HQ room
+// 2026-12-29-340 item 1, -346, -356): src/lib/aiMark.ts writes and reads the
+// mark, src/lib/aiMarkFile.ts says where a picture came from. Run from the
+// repo root: `node scripts/ai-mark-test.mjs`. Bundles both with esbuild into
+// local/.ai-mark-test/ (gitignored). The pictures are made here, a few
+// pixels each; nobody's picture is used. Prints only case names and pass or
+// fail.
+
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { pathToFileURL } from 'node:url';
+
+const ROOT = process.cwd();
+const OUT = path.join(ROOT, 'local', '.ai-mark-test');
+
+let failed = 0;
+function check(name, ok, note) {
+  console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${ok || note === undefined ? '' : ` (${JSON.stringify(note).slice(0, 300)})`}`);
+  if (!ok) failed++;
+}
+
+async function load(entry, name) {
+  const outfile = path.join(OUT, `${name}.mjs`);
+  await build({
+    entryPoints: [path.join(ROOT, entry)], bundle: true, format: 'esm', platform: 'node', outfile,
+    logLevel: 'silent', tsconfig: path.join(ROOT, 'tsconfig.json'),
+  });
+  return import(pathToFileURL(outfile).href);
+}
+
+let M, F, G;
+try {
+  M = await load('src/lib/aiMark.ts', 'aiMark');
+  F = await load('src/lib/aiMarkFile.ts', 'aiMarkFile');
+  G = await import(pathToFileURL(path.join(ROOT, 'node_modules/gifenc/dist/gifenc.esm.js')).href);
+} catch (err) {
+  check('0 the mark modules build', false, String(err && err.message));
+  console.log(`\n${failed} failed`);
+  process.exit(1);
+}
+
+// ─── Pictures made here ───
+
+function crc32(buf) {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+function chunk(type, data) {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(type, 4, 'latin1');
+  Buffer.from(data).copy(out, 8);
+  out.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, 'latin1'), Buffer.from(data)])), 8 + data.length);
+  return out;
+}
+/** A w x h RGBA PNG, its pixels from fn, with extra chunks before IDAT. */
+function png(w, h, fn, before = []) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 6;
+  const raw = Buffer.alloc(h * (1 + w * 4));
+  for (let y = 0; y < h; y++) {
+    raw[y * (1 + w * 4)] = 0;
+    for (let x = 0; x < w; x++) Buffer.from(fn(x, y)).copy(raw, y * (1 + w * 4) + 1 + x * 4);
+  }
+  return new Uint8Array(Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr), ...before, chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ]));
+}
+function chunksOf(b) {
+  const buf = Buffer.from(b);
+  const out = [];
+  let at = 8;
+  while (at < buf.length) {
+    const len = buf.readUInt32BE(at);
+    const type = buf.toString('latin1', at + 4, at + 8);
+    const data = buf.subarray(at + 8, at + 8 + len);
+    const crcOk = buf.readUInt32BE(at + 8 + len) === crc32(buf.subarray(at + 4, at + 8 + len));
+    out.push({ type, data, crcOk, bytes: buf.subarray(at, at + 12 + len) });
+    at += 12 + len;
+  }
+  return out;
+}
+function pixelsOfPng(b) {
+  return zlib.inflateSync(Buffer.concat(chunksOf(b).filter((c) => c.type === 'IDAT').map((c) => c.data)));
+}
+/** A looping GIF of `frames` w x h frames, by gifenc as encodeGif uses it. */
+function gif(w, h, frames) {
+  const enc = G.GIFEncoder();
+  const palette = [[0, 0, 0], [255, 0, 255], [40, 200, 90], [250, 220, 40]];
+  for (let f = 0; f < frames; f++) {
+    const idx = new Uint8Array(w * h).map((_, i) => ((i + f) % 3) + 1);
+    enc.writeFrame(idx, w, h, { palette: f === 0 ? palette : undefined, delay: 100, transparent: true, transparentIndex: 0, repeat: 0 });
+  }
+  enc.finish();
+  return enc.bytes();
+}
+
+const SRC = { createdAt: Date.UTC(2026, 11, 29, 14, 2, 7, 450), action: 'created', editedByPerson: false };
+const AT = { version: '0.7.1', now: Date.UTC(2026, 11, 30, 9, 15, 59, 999), id: '3f2a0000-1111-4222-8333-c91e00000000' };
+
+// ─── 1. The fields ───
+
+const f1 = M.markFields(SRC, AT);
+check('1a the fields for a picture as made', JSON.stringify(f1) === JSON.stringify({
+  digitalSourceType: M.DST_TRAINED, creatorTool: 'SpriteBrew 0.7.1', modifyDate: '2026-12-30T09:15:59Z',
+  instanceId: 'xmp.iid:3f2a0000-1111-4222-8333-c91e00000000', createDate: '2026-12-29T14:02:07Z', aiAction: 'created', editedByPerson: false,
+}), f1);
+const f2 = M.markFields({ ...SRC, editedByPerson: true, action: 'altered' }, AT);
+check('1b edited by a person: the composite word, altered', f2.digitalSourceType === M.DST_COMPOSITE && f2.aiAction === 'altered' && f2.editedByPerson === true, f2);
+const f3 = M.markFields({}, AT);
+check('1c unknown date, action and person are left out, never filled', !('createDate' in f3) && !('aiAction' in f3) && !('editedByPerson' in f3) && f3.digitalSourceType === M.DST_TRAINED, f3);
+check('1d an unknown person keeps the plain AI word (HQ -356 item 2)', M.markFields({ createdAt: SRC.createdAt }, AT).digitalSourceType === M.DST_TRAINED);
+const f5 = M.markFields({ createdAt: NaN, action: 'painted', editedByPerson: 'yes' }, AT);
+check('1e a bad date, action or person word is left out', !('createDate' in f5) && !('aiAction' in f5) && !('editedByPerson' in f5), f5);
+
+// ─── 2. The packet holds the listed fields only ───
+
+function propsOf(packet) {
+  const desc = /<rdf:Description\s([^>]*)>([\s\S]*)<\/rdf:Description>/.exec(packet);
+  if (!desc) return null;
+  const attrs = [...desc[1].matchAll(/([A-Za-z_][\w.-]*:[\w.-]+)\s*=/g)].map((m) => m[1]).filter((n) => !n.startsWith('xmlns:') && n !== 'rdf:about');
+  const els = [...desc[2].matchAll(/<([A-Za-z_][\w.-]*:[\w.-]+)[\s>]/g)].map((m) => m[1]).filter((n) => !n.startsWith('rdf:'));
+  return [...attrs, ...els];
+}
+const p1 = M.xmpPacket(f1);
+const listed = [...M.MARK_FIELDS];
+check('2a a packet holds every listed field and no other', JSON.stringify(propsOf(p1)?.slice().sort()) === JSON.stringify(listed.slice().sort()), propsOf(p1));
+const p3 = M.xmpPacket(f3);
+const optional = new Set(M.OPTIONAL_FIELDS);
+check('2b only CreateDate, AIAction and EditedByPerson may be missing',
+  JSON.stringify(propsOf(p3)?.slice().sort()) === JSON.stringify(listed.filter((n) => !optional.has(n)).sort()) && optional.size === 3, propsOf(p3));
+check('2c the field list is the spec\'s eight', listed.length === 8 && listed.join() === 'Iptc4xmpExt:DigitalSourceType,xmp:CreatorTool,xmp:CreateDate,xmp:ModifyDate,xmpMM:InstanceID,sb:AIAction,sb:EditedByPerson,dc:description');
+check('2d the description and our namespace', p1.includes('>Made with AI in SpriteBrew.</rdf:li>') && p1.includes('xmlns:sb="https://spritebrew.com/ns/ai-mark/1.0/"'));
+const pb = Buffer.from(p1, 'utf8');
+check('2e the packet has no zero byte and is small', !pb.includes(0) && pb.length < 1500, pb.length);
+// Nothing about a person can reach the packet: a source with a person's
+// details on it writes none of them.
+const leaky = { ...SRC, prompt: 'a knight named Gareth', userId: 'user_2qXyZ', jobId: 'job_8f3e', name: 'George', email: 'g@example.com', fileName: 'my-hero.png', device: 'iPhone', place: 'Norwalk' };
+const pLeak = M.xmpPacket(M.markFields(leaky, AT));
+check('2f a person\'s details on the source never reach the packet', ['Gareth', 'knight', 'user_2qXyZ', 'job_8f3e', 'George', 'example.com', 'my-hero', 'iPhone', 'Norwalk'].every((w) => !pLeak.includes(w)) && pLeak === p1);
+const ids = new Set(Array.from({ length: 50 }, () => F.fieldsNow(SRC).instanceId));
+check('2g every file gets a new random id', ids.size === 50 && [...ids].every((id) => /^xmp\.iid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)));
+const now1 = F.fieldsNow({ ...SRC, createdAt: Date.UTC(2027, 0, 5, 12, 0, 0) });
+check('2h a picture made after this release\'s day: SpriteBrew and this version', /^SpriteBrew \d+\.\d+(\.\d+)?$/.test(now1.creatorTool), now1.creatorTool);
+
+// HQ 2026-12-29-364 item 3: the version the picture was made with, by its
+// day; silent where that cannot be told (DESIGN -365: a release dated by
+// month alone, or "Earlier", cannot tell).
+const RELS = [
+  { version: '0.7.1', date: 'DEC 29, 2026' }, { version: '0.7.0', date: 'DEC 23, 2026' }, { version: '0.6.6', date: 'DEC 13, 2026' },
+  { version: '0.5.12', date: 'MAY 31, 2026' }, { version: '0.5.11', date: 'MAY 31, 2026' }, { version: '0.5.0', date: 'May 10, 2026' }, { version: '0.4.0', date: 'May 2026' }, { version: '0.3.0', date: 'Earlier' },
+];
+const vOn = typeof F.versionOn === 'function' ? F.versionOn : () => 'missing';
+const on = (y, m, d, h = 12) => vOn(Date.UTC(y, m, d, h, 0, 0), RELS);
+check('2i a picture made between two releases\' days: the older release', on(2026, 11, 20) === '0.6.6' && on(2026, 11, 24) === '0.7.0' && on(2026, 11, 30) === '0.7.1' && on(2026, 5, 15) === '0.5.12' && on(2026, 4, 20) === '0.5.0', [on(2026, 11, 20), on(2026, 11, 24), on(2026, 11, 30), on(2026, 5, 15), on(2026, 4, 20)]);
+check('2j a picture made on a release\'s own day cannot tell before from after: no number', on(2026, 11, 29) === null && on(2026, 11, 23, 0) === null && on(2026, 4, 31) === null);
+check('2k before the releases with a day, or with no date at all: no number', on(2026, 3, 2) === null && on(2026, 4, 5) === null && vOn(undefined, RELS) === null && vOn(NaN, RELS) === null);
+const gap = [{ version: '1.0.0', date: 'DEC 1, 2026' }, { version: '0.9.0', date: 'Nov 2026' }, { version: '0.8.0', date: 'OCT 1, 2026' }];
+check('2k2 a release dated by month alone between them cannot tell, even with an older release dated to the day', vOn(Date.UTC(2026, 10, 10), gap) === null && vOn(Date.UTC(2026, 11, 5), gap) === '1.0.0');
+check('2l the real list: an Oct 1 picture was made with 0.6.0, a Dec 20 one with 0.6.6', vOn(Date.UTC(2026, 9, 1, 8), undefined) === '0.6.0' && vOn(Date.UTC(2026, 11, 20, 10), undefined) === '0.6.6');
+check('2m no number: the tool is "SpriteBrew" alone, and still reads as ours', F.fieldsNow({ editedByPerson: false }).creatorTool === 'SpriteBrew' && F.fieldsNow({ createdAt: Date.UTC(2026, 9, 1, 8) }).creatorTool === 'SpriteBrew 0.6.0');
+
+// ─── 3. PNG ───
+
+const pic = png(6, 4, (x, y) => [x * 40, y * 60, 200, x === y ? 0 : 255], [chunk('tEXt', Buffer.from('Software\0test'))]);
+const marked = M.markPng(pic, f1);
+const mc = chunksOf(marked);
+const types = mc.map((c) => c.type).join(',');
+check('3a one iTXt before the first IDAT, every other chunk kept in order', types === 'IHDR,tEXt,iTXt,IDAT,IEND', types);
+check('3b every chunk\'s CRC is right', mc.every((c) => c.crcOk));
+const it = mc.find((c) => c.type === 'iTXt').data;
+const kwEnd = it.indexOf(0);
+check('3c keyword XML:com.adobe.xmp, uncompressed, no language', it.subarray(0, kwEnd).toString('latin1') === 'XML:com.adobe.xmp' && it[kwEnd + 1] === 0 && it[kwEnd + 2] === 0 && it[kwEnd + 3] === 0 && it[kwEnd + 4] === 0 && it.subarray(kwEnd + 5).toString('utf8') === p1);
+check('3d the pixels are the same bytes', Buffer.compare(pixelsOfPng(pic), pixelsOfPng(marked)) === 0 &&
+  Buffer.compare(chunksOf(pic).find((c) => c.type === 'IDAT').bytes, mc.find((c) => c.type === 'IDAT').bytes) === 0);
+check('3e the file grows by less than 2 KB', marked.length - pic.length < 2048 && marked.length > pic.length, marked.length - pic.length);
+const twice = M.markPng(marked, f2);
+check('3f marked again: one packet, the new one', chunksOf(twice).filter((c) => c.type === 'iTXt').length === 1 && Buffer.from(twice).includes(Buffer.from(M.DST_COMPOSITE)));
+const multi = png(3, 3, () => [1, 2, 3, 255]);
+const split = (() => {
+  const cs = chunksOf(multi);
+  const d = cs.find((c) => c.type === 'IDAT').data;
+  return new Uint8Array(Buffer.concat([Buffer.from(multi.subarray(0, 8)), cs[0].bytes, chunk('IDAT', d.subarray(0, 5)), chunk('IDAT', d.subarray(5)), cs.at(-1).bytes]));
+})();
+check('3g a PNG with two IDATs: the mark before the first', chunksOf(M.markPng(split, f1)).map((c) => c.type).join(',') === 'IHDR,iTXt,IDAT,IDAT,IEND');
+let threw = false;
+try { M.markPng(pic.subarray(0, pic.length - 10), f1); } catch { threw = true; }
+check('3h a cut-off PNG is refused, not half marked', threw);
+
+// ─── 4. GIF ───
+
+const g = gif(5, 3, 3);
+const gm = M.markGif(g, f1);
+function gifWalk(b) {
+  const flags = b[10];
+  let at = 13 + (flags & 0x80 ? 3 * (1 << ((flags & 7) + 1)) : 0);
+  const blocks = [];
+  const sub = (p) => { while (b[p] !== 0) p += 1 + b[p]; return p + 1; };
+  while (at < b.length) {
+    const start = at;
+    if (b[at] === 0x3b) { blocks.push({ k: 'end', start, end: at + 1 }); break; }
+    if (b[at] === 0x21) {
+      const label = b[at + 1];
+      const id = label === 0xff ? Buffer.from(b.subarray(at + 3, at + 14)).toString('latin1') : '';
+      at = sub(at + 2);
+      blocks.push({ k: label === 0xff ? `app:${id}` : label === 0xfe ? 'comment' : label === 0xf9 ? 'gce' : `ext${label}`, start, end: at });
+    } else if (b[at] === 0x2c) {
+      const f = b[at + 9];
+      at = sub(at + 10 + (f & 0x80 ? 3 * (1 << ((f & 7) + 1)) : 0) + 1);
+      blocks.push({ k: 'image', start, end: at });
+    } else return null;
+  }
+  return blocks;
+}
+const order = gifWalk(gm)?.map((x) => x.k);
+check('4a the XMP extension and a comment come after the loop block and before the first image',
+  order && order.slice(0, 4).join() === 'app:NETSCAPE2.0,app:XMP DataXMP,comment,gce', order);
+const gb = gifWalk(gm);
+const xb = gb.find((x) => x.k === 'app:XMP DataXMP');
+const xbytes = Buffer.from(gm.subarray(xb.start, xb.end));
+const trailer = xbytes.subarray(xbytes.length - 258);
+check('4b the packet, then XMP\'s 258-byte magic trailer', xbytes.subarray(14, xbytes.length - 258).toString('utf8') === p1 &&
+  trailer[0] === 1 && trailer[1] === 0xff && trailer[256] === 0 && trailer[257] === 0 && trailer.every((v, i) => i === 0 ? v === 1 : i === 257 ? v === 0 : v === 256 - i));
+const cb = gb.find((x) => x.k === 'comment');
+check('4c the comment says Made with AI in SpriteBrew.', Buffer.from(gm.subarray(cb.start + 3, cb.end - 1)).toString('utf8') === 'Made with AI in SpriteBrew.');
+const inserted = (xb.end - xb.start) + (cb.end - cb.start);
+const rest = Buffer.concat([Buffer.from(gm.subarray(0, xb.start)), Buffer.from(gm.subarray(cb.end))]);
+check('4d every other byte is the GIF as it was: nothing re-encoded', Buffer.compare(rest, Buffer.from(g)) === 0 && gm.length - g.length === inserted);
+check('4e the GIF grows by less than 2 KB', gm.length - g.length < 2048, gm.length - g.length);
+const g2 = M.markGif(gm, f2);
+check('4f marked again: one XMP extension and one comment', gifWalk(g2).filter((x) => x.k === 'app:XMP DataXMP').length === 1 && gifWalk(g2).filter((x) => x.k === 'comment').length === 1);
+const noLoop = (() => { const e = G.GIFEncoder(); e.writeFrame(new Uint8Array(4), 2, 2, { palette: [[0, 0, 0], [9, 9, 9]], repeat: -1 }); e.finish(); return e.bytes(); })();
+const bare = new Uint8Array([...noLoop.subarray(0, 19), ...noLoop.subarray(27)]); // its graphic control block taken out
+check('4g a GIF with no loop block: before its first image', gifWalk(noLoop).map((x) => x.k)[0] === 'gce' && gifWalk(M.markGif(noLoop, f1)).map((x) => x.k).slice(0, 3).join() === 'app:XMP DataXMP,comment,gce' &&
+  gifWalk(bare)?.[0]?.k === 'image' && gifWalk(M.markGif(bare, f1)).map((x) => x.k).slice(0, 3).join() === 'app:XMP DataXMP,comment,image', gifWalk(noLoop)?.map((x) => x.k));
+check('4h markBytes leaves anything else as it was', M.markBytes(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), f1).length === 4);
+
+// ─── 5. Reading ───
+
+const r1 = await M.readMark(marked, { type: 'image/png', name: 'a.png' });
+check('5a a marked PNG reads as ours, every field back', r1.kind === 'ours' && r1.fields.creatorTool === 'SpriteBrew 0.7.1' && r1.fields.createDate === '2026-12-29T14:02:07Z' &&
+  r1.fields.modifyDate === '2026-12-30T09:15:59Z' && r1.fields.aiAction === 'created' && r1.fields.editedByPerson === false && r1.fields.instanceId === f1.instanceId && r1.fields.digitalSourceType === M.DST_TRAINED, r1);
+const r2 = await M.readMark(M.markGif(g, f2), { type: 'image/gif' });
+check('5b a marked GIF reads as ours', r2.kind === 'ours' && r2.fields.editedByPerson === true && r2.fields.aiAction === 'altered' && r2.fields.digitalSourceType === M.DST_COMPOSITE, r2);
+const r3 = await M.readMark(M.markPng(pic, f3));
+check('5c missing fields stay missing when read', r3.kind === 'ours' && !('createDate' in r3.fields) && !('aiAction' in r3.fields) && !('editedByPerson' in r3.fields), r3);
+check('5d an unmarked PNG and GIF read as none', (await M.readMark(pic)).kind === 'none' && (await M.readMark(g)).kind === 'none');
+check('5e a JPEG reads as not a PNG or GIF', (await M.readMark(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]), { type: 'image/jpeg', name: 'x.jpg' })).kind === 'not-png-gif');
+check('5f a cut-off PNG or GIF reads as unreadable', (await M.readMark(pic.subarray(0, 40))).kind === 'unreadable' && (await M.readMark(g.subarray(0, 30))).kind === 'unreadable');
+check('5g a file named .png that is not one reads as unreadable', (await M.readMark(new Uint8Array([1, 2, 3, 4]), { name: 'sprite.png' })).kind === 'unreadable');
+const otherXmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:I="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:t="http://ns.adobe.com/xap/1.0/"><I:DigitalSourceType rdf:resource="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/><t:CreatorTool>Other Painter 3</t:CreatorTool></rdf:Description></rdf:RDF></x:xmpmeta>';
+const itxt = (flag, text) => chunk('iTXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0'), Buffer.from([flag, 0, 0, 0]), flag ? zlib.deflateSync(text) : Buffer.from(text)]));
+const r4 = await M.readMark(png(2, 2, () => [0, 0, 0, 255], [itxt(0, otherXmp)]));
+check('5h another tool\'s mark, written as elements with other prefixes', r4.kind === 'other' && r4.fields.creatorTool === 'Other Painter 3', r4);
+const nodeInflate = async (d, max) => { try { const o = zlib.inflateSync(d, { maxOutputLength: max }); return new Uint8Array(o); } catch { return null; } };
+const r5 = await M.readMark(png(2, 2, () => [0, 0, 0, 255], [itxt(1, M.xmpPacket(f1))]), {}, nodeInflate);
+check('5i a compressed XMP chunk is read too', r5.kind === 'ours' && r5.fields.instanceId === f1.instanceId, r5);
+const r6 = await M.readMark(png(2, 2, () => [0, 0, 0, 255], [itxt(0, otherXmp.replace('trainedAlgorithmicMedia', 'digitalCapture'))]));
+check('5j a camera\'s source type is not an AI mark', r6.kind === 'none', r6);
+const nm = M.sourceOfReading(r1);
+// DESIGN -365 (spec draft 3): what the file said of a person carries over; it turns true only by the per-file rule.
+check('5k a file opened marked keeps its date, action and what it said of a person', nm && nm.createdAt === Date.UTC(2026, 11, 29, 14, 2, 7) && nm.action === 'created' && nm.editedByPerson === false, nm);
+check('5k2 a marked file that said edited, or said nothing, keeps that', M.sourceOfReading({ kind: 'ours', fields: { editedByPerson: true } }).editedByPerson === true && !('editedByPerson' in M.sourceOfReading({ kind: 'ours', fields: {} })));
+check('5l a file without our mark keeps nothing', M.sourceOfReading(r4) === null && M.sourceOfReading({ kind: 'none' }) === null);
+const big = await M.readMark(M.markPng(png(64, 64, (x, y) => [x * 4, y * 4, (x * y) & 255, 255]), F.fieldsNow(SRC)));
+check('5m readMark reads back what fieldsNow wrote', big.kind === 'ours' && big.fields.createDate === '2026-12-29T14:02:07Z');
+const noNumber = await M.readMark(M.markPng(pic, M.markFields({}, { ...AT, version: null })));
+check('5n a file whose tool has no number reads as ours, "Made with" SpriteBrew', noNumber.kind === 'ours' && noNumber.fields.creatorTool === 'SpriteBrew', noNumber);
+
+// ─── 6. Where a picture came from ───
+
+const js = F.jobSource('create', SRC.createdAt);
+check('6a a Create job: created, its own finish time, as made', js.action === 'created' && js.createdAt === SRC.createdAt && js.editedByPerson === false);
+check('6b Animate My Character: altered', F.jobSource('animate', 5).action === 'altered');
+check('6c a job that does not say its mode or time leaves them out', !('action' in F.jobSource(null, null)) && !('createdAt' in F.jobSource(null, 0)));
+const old = F.gallerySource({ mode: 'animate', createdAt: Date.UTC(2026, 9, 1, 8, 0, 0) });
+check('6d an old Gallery item keeps its own date, not today\'s', F.fieldsNow(old).createDate === '2026-10-01T08:00:00Z' && old.action === 'altered');
+check('6e a Gallery Animate from Text item (mode create) is created', F.gallerySource({ mode: 'create', style: 'animation__walk', createdAt: 1 }).action === 'created');
+check('6f the card: edited while it shows an editor save, as made otherwise',
+  F.cardSource(js, { version: 'edited' }).editedByPerson === true && F.cardSource(js, { version: 'before' }).editedByPerson === false && F.cardSource(js, { version: null }) === js && F.cardSource(null, { version: 'edited' }) === null);
+const gen = { kind: 'generation', aiMark: js };
+check('6g the editor on a result: changed is edited, unchanged is as made', F.editorSource(gen, true).editedByPerson === true && F.editorSource(gen, false).editedByPerson === false && F.editorSource(gen, true).createdAt === SRC.createdAt);
+const reopened = F.reopenedSource(gen);
+check('6h a reopened draft that cannot tell leaves the person out (HQ -356)', !('editedByPerson' in F.editorSource(reopened, false)) && F.editorSource(reopened, false).action === 'created' &&
+  F.editorSource(reopened, true).editedByPerson === true && gen.aiMark.editedByPerson === false);
+check('6i a source already edited stays edited, reopened too', F.editorSource(F.reopenedSource({ kind: 'sheet-import', aiMark: { editedByPerson: true } }), false).editedByPerson === true);
+check('6j an older generation or Gallery project with no record still counts, the person left out', JSON.stringify(F.editorSource({ kind: 'gallery' }, false)) === '{}' && F.editorSource({ kind: 'generation' }, true).editedByPerson === true);
+check('6j2 a card picture we do not know the AI made: no mark', F.editorSource({ kind: 'generation', aiMark: null }, true) === null);
+check('6j3 reopenedSource leaves other sources as they were', F.reopenedSource({ kind: 'blank' }).kind === 'blank' && F.reopenedSource(undefined) === undefined);
+check('6k blank, upload, Slicer frame and Aseprite without our mark: no mark',
+  [{ kind: 'blank' }, { kind: 'upload' }, { kind: 'sheet-import' }, { kind: 'aseprite' }, null, undefined].every((s) => F.editorSource(s, true) === null));
+check('6l an upload that came in marked is marked, as it said, and edited once changed', F.editorSource({ kind: 'upload', aiMark: nm }, false).editedByPerson === false && F.editorSource({ kind: 'upload', aiMark: nm }, true).editedByPerson === true);
+check('6m editedSource', F.editedSource(js).editedByPerson === true && F.editedSource(null) === null);
+check('6n bytesOfDataUrl', Buffer.from(F.bytesOfDataUrl(`data:image/png;base64,${Buffer.from(pic).toString('base64')}`)).equals(Buffer.from(pic)) && F.bytesOfDataUrl('blob:https://x/1') === null);
+const mb = await F.markBlob(new Blob([pic], { type: 'image/png' }), js);
+check('6o markBlob marks a PNG and keeps its type', mb.type === 'image/png' && (await M.readMark(new Uint8Array(await mb.arrayBuffer()))).kind === 'ours');
+const plain = new Blob([pic], { type: 'image/png' });
+check('6p no source: the same Blob, unmarked', (await F.markBlob(plain, null)) === plain);
+const files = await F.markFiles([{ name: 'a.png', data: new Blob([pic]) }, { name: 'a.json', data: '{"x":1}' }, { name: 'b.gif', data: new Blob([g]) }, { name: 'c.tres', data: new Blob([Buffer.from('[gd_resource]')]) }], js);
+const kinds = await Promise.all(files.map(async (f) => typeof f.data === 'string' ? 'text' : (await M.readMark(new Uint8Array(await f.data.arrayBuffer()), { name: f.name })).kind));
+check('6q markFiles marks the PNGs and GIFs only', kinds.join() === 'ours,text,ours,not-png-gif', kinds);
+const mu = await F.markUrl(`data:image/gif;base64,${Buffer.from(g).toString('base64')}`, old);
+check('6r markUrl on a data URL', mu.type === 'image/gif' && (await M.readMark(new Uint8Array(await mu.arrayBuffer()))).fields?.createDate === '2026-10-01T08:00:00Z');
+const sf = await F.sourceOfFile(Object.assign(new Blob([marked], { type: 'image/png' }), { name: 'hero.png' }));
+check('6s a marked file brought in keeps our mark as it said', sf && sf.editedByPerson === false && sf.createdAt === Date.UTC(2026, 11, 29, 14, 2, 7));
+check('6t an unmarked file brought in has none', (await F.sourceOfFile(new Blob([pic], { type: 'image/png' }))) === null);
+check('6u a broken file never throws', (await F.sourceOfFile(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], { type: 'image/png' }))) === null);
+let gone;
+try { gone = await F.sourceOfFile({ type: 'image/png', name: 'gone.png', arrayBuffer: () => Promise.reject(new Error('the file went away')) }); } catch { gone = 'threw'; }
+check('6v a file that cannot be read any more never throws', gone === null, gone);
+
+// ─── 9. A hostile packet (HQ 2026-12-29-375, AUDIT S4AIM-M1) ───
+// A packet over 64 KB is not read, and what is read is read in one pass, so a
+// file anyone can make cannot hold the tab. Timed: the fastest of three runs.
+
+async function fastest(fn) {
+  let best = Infinity, out;
+  for (let k = 0; k < 3; k++) { const t0 = performance.now(); out = await fn(); best = Math.min(best, performance.now() - t0); }
+  return { ms: best, out };
+}
+const HEAD_X = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/">';
+const hostile = (bytes, unit) => HEAD_X + unit.repeat(Math.ceil((bytes - HEAD_X.length) / unit.length));
+/** A GIF holding one XMP extension with this packet, after its image. */
+function gifWithPacket(packet) {
+  const base = Buffer.from(gif(2, 2, 1));
+  const body = Buffer.from(packet, 'utf8');
+  const trailer = Buffer.from(M.xmpGifTrailer());
+  const ext = Buffer.concat([Buffer.from([0x21, 0xff, 11]), Buffer.from('XMP DataXMP', 'latin1'), body, trailer]);
+  return new Uint8Array(Buffer.concat([base.subarray(0, base.length - 1), ext, Buffer.from([0x3b])]));
+}
+const units = ['<xmp:CreatorTool ', ' xmp:CreatorTool="', '<Iptc4xmpExt:DigitalSourceType x '];
+for (const [i, unit] of units.entries()) {
+  const big = hostile(256 * 1024, unit);
+  const g256 = await fastest(() => M.readMark(gifWithPacket(big), { type: 'image/gif' }));
+  const p256 = await fastest(() => M.readMark(png(2, 2, () => [0, 0, 0, 255], [itxt(0, big)])));
+  check(`9a${i} S4AIM-M1 a 256 KB hostile packet (${unit.trim()}) in a GIF and a PNG is read in under 50 ms, not as ours`,
+    g256.ms < 50 && p256.ms < 50 && g256.out.kind !== 'ours' && p256.out.kind !== 'ours', { gif: Math.round(g256.ms), png: Math.round(p256.ms), kinds: [g256.out.kind, p256.out.kind] });
+  const near = hostile(60 * 1024, unit);
+  const n60 = await fastest(() => M.fieldsOfXmp(near));
+  check(`9b${i} one just under the 64 KB cap is read in one pass, under 25 ms`, n60.ms < 25, Math.round(n60.ms));
+}
+check('9c a packet over 64 KB is not read; ours is far under it', JSON.stringify(M.fieldsOfXmp(M.xmpPacket(f1) + ' '.repeat(65 * 1024))) === '{}' && M.xmpPacket(f1).length < 2048 && M.MAX_PACKET === 64 * 1024);
+const z = zlib.deflateSync(Buffer.from(hostile(300 * 1024, units[0])));
+const zp = await fastest(() => M.readMark(png(2, 2, () => [0, 0, 0, 255], [itxt(1, hostile(300 * 1024, units[0]))]), {}, nodeInflate));
+check('9d a compressed packet that inflates past the cap stops at it', zp.ms < 50 && zp.out.kind === 'none' && z.length < 64 * 1024, { ms: Math.round(zp.ms), kind: zp.out.kind });
+const forms = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:I="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreateDate=\'2026-01-02T03:04:05Z\'><I:DigitalSourceType rdf:resource="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/><t:CreatorTool>Tool &amp; Co</t:CreatorTool></rdf:Description></rdf:RDF></x:xmpmeta>';
+const ff = M.fieldsOfXmp(forms);
+check('9e the one-pass reader still reads an attribute in single quotes, an element with an entity, and a resource', ff.createDate === '2026-01-02T03:04:05Z' && ff.creatorTool === 'Tool & Co' && ff.digitalSourceType === M.DST_TRAINED, ff);
+const twoPrefixes = M.fieldsOfXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreatorTool="First"/><rdf:Description xmlns:u="http://ns.adobe.com/xap/1.0/" u:ModifyDate="2026-01-01T00:00:00Z"/></rdf:RDF></x:xmpmeta>');
+check('9f a namespace given two prefixes is read by the first, as before', twoPrefixes.creatorTool === 'First' && !('modifyDate' in twoPrefixes), twoPrefixes);
+
+// ─── 7. No em dash ───
+
+for (const f of ['src/lib/aiMark.ts', 'src/lib/aiMarkFile.ts', 'scripts/ai-mark-test.mjs']) {
+  check(`7 no em dash in ${f}`, !fs.readFileSync(path.join(ROOT, f), 'utf8').includes('\u2014'));
+}
+
+console.log(`\n${failed} failed`);
+process.exit(failed ? 1 : 0);

@@ -61,6 +61,7 @@ import {
   type GenerationHistoryEntry,
 } from '@/lib/generationHistory';
 import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
+import { cardSource, markBlob, saveMarkedUrl, type AiSource } from '@/lib/aiMarkFile';
 
 const ZOOM_OPTIONS = [1, 2, 4, 8] as const;
 
@@ -103,6 +104,21 @@ function pressStatus(what: string, n: number): string {
 /** The next count of saves for `src`: 1 for a new source. */
 function nextPress(prev: { src: string; n: number } | null, src: string): { src: string; n: number } {
   return { src, n: prev && prev.src === src ? prev.n + 1 : 1 };
+}
+
+/** Saves the card's picture: with the AI mark for a source (specs/ai-mark.md),
+ *  else byte for byte. A file the mark cannot reach goes out as it was.
+ *  Resolves once the file is handed to the browser. */
+async function saveCardPicture(url: string, filename: string, source: AiSource | null): Promise<void> {
+  if (!source) {
+    saveDataUrl(url, filename);
+    return;
+  }
+  try {
+    await saveMarkedUrl(url, filename, source);
+  } catch {
+    saveDataUrl(url, filename);
+  }
 }
 
 /** Saves a data URL as a file, byte for byte. */
@@ -182,6 +198,11 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     [workingImageDataUrl, originalGeneratedImageDataUrl, editedImageDataUrl, beforeEditImageDataUrl, cardVersion]
   );
   const generatedImageDataUrl = shownOf(card);
+  // Where the card's picture came from, for the AI mark on every file it
+  // hands out (specs/ai-mark.md): edited by a person while it shows an
+  // editor save. Null for a picture we do not know the AI made.
+  const resultAi = useSpriteStore((s) => s.resultAi);
+  const cardAi = useMemo(() => cardSource(resultAi, card), [resultAi, card]);
   const isGenerating = useSpriteStore((s) => s.isGenerating);
   const generatingAction = useSpriteStore((s) => s.generatingAction);
   const generationStartedAt = useSpriteStore((s) => s.generationStartedAt);
@@ -758,8 +779,8 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
 
   const handleDownload = useCallback(() => {
     if (!actionUrl || sheetPreparing) return;
-    saveDataUrl(actionUrl, `spritebrew_generated_${Date.now()}.png`);
-  }, [actionUrl, sheetPreparing]);
+    void saveCardPicture(actionUrl, `spritebrew_generated_${Date.now()}.png`, cardAi);
+  }, [actionUrl, sheetPreparing, cardAi]);
 
   // The loop as it plays (order after Remove and Duplicate, ping-pong
   // expanded) from the displayed image, so background removal applies, in the
@@ -770,7 +791,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     setSheetFailedSrc(null);
     // An unedited loop is the displayed image, so it saves with no canvas.
     if (playedIsIdentity(loopPlayback, loopFrames)) {
-      saveDataUrl(src, `spritebrew_animation_${Date.now()}.png`);
+      await saveCardPicture(src, `spritebrew_animation_${Date.now()}.png`, cardAi);
       setSheetReady((prev) => nextPress(prev, generatedImageDataUrl));
       return;
     }
@@ -786,7 +807,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
         canvas.height = height;
         return canvas;
       });
-      downloadFile(await canvasToBlob(sheet), `spritebrew_animation_${Date.now()}.png`);
+      downloadFile(await markBlob(await canvasToBlob(sheet), cardAi), `spritebrew_animation_${Date.now()}.png`);
       setSheetReady((prev) => nextPress(prev, generatedImageDataUrl));
     } catch {
       setSheetFailedSrc(generatedImageDataUrl);
@@ -794,7 +815,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     } finally {
       setSheetPreparing(false);
     }
-  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopFrames, loopPlayback, sheetPreparing]);
+  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopFrames, loopPlayback, sheetPreparing, cardAi]);
 
   // The sheet as delivered, with no canvas in the way, so this one always
   // works. After an editor save the card's image is the edit or the sheet
@@ -802,8 +823,9 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   const handleDownloadOriginal = useCallback(() => {
     const delivered = deliveredOf(card);
     if (!delivered) return;
-    saveDataUrl(delivered, `spritebrew_animation_${Date.now()}_original.png`);
-  }, [card]);
+    // The sheet as delivered: as the AI made it, whatever the card shows now.
+    void saveCardPicture(delivered, `spritebrew_animation_${Date.now()}_original.png`, resultAi);
+  }, [card, resultAi]);
 
   // Encodes the loop as it plays (A1's order, ping-pong and speed) from the
   // displayed image, so background removal applies. Errors show inline.
@@ -818,7 +840,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       const img = await loadImage(src);
       const frames = framesFromSheet(img, loopGeometry, loopPlayback);
       const blob = encodeGif(frames, { scale: gifScale, fps: loopSeq.fps });
-      downloadFile(blob, `spritebrew_animation_${Date.now()}.gif`);
+      downloadFile(await markBlob(blob, cardAi), `spritebrew_animation_${Date.now()}.gif`);
       setGifReady((prev) => nextPress(prev, generatedImageDataUrl));
     } catch {
       setGifReady(null);
@@ -826,7 +848,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     } finally {
       setGifEncoding(false);
     }
-  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, gifScale, gifEncoding]);
+  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, gifScale, gifEncoding, cardAi]);
 
   const handleSendToSlicer = useCallback(async () => {
     // The version shown, or its transparent variant when background removal
@@ -899,7 +921,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       const img = await loadImage(src);
       const frames = framesFromSheet(img, loopGeometry, loopPlayback);
       const urls = frames.map((f) => pixelsToPngDataUrl(f.data, f.width, f.height));
-      const opts = loopExportOptions(urls, loopGeometry.frameW, loopGeometry.frameH, loopSeq.fps, currentSheetMetadata);
+      const opts = { ...loopExportOptions(urls, loopGeometry.frameW, loopGeometry.frameH, loopSeq.fps, currentSheetMetadata), aiMark: cardAi };
       const { exportAseprite, exportGodot } = await import('@/lib/exportEngine');
       // Godot gets snake_case names and the starter scene, as the Export page's default (G1 to G3).
       if (target === 'godot') await exportGodot({ ...opts, snakeCaseNames: true });
@@ -911,7 +933,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     } finally {
       setEngineBusy(null);
     }
-  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, currentSheetMetadata, engineBusy]);
+  }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, currentSheetMetadata, engineBusy, cardAi]);
 
   const handleSendToEditor = useCallback(async () => {
     // Snapshot bytes + dims at click time. We deliberately do NOT pre-stage
@@ -1946,7 +1968,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
           frameHeight={editorSnapshot.h}
           onSave={handleEditorSave}
           onClose={() => setEditorSnapshot(null)}
-          source={{ kind: 'generation' }}
+          source={{ kind: 'generation', aiMark: cardAi }}
           refusalPlace="card"
         />
       )}

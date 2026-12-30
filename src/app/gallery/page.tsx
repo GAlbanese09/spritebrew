@@ -8,6 +8,7 @@ import { Download, Scissors, Trash2, Images, Sparkles, Play, Loader2, LogIn, Pen
 import { SignInButton, useAuth } from '@clerk/react';
 import JSZip from 'jszip';
 import { type GalleryEntryV1, deriveSlicerHints } from '@/lib/galleryTypes';
+import { bytesOfDataUrl, gallerySource, markedBytes, saveMarkedUrl } from '@/lib/aiMarkFile';
 import { GALLERY_FPS, askSlicerForEditor, editorNameOf, editorTagOf, sendGalleryToEditor } from '@/lib/galleryEditorHandoff';
 import { loadHistory, type GenerationHistoryEntry } from '@/lib/generationHistory';
 import { useSpriteStore } from '@/stores/spriteStore';
@@ -931,10 +932,11 @@ export default function GalleryPage() {
       legacyEntries.forEach((entry, idx) => {
         const dataUrl = entry.fullImageDataUrl;
         if (!dataUrl) return;
-        // Strip the data URL prefix to get the base64 payload
-        const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+        const bytes = bytesOfDataUrl(dataUrl);
+        if (!bytes) return;
         const filename = `spritebrew_${entry.mode}_${idx + 1}_${entry.id}.png`;
-        zip.file(filename, base64, { base64: true });
+        // Each picture carries the AI mark, dated when it was made (specs/ai-mark.md).
+        zip.file(filename, markedBytes(bytes, gallerySource({ mode: entry.mode, createdAt: entry.timestamp })));
       });
 
       const blob = await zip.generateAsync({ type: 'blob' });
@@ -1008,12 +1010,16 @@ export default function GalleryPage() {
     'download',
     () => (entry.mode === 'animate' ? cleanedUrl(entry.jobId) : imageUrls[entry.jobId]),
     (url) => {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `spritebrew_${entry.mode}_${entry.jobId}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      // The file carries the AI mark, with the item's own date (specs/ai-mark.md).
+      const name = `spritebrew_${entry.mode}_${entry.jobId}.png`;
+      void saveMarkedUrl(url, name, gallerySource(entry)).catch(() => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      });
     },
   ), [imageUrls, cleanedUrl, ownership]);
 
@@ -1034,11 +1040,12 @@ export default function GalleryPage() {
           fps: GALLERY_FPS,
           name,
           jobId: entry.jobId,
+          aiMark: gallerySource(entry),
         });
         router.push('/editor');
         return;
       }
-      setGeneratedImage(url, url);
+      setGeneratedImage(url, url, gallerySource(entry));
       setGenerationStyle(entry.style);
       setCurrentSheetMetadata(deriveSlicerHints(entry, read));
       if (edit) askSlicerForEditor({ name, tag: editorTagOf(entry.action), jobId: entry.jobId });

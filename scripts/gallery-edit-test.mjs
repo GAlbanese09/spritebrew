@@ -128,7 +128,8 @@ check('3h "Opening in the editor…" goes when the act is refused', /void Promis
 // ── 4. The editor takes it ──
 const editor = read('src/app/editor/page.tsx');
 check('4a the editor takes the handoff once, on arrival, and cuts it on its grid', /const handed = takeGalleryForEditor\(\);/.test(editor) && /openedFromSheet\(ctx\.getImageData\(0, 0, W, H\), handed\)/.test(editor));
-check('4b its source is the Gallery, with the entry', /source: \{ kind: 'gallery' as const, \.\.\.\(handed\.jobId \? \{ galleryImageId: handed\.jobId \} : \{\}\) \}/.test(editor));
+// With the AI mark's source beside the entry since specs/ai-mark.md.
+check('4b its source is the Gallery, with the entry', /source: \{ kind: 'gallery' as const, \.\.\.\(handed\.jobId \? \{ galleryImageId: handed\.jobId \} : \{\}\), \.\.\.\(handed\.aiMark \? \{ aiMark: handed\.aiMark \} : \{\}\) \}/.test(editor));
 check('4c it opens as a layered draft, with no notice and no discard (a new open, as the other handoffs)', /\| \{ kind: 'gallery'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames: Uint8ClampedArray\[\] \};/.test(editor) && /: pending\.kind === 'gallery'\s*\? \{\}/.test(editor));
 check('4e L2: a picture the editor cannot read says so, on the landing', (editor.match(/setHandoffError\(GALLERY_UNREADABLE\)/g) ?? []).length === 3 && /const GALLERY_UNREADABLE = '[^']+';/.test(editor));
 check('4d a frame too large for the editor is refused with the editor\'s own words', /if \(!dimsWithinEditorLimits\(fw, fh\)\) \{\s*setHandoffError\(editorDimsRejectionMessage\(fw, fh, 'card'\)\);/.test(editor));

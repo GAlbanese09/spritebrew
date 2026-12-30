@@ -18,6 +18,7 @@
 import { tagsError, type SpriteTag } from './spriteTags';
 import { EDITOR_MAX_DIMENSION, EDITOR_MAX_PIXELS, editorSizeRefusal } from '@/lib/editorConstants';
 import { hexToRgb } from '@/lib/colorUtils';
+import type { AiSource } from '@/lib/aiMark';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -57,10 +58,16 @@ export type PixelRef =
  *  gallery"). All fields besides `kind` are optional and informational. */
 export type SpriteProjectSource =
   | { kind: 'blank' }
-  | { kind: 'upload' }
-  | { kind: 'generation'; generationId?: string; promptPreview?: string }
-  | { kind: 'gallery'; galleryImageId?: string }
-  | { kind: 'sheet-import' }
+  /** aiMark: the file opened carried our AI mark (src/lib/aiMark.ts). */
+  | { kind: 'upload'; aiMark?: AiSource }
+  /** aiMark, here and below: what is known of how the AI made the picture
+   *  (specs/ai-mark.md). A generation or Gallery project without one still
+   *  counts as made by AI, its date and action unknown; null says the card
+   *  held a picture we do not know the AI made (no mark). */
+  | { kind: 'generation'; generationId?: string; promptPreview?: string; aiMark?: AiSource | null }
+  | { kind: 'gallery'; galleryImageId?: string; aiMark?: AiSource | null }
+  /** aiMark: the Slicer's sheet came from our site or carried our mark. */
+  | { kind: 'sheet-import'; aiMark?: AiSource }
   /** Layers L4: an .aseprite file opened in the editor (DESIGN
    *  2026-12-24-027 item 5). An older site reads it as "from the editor". */
   | { kind: 'aseprite' };

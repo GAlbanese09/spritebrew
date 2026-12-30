@@ -51,5 +51,6 @@ export async function buildImportSession(sprite: AseImportSprite, plan: ImportPl
     fps: g.fps,
     loop: g.loop,
   }));
-  return { spriteSheet, animations, frameDataUrls: urls, currentSheetMetadata: null, generationStyle: null };
+  // An Aseprite file carries no AI mark in version one (specs/ai-mark.md).
+  return { spriteSheet, animations, frameDataUrls: urls, currentSheetMetadata: null, generationStyle: null, sheetAi: null };
 }

@@ -12,6 +12,7 @@ import {
   editorDimsRejectionMessage,
 } from '@/components/sprites/editorStore';
 import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
+import { cardSource, reopenedSource } from '@/lib/aiMarkFile';
 import { takeForEditor } from '@/lib/editorResizeHandoff';
 import { openedFromSheet, takeGalleryForEditor } from '@/lib/galleryEditorHandoff';
 import { useSpriteStore } from '@/stores/spriteStore';
@@ -140,8 +141,10 @@ export default function EditorPage() {
   // imperatively via getState() so the effect doesn't re-fire on every
   // spriteStore change — the flag is a one-shot, not a subscription.
   useEffect(() => {
-    const { pendingEditorHandoff, generatedImageDataUrl, clearPendingEditorHandoff } =
+    const { pendingEditorHandoff, generatedImageDataUrl, clearPendingEditorHandoff, resultAi, cardVersion } =
       useSpriteStore.getState();
+    // Where the card's picture came from, for the AI mark (specs/ai-mark.md).
+    const aiMark = cardSource(resultAi, { version: cardVersion });
 
     if (!pendingEditorHandoff || !generatedImageDataUrl) return;
 
@@ -169,7 +172,7 @@ export default function EditorPage() {
         dataUrl: generatedImageDataUrl,
         width: img.naturalWidth,
         height: img.naturalHeight,
-        source: { kind: 'generation' },
+        source: { kind: 'generation', aiMark },
       });
       setIsLoadingHandoff(false);
     };
@@ -211,7 +214,7 @@ export default function EditorPage() {
           const opened = openedProject(sprite, handed.name);
           const { asepriteFile: _unused, ...rest } = opened.envelope as typeof opened.envelope & { asepriteFile?: unknown };
           void _unused;
-          const envelope = { ...rest, source: { kind: 'gallery' as const, ...(handed.jobId ? { galleryImageId: handed.jobId } : {}) } } as SpriteProject;
+          const envelope = { ...rest, source: { kind: 'gallery' as const, ...(handed.jobId ? { galleryImageId: handed.jobId } : {}), ...(handed.aiMark ? { aiMark: handed.aiMark } : {}) } } as SpriteProject;
           intentRef.current++;
           show({ kind: 'gallery', draftKey: newDraftKey('page'), envelope, bytes: opened.bytes, frames: opened.frames });
         } else {
@@ -245,7 +248,7 @@ export default function EditorPage() {
       dataUrl: handed.dataUrl,
       width: handed.width,
       height: handed.height,
-      source: { kind: 'upload' },
+      source: handed.aiMark ? { kind: 'upload', aiMark: handed.aiMark } : { kind: 'upload' },
     });
   }, [show]);
 
@@ -310,6 +313,9 @@ export default function EditorPage() {
       if (!found) { unlist(draftId); return; }
       const draft = await getDraftStore().loadDraft(draftId);
       if (!stillWanted()) return;
+      // Reopened, the editor starts the draft clean, so the AI mark no longer
+      // knows it is as made (HQ 2026-12-29-356 item 2).
+      draft.project.source = reopenedSource(draft.project.source);
       show({ kind: 'restore', draftKey: draftId, envelope: draft.project, bytes: draft.bytes, frames: draft.frames });
     } catch {
       // Draft corrupt or gone: drop it from the list; the editor starts fresh.

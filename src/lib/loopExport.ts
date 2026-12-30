@@ -74,7 +74,7 @@ export function loopExportOptions(
   frameH: number,
   fps: number,
   hints: SlicerHints | null
-): ExportOptions {
+): Omit<ExportOptions, 'aiMark'> {
   const name = loopAnimationName(hints);
   const duration = durationFromFps(fps);
   const frameDataUrls = new Map<string, string>();

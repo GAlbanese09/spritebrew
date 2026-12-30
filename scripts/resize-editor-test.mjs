@@ -92,7 +92,7 @@ if (P && typeof P.editorPick === 'function') {
     /\{W\.edit\}/.test(resize) && /sendToEditor\(\{/.test(resize) && /router\.push\('\/editor'\)/.test(resize));
   check('3e: too large for the editor, the button is aria-disabled and says why',
     /aria-disabled=\{!editable\}/.test(resize) && /aria-describedby=\{tooLarge \? editTooLargeId : undefined\}/.test(resize) && /W\.editTooLarge/.test(resize));
-  check('3f: /editor opens the image /resize handed it', /const handed = takeForEditor\(\);/.test(editor) && /source: \{ kind: 'upload' \}/.test(editor));
+  check('3f: /editor opens the image /resize handed it', /const handed = takeForEditor\(\);/.test(editor) && /source: handed\.aiMark \? \{ kind: 'upload', aiMark: handed\.aiMark \} : \{ kind: 'upload' \}/.test(editor)); // the AI mark kept since specs/ai-mark.md
 }
 
 console.log(fail ? `\n${fail} FAILED, ${pass} passed` : `\nall pass (${pass} cases)`);

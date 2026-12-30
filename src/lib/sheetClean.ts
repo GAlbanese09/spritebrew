@@ -112,15 +112,14 @@ export async function cleanSheetInSlices(
     if (stopped()) return null;
     const wm = white[i];
     const changes = (scan ? scan.clear + scan.despill + scan.fill : 0) > 0;
-    // White counts where the scan did not already change the pixel, so no
-    // pixel is counted twice.
-    const byScan = (p: number) => !!scan && scan.kinds[p] !== 0 && scan.kinds[p] !== SETTLE_ASK;
+    // White the ring test or the patch finder takes. The leftover scan
+    // changes only key-colored pixels, so none is counted twice.
     const whiteMask = opts.only === i ? new Uint8Array(N) : null;
     let whiteTaken = 0;
     for (let p = 0; p < N; p++) {
       if (ring.kinds[p] !== OUTLINE_CLEAR && wm[p] !== WHITE_TAKE) continue;
       if (whiteMask) whiteMask[p] = 1;
-      if (!byScan(p)) whiteTaken++;
+      whiteTaken++;
     }
     const next = changes || whiteTaken > 0 ? new Uint8ClampedArray(f) : null;
     if (next && scan && changes) {

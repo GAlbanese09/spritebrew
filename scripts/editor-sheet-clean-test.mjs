@@ -231,6 +231,27 @@ await attempt('s10 marks handed over by the result card (HQ 2026-12-30-093) are 
     && m.pixels === 96 && m.frames === 2 && s().historyIndex === h0 + 1 && taken, detail: { n, d, noStep, m, taken } };
 });
 
+const C = await load('src/lib/sheetClean.ts');
+await attempt('s11 the opening line\'s Clean (section 4): what the scan found as the sprite opened, made in one step only where pixels still hold what they held, a stroke since left as drawn; its marks kept; Undo brings every frame back', async () => {
+  if (!hasStore() || typeof s().cleanAsOpened !== 'function' || typeof C.recordedClean !== 'function') return false;
+  const opened = open((i) => frame({ fringe: true, rim: i >= 3 }), 6, 0);
+  const ids = s().getFrames().map((f) => f.id);
+  const r = await C.cleanSheetInSlices(framesNow(), W, H, async () => {}, () => false);
+  const rec = C.recordedClean(framesNow(), r);
+  s().beginStroke();
+  for (const y of [20, 21]) s().paintPixel(13, y, '#ff10ff');
+  s().endStroke();
+  const h = s().historyIndex;
+  const done = s().cleanAsOpened(rec, ids);
+  const now = framesNow();
+  const keptStroke = [20, 21].every((y) => !alpha0(now[0], y * W + 13)) && alpha0(now[0], 22 * W + 13) && alpha0(now[1], 20 * W + 13);
+  const live = s().liveClean();
+  s().undo();
+  const back = s().historyIndex === h && framesNow().every((f, i) => i === 0 || same(f, opened[i]));
+  return { ok: !!done && done.pixels === FRINGE * 6 - 2 && done.frames === 6 && done.marked === RIMS * 3 && done.markedFrames.join() === '4,5,6' && keptStroke && !!live && live.clean.took && back,
+    detail: { done: done && { pixels: done.pixels, frames: done.frames, marked: done.marked }, keptStroke, back } };
+});
+
 // ---- e. The editor, pinned in the source (sections 3, 7, 8, 8.2, 8.3) ----
 const src = (rel) => {
   try {
@@ -268,9 +289,21 @@ await attempt('e5 Show marks turned off puts the marks away; the frame strip dot
     && body.includes('marked={markedFrameIds}') && /\{marked\?\.has\(f\.id\) && <span aria-hidden="true" data-marked-dot="" className="absolute top-0\.5 right-0\.5 w-1 h-1 rounded-full bg-accent-amber" \/>\}/.test(strip)
     && body.includes("shownMark === 'leftover' && previewNow && !previewNow.any && !(cleanMarksNow && cleanMarksNow.length > 0) ? NOTHING_MARKED : showingLine(shownMark)");
 });
+await attempt('e7 the opening line: in the same place as the line after Clean and shown only when that is not; its three buttons in order (Clean the main one, across the row at 390); for the AI\'s own pictures, unanswered drafts, not when opened with the card\'s marks; any Clean answers it; Show where turns the marks on and opens Fix and check', () => {
+  const row = body.slice(body.indexOf('data-opening-line=""'), body.indexOf('</div>\n      )}', body.indexOf('data-opening-line=""')));
+  const after = body.indexOf('data-clean-line=""');
+  return { ok: body.includes('{!cleanRow && openingShown && !loadError && (') && after > 0 && body.indexOf('data-opening-line=""') > after && /border-l-2 border-accent-amber/.test(row)
+    && row.indexOf('{CLEAN_LEFTOVER_LABEL}') < row.indexOf('{SHOW_WHERE}') && row.indexOf('{SHOW_WHERE}') < row.indexOf('{NOT_A_PROBLEM}')
+    && /className=\{`\$\{LINE_MAIN\} col-span-2`\}/.test(row) && row.includes('{openingLineWords(opening.frames)}')
+    && body.includes('if (openingRanRef.current || !hasPixels || openMarks) return;') && body.includes('if (!openingWanted(source?.kind, st.tags.map((t) => t.name)) || openingAnswered(draftKey, safeStorage())) return;')
+    && body.includes('void cleanSheetInSlices(pics, st.width, st.height, turnIfDue, () => !aliveRef.current).then((r) => {') && body.includes('const frames = r.frames.flatMap((f, i) => (f.taken > 0 ? [i + 1] : []));')
+    && body.includes('if (openingShownRef.current) answerOpeningLine();') && body.includes('const r = now.cleanAsOpened(o.rec, o.ids);')
+    && /if \(!showResidueRef\.current\) toggleShowResidue\(\);\s*if \(!sectionOpen\('fix', sections, layerCount\)\) flipSection\('fix'\);/.test(body)
+    && /setOpeningDone\(true\);\s*answerOpening\(draftKey, safeStorage\(\)\);/.test(body), detail: { row: row.length } };
+});
 await attempt('e6 no em dash in the new files', () => {
   const dash = String.fromCharCode(0x2014);
-  const files = ['src/lib/cleanMarks.ts', 'src/lib/sheetCleanWords.ts', 'src/lib/sheetClean.ts', 'scripts/editor-sheet-clean-test.mjs'];
+  const files = ['src/lib/cleanMarks.ts', 'src/lib/sheetCleanWords.ts', 'src/lib/sheetClean.ts', 'src/lib/openingLine.ts', 'scripts/editor-sheet-clean-test.mjs'];
   const bad = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash));
   return { ok: bad.length === 0, detail: bad };
 });

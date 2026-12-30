@@ -29,6 +29,7 @@ async function load(rel) {
 const C = await load('src/lib/sheetClean.ts');
 const Wd = await load('src/lib/sheetCleanWords.ts');
 const M = await load('src/lib/cleanMarks.ts');
+const O = await load('src/lib/openingLine.ts');
 
 let failed = 0;
 function check(name, ok, detail) {
@@ -200,6 +201,40 @@ attempt('3b Show marks\' solid layer: what Clean takes as before, white it takes
   const patch = on(20 * W + 31) && o[(20 * W + 31) * 4] === 0 && o[(20 * W + 31) * 4 + 1] === 229 && o[(20 * W + 31) * 4 + 2] === 255;
   const marks = Array.from(f.marked).every((p) => !on(p));
   return { ok: fringe && patch && marks && f.marked.length > 0, detail: { fringe, patch, marks, n: f.marked.length } };
+});
+
+
+// ---- The opening line (sections 1 to 4) ----
+attempt('4a the opening scan kept by pixel: made later only where a pixel still holds what it held, so a pixel drawn over since stays; the marks with their colors then', async () => {
+  if (typeof C.recordedClean !== 'function' || typeof C.applyRecorded !== 'function') return false;
+  const frames = sheet((i) => frame(i, { fringe: i % 2 === 0, patch: i >= 3, rim: i >= 3 }));
+  const r = await C.cleanSheetInSlices(frames, W, H, noTurn, () => false);
+  const rec = C.recordedClean(frames, r);
+  const f4 = rec.frames[4];
+  const drawn = new Uint8ClampedArray(frames[4]);
+  drawn.set([10, 200, 10, 255], (20 * W + 13) * 4);
+  const a = C.applyRecorded(drawn, f4);
+  const whole = C.applyRecorded(frames[4], f4);
+  const same = whole.out.every((v, k) => v === r.frames[4].out[k]);
+  return { ok: rec.frames.length === 12 && f4.idx.length === r.frames[4].taken && f4.marked.length === r.frames[4].marked.length && same
+    && a.n === f4.idx.length - 1 && a.out[(20 * W + 13) * 4 + 3] === 255 && a.out[(20 * W + 13) * 4 + 1] === 200 && a.out[(21 * W + 13) * 4 + 3] === 0
+    && f4.markedRgba.every((c, k) => c === C.rgbaAt(frames[4], f4.marked[k])) && rec.frames[1] === null && rec.colors === 1,
+    detail: { n: a.n, idx: f4.idx.length, same, f1: rec.frames[1] } };
+});
+attempt('4b the opening line\'s words and when it is wanted: the AI\'s own pictures only, never Attack or Destroy; answered once for a draft, kept in this browser, the oldest dropped past the cap', () => {
+  if (typeof O.openingLineWords !== 'function') return false;
+  const store = (() => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; })();
+  const words = O.openingLineWords([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) === 'Frames 1 to 12 may still have bits of the old background, such as pink, purple or white specks near your character.'
+    && O.openingLineWords([1]) === 'Frame 1 may still have bits of the old background, such as pink, purple or white specks near your character.' && O.SHOW_WHERE === 'Show where';
+  const wanted = O.openingWanted('gallery', ['walk']) && O.openingWanted('generation', []) && !O.openingWanted('upload', []) && !O.openingWanted('sheet-import', []) && !O.openingWanted('aseprite', [])
+    && !O.openingWanted(undefined, []) && !O.openingWanted('gallery', ['attack']) && !O.openingWanted('gallery', ['Destroy']);
+  const before = O.openingAnswered('page:a', store);
+  O.answerOpening('page:a', store);
+  O.answerOpening(null, store);
+  const after = O.openingAnswered('page:a', store) && !O.openingAnswered('page:b', store) && !O.openingAnswered(null, store);
+  for (let k = 0; k < O.OPENING_KEEP; k++) O.answerOpening(`page:x${k}`, store);
+  const capped = JSON.parse(store.getItem(O.OPENING_STORE_KEY)).length === O.OPENING_KEEP && !O.openingAnswered('page:a', store);
+  return { ok: words && wanted && !before && after && capped && O.OPENING_STORE_KEY === 'sb.leftover-line.v1', detail: { words, wanted, before, after, capped } };
 });
 
 await Promise.all(pending);

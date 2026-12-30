@@ -602,6 +602,14 @@ export interface PixelEditorState {
   /** What the last Clean did and marked (see liveClean). */
   lastClean: LastClean | null;
   /**
+   * Marks handed to the editor (the result card's "See it in the editor",
+   * HQ 2026-12-30-093): pixels by frame index, kept as a Clean that took
+   * nothing and marked them, so its line and "Clean the marked pixels too"
+   * follow. Only pixels that are there (not see-through) are marked. No
+   * history entry. How many were marked.
+   */
+  takeMarks: (marks: readonly { frame: number; idx: Int32Array }[]) => number;
+  /**
    * What Clean would take and mark in the frame showing, without changing
    * anything, for Show marks (section 7: one mark for pink, the key colors
    * and white). In slices; null when `stopped` says so or the picture
@@ -2915,6 +2923,30 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     liveClean: () => cleanLive(get()),
+
+    takeMarks: (marks) => {
+      const st = get();
+      const live = st.getFrames();
+      const pics = live.length > 0 ? live.map((f) => ({ id: f.id, px: f.pixels })) : st.pixels ? [{ id: '', px: st.pixels }] : [];
+      const N = st.width * st.height;
+      const byFrame = new Map<string, FrameMarks>();
+      const markedFrames: number[] = [];
+      let marked = 0;
+      for (const m of marks) {
+        const f = pics[m.frame];
+        if (!f || byFrame.has(f.id)) continue;
+        const idx = Int32Array.from(m.idx).filter((p) => p >= 0 && p < N && f.px[p * 4 + 3] !== 0);
+        if (idx.length === 0) continue;
+        byFrame.set(f.id, { idx, rgba: Uint32Array.from(idx, (p) => rgbaAt(f.px, p)), white: 0 });
+        markedFrames.push(m.frame + 1);
+        marked += idx.length;
+      }
+      if (marked === 0 || st.historyIndex < 0) return 0;
+      markedFrames.sort((a, b) => a - b);
+      const done: SheetCleanDone = { ...emptySheetDone(), asked: marked, marked, markedFrames };
+      set({ lastClean: { done, byFrame, first: tagStep(get, set), second: null, took: false, more: null } });
+      return marked;
+    },
 
     scanCleanInSlices: async (stopped) => {
       const st = get();

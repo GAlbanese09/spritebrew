@@ -46,7 +46,7 @@
 //     reads as the figure's edge mixing into it (as a fade does), so it is
 //     not counted; our renders come with a clear background.
 
-import { applySettledSteps, settleSteps, type PocketSign } from './leftoverSettle';
+import { applySettledSteps, settleSteps, SETTLE_ASK, type PocketSign } from './leftoverSettle';
 
 /** An RGBA picture, straight (not premultiplied) alpha, as a canvas gives it. */
 export interface RgbaImage {
@@ -465,6 +465,9 @@ export interface LeftoverCleaned {
   /** The frames (sheet order) where it left such pink, for the card's line
    *  (DESIGN's ticket leftover-on-open, sections 8.1 and 8.3). */
   askedFrames: number[];
+  /** Those pixels by frame (indices within the frame), for "See it in the
+   *  editor", which shows them as its marks (HQ 2026-12-30-093). */
+  askedAt: { frame: number; idx: Int32Array }[];
   /** Frames named where pink close to the start's own colors (not its exact
    *  colors) was left alone, as many pixels as would mark a frame: the card
    *  says so (DESIGN 2026-12-27-036). */
@@ -501,7 +504,7 @@ export function cleanLeftoverInSlices(input: ResultCheckInput, which: readonly n
  *  settle each a piece, and the settle in pieces of its own. */
 function* cleanLeftoverSteps(input: ResultCheckInput, which: readonly number[]): Generator<void, LeftoverCleaned, void> {
   const { frames, background } = input;
-  const done: LeftoverCleaned = { cleared: 0, despilled: 0, filled: 0, asked: 0, askedFrames: [], heldBack: [] };
+  const done: LeftoverCleaned = { cleared: 0, despilled: 0, filled: 0, asked: 0, askedFrames: [], askedAt: [], heldBack: [] };
   const start = input.start ?? null;
   if (!frames.length || !start || input.checkLeftover === false) return done;
   const startFig = figureOf(start, background);
@@ -562,7 +565,12 @@ function* cleanLeftoverSteps(input: ResultCheckInput, which: readonly number[]):
     done.despilled += settled.despill;
     done.filled += settled.fill;
     done.asked += settled.ask;
-    if (settled.ask > 0) done.askedFrames.push(i);
+    if (settled.ask > 0) {
+      done.askedFrames.push(i);
+      const idx: number[] = [];
+      for (let p = 0; p < settled.kinds.length; p++) if (settled.kinds[p] === SETTLE_ASK) idx.push(p);
+      done.askedAt.push({ frame: i, idx: Int32Array.from(idx) });
+    }
     yield;
   }
   return done;

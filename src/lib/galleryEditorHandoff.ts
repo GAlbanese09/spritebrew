@@ -44,10 +44,11 @@ export interface GalleryEditorHandoff {
   jobId: string | null;
   /** Where the picture came from, for the AI mark (specs/ai-mark.md). */
   aiMark?: AiSource | null;
-  /** Open with Show marks on leftover background: the card's "See it in the
-   *  editor" (DESIGN's ticket leftover-on-open, section 8.1; HQ
-   *  2026-12-30-089: one switch, and the editor does its own looking). */
-  marks?: boolean;
+  /** The result card's "See it in the editor" (DESIGN's ticket
+   *  leftover-on-open, section 8.1; HQ 2026-12-30-093): the pixels its Clean
+   *  left because they may be art, by frame on the grid (indices within the
+   *  frame), which the editor shows as its marks. */
+  marks?: { frame: number; idx: Int32Array }[];
 }
 
 /** The Gallery card's speed (src/app/gallery/page.tsx, SheetLoop fps). */

@@ -63,6 +63,8 @@ export interface LeftoverCleanedPicture {
   pixels: number;
   asked: number;
   askedFrames: number[];
+  /** Those pixels by sheet frame, for "See it in the editor" (HQ 2026-12-30-093). */
+  askedAt: { frame: number; idx: Int32Array }[];
 }
 
 const NOTHING: CheckView = { block: { kind: 'none' }, marks: [] };
@@ -122,6 +124,8 @@ export interface ResultCheck {
   /** That line is about pink left because it may be art: "See it in the
    *  editor" goes with it (section 8.1). */
   cleanNoteSee: boolean;
+  /** What that line's clean left, by sheet frame, for the button. */
+  cleanNoteAsked: { frame: number; idx: Int32Array }[] | null;
 }
 
 export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
@@ -132,7 +136,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   // "Not a problem" on look lines, with the result it was for.
   const [lookAnswered, setLookAnswered] = useState<{ key: string; dismissed: LookDismissed } | null>(null);
   // A Clean that changed nothing, and its line, until the next press.
-  const [missed, setMissed] = useState<{ key: string; src: string; text: string; see?: boolean } | null>(null);
+  const [missed, setMissed] = useState<{ key: string; src: string; text: string; see?: boolean; askedAt?: { frame: number; idx: Int32Array }[] } | null>(null);
   const [answered, setAnswered] = useState<{ key: string; dismissed: CheckDismissed } | null>(null);
   const [taken, setTaken] = useState<{ key: string; taken: TakenOut } | null>(null);
 
@@ -288,13 +292,13 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
         return;
       }
       if (r && r.url) {
-        onCleaned({ src, key, root: rootUrl, frames: [...b.clean.frames], url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0, pixels: r.cleared + r.despilled + r.filled, asked: r.asked, askedFrames: r.askedFrames });
+        onCleaned({ src, key, root: rootUrl, frames: [...b.clean.frames], url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0, pixels: r.cleared + r.despilled + r.filled, asked: r.asked, askedFrames: r.askedFrames, askedAt: r.askedAt });
         return;
       }
       // Nothing changed: pink left because it may be art says so, with the
       // way into the editor (section 8.1); else as before.
       const askedAt = r && r.asked > 0 ? placesOf(sequence.order, r.askedFrames) : [];
-      if (askedAt.length > 0) setMissed({ key, src, text: askedNothingLine(askedAt.map((p) => p + 1)), see: true });
+      if (r && askedAt.length > 0) setMissed({ key, src, text: askedNothingLine(askedAt.map((p) => p + 1)), see: true, askedAt: r.askedAt });
       else setMissed({ key, src, text: missedText });
     });
   }, [view, resultKey, pictureUrl, deliveredUrl, rootUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
@@ -308,7 +312,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     let cancelled = false;
     void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry.frames, checkLeftover, stopped: () => cancelled }).then((r) => {
       if (cancelled) return;
-      onCleaned(r && r.url ? { ...carry, src, url: r.url, left: r.left, heldBack: r.heldBack.length > 0, pixels: r.cleared + r.despilled + r.filled, asked: r.asked, askedFrames: r.askedFrames } : null);
+      onCleaned(r && r.url ? { ...carry, src, url: r.url, left: r.left, heldBack: r.heldBack.length > 0, pixels: r.cleared + r.despilled + r.filled, asked: r.asked, askedFrames: r.askedFrames, askedAt: r.askedAt } : null);
     });
     return () => {
       cancelled = true;
@@ -327,6 +331,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   const noteShown = missed !== null && missed.key === resultKey && missed.src === pictureUrl && (view.block.kind === 'lines' || view.block.kind === 'most');
   const cleanNote = noteShown ? missed.text : null;
   const cleanNoteSee = noteShown && missed.see === true;
+  const cleanNoteAsked = cleanNoteSee ? missed.askedAt ?? null : null;
 
-  return { view, flags, dismiss, looks: lookShown.lines, dismissLook, takeOutNow, putBackNow, cleanNow, cleanBusy, undoCleanNow, cleanNote, cleanNoteSee };
+  return { view, flags, dismiss, looks: lookShown.lines, dismissLook, takeOutNow, putBackNow, cleanNow, cleanBusy, undoCleanNow, cleanNote, cleanNoteSee, cleanNoteAsked };
 }

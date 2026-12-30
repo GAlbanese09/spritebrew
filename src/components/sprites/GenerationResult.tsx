@@ -856,12 +856,18 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, gifScale, gifEncoding, cardAi]);
 
   // "See it in the editor" (DESIGN's ticket leftover-on-open, section 8.1;
-  // HQ 2026-12-30-089): the picture the card shows, opened the way Gallery's
-  // Edit opens a sheet, on the card's grid, with one switch: Show marks on,
-  // so the editor finds the pink itself. Nothing is carried per pixel.
+  // HQ 2026-12-30-093): the picture the card shows, opened the way Gallery's
+  // Edit opens a sheet, on the card's grid, with what its Clean left by
+  // frame, which the editor shows as its marks (turned with the frames when
+  // the card shows them mirrored).
   const handleSeeInEditor = useCallback(() => {
     const url = actionUrl;
-    if (!url || !loopGeometry) return;
+    const asked = leftoverShown?.askedAt ?? resultCheck.cleanNoteAsked;
+    if (!url || !loopGeometry || !asked) return;
+    const fw = loopGeometry.frameW;
+    const marks = mirrored
+      ? asked.map((m) => ({ frame: m.frame, idx: Int32Array.from(m.idx, (p) => p - (p % fw) + (fw - 1 - (p % fw))) }))
+      : asked;
     sendGalleryToEditor({
       url,
       grid: { frameW: loopGeometry.frameW, frameH: loopGeometry.frameH, offsetX: 0, offsetY: 0, padding: 0, count: loopGeometry.frames },
@@ -870,10 +876,10 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       name: editorNameOf(resultSubject ?? ''),
       jobId: null,
       aiMark: cardAi,
-      marks: true,
+      marks,
     });
     router.push('/editor');
-  }, [actionUrl, loopGeometry, currentSheetMetadata, loopSeq.fps, resultSubject, cardAi, router]);
+  }, [actionUrl, leftoverShown, resultCheck.cleanNoteAsked, mirrored, loopGeometry, currentSheetMetadata, loopSeq.fps, resultSubject, cardAi, router]);
 
   const handleSendToSlicer = useCallback(async () => {
     // The version shown, or its transparent variant when background removal

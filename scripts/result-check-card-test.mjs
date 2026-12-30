@@ -356,7 +356,9 @@ check('1m: the card has one reason only: "a different character" and "something 
     /const button = b\.kind === 'lines' \? b\.button : b\.kind === 'cleaned' \? b\.left\?\.button \?\? null : null;/.test(hook)
     && /const undoCleanNow = useCallback\(\(\) => \{\s*setMissed\(null\);\s*setAnswered\(null\);\s*onCleaned\(null\);\s*\}, \[onCleaned\]\);/.test(hook));
   check('5p: the clean runs the library\'s cleanLeftover on the frames named, against the keyed start, at the frames\' art pixel (HQ 2026-12-30-046), and makes a PNG',
-    /cleanLeftoverInSlices\(input, opts\.frames, turnIfDue, stopped\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover, delivered, artPixel \};/.test(image)
+    // HQ 2026-12-30-069: the background is read as a piece of its own, before the input.
+    /cleanLeftoverInSlices\(input, opts\.frames, turnIfDue, stopped\)/.test(image) && /const background = sheetBackground\(sheet\.data, sheet\.width, sheet\.height\);/.test(image)
+    && /const input = \{ frames, start, background, checkLeftover: opts\.checkLeftover, delivered, artPixel \};/.test(image)
     && /pasteFrames\(/.test(image) && /toDataURL\('image\/png'\)/.test(image));
   check('5q: after the clean it checks the cleaned frames again, and hands back the ones still marked (AUDIT 2026-12-27-028 L2)',
     /const after = await checkResultInSlices\(input, turnIfDue, stopped\);\s*if \(!after\) return null;\s*const left = after\.leftover\.filter\(\(f\) => opts\.frames\.includes\(f\)\);/.test(image) && /left,/.test(image)

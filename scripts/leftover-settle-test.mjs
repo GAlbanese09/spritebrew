@@ -34,6 +34,7 @@ const S = await load('src/lib/leftoverSettle.ts');
 const E = await load('src/lib/editorLeftover.ts');
 const RC = await load('src/lib/resultCheck.ts');
 const RCC = await load('src/lib/resultCheckCard.ts');
+const KR = await load('src/lib/keyResidue.ts');
 const src = (rel) => (fs.existsSync(path.join(ROOT, rel)) ? fs.readFileSync(path.join(ROOT, rel), 'utf8') : '');
 
 let failed = 0;
@@ -525,6 +526,31 @@ attempt('8h the card\'s Clean in slices cleans the same pixels as in one go; sto
   const rc = await RC.cleanLeftoverInSlices({ frames: c, start: st, checkLeftover: true, artPixel: 1 }, [0, 1, 2], async () => {}, () => true);
   return { ok: JSON.stringify(ra) === JSON.stringify(rb) && a.every((f, i) => same(f.data, b[i].data)) && rc === null && t.count() > 6, detail: { ra, rb, turns: t.count() } };
 });
+attempt('8j the check for green, blue or cyan (which skips the other frames\' key scans without it) agrees with keyIndexOf on every channel step of 8 and at the key\'s edges', () => {
+  const vals = [...new Set([...Array.from({ length: 33 }, (_, i) => Math.min(255, i * 8)), KR.KEY_LOW - 1, KR.KEY_LOW, KR.KEY_LOW + 1, KR.KEY_HIGH - 1, KR.KEY_HIGH, KR.KEY_HIGH + 1])];
+  let bad = 0, n = 0;
+  for (const r of vals) for (const g of vals) for (const b of vals) {
+    n++;
+    const want = KR.keyIndexOf(r, g, b) > 0;
+    if (E.holdsGreenBlueCyan(new Uint8ClampedArray([r, g, b, 255])) !== want) bad++;
+    if (E.holdsGreenBlueCyan(new Uint8ClampedArray([r, g, b, 0]))) bad++;
+  }
+  return { ok: bad === 0 && n > 30000, detail: { bad, n } };
+});
+attempt('8k the settle\'s picture-wide passes give the page a turn at least every quarter of a 256 px frame: many more pieces than passes, the same answer', async () => {
+  const p = up(frame({ gem: true }), 11);
+  const { cand, figure } = masks(p, isKey);
+  let pieces = 0;
+  const it = S.settleSteps(p.d, p.W, p.H, cand, figure, 11, []);
+  let r = it.next();
+  while (!r.done) { pieces++; r = it.next(); }
+  const signs = S.settleSteps(p.d, p.W, p.H, cand, figure, 11, [], { signsOnly: true });
+  let sp = 0;
+  for (let q = signs.next(); !q.done; q = signs.next()) sp++;
+  const one = S.settleLeftover(p.d, p.W, p.H, cand, figure, 11, []);
+  const quarters = Math.ceil((p.W * p.H) / 16384);
+  return { ok: p.W * p.H >= 65536 && pieces >= 8 * quarters && sp >= 7 * quarters && same(Array.from(r.value.kinds), Array.from(one.kinds)) && same(Array.from(r.value.from), Array.from(one.from)), detail: { W: p.W, pieces, sp, quarters } };
+});
 attempt('8i the words while it works: "Cleaning…" on both Clean buttons, after 200 ms (DESIGN sets the final words)', () => {
   const CARD = RCC;
   return E.CLEAN_LEFTOVER_BUSY === 'Cleaning…' && E.CLEAN_BUSY_MS === 200 && CARD.CLEANING_LABEL === 'Cleaning…' && CARD.CLEAN_BUSY_MS === 200;
@@ -541,9 +567,10 @@ attempt('9a2 the store\'s sliced scan and Clean (HQ 2026-12-30-069): the art pix
   const f = s.match(/\nasync function leftoverScanInSlices\([\s\S]*?\n\}/);
   const c = s.match(/\n {4}cleanResidueInSlices: async \(\) => \{[\s\S]*?\n {4}\},/);
   return { ok: !!f && !!c && /import \{ turnIfDue \} from '@\/lib\/normalExport';/.test(s)
-    && (f[0].match(/await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/g) ?? []).length === 2
+    && (f[0].match(/await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/g) ?? []).length === 3
+    && /const keys = holdsGreenBlueCyan\(pixels\);\s*await turnIfDue\(\);/.test(f[0]) && /if \(keys\) others\.push\(cachedKeyScan\(f\.pixels, width, height, size\)\);/.test(f[0])
     && /pocketSignsInSlices\(f\.pixels, width, height, size, turnIfDue, stopped\)/.test(f[0]) && /return scanLeftoverInSlices\(pixels, width, height, size, others, pockets, turnIfDue, stopped\);/.test(f[0])
-    && /if \(!scan \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0]) && /return applyCleanScan\(get, set, scan, !!e\);/.test(c[0]), detail: { f: !!f, c: !!c } };
+    && /if \(scan\) await turnIfDue\(\);\s*if \(!scan \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0]) && /return applyCleanScan\(get, set, scan, !!e\);/.test(c[0]), detail: { f: !!f, c: !!c } };
 });
 attempt('9b the editor counts a fill as cleaned and passes what was marked to the toast, which stays as long as a color-left toast', () => {
   const s = src('src/components/sprites/PixelEditorBody.tsx');
@@ -554,6 +581,16 @@ attempt('9c the card\'s picture side gives the clean the frames\' art pixel, kee
   return s.includes('reads.push(artPixelRead(f.data, f.width, f.height));') && s.includes('const artPixel = sheetArtPixel(reads);') && s.includes('delivered, artPixel };')
     && s.includes('await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped)') && s.includes('!done || done.cleared + done.despilled + done.filled === 0') && s.includes('await checkResultInSlices(input, turnIfDue, stopped)')
     && !/[^.]cleanLeftover\(/.test(s) && !/checkResult\(input\)/.test(s);
+});
+attempt('9f the card\'s picture side reads each picture as a piece of its own, the sheet decoded once before it is drawn and read in bands of rows, the sheet\'s background too, and turns before it puts the frames back and before it makes the PNG (HQ 2026-12-30-069)', () => {
+  const s = src('src/lib/resultCheckImage.ts');
+  const f = s.match(/\nexport async function runLeftoverClean\([\s\S]*?\n\}\n/);
+  if (!f) return { ok: false, detail: 'no runLeftoverClean' };
+  const order = ['const sheet = await pixelsInSlices(el, stopped);', 'const frames = cutFrames(', 'const decoded = pixelsOf(await decode(opts.startUrl));', 'const start = keyedStart(decoded);', 'const background = sheetBackground(sheet.data, sheet.width, sheet.height);', 'const input = { frames, start, background, checkLeftover: opts.checkLeftover, delivered, artPixel };', 'pasteFrames(', 'ctx.putImageData(', "url: canvas.toDataURL('image/png')"].map((x) => f[0].indexOf(x));
+  const between = (a, b) => /await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/.test(f[0].slice(order[a], order[b]));
+  return { ok: order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])) && between(0, 1) && between(1, 2) && between(2, 3) && between(3, 4) && between(6, 7) && between(7, 8)
+    && /data\.set\(ctx\.getImageData\(0, y, W, Math\.min\(band, H - y\)\)\.data, y \* W \* 4\);/.test(s) && /for \(let y = 0; y < H; y \+= band\) \{\s*await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/.test(s)
+    && /bitmap = typeof createImageBitmap === 'function' \? await createImageBitmap\(el\) : null;/.test(s) && /ctx\.drawImage\(bitmap \?\? el, 0, 0\);\s*bitmap\?\.close\(\);/.test(s), detail: order };
 });
 attempt('9e the card\'s Clean says it is working after a blink, and a result replaced or left stops it (HQ 2026-12-30-069)', () => {
   const hook = src('src/components/sprites/useResultCheck.ts'), block = src('src/components/sprites/ResultCheckBlock.tsx'), card = src('src/components/sprites/GenerationResult.tsx');

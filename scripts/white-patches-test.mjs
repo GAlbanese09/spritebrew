@@ -89,6 +89,11 @@ attempt('1k white in a hollow whose edges are drawn pale is never taken: it sits
   const t = run(sheet((i) => frame(i, { patch: i >= 3, pale: true })));
   return { ok: !t['6:take'] && !t['11:take'] && !t['11:ask'], detail: t };
 });
+// HQ -086's round, mutant 'no shades test': a frame that holds white elsewhere (a foot patch) still leaves white against its own shades.
+attempt('1l white in the hollow against its own pale edges, both only from frame 3 on (the first frame clean), with a white patch at the foot too, is never taken: the sure reading leaves white that sits against its own shades', () => {
+  const t = run(sheet((i) => frame(i, { patch: i >= 3, pale: i >= 3, foot: i >= 3 })));
+  return { ok: !t['6:take'] && !t['11:take'], detail: t };
+});
 attempt('1c white with a pale rim along the top, from frame 3 on, is marked, not taken: the rim reads as shading to the sure rule (George\'s frame 5, room -085)', () => {
   const t = run(sheet((i) => frame(i, { rim: i >= 3 })));
   return { ok: !t['6:take'] && (t['6:ask'] ?? 0) === 9 * 48, detail: t };

@@ -10,8 +10,9 @@
 // itself, byte for byte, a SpriteFrames that points into it, a starter
 // scene and a README; a credits file dropped with it goes in unchanged.
 // DESIGN's ticket (design/tickets/lpc-to-godot.md 2458bf54, approved in HQ
-// -410): on a classic sheet, Idle from Walk's standing frame; on a full
-// sheet, Walk plays all nine; the scene shows walk down; one speed and a
+// -410): on a classic sheet, Idle from Walk's standing frame; on both
+// sheets Walk leaves its standing frame out, as the generator does (HQ
+// 2026-12-30-004); the scene shows walk down; one speed and a
 // loop per action, chosen on the page; the ticket's words.
 // Run from the repo root: `node scripts/lpc-test.mjs`. Bundles with esbuild
 // into local/.lpc-test/ (gitignored). Prints only case names and pass or
@@ -70,7 +71,9 @@ for (const a of L.LPC_ACTIONS) for (let f = 0; f < a.facings; f++) { const r = a
 check('1c the full sheet\'s 54 rows each belong to exactly one action; the classic sheet\'s 21 to spellcast through hurt',
   range(0, 53).every((r) => owner.get(r) === 1) && L.LPC_ACTIONS.filter((a) => a.row + a.facings <= 21).map((a) => a.name).join() === 'spellcast,thrust,walk,slash,shoot,hurt');
 check('1d every frame the actions play is one of the row\'s 13', L.LPC_ACTIONS.every((a) => a.frames.every((c) => Number.isInteger(c) && c >= 0 && c < 13)));
-check('1e on a full sheet Walk plays all nine (DESIGN\'s ticket); no other action changes', JSON.stringify(L.LPC_ACTIONS.find((a) => a.name === 'walk').fullSheetFrames) === JSON.stringify(range(0, 8)) && L.LPC_ACTIONS.filter((a) => a.fullSheetFrames).length === 1);
+check('1e Walk plays columns 1 to 8 on both sheets, as the generator does (HQ 2026-12-30-004); its standing frame is column 0; no action plays otherwise on a full sheet',
+  JSON.stringify(L.LPC_ACTIONS.find((a) => a.name === 'walk').frames) === JSON.stringify(range(1, 8)) && L.LPC_ACTIONS.find((a) => a.name === 'walk').standingFrame === 0 &&
+  L.LPC_ACTIONS.filter((a) => a.standingFrame !== undefined).length === 1 && L.LPC_ACTIONS.every((a) => !('fullSheetFrames' in a)));
 check('1f each action has its label: Combat idle, Backslash, ...', L.LPC_ACTIONS.map((a) => a.label).join() === 'Spellcast,Thrust,Walk,Slash,Shoot,Hurt,Climb,Idle,Jump,Sit,Emote,Run,Combat idle,Backslash,Halfslash');
 
 // ── 2. What size of sheet is read, and what is said otherwise ──
@@ -124,8 +127,8 @@ const frames = (n) => byName(n).frames.map((f) => [f.column, f.duration]);
 check('4a every action and facing of a full sheet drawn whole: 54 animations', all.length === 54 && all.every((a) => a.fps === 8));
 check('4b a frame the generator shows twice in a row is one frame that lasts twice as long: idle down is frame 0 for 2, then frame 1',
   JSON.stringify(frames('idle_down')) === '[[0,2],[1,1]]' && JSON.stringify(frames('sit_left')) === '[[0,5],[1,5],[2,5]]', [frames('idle_down'), frames('sit_left')]);
-check('4c a frame shown again later is listed again: jump plays 0 1 2 3 4 1; on a full sheet walk plays all nine; backslash skips 6',
-  JSON.stringify(frames('jump_down').map((f) => f[0])) === '[0,1,2,3,4,1]' && JSON.stringify(frames('walk_right').map((f) => f[0])) === JSON.stringify(range(0, 8)) && !frames('backslash_up').some((f) => f[0] === 6) && byName('idle_up').row === 22);
+check('4c a frame shown again later is listed again: jump plays 0 1 2 3 4 1; on a full sheet walk plays 1 to 8, its standing frame left out; backslash skips 6',
+  JSON.stringify(frames('jump_down').map((f) => f[0])) === '[0,1,2,3,4,1]' && JSON.stringify(frames('walk_right').map((f) => f[0])) === JSON.stringify(range(1, 8)) && !frames('backslash_up').some((f) => f[0] === 6) && byName('idle_up').row === 22);
 check('4d each animation knows its row: walk down is row 10, hurt 20, halfslash right 53', byName('walk_down').row === 10 && byName('hurt').row === 20 && byName('halfslash_right').row === 53);
 
 // ── 5. The SpriteFrames: it points into the sheet as it is ──

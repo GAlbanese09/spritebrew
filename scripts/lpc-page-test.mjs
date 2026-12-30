@@ -36,8 +36,8 @@ const page = read('src/app/lpc-to-godot/page.tsx');
 const tool = read('src/components/lpc/LpcToGodot.tsx');
 
 // ── 1. The page (DESIGN's ticket, design/tickets/lpc-to-godot.md 2458bf54, approved in HQ -410) ──
-check('1a its title tag as the ticket has it, its H1 and the line under it',
-  W?.metaTitle === 'LPC sprite sheet to Godot 4 SpriteFrames, free, in your browser | SpriteBrew' && W?.title === 'LPC sprite sheet to Godot 4' &&
+check('1a its title tag (HQ 2026-12-30-004: within 60, like every page), its H1 and the line under it',
+  W?.metaTitle === 'LPC Spritesheet to Godot 4 Converter, Free | SpriteBrew' && W.metaTitle.length <= 60 && W?.title === 'LPC sprite sheet to Godot 4' &&
   W?.intro === 'Drop a Universal LPC character sheet and get Godot 4 SpriteFrames, with every action and direction named. It runs in your browser: no sign-up, and your sheet is not uploaded.', [W?.metaTitle, W?.title]);
 check('1b its description, within 155 characters, from the line under the H1', typeof W?.metaDescription === 'string' && W.metaDescription.length <= 155 && W.metaDescription.startsWith('Drop a Universal LPC character sheet and get Godot 4 SpriteFrames'), W?.metaDescription?.length);
 check('1c the page uses them, shows the tool, and the four answers under it in the Help page\'s details',
@@ -67,6 +67,10 @@ check('2h the download is the library\'s zip, saved in the browser: nothing is f
   /lpcZipEntries\(/.test(tool) && /downloadAsZip\(/.test(tool) && !/fetch\(|XMLHttpRequest|sendBeacon/.test(tool) && !/aiMark|markFiles/.test(tool));
 check('2i the layout before a sheet is plain cells with labels, the full sheet\'s rows in a fold, and no picture', /data-lpc-layout/.test(tool) && /LPC_ACTIONS/.test(tool) && /\{W\.fullRows\}/.test(tool) && /<details/.test(tool) && !/<img\b|url\(/.test(tool));
 check('2j the sheet is read as the bytes chosen, so it goes into the zip as it came', /arrayBuffer\(\)/.test(tool) && /png: sheet\.bytes/.test(tool));
+check('2m on a full sheet with Walk, the line under the chips says Walk leaves out its standing frame (HQ 2026-12-30-004); the classic line stays; the layout still shows the standing frame\'s cell',
+  W?.walkNoStanding === 'Walk leaves out its standing frame, as the LPC generator does.' && W?.idleFromWalk === "Idle uses Walk's standing frame. Walk plays the other eight." &&
+  /const walkNoStanding = sheet\?\.kind === 'full' && actionsFound\.some\(\(a\) => a\.name === 'walk'\);/.test(tool) && /\{walkNoStanding && <p className="[^"]*">\{W\.walkNoStanding\}<\/p>\}/.test(tool) &&
+  /new Set\(\[\.\.\.action\.frames, \.\.\.\(action\.standingFrame === undefined \? \[\] : \[action\.standingFrame\]\)\]\)/.test(tool) && !/fullSheetFrames/.test(tool));
 check('2k the credit line above the download, always shown, with "Not legal advice"; the files listed under the button', /\{W\.credit\}/.test(tool) && /\{W\.notLegalAdvice\}/.test(tool) && /W\.files\(/.test(tool));
 check('2l a Name field, filled from the file\'s name', /data-lpc-name/.test(tool) && /lpcFileStem\(file\.name\)/.test(tool));
 

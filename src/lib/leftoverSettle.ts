@@ -14,14 +14,17 @@
  * pixels (8-connected):
  *
  * - **First, the art's own colors** (research 13, HQ 2026-12-30-063): where
- *   key reaches the outside, a color the art uses inside in quantity
- *   (SETTLE.ownShare of the picture, counting only pixels more than two art
- *   pixels from the outside, in areas that reach from the outside into the
- *   art: a cape, not a pocket), or a dark one that is SETTLE.ownEdge of the picture's
- *   edge (an outline drawn in violet), is the art's, and is left. A halo of
- *   key round a picture is on the edge, not inside, and bright; the key
- *   mixed into an outline comes in several strengths, each a small part of
- *   it. Key closed in by the art is judged as below.
+ *   key reaches the outside, a dark color that is SETTLE.ownEdge of the
+ *   picture's edge (an outline drawn in violet) is the art's, and is left;
+ *   a color the art uses inside in quantity (SETTLE.ownShare of the
+ *   picture, counting only pixels more than two art pixels from the
+ *   outside, in areas that reach from the outside into the art: a cape, not
+ *   a pocket) may be the art's or a thick patch of leftover, so it is
+ *   marked, never taken (REV-CR-H1). Pure key (within SETTLE.pureTol of it)
+ *   never counts: nobody draws in the key itself, so a halo or blob of it
+ *   cannot vouch for itself. The key mixed into an outline comes in
+ *   several strengths, each a small part of it. Key closed in by the art
+ *   is judged as below.
  * - **Touching the outside:** an extra fringe outside the outline goes:
  *   within one art pixel (8-way, through key pixels) of the picture's
  *   outline and not of any other art; the outline it stood against is the
@@ -97,13 +100,13 @@ export const SETTLE = {
   repaintShare: 0.2,
   /** ...and it is within this RGB distance of that mix (observed = a F + (1 - a) key). */
   mixOff: 48,
-  /** A key color used inside (no outside next to it) by this share of the picture is the art's own. */
+  /** A key color used inside (no outside next to it) by this share of the picture may be the art's own: marked where it reaches the outside, never taken. */
   ownShare: 0.03,
   /** A dark key color covering this share of the picture's edge (its pixels next to the outside) is the art's own: an outline drawn in it. */
   ownEdge: 0.3,
   /** The fill the key comes from. */
   key: [255, 0, 255] as readonly [number, number, number],
-  /** A pocket every pixel of which is within this of the key, per channel, is the fill itself. */
+  /** A pocket every pixel of which is within this of the key, per channel, is the fill itself; such pixels never count as the art's own colors. */
   pureTol: 24,
   /** "The outline round it": this share of the art it touches is the picture's outline. */
   outlinedBorder: 0.6,
@@ -130,7 +133,7 @@ export interface Settled {
   despill: number;
   fill: number;
   ask: number;
-  /** Key pixels found but left as the art's own colors. */
+  /** Key pixels found but left as the art's own colors (an outline's). */
   own: number;
   /** This picture's pocket signs, for the other frames' judgment. */
   pockets: PocketSign[];
@@ -228,6 +231,7 @@ export function* settleSteps(
   const s = Math.max(1, Math.floor(size));
   const area1 = s * s;
   const colorOf = (q: number) => (px[q * 4] << 16) | (px[q * 4 + 1] << 8) | px[q * 4 + 2];
+  const pureAt = (q: number) => Math.abs(px[q * 4] - SETTLE.key[0]) <= SETTLE.pureTol && Math.abs(px[q * 4 + 1] - SETTLE.key[1]) <= SETTLE.pureTol && Math.abs(px[q * 4 + 2] - SETTLE.key[2]) <= SETTLE.pureTol;
 
   // The art's own colors: a key color the picture uses in quantity.
   // Each area (8-way) of key pixels in `mask`: per pixel, 1 when its area
@@ -300,24 +304,29 @@ export function* settleSteps(
     const x = p % W, y = (p - x) / W;
     const edge = x === 0 || y === 0 || x === W - 1 || y === H - 1 || figure[p - 1] !== 1 || figure[p + 1] !== 1 || figure[p - W] !== 1 || figure[p + W] !== 1;
     if (edge) edgeN++;
-    if (found[p] !== 1) continue;
+    if (found[p] !== 1 || pureAt(p)) continue;
     const c = colorOf(p);
     if (edge) onEdge.set(c, (onEdge.get(c) ?? 0) + 1);
     if (outDist[p] > 2 * s && foundAreas[p] === 3) inside.set(c, (inside.get(c) ?? 0) + 1);
   }
   yield;
-  const own = new Set<number>();
-  for (const [c, n] of inside) if (n >= SETTLE.ownShare * figureN) own.add(c);
-  for (const [c, n] of onEdge) if (n >= SETTLE.ownEdge * edgeN && luma((c >> 16) & 255, (c >> 8) & 255, c & 255) <= SETTLE.darkLuma) own.add(c);
-  // The art's own colors are left where they reach the outside (research
-  // 13: a rim pixel whose color the art uses inside); closed-in key is
-  // judged below.
+  const ownEdge = new Set<number>();
+  const ownInside = new Set<number>();
+  for (const [c, n] of onEdge) if (n >= SETTLE.ownEdge * edgeN && luma((c >> 16) & 255, (c >> 8) & 255, c & 255) <= SETTLE.darkLuma) ownEdge.add(c);
+  for (const [c, n] of inside) if (n >= SETTLE.ownShare * figureN && !ownEdge.has(c)) ownInside.add(c);
+  // Where they reach the outside (research 13: a rim pixel whose color the
+  // art uses inside), an outline's color is left; a color used inside is
+  // marked, and the rest judges it as art. Closed-in key is judged below.
   const cand = new Uint8Array(N);
   for (let p = 0; p < N; p++) {
     if (++work >= PASS_PIXELS) { work = 0; yield; }
     if (found[p] !== 1) continue;
-    if ((foundAreas[p] & 1) !== 0 && own.has(colorOf(p))) out.own++;
-    else cand[p] = 1;
+    const reaches = (foundAreas[p] & 1) !== 0;
+    if (reaches && ownEdge.has(colorOf(p))) out.own++;
+    else if (reaches && ownInside.has(colorOf(p))) {
+      kinds[p] = SETTLE_ASK;
+      out.ask++;
+    } else cand[p] = 1;
   }
 
   const isArt = (q: number) => figure[q] === 1 && cand[q] !== 1;
@@ -515,10 +524,7 @@ export function* settleSteps(
     from[p] = cleanFor(p);
   };
 
-  const pureKey = (area: readonly number[]) => {
-    const K = SETTLE.key, t = SETTLE.pureTol;
-    return area.every((p) => Math.abs(px[p * 4] - K[0]) <= t && Math.abs(px[p * 4 + 1] - K[1]) <= t && Math.abs(px[p * 4 + 2] - K[2]) <= t);
-  };
+  const pureKey = (area: readonly number[]) => area.every(pureAt);
 
   const set = (p: number, k: number) => {
     kinds[p] = k;

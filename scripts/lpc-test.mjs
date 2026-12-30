@@ -221,5 +221,7 @@ const fFaint = L.lpcAnimations(pFaint, classic).animations.map((a) => a.name);
 check('9d a cell drawn only with faint pixels (alpha 1 to 128) counts as drawn; a clear one does not (AUDIT\'s test gap)',
   fFaint.includes('slash_up') && fFaint.includes('slash_left') && !fFaint.includes('slash_down') && !fFaint.includes('slash_right'), fFaint);
 
+check('9e LPC-L5: the list under the download button points up to the credits chooser, which sits above it (AUDIT audit/ship-6-diffs-r1.md; HQ 2026-12-30-019)',
+  words.creditsFileLine === 'CREDITS.txt or credits.csv, if you add one above' && !/\bbelow\b/.test(words.creditsFileLine));
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -397,6 +397,8 @@ const LIT_LINES = ['uniform sampler2D normal_sheet : filter_nearest;', '\tNORMAL
   let guard = false;
   try { X.litSwapShader('shader_type canvas_item;\n'); } catch { guard = true; }
   check('7i a swap shader without the places the light goes is refused, not passed on without the light', typeof X.litSwapShader === 'function' && guard);
+  check('7j the lit swap reads its palette as color too (source_color), and the index and normal sheets as data (PILOT 2026-12-30-064 case 6; HQ -065)',
+    litLines.includes('uniform sampler2D palette : source_color, filter_nearest;') && litLines.includes('uniform sampler2D index_sheet : filter_nearest;') && litLines.includes('uniform sampler2D normal_sheet : filter_nearest;'), litShader);
 }
 
 // ── 8. Without a normal map, one animation at a time as before (REV-NM2-L1) ──

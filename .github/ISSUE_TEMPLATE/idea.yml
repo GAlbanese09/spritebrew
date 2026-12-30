@@ -1,0 +1,16 @@
+name: Idea
+description: Something you would like SpriteBrew to do.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: engine
+    attributes:
+      label: Your game and engine
+      description: Optional. It helps to know what the sprites are for.

@@ -112,7 +112,9 @@ export interface ResultCheck {
 
 export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   const { enabled, resultKey, pictureUrl, deliveredUrl, rootUrl, startUrl, geometry, checkLeftover, looks, sequence, onChange, cleaned, onCleaned, carry } = opts;
-  const [found, setFound] = useState<{ key: string; src: string; flags: CheckFlags; looks: LookFlags } | null>(null);
+  // The findings, with the result and picture they were made on: the
+  // leftover check's first, the look checks' (null until ready) after.
+  const [found, setFound] = useState<{ key: string; src: string; flags: CheckFlags; looks: LookFlags | null } | null>(null);
   // "Not a problem" on look lines, with the result it was for.
   const [lookAnswered, setLookAnswered] = useState<{ key: string; dismissed: LookDismissed } | null>(null);
   // A Clean that changed nothing, and its line, until the next press.
@@ -133,7 +135,20 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     if (!enabled || !resultKey || !pictureUrl || frames < 1) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void runResultCheck({ sheetUrl: pictureUrl, deliveredUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkLeftover, looks }).then((r) => {
+      void runResultCheck({
+        sheetUrl: pictureUrl,
+        deliveredUrl,
+        startUrl,
+        geometry: { frameW, frameH, cols, rows, frames },
+        checkLeftover,
+        looks,
+        // CHK-L1: the leftover lines as soon as they are known; the run
+        // stops when this result or picture goes.
+        onLeftover: (r) => {
+          if (!cancelled) setFound({ key: resultKey, src: pictureUrl, flags: { leftover: r.leftover }, looks: null });
+        },
+        stopped: () => cancelled,
+      }).then((r) => {
         if (cancelled || !r) return;
         setFound({ key: resultKey, src: pictureUrl, flags: { leftover: r.leftover }, looks: r.looks });
       });

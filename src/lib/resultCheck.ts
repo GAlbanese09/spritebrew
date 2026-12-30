@@ -285,12 +285,18 @@ function runsOnly(frames: number[], min: number): number[] {
   return out;
 }
 
-/** The leftover background check and check 2 on a result's frames. */
-export function checkResult(input: ResultCheckInput): ResultCheckResult {
+/** The leftover background check and check 2 on a result's frames, as
+ *  steps: it stops after each frame's piece of work, so a caller can give
+ *  the page a turn between them (CHK-L1). checkResult runs it in one go. */
+function* checkResultSteps(input: ResultCheckInput): Generator<void, ResultCheckResult, void> {
   const { frames, background } = input;
   if (!frames.length) return { leftover: [], changed: [], reference: 'none', measures: [] };
   const fw = frames[0].width, fh = frames[0].height;
-  const figs = frames.map((f) => figureOf(f, background));
+  const figs: Figure[] = [];
+  for (const f of frames) {
+    figs.push(figureOf(f, background));
+    yield;
+  }
   const start = input.start ?? null;
   const startFig = start ? figureOf(start, background) : null;
   const usableStart = start && startFig && startFig.count > 0 ? start : null;
@@ -312,6 +318,7 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
   for (let i = 0; i < frames.length && frameColors.size <= THRESHOLDS.maxFrameColors; i++) {
     const d = frames[i].data, mask = figs[i].mask;
     for (let p = 0; p < mask.length; p++) if (mask[p]) frameColors.add((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]);
+    yield;
   }
   if (frameColors.size > THRESHOLDS.maxFrameColors) return { leftover: [], changed: [], reference: 'none', measures: [] };
   const { groupCounts, groupOf } = shadesOf(refColors, background);
@@ -332,7 +339,7 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
   const leftoverOn = !!usableStart && input.checkLeftover !== false;
 
   // Each frame's pixels by shade group, and how many are far (no group).
-  const per = figs.map((fig, i) => {
+  const perOf = (fig: Figure, i: number) => {
     const d = frames[i].data;
     const counts = new Array<number>(groups).fill(0);
     let farCount = 0;
@@ -342,9 +349,14 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
       if (g < 0) farCount++; else counts[g]++;
     }
     return { counts, farCount };
-  });
+  };
+  const per: { counts: number[]; farCount: number }[] = [];
+  for (let i = 0; i < figs.length; i++) {
+    per.push(perOf(figs[i], i));
+    yield;
+  }
 
-  const measures: FrameMeasures[] = figs.map((fig, i) => {
+  const measureOf = (fig: Figure, i: number): FrameMeasures => {
     const { counts, farCount } = per[i];
     if (!fig.count) return { count: 0, size: 0, nearShare: 0, mix: 0, fill: 0, kept: 0, shadesKept: false };
     // How far the frame's mix of shades is from the reference's (0 to 1).
@@ -368,7 +380,12 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
     for (let g = 0; g < groups; g++) kept += Math.min(counts[g], (groupCounts[g] / refTotal) * ownArea);
     kept /= ownArea;
     return { count: fig.count, size: fig.count / refArea, nearShare: 1 - farCount / fig.count, mix: mix / 2, fill, kept, shadesKept: kept >= THRESHOLDS.keptMin };
-  });
+  };
+  const measures: FrameMeasures[] = [];
+  for (let i = 0; i < figs.length; i++) {
+    measures.push(measureOf(figs[i], i));
+    yield;
+  }
 
   // Check 2: the character changed. A frame far from the reference (few
   // pixels near its colors, a far mix of shades, or much bigger) is someone
@@ -386,6 +403,36 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
     measures.forEach((m, i) => { if (m.count > 0 && m.fill >= fillMin) leftover.push(i); });
   }
   return { leftover, changed, reference, measures };
+}
+
+/** Runs steps in one go. */
+function drain<T>(steps: Generator<void, T, void>): T {
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/** Runs steps in slices: `turn` is awaited after each piece of work (it
+ *  gives the page a turn when one is due), and the run ends with null at the
+ *  first piece after `stopped` says so (the result replaced or left). */
+async function drainInSlices<T>(steps: Generator<void, T, void>, turn: () => Promise<void>, stopped: () => boolean): Promise<T | null> {
+  let r = steps.next();
+  while (!r.done) {
+    await turn();
+    if (stopped()) return null;
+    r = steps.next();
+  }
+  return r.value;
+}
+
+/** The leftover background check and check 2 on a result's frames. */
+export function checkResult(input: ResultCheckInput): ResultCheckResult {
+  return drain(checkResultSteps(input));
+}
+
+/** The same in slices (CHK-L1); null when stopped. */
+export function checkResultInSlices(input: ResultCheckInput, turn: () => Promise<void>, stopped: () => boolean): Promise<ResultCheckResult | null> {
+  return drainInSlices(checkResultSteps(input), turn, stopped);
 }
 
 /** The size the frames are compared with: the start's figure when given (at
@@ -657,7 +704,7 @@ function withoutSpecks(mask: Uint8Array, w: number, h: number, min: number): Uin
  *  way: the pixels both have in the same merged color, over the pixels
  *  either has. `a` and `b` hold each pixel's merged color plus 1, 0 for none.
  *  A flipped or swapped frame keeps much of its outline, so colors count. */
-function bestOverlap(a: Int32Array, b: Int32Array, w: number, h: number, shift: number): number {
+function* bestOverlap(a: Int32Array, b: Int32Array, w: number, h: number, shift: number): Generator<void, number, void> {
   const xs: number[] = [], ys: number[] = [], cs: number[] = [];
   let nb = 0;
   for (let p = 0; p < a.length; p++) {
@@ -667,24 +714,35 @@ function bestOverlap(a: Int32Array, b: Int32Array, w: number, h: number, shift: 
   const na = xs.length;
   if (na === 0 || nb === 0) return 0;
   let best = 0;
-  for (let dy = -shift; dy <= shift; dy++) for (let dx = -shift; dx <= shift; dx++) {
-    let same = 0;
-    for (let k = 0; k < na; k++) {
-      const x = xs[k] + dx, y = ys[k] + dy;
-      if (x >= 0 && y >= 0 && x < w && y < h && b[y * w + x] === cs[k]) same++;
+  for (let dy = -shift; dy <= shift; dy++) {
+    // A row of shifts, then a stop (CHK-L1).
+    if (dy > -shift) yield;
+    for (let dx = -shift; dx <= shift; dx++) {
+      let same = 0;
+      for (let k = 0; k < na; k++) {
+        const x = xs[k] + dx, y = ys[k] + dy;
+        if (x >= 0 && y >= 0 && x < w && y < h && b[y * w + x] === cs[k]) same++;
+      }
+      const o = same / (na + nb - same);
+      if (o > best) best = o;
     }
-    const o = same / (na + nb - same);
-    if (o > best) best = o;
   }
   return best;
 }
 
-/** Everything the look checks need from the frames, measured once. */
-export function lookMeasures(input: Pick<LookInput, 'frames' | 'background'>, limits: LookLimits = LOOK_LIMITS): LookMeasures {
+/** Everything the look checks need from the frames, measured once, as
+ *  steps: it stops after each piece of work (a frame, a pair of frames, a
+ *  batch of colors), so a caller can give the page a turn between pieces
+ *  (CHK-L1, AUDIT ship-6-checks-r1). lookMeasures runs it in one go. */
+function* lookMeasureSteps(input: Pick<LookInput, 'frames' | 'background'>, limits: LookLimits): Generator<void, LookMeasures, void> {
   const { frames, background } = input;
   const w = frames[0]?.width ?? 0, h = frames[0]?.height ?? 0;
   const n = frames.length;
-  const figs = frames.map((f) => figureOf(f, background));
+  const figs: Figure[] = [];
+  for (const f of frames) {
+    figs.push(figureOf(f, background));
+    yield;
+  }
   const count = figs.map((f) => f.count);
   const empty: LookMeasures = {
     width: w, height: h, count, bottom: [], top: [], middle: [], colors: [], colorCounts: [], overlapNext: [], overlapAround: [], notPixelArt: false,
@@ -699,29 +757,37 @@ export function lookMeasures(input: Pick<LookInput, 'frames' | 'background'>, li
       totals.set(v, (totals.get(v) ?? 0) + 1);
     }
     if (totals.size > THRESHOLDS.maxFrameColors) return { ...empty, notPixelArt: true };
+    yield;
   }
   const merge2 = limits.colorMerge * limits.colorMerge;
   const seeds: Rgb[] = [];
   const colors: number[] = [];
   const clusterOf = new Map<number, number>();
+  let done = 0;
   for (const [v] of [...totals.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])) {
     const rgb = rgbOf(v);
     let k = seeds.findIndex((s) => dist2(s, rgb) < merge2);
     if (k < 0) { k = seeds.length; seeds.push(rgb); colors.push(v); }
     clusterOf.set(v, k);
+    if (++done % 256 === 0) yield;
   }
   // Each pixel's merged color plus 1 (0: not the figure), and the counts.
-  const colorMaps = frames.map((f, i) => {
+  const colorMaps: Int32Array[] = [];
+  const colorCounts: number[][] = [];
+  for (let i = 0; i < n; i++) {
     const out = new Int32Array(w * h);
-    const d = f.data, mask = figs[i].mask;
-    for (let p = 0; p < mask.length; p++) if (mask[p]) out[p] = (clusterOf.get((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]) as number) + 1;
-    return out;
-  });
-  const colorCounts = colorMaps.map((map) => {
     const c = new Array<number>(colors.length).fill(0);
-    for (let p = 0; p < map.length; p++) if (map[p]) c[map[p] - 1]++;
-    return c;
-  });
+    const d = frames[i].data, mask = figs[i].mask;
+    for (let p = 0; p < mask.length; p++) {
+      if (!mask[p]) continue;
+      const k = clusterOf.get((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]) as number;
+      out[p] = k + 1;
+      c[k]++;
+    }
+    colorMaps.push(out);
+    colorCounts.push(c);
+    yield;
+  }
   // Each frame's box and middle, without specks.
   const live = count.filter((c) => c > 0);
   const speck = Math.max(limits.speckMin, limits.speckShare * (live.length ? median(live) : 0));
@@ -740,12 +806,40 @@ export function lookMeasures(input: Pick<LookInput, 'frames' | 'background'>, li
     bottom.push(k ? lo : NaN);
     top.push(k ? hi : NaN);
     middle.push(k ? sx / k : NaN);
+    yield;
   }
-  // Overlaps with the next frame and around each frame.
-  const ov = (i: number, j: number) => (count[i] > 0 && count[j] > 0 ? bestOverlap(colorMaps[i], colorMaps[j], w, h, limits.oddShift) : 0);
-  const overlapNext = frames.map((_, i) => (n > 1 ? ov(i, (i + 1) % n) : 0));
-  const overlapAround = frames.map((_, i) => (n > 2 ? ov((i - 1 + n) % n, (i + 1) % n) : 0));
+  // Overlaps with the next frame and around each frame, a pair at a time.
+  const ov = function* (i: number, j: number): Generator<void, number, void> {
+    return count[i] > 0 && count[j] > 0 ? yield* bestOverlap(colorMaps[i], colorMaps[j], w, h, limits.oddShift) : 0;
+  };
+  const overlapNext: number[] = [];
+  for (let i = 0; i < n; i++) {
+    overlapNext.push(n > 1 ? yield* ov(i, (i + 1) % n) : 0);
+    yield;
+  }
+  const overlapAround: number[] = [];
+  for (let i = 0; i < n; i++) {
+    overlapAround.push(n > 2 ? yield* ov((i - 1 + n) % n, (i + 1) % n) : 0);
+    yield;
+  }
   return { width: w, height: h, count, bottom, top, middle, colors, colorCounts, overlapNext, overlapAround, notPixelArt: false };
+}
+
+/** Everything the look checks need from the frames, measured once, in one go. */
+export function lookMeasures(input: Pick<LookInput, 'frames' | 'background'>, limits: LookLimits = LOOK_LIMITS): LookMeasures {
+  return drain(lookMeasureSteps(input, limits));
+}
+
+/** The same measures in slices: `turn` is awaited after each piece of work
+ *  (it gives the page a turn when one is due), and the run ends with null at
+ *  the first piece after `stopped` says so (the result replaced or left). */
+export function lookMeasuresInSlices(
+  input: Pick<LookInput, 'frames' | 'background'>,
+  turn: () => Promise<void>,
+  stopped: () => boolean,
+  limits: LookLimits = LOOK_LIMITS
+): Promise<LookMeasures | null> {
+  return drainInSlices(lookMeasureSteps(input, limits), turn, stopped);
 }
 
 /** The look checks' findings from their measures. */
@@ -842,4 +936,16 @@ export function lookFlagsFrom(m: LookMeasures, input: Omit<LookInput, 'frames' |
 export function checkLooks(input: LookInput, limits: LookLimits = LOOK_LIMITS): LookFlags {
   if (input.frames.length === 0) return { vanish: null, appear: null, drift: null, odd: null };
   return lookFlagsFrom(lookMeasures(input, limits), input, limits);
+}
+
+/** The look checks in slices (lookMeasuresInSlices); null when stopped. */
+export async function checkLooksInSlices(
+  input: LookInput,
+  turn: () => Promise<void>,
+  stopped: () => boolean,
+  limits: LookLimits = LOOK_LIMITS
+): Promise<LookFlags | null> {
+  if (input.frames.length === 0) return { vanish: null, appear: null, drift: null, odd: null };
+  const m = await lookMeasuresInSlices(input, turn, stopped, limits);
+  return m === null ? null : lookFlagsFrom(m, input, limits);
 }

@@ -80,8 +80,9 @@ function giveWay(): Promise<void> {
 let sliceStart = 0;
 
 /** After a piece of work: when about SLICE_MS have gone since the page's
- *  last turn, gives it one. */
-async function turnIfDue(): Promise<void> {
+ *  last turn, gives it one. Also the result check's (CHK-L1), on the same
+ *  clock: one helper for the page. */
+export async function turnIfDue(): Promise<void> {
   if (performance.now() - sliceStart < SLICE_MS) return;
   await giveWay();
   sliceStart = performance.now();

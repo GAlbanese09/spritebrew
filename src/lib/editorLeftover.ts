@@ -24,7 +24,10 @@
  *   RESIDUE_REACH art pixels of art of another color. The reach is counted
  *   in the picture's art pixels (keyResidue's artPixelRead), so art drawn at
  *   4 image pixels per art pixel is judged as art drawn at 1. A thicker run,
- *   or one that strays from the art, is left whole.
+ *   or one that strays from the art, is left whole, except that a magenta
+ *   run gives up the pure key the outside reaches when that key hugs the
+ *   art, and the rest of it is marked: a key halo touching a flat cape with
+ *   no outline of its own (AUDIT S7-R2-M1; HQ 2026-12-30-156).
  *
  * What Clean does to the magenta it finds is leftoverSettle's, the same
  * answer the result card's Clean gives (BUILD-2's knight test, room
@@ -175,19 +178,133 @@ function artPixelOf(px: Uint8ClampedArray | Uint8Array, W: number, H: number, ar
 export const SPECK_NEAR = 3;
 
 /**
- * The magenta a clean considers in a picture, and the picture's own pixels:
- * residueCleanup's runs within reach of the art, its reach in art pixels;
- * and, when there are any, small specks that touch no art but sit within
- * SPECK_NEAR art pixels of it. Those are marked, never taken: a drawn spark
- * of the same color looks the same, and without the character's start the
- * editor cannot tell them apart (BUILD-2's knight test: a rule that took the
- * specks took 13 of 24 drawn spark pixels too). A frame with no other
- * leftover marks none.
+ * The key a kept run holds at the outside (AUDIT S7-R2-M1; HQ
+ * 2026-12-30-156). A run of magenta thicker than the reach is kept whole,
+ * as art; but where the art's own magenta (a flat cape with no outline of
+ * its own) touches a key halo, the halo and the cape are one run, and the
+ * halo a person can see stayed, with "Nothing cleaned" said. So, inside
+ * each kept run: the pure key (within SETTLE.pureTol of it: nobody draws in
+ * the key itself) that the outside reaches through pure key (side by side,
+ * or the image's edge; a corner joining only through a side neighbour that
+ * is pure key too, as in residueCleanup) is taken, a piece at a time, when
+ * every pixel of the piece is within `reach` (8-way, through the piece) of
+ * a visible pixel that is not pure key, the cape counting as art: a halo,
+ * not a band of the key. The rest of a run that gave a piece is left and
+ * marked. Adds the pixels taken to `cand` and the rest to `marks`; returns
+ * how many it took.
  */
-function* magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number): Generator<void, { cand: Uint8Array; specks: Uint8Array; figure: Uint8Array; count: number }, void> {
+function* keyOffKeptRuns(px: Uint8ClampedArray | Uint8Array, W: number, H: number, kinds: Uint8Array, reach: number, cand: Uint8Array, marks: Uint8Array): Generator<void, number, void> {
+  const N = W * H;
+  const K = SETTLE.key, tol = SETTLE.pureTol;
+  const pureColor = (q: number) => Math.abs(px[q * 4] - K[0]) <= tol && Math.abs(px[q * 4 + 1] - K[1]) <= tol && Math.abs(px[q * 4 + 2] - K[2]) <= tol;
+  const pure = new Uint8Array(N);
+  let any = false;
+  for (let p = 0; p < N; p++) {
+    if (kinds[p] === RESIDUE_KEEP && pureColor(p)) { pure[p] = 1; any = true; }
+  }
+  if (!any) return 0;
+  let work = 0, taken = 0, id = 0;
+  const seenRun = new Uint8Array(N), pieceOf = new Int32Array(N), dist = new Uint16Array(N);
+  const keptJoin = (x: number, y: number, nx: number, ny: number) => nx === x || ny === y || kinds[y * W + nx] === RESIDUE_KEEP || kinds[ny * W + x] === RESIDUE_KEEP;
+  const pureJoin = (x: number, y: number, nx: number, ny: number) => nx === x || ny === y || pure[y * W + nx] === 1 || pure[ny * W + x] === 1;
+  const atOutside = (p: number) => {
+    const x = p % W, y = (p - x) / W;
+    return x === 0 || y === 0 || x === W - 1 || y === H - 1 || px[(p - 1) * 4 + 3] === 0 || px[(p + 1) * 4 + 3] === 0 || px[(p - W) * 4 + 3] === 0 || px[(p + W) * 4 + 3] === 0;
+  };
+  for (let first = 0; first < N; first++) {
+    if (++work >= PASS_PIXELS) { work = 0; yield; }
+    if (kinds[first] !== RESIDUE_KEEP || seenRun[first]) continue;
+    // The run, and its pure key at the outside.
+    const run: number[] = [];
+    const seeds: number[] = [];
+    const st = [first];
+    seenRun[first] = 1;
+    while (st.length) {
+      if ((work += 9) >= PASS_PIXELS) { work = 0; yield; }
+      const p = st.pop() as number;
+      run.push(p);
+      if (pure[p] && atOutside(p)) seeds.push(p);
+      const x = p % W, y = (p - x) / W;
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
+          const q = ny * W + nx;
+          if (kinds[q] === RESIDUE_KEEP && !seenRun[q] && keptJoin(x, y, nx, ny)) { seenRun[q] = 1; st.push(q); }
+        }
+      }
+    }
+    let gave = false;
+    for (const seed of seeds) {
+      if (pieceOf[seed]) continue;
+      // One piece: the pure key reached from this seed.
+      const piece: number[] = [];
+      const ps = [seed];
+      pieceOf[seed] = ++id;
+      while (ps.length) {
+        if ((work += 9) >= PASS_PIXELS) { work = 0; yield; }
+        const p = ps.pop() as number;
+        piece.push(p);
+        const x = p % W, y = (p - x) / W;
+        for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
+          for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
+            const q = ny * W + nx;
+            if (pure[q] && !pieceOf[q] && pureJoin(x, y, nx, ny)) { pieceOf[q] = id; ps.push(q); }
+          }
+        }
+      }
+      // Within the reach of art that is not the key, through the piece.
+      let front: number[] = [];
+      for (const p of piece) {
+        if ((work += 9) >= PASS_PIXELS) { work = 0; yield; }
+        dist[p] = 65535;
+        const x = p % W, y = (p - x) / W;
+        let hit = false;
+        for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1) && !hit; ny++) {
+          for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
+            const q = ny * W + nx;
+            if (px[q * 4 + 3] !== 0 && !pureColor(q)) { hit = true; break; }
+          }
+        }
+        if (hit) { dist[p] = 1; front.push(p); }
+      }
+      let reached = front.length;
+      for (let d = 2; d <= reach && front.length; d++) {
+        const next: number[] = [];
+        for (const p of front) {
+          if ((work += 9) >= PASS_PIXELS) { work = 0; yield; }
+          const x = p % W, y = (p - x) / W;
+          for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
+            for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
+              const q = ny * W + nx;
+              if (pieceOf[q] === id && dist[q] === 65535) { dist[q] = d; next.push(q); reached++; }
+            }
+          }
+        }
+        front = next;
+      }
+      if (reached < piece.length) continue;
+      for (const p of piece) { cand[p] = 1; taken++; }
+      gave = true;
+    }
+    if (gave) for (const p of run) if (cand[p] !== 1) marks[p] = 1;
+  }
+  return taken;
+}
+
+/**
+ * The magenta a clean considers in a picture, and the picture's own pixels:
+ * residueCleanup's runs within reach of the art, its reach in art pixels,
+ * and the key a kept run holds at the outside (keyOffKeptRuns), the rest of
+ * that run marked; and, when there are any, small specks that touch no art
+ * but sit within SPECK_NEAR art pixels of it. Those are marked, never taken:
+ * a drawn spark of the same color looks the same, and without the
+ * character's start the editor cannot tell them apart (BUILD-2's knight
+ * test: a rule that took the specks took 13 of 24 drawn spark pixels too).
+ * A frame with no other leftover marks none.
+ */
+function* magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number): Generator<void, { cand: Uint8Array; marks: Uint8Array; figure: Uint8Array; count: number }, void> {
   const N = W * H;
   const cand = new Uint8Array(N);
-  const specks = new Uint8Array(N);
+  const marks = new Uint8Array(N);
   const figure = new Uint8Array(N);
   for (let p = 0; p < N; p++) if (px[p * 4 + 3] !== 0) figure[p] = 1;
   const m = yield* scanResidueSteps(px, W, H, [], { reach: RESIDUE_REACH * size });
@@ -199,13 +316,17 @@ function* magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: nu
       count++;
     }
   }
-  if (count === 0 || m.keep === 0) return { cand, specks, figure, count };
+  if (m.keep === 0) return { cand, marks, figure, count };
+  count += yield* keyOffKeptRuns(px, W, H, m.kinds, RESIDUE_REACH * size, cand, marks);
+  yield;
+  if (count === 0) return { cand, marks, figure, count };
   // Kept runs that touch no art: a speck off the figure.
   const seen = new Uint8Array(N);
   const reach = SPECK_NEAR * size;
   const most = SETTLE.speckArt * size * size;
+  const keptLeft = (q: number) => m.kinds[q] === RESIDUE_KEEP && cand[q] !== 1 && marks[q] !== 1;
   for (let first = 0; first < N; first++) {
-    if (m.kinds[first] !== RESIDUE_KEEP || seen[first]) continue;
+    if (!keptLeft(first) || seen[first]) continue;
     const run: number[] = [];
     const stack = [first];
     seen[first] = 1;
@@ -219,7 +340,7 @@ function* magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: nu
       for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
         for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
           const q = ny * W + nx;
-          if (m.kinds[q] === RESIDUE_KEEP) {
+          if (keptLeft(q)) {
             if (!seen[q]) { seen[q] = 1; stack.push(q); }
           } else if (figure[q] === 1) art = true;
         }
@@ -234,20 +355,21 @@ function* magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: nu
       }
     }
     if (!near) continue;
-    for (const p of run) specks[p] = 1;
+    for (const p of run) marks[p] = 1;
   }
-  return { cand, specks, figure, count };
+  return { cand, marks, figure, count };
 }
 
 /** The magenta settled for a picture at an art pixel (leftoverSettle), with
- *  the specks off the art marked. */
+ *  the specks off the art, and what a kept run keeps beside the key it gave,
+ *  marked. */
 function* settleMagentaSteps(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number): Generator<void, Settled | null, void> {
-  const { cand, specks, figure, count } = yield* magentaCandidates(px, W, H, size);
+  const { cand, marks, figure, count } = yield* magentaCandidates(px, W, H, size);
   yield;
   if (count === 0) return null;
   const settled = yield* settleSteps(px, W, H, cand, figure, size);
-  for (let p = 0; p < specks.length; p++) {
-    if (!specks[p]) continue;
+  for (let p = 0; p < marks.length; p++) {
+    if (!marks[p]) continue;
     settled.kinds[p] = SETTLE_ASK;
     settled.ask++;
   }

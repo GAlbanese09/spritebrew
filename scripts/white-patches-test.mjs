@@ -179,6 +179,19 @@ attempt('1p no such mark where the first frame held white (no witness), or had t
   const b = run(sheet((i) => frame(i, { cut: i === 3 ? [[14, 20], [14, 21], [14, 22]] : [], bits: i === 3 ? [[15, 20], [15, 21], [15, 22]] : [] })));
   return { ok: !a['12:take'] && !a['12:ask'] && !b['12:take'] && !b['12:ask'], detail: { a, b } };
 });
+// The pair's mutants: marks R8 made stay, and the size rule is for pure white only.
+attempt('1p2 what R8 marked stays marked: with the first frame holding white (the foot), a 2 by 2 sparkle in the gap later is marked, also where the first frame was pale there, and so is one over the first frame\'s art', () => {
+  const a = run(sheet((i) => frame(i, { foot: i === 0, bits: i === 3 ? at(SPARKS['2 by 2 (4 px)'], 30, 24) : [] })));
+  const b = run(sheet((i) => frame(i, { cut: i === 3 ? [[14, 20], [14, 21], [14, 22], [14, 23]] : [], bits: i === 3 ? [[15, 20], [15, 21], [15, 22], [15, 23], [16, 21]] : [], foot: i === 3 })));
+  // The same with the first frame pale where the sparkle comes (the band reading then marks nothing): the sure reading marks it.
+  const c = run(sheet((i) => { const g = frame(i, { foot: i === 0, bits: i === 3 ? at(SPARKS['2 by 2 (4 px)'], 30, 24) : [] }); if (i === 0) for (const [x, y] of at(SPARKS['2 by 2 (4 px)'], 30, 24)) g.data.set([...RIM, 255], (y * W + x) * 4); return g; }));
+  return { ok: a['12:ask'] === 4 && !a['12:take'] && b['12:ask'] === 5 && !b['12:take'] && c['12:ask'] === 4 && !c['12:take'], detail: { a, b, c } };
+});
+attempt('1p3 the size rule is for pure white: a lone near-white 3 pixel bit in the gap, after a clean first frame, is left', () => {
+  const f = (i) => { const g = frame(i); if (i === 3) for (const [x, y] of at([[0, 0], [1, 0], [0, 1]], 30, 25)) { g.data.set([...RIM, 255], (y * W + x) * 4); g.kind[y * W + x] = 12; } return g; };
+  const t = run(sheet(f));
+  return { ok: !t['12:take'] && !t['12:ask'] && t['12:left'] === 3, detail: t };
+});
 attempt('1q a sparkle drawn inside the armor in frames 3 to 5, never meeting the outside, is never touched (the lone highlight)', () => {
   const t = run(sheet((i) => frame(i, { bits: i >= 3 && i <= 5 ? at(SPARKS['2 by 2 (4 px)'], 20, 24) : [] })));
   return { ok: !t['12:take'] && !t['12:ask'] && t['12:left'] === 12, detail: t };

@@ -379,8 +379,14 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   // it. The fringe filled one one-pixel hole inside a single shade of the
   // wizard (27, 44): that pixel now has the shade, the rest is as it was.
   const shadeAt = (f, x, y) => Array.from(f.data.subarray((y * f.width + x) * 4, (y * f.width + x) * 4 + 4));
-  check('7b: what it clears is see-through, and every other pixel is as it was (the frames match the clean ones), but for one one-pixel hole inside a single shade, which takes that shade (HQ 2026-12-30-046)',
-    [4, 6].every((i) => diff(work[i], frames[i]) === 0) && diff(work[1], frames[1]) === 1 && alpha(frames[1], 27, 44) === 0 && shadeAt(work[1], 27, 44).join() === shadeAt(work[1], 27, 43).join() && alpha(work[4], 1, 1) === 0, [1, 4, 6].map((i) => diff(work[i], frames[i])));
+  // AUDIT S7-L4 (HQ 2026-12-30-128): a speck of one or two pixels closed in by the art opens only when it is the key
+  // itself, so the fringe's pink in the wizard's tiny see-through holes is left as it was and marked (34 pixels).
+  const marked1 = new Set((r.askedAt.find((a) => a.frame === 1) || { idx: [] }).idx);
+  let unmarkedDiff = 0;
+  for (let p = 0; p < work[1].width * work[1].height; p++) if ([0, 1, 2, 3].some((c) => work[1].data[p * 4 + c] !== frames[1].data[p * 4 + c]) && !marked1.has(p)) unmarkedDiff++;
+  const markedLeft = [...marked1].every((p) => [0, 1, 2, 3].every((c) => work[1].data[p * 4 + c] === dirty[1].data[p * 4 + c]));
+  check('7b: what it clears is see-through, and every other pixel is as it was (the frames match the clean ones), but for one one-pixel hole inside a single shade, which takes that shade (HQ 2026-12-30-046), and the specks in tiny holes, left and marked (S7-L4)',
+    [4, 6].every((i) => diff(work[i], frames[i]) === 0) && unmarkedDiff === 1 && marked1.size === 34 && r.asked === 34 && markedLeft && alpha(frames[1], 27, 44) === 0 && shadeAt(work[1], 27, 44).join() === shadeAt(work[1], 27, 43).join() && alpha(work[4], 1, 1) === 0, { diffs: [1, 4, 6].map((i) => diff(work[i], frames[i])), unmarkedDiff, marked: marked1.size, asked: r.asked });
   const only = dirty.map(clone);
   rc.cleanLeftover({ frames: only, start }, [4]);
   check('7c: frames not named are left as they are', diff(only[1], dirty[1]) === 0 && diff(only[6], dirty[6]) === 0 && diff(only[4], frames[4]) === 0);

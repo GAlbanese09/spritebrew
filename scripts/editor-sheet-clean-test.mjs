@@ -289,7 +289,7 @@ await attempt('s12 a one-tone white ring all round in every frame (HQ -130, S7-L
 });
 await attempt('s13 a later Clean that finds nothing leaves the first Clean as it was (AUDIT S7-L2): its line and its Undo cleaning stay, no step; nothing found is said as a note', async () => {
   if (!hasStore()) return false;
-  const before = open((i) => frame({ fringe: true }));
+  const before = open(() => frame({ fringe: true }));
   await s().cleanResidueInSlices();
   const c1 = s().lastClean, h1 = s().historyIndex;
   const r2 = await s().cleanResidueInSlices();

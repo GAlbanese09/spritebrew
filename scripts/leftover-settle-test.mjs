@@ -683,6 +683,32 @@ attempt('8n3 the art pixel read and the residue scan in steps too (AUDIT S7-M1, 
     && sc.includes('const read = await stepsInSlices(boxed(cachedArtPixelReadSteps(f, W, H)), turn, stopped);') && /const m = yield\* scanResidueSteps\(px, W, H, \[\], \{ reach: RESIDUE_REACH \* size \}\);/.test(src('src/lib/editorLeftover.ts'));
   return { ok, detail: { art: [a.n, a.v], aside: [b.n, b.v], residue: c.n } };
 });
+// The pair's mutants (M1, M2): pieces counted, not timed, so they are exact. The same head and body at art pixel 8,
+// every fourth outline cell mixed with the key (dark: repainted, each read of a clean color counted).
+attempt('8n4 the settle counts its work inside an area: on the 512 px frame with key mixed into its outline, at least 570 pieces (572 here; without the flood\'s, the outline read\'s or the clean color\'s cost counted, 499 to 561)', () => {
+  const p = m1Frame(512, 8);
+  const A = 64;
+  for (let y = 0; y < A; y++) for (let x = 0; x < A; x++) { const q = (y * 8 * 512 + x * 8) * 4; if (p.d[q] === 30 && p.d[q + 1] === 22 && (x + y) % 4 === 0) p.rect(x * 8, y * 8, x * 8 + 7, y * 8 + 7, [110, 20, 120]); }
+  const { cand, figure } = masks(p, isKey);
+  let n = 0;
+  const it = S.settleSteps(p.d, p.W, p.H, cand, figure, 8, []);
+  let r = it.next();
+  while (!r.done) { n++; r = it.next(); }
+  return { ok: n >= 570 && r.value.despill > 2000, detail: { pieces: n, despill: r.value.despill } };
+});
+attempt('8n5 the art pixel read sets near-white aside too (S7-M2): a 2x frame with a fringe of one image px in near-white reads 2, the plain read 1; and the masking stops every 8192 pixels', () => {
+  const W = 128, p = pic(W, W);
+  const shape = (x, y) => (x >= 20 && x <= 44 && y >= 10 && y <= 54 && !(x >= 30 && x <= 33 && y >= 40));
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (shape(x, y)) p.rect(x * 2, y * 2, x * 2 + 1, y * 2 + 1, (x + y) % 5 === 0 ? [92, 98, 112] : [[30, 22, 30], [120, 126, 138], [200, 160, 120]][(x * 3 + y) % 3]);
+  const solid = (x, y) => x >= 0 && y >= 0 && x < W && y < W && p.d[(y * W + x) * 4 + 3] !== 0;
+  const ring = [];
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (!solid(x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => solid(x + dx, y + dy))) ring.push([x, y]);
+  for (const [x, y] of ring) p.set(x, y, [236, 236, 240]);
+  const plain = KR.artPixelRead(p.d, W, W), aside = AP.leftoverArtPixelRead ? AP.leftoverArtPixelRead(p.d, W, W) : null;
+  const big = m1Frame(384, 8);
+  let n = 0; const it = AP.leftoverArtPixelReadSteps(big.d, 384, 384); for (let r = it.next(); !r.done; r = it.next()) n++;
+  return { ok: plain === 1 && aside === 2 && n >= 50, detail: { plain, aside, pieces: n } };
+});
 attempt('8m the change in steps: applyLeftoverSteps and applySettledSteps give the same pixels as in one go, in several pieces on a 256 px frame; the card changes its frames in steps too', () => {
   const p = up(frame({ gem: true }), 11);
   const scan = E.scanLeftover(p.d, p.W, p.H, 11);

@@ -15,7 +15,7 @@ import { hexToRgb } from '@/lib/colorUtils';
 import { applyLeftover, applyLeftoverSteps, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsGreenBlueCyan, holdsLeftoverColour, pocketSignsInSlices, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
 import { turnIfDue } from '@/lib/normalExport';
 import { stepsInSlices } from '@/lib/leftoverSettle';
-import { cleanMarkedPixels, cleanSheetInSlices, rgbaAt, type SheetClean } from '@/lib/sheetClean';
+import { applyRecorded, cleanMarkedPixels, cleanSheetInSlices, rgbaAt, type RecordedClean, type SheetClean } from '@/lib/sheetClean';
 import { artPixelRead, sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
 import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
@@ -609,6 +609,13 @@ export interface PixelEditorState {
    * history entry. How many were marked.
    */
   takeMarks: (marks: readonly { frame: number; idx: Int32Array }[]) => number;
+  /**
+   * The opening line's Clean (DESIGN's ticket leftover-on-open, section 4):
+   * what the scan found as the sprite opened (`rec`, frames by `ids`), made
+   * only on pixels that still hold the color they had then, as one step, its
+   * marks kept as the last Clean's. Null when the layer refuses.
+   */
+  cleanAsOpened: (rec: RecordedClean, ids: readonly string[]) => SheetCleanDone | null;
   /**
    * What Clean would take and mark in the frame showing, without changing
    * anything, for Show marks (section 7: one mark for pink, the key colors
@@ -1352,13 +1359,20 @@ function commitSheetClean(get: StoreGet, set: StoreSet, r: SheetClean, live: Edi
     }
   });
   const done: SheetCleanDone = { cleared, despilled, filled, asked: marked, colors: r.colors.length, left: r.left, pixels, frames, whiteFrames, marked, markedFrames, whiteOnly: marked > 0 && whiteMarked === marked };
+  return commitCleanStep(get, set, st, r.frames.map((f) => f.out), live, done, byFrame);
+}
+
+/** A Clean's new frames (null: unchanged) as one step on every frame, its
+ *  marks kept as the last Clean. */
+function commitCleanStep(get: StoreGet, set: StoreSet, st: PixelEditorState, outs: (Uint8ClampedArray | null)[], live: EditorFrame[] | null, done: SheetCleanDone, byFrame: Map<string, FrameMarks>): SheetCleanDone {
+  const frames = outs.filter(Boolean).length, marked = done.marked;
   if (frames > 0) {
     if (!live) {
-      const out = r.frames[0].out as Uint8ClampedArray;
+      const out = outs[0] as Uint8ClampedArray;
       pushPixels(get, set, new Uint8ClampedArray(out), { pixels: out, lastDirtyRect: null, hasAttemptedEdit: !pixelsMatchOriginal(out, get().originalPixels) });
     } else {
       const next = live.map((f, i) => {
-        const out = r.frames[i].out;
+        const out = outs[i];
         return out ? withActiveCel(f, st.activeLayer, out) : st.frames[i];
       });
       const a = st.activeFrame;
@@ -1375,6 +1389,47 @@ function commitSheetClean(get: StoreGet, set: StoreSet, r: SheetClean, live: Edi
   const took = frames > 0 && get().historyIndex >= 0 && get().historyStack !== st.historyStack;
   set({ lastClean: took || marked > 0 ? { done, byFrame, first: tagStep(get, set), second: null, took, more: null } : null });
   return done;
+}
+
+/** The opening line's Clean (DESIGN's ticket leftover-on-open, section 4):
+ *  what the scan found as the sprite opened, made only on pixels that still
+ *  hold what they held then, by frame id; its marks likewise. */
+function commitAsOpened(get: StoreGet, set: StoreSet, rec: RecordedClean, ids: readonly string[]): SheetCleanDone {
+  const st = get();
+  const live = st.getFrames();
+  const one = live.length === 0;
+  const pics = one ? (st.pixels ? [{ id: ids[0] ?? '', px: st.pixels }] : []) : live.map((f) => ({ id: f.id, px: f.pixels }));
+  const at = new Map(ids.map((id, i) => [id, i]));
+  const byFrame = new Map<string, FrameMarks>();
+  const whiteFrames: number[] = [], markedFrames: number[] = [];
+  let pixels = 0, marked = 0, allWhite = true;
+  const outs = pics.map((f, i) => {
+    const k = at.get(f.id);
+    const r = k === undefined ? null : rec.frames[k];
+    if (!r) return null;
+    const { out, n } = applyRecorded(f.px, r);
+    if (n > 0) {
+      pixels += n;
+      if (r.white > 0) whiteFrames.push(i + 1);
+    }
+    const now = out ?? f.px;
+    const keep: number[] = [];
+    for (let j = 0; j < r.marked.length; j++) {
+      const p = r.marked[j];
+      if (now[p * 4 + 3] !== 0 && rgbaAt(now, p) === r.markedRgba[j]) keep.push(p);
+    }
+    if (keep.length > 0) {
+      const idx = Int32Array.from(keep);
+      byFrame.set(one ? '' : f.id, { idx, rgba: Uint32Array.from(idx, (p) => rgbaAt(now, p)), white: r.whiteMarked });
+      markedFrames.push(i + 1);
+      marked += keep.length;
+      if (r.whiteMarked !== r.marked.length) allWhite = false;
+    }
+    return out;
+  });
+  const frames = outs.filter(Boolean).length;
+  const done: SheetCleanDone = { ...emptySheetDone(), cleared: pixels, asked: marked, colors: rec.colors, left: rec.left, pixels, frames, whiteFrames, marked, markedFrames, whiteOnly: marked > 0 && allWhite };
+  return commitCleanStep(get, set, st, outs, one ? null : live, done, byFrame);
 }
 
 /** A Clean's change as one history entry. */
@@ -2923,6 +2978,12 @@ export const useEditorStore = create<PixelEditorState>()(
     },
 
     liveClean: () => cleanLive(get()),
+
+    cleanAsOpened: (rec, ids) => {
+      get().settleSelection();
+      if (refusal(get, set) || eqActive(get())) return null;
+      return commitAsOpened(get, set, rec, ids);
+    },
 
     takeMarks: (marks) => {
       const st = get();

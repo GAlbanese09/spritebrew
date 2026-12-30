@@ -47,7 +47,10 @@ import { residueOverlay } from '@/lib/residueCleanup';
 import { CLEAN_BUSY_MS, CLEAN_LEFTOVER_BUSY, CLEAN_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
 import { cleanLine, CHANGED_WHILE_LINE, CLEAN_MARKED_TOO, NOTHING_MARKED } from '@/lib/sheetCleanWords';
 import { cleanOverlay, marksDrawing, marksStillHeld, MARK_AMBER, MARK_DASH, MARK_EDGE } from '@/lib/cleanMarks';
-import { UNDO_CLEAN } from '@/lib/resultCheckCard';
+import { NOT_A_PROBLEM, UNDO_CLEAN } from '@/lib/resultCheckCard';
+import { answerOpening, openingAnswered, openingLineWords, openingWanted, SHOW_WHERE } from '@/lib/openingLine';
+import { cleanSheetInSlices, recordedClean, type RecordedClean } from '@/lib/sheetClean';
+import { turnIfDue } from '@/lib/normalExport';
 import type { LastClean } from './editorStore';
 import { FIX_LABEL, LOOP_MIN, MAGIC_FIX_LABEL, MAGIC_FIX_PHONE_HINT, NOTHING_TO_FIX, NO_SPECKS, artTickLine, fixAnnouncement, fixBarLine, fixedLine, holeTickLine, loopMask, magicOverlay, noSpecksAnnouncement, type LoopPoint, type MagicPlan } from '@/lib/magicFix';
 import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, erasedLine, floodRegion, tapAgainLine } from '@/lib/outlineClean';
@@ -219,6 +222,8 @@ const CLEAN_LINE_MS = 10_000;
 const LINE_TAP = 'min-h-11 md:min-h-8 pointer-coarse:min-h-11';
 const LINE_BUTTON = `${LINE_TAP} inline-flex items-center justify-center px-3 rounded-md text-xs font-mono text-text-primary border border-border-default hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
 const LINE_MAIN = `${LINE_TAP} inline-flex items-center justify-center px-3 rounded-md text-xs font-mono font-semibold bg-accent-amber text-bg-primary border border-accent-amber hover:opacity-90 cursor-pointer ${FOCUS_RING}`;
+// The opening line's last button, "Not a problem": a quiet text button.
+const LINE_TEXT = `${LINE_TAP} inline-flex items-center justify-center px-2 rounded-md text-xs font-mono text-text-secondary underline underline-offset-2 hover:text-text-primary cursor-pointer ${FOCUS_RING}`;
 
 /** Scope key for editor hotkeys — keeps brush-size / undo / redo bindings
  *  isolated to the editor subtree so they don't fire when a text input
@@ -579,6 +584,19 @@ export default function PixelEditorBody({
   const [previewMarks, setPreviewMarks] = useState<{ pixels: Uint8ClampedArray; idx: Int32Array; any: boolean } | null>(null);
   const cleanLineRef = useRef<HTMLDivElement>(null);
   const cleanFocusRef = useRef<'undo' | 'marked' | null>(null);
+  // The line when a sprite opens (DESIGN's ticket leftover-on-open, sections
+  // 1 to 4): what Clean would take as it opened, recorded by pixel, and the
+  // frames it would take in; answered once, for the draft.
+  const [opening, setOpening] = useState<{ rec: RecordedClean; ids: string[]; frames: number[] } | null>(null);
+  const [openingDone, setOpeningDone] = useState(false);
+  const openingRanRef = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   const eraseArea = useEditorStore((s) => s.eraseArea);
   const hasPixels = useEditorStore((s) => s.pixels != null);
   const revertToOriginal = useEditorStore((s) => s.revertToOriginal);
@@ -1493,6 +1511,37 @@ export default function PixelEditorBody({
     marksOpenedRef.current = true;
     useEditorStore.getState().takeMarks(openMarks);
   }, [openMarks, hasPixels]);
+
+  // The opening line (sections 1 and 2): for the AI's own pictures, not on
+  // Attack or Destroy, the first time the draft opens until it is answered.
+  // The one Clean's scan, on every frame as it opened, in slices; nothing
+  // shows while it runs, and nothing is said when it would take nothing
+  // (marks alone never bring the line).
+  useEffect(() => {
+    if (openingRanRef.current || !hasPixels || openMarks) return;
+    openingRanRef.current = true;
+    const st = useEditorStore.getState();
+    if (!openingWanted(source?.kind, st.tags.map((t) => t.name)) || openingAnswered(draftKey, safeStorage())) return;
+    const live = st.getFrames();
+    const pics = live.length > 0 ? live.map((f) => f.pixels) : st.pixels ? [st.pixels] : [];
+    const ids = live.length > 0 ? live.map((f) => f.id) : [''];
+    if (pics.length === 0) return;
+    void cleanSheetInSlices(pics, st.width, st.height, turnIfDue, () => !aliveRef.current).then((r) => {
+      if (!r || !aliveRef.current) return;
+      const frames = r.frames.flatMap((f, i) => (f.taken > 0 ? [i + 1] : []));
+      if (frames.length > 0) setOpening({ rec: recordedClean(pics, r), ids, frames });
+    });
+  }, [hasPixels, openMarks, source, draftKey]);
+  const openingShown = opening !== null && !openingDone;
+  const openingShownRef = useRef(false);
+  useEffect(() => {
+    openingShownRef.current = openingShown;
+  }, [openingShown]);
+  // Answered, for good: cleaned, or "Not a problem" (section 1).
+  const answerOpeningLine = useCallback(() => {
+    setOpeningDone(true);
+    answerOpening(draftKey, safeStorage());
+  }, [draftKey]);
 
   // The off-palette flag counts the picture as Save writes it: the frame
   // drawn on, its visible layers laid down, reference layers never (BUILD-2
@@ -3909,8 +3958,9 @@ export default function PixelEditorBody({
     if (blockedReason(now.layers[now.activeLayer])) { cleanResidue(); return; }
     if (cleaningRef.current) return;
     cleaningRef.current = true;
-    // A new press puts the last line away.
+    // A new press puts the last line away, the opening line's too, answered.
     setCleanNote(null);
+    if (openingShownRef.current) answerOpeningLine();
     // Read in slices (HQ 2026-12-30-069). After a blink the button says it
     // is working, and so does the status line, which a phone keeps once
     // its More sheet closes.
@@ -3939,7 +3989,31 @@ export default function PixelEditorBody({
       // Nothing taken and nothing marked: a line with no buttons.
       if (r.frames === 0 && r.marked === 0) setCleanNote(cleanLine({ ...r, took: false }).text);
     });
-  }, [cleanResidue, cleanResidueInSlices]);
+  }, [cleanResidue, cleanResidueInSlices, answerOpeningLine]);
+
+  // The opening line's three buttons (section 2). Clean takes only what the
+  // scan found as the sprite opened, on pixels that still hold what they held
+  // then (section 4); on an equipment layer, the drawing's own Clean.
+  const handleOpeningClean = useCallback(() => {
+    const o = opening;
+    if (!o) return;
+    const now = useEditorStore.getState();
+    if (blockedReason(now.layers[now.activeLayer])) { cleanResidue(); return; }
+    const eq = now.layers[now.activeLayer]?.role === 'equipment';
+    if (eq) { handleCleanResidue(); return; }
+    answerOpeningLine();
+    setCleanNote(null);
+    setCleanLineHidden(null);
+    setMarksHiddenFor(null);
+    const r = now.cleanAsOpened(o.rec, o.ids);
+    if (r && r.frames === 0 && r.marked === 0) setCleanNote(cleanLine({ ...r, took: false }).text);
+  }, [opening, cleanResidue, handleCleanResidue, answerOpeningLine]);
+  // "Show where": the leftover marks on, and Fix and check open where it is;
+  // the line stays.
+  const handleOpeningShow = useCallback(() => {
+    if (!showResidueRef.current) toggleShowResidue();
+    if (!sectionOpen('fix', sections, layerCount)) flipSection('fix');
+  }, [toggleShowResidue, sections, layerCount, flipSection]);
 
   // "Clean the marked pixels too" (section 8): every marked pixel in every
   // frame, as a step of its own; focus goes to "Undo cleaning".
@@ -4885,6 +4959,27 @@ export default function PixelEditorBody({
               )}
             </div>
           )}
+        </div>
+      )}
+      {/* The line when a sprite opens (sections 1 and 2), in the same place
+          and look; Clean is the main button. At 390 it spans the row and the
+          other two share the next, each 44 px. */}
+      {!cleanRow && openingShown && !loadError && (
+        <div data-opening-line="" className="flex flex-col items-stretch md:flex-row md:items-center flex-wrap gap-2 md:gap-3 mx-3 md:mx-4 mt-2.5 mb-1 px-3 py-2 border-l-2 border-accent-amber bg-bg-surface text-xs font-mono">
+          <div role="status" aria-live="polite" className="flex-1 min-w-0 md:min-w-[260px] leading-relaxed">
+            <p className="text-text-primary">{openingLineWords(opening.frames)}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
+            <button type="button" data-opening-clean="" onClick={handleOpeningClean} className={`${LINE_MAIN} col-span-2`}>
+              {CLEAN_LEFTOVER_LABEL}
+            </button>
+            <button type="button" data-opening-show="" onClick={handleOpeningShow} className={LINE_BUTTON}>
+              {SHOW_WHERE}
+            </button>
+            <button type="button" data-opening-dismiss="" onClick={answerOpeningLine} className={LINE_TEXT}>
+              {NOT_A_PROBLEM}
+            </button>
+          </div>
         </div>
       )}
       </div>

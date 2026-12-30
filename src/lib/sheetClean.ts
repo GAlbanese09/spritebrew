@@ -176,3 +176,70 @@ export function cleanMarkedPixels(px: Uint8ClampedArray, marked: Int32Array, col
 export function rgbaAt(px: Uint8ClampedArray | Uint8Array, p: number): number {
   return ((px[p * 4] << 24) | (px[p * 4 + 1] << 16) | (px[p * 4 + 2] << 8) | px[p * 4 + 3]) >>> 0;
 }
+
+/** One frame's clean as found, to be made later on the pixels that still
+ *  hold what they held then (DESIGN's ticket leftover-on-open, section 4). */
+export interface RecordedFrame {
+  /** The pixels the clean changes, with their color before and after. */
+  idx: Int32Array;
+  before: Uint32Array;
+  after: Uint32Array;
+  /** Of the changes, white taken. */
+  white: number;
+  /** The pixels it marks, with their color then. */
+  marked: Int32Array;
+  markedRgba: Uint32Array;
+  whiteMarked: number;
+}
+
+/** A clean found on frames as they were, by frame (null: nothing to change
+ *  or mark there), with the key colors it takes and leaves. */
+export interface RecordedClean {
+  frames: (RecordedFrame | null)[];
+  colors: number;
+  left: KeyName[];
+}
+
+/** cleanSheetInSlices' answer kept as changes by pixel, against the frames it read. */
+export function recordedClean(frames: readonly Uint8ClampedArray[], r: SheetClean): RecordedClean {
+  return {
+    colors: r.colors.length,
+    left: [...r.left],
+    frames: r.frames.map((f, i) => {
+      const px = frames[i];
+      const idx: number[] = [];
+      if (f.out) for (let p = 0; p * 4 < px.length; p++) if (rgbaAt(px, p) !== rgbaAt(f.out, p)) idx.push(p);
+      if (idx.length === 0 && f.marked.length === 0) return null;
+      const out = f.out ?? px;
+      return {
+        idx: Int32Array.from(idx),
+        before: Uint32Array.from(idx, (p) => rgbaAt(px, p)),
+        after: Uint32Array.from(idx, (p) => rgbaAt(out, p)),
+        white: f.white,
+        marked: f.marked,
+        markedRgba: Uint32Array.from(f.marked, (p) => rgbaAt(px, p)),
+        whiteMarked: f.whiteMarked,
+      };
+    }),
+  };
+}
+
+/** Makes a recorded frame's changes on `px` where each pixel still holds the
+ *  color it had: a pixel drawn over since is the person's, and stays. The new
+ *  pixels (null when none change) and how many. */
+export function applyRecorded(px: Uint8ClampedArray, f: RecordedFrame): { out: Uint8ClampedArray | null; n: number } {
+  let out: Uint8ClampedArray | null = null;
+  let n = 0;
+  for (let k = 0; k < f.idx.length; k++) {
+    const p = f.idx[k];
+    if (p * 4 + 3 >= px.length || rgbaAt(px, p) !== f.before[k]) continue;
+    if (!out) out = new Uint8ClampedArray(px);
+    const c = f.after[k];
+    out[p * 4] = c >>> 24;
+    out[p * 4 + 1] = (c >>> 16) & 255;
+    out[p * 4 + 2] = (c >>> 8) & 255;
+    out[p * 4 + 3] = c & 255;
+    n++;
+  }
+  return { out, n };
+}

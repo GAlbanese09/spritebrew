@@ -60,6 +60,11 @@ export const LPC_WORDS = {
   notLegalAdvice: 'Not legal advice.',
   creditsDrop: 'Add credits file (optional)',
   creditsKept: (file: string) => `${file} goes in the zip unchanged.`,
+  // A credits file goes with one sheet (REV-LPC-L1, HQ 2026-12-30-035).
+  creditsCleared: (file: string) => `${file} came with the last sheet, so it is not in this zip. Add this sheet's own credits file.`,
+  creditsRemove: 'Remove',
+  creditsRemoveLabel: (file: string) => `Remove ${file}`,
+  creditsRemoved: (file: string) => `${file} is out of the zip.`,
 
   oneSheet: 'This page reads one sheet at a time. Here is the first.',
   notPng: 'This page reads PNG sheets only.',

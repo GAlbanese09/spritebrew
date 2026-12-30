@@ -104,6 +104,7 @@ export default function LpcToGodot() {
   const [reading, setReading] = useState(false);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [credits, setCredits] = useState<{ name: string; data: Uint8Array } | null>(null);
+  const [creditsNote, setCreditsNote] = useState<string | null>(null);
   const [lines, setLines] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [playing, setPlaying] = useState(true);
@@ -113,6 +114,24 @@ export default function LpcToGodot() {
   const [busy, setBusy] = useState(false);
   const sheetTurn = useRef(0);
   const creditsTurn = useRef(0);
+  // A credits file goes with one sheet (REV-LPC-L1): the one shown or being
+  // read when it is given, or, given before any sheet, the next one (0).
+  // activeTurn is the turn of the sheet shown or being read, 0 for none.
+  const activeTurn = useRef(0);
+  const creditsFor = useRef(0);
+  const creditsName = useRef<string | null>(null);
+  const keepCredits = useCallback((c: { name: string; data: Uint8Array } | null, forTurn: number) => {
+    creditsFor.current = forTurn;
+    creditsName.current = c?.name ?? null;
+    setCredits(c);
+    setCreditsNote(null);
+  }, []);
+  const removeCredits = () => {
+    const gone = creditsName.current;
+    ++creditsTurn.current;
+    keepCredits(null, 0);
+    if (gone) setCreditsNote(W.creditsRemoved(gone));
+  };
 
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
@@ -124,10 +143,13 @@ export default function LpcToGodot() {
     // A credits file has its own turn, so one given while a sheet is read
     // never drops the sheet (AUDIT LPC-L3); the latest credits file wins.
     const myCredits = creditFile ? ++creditsTurn.current : 0;
+    // The sheet it goes with: the one given with it, else the one shown or
+    // being read; a sheet replaced meanwhile takes it with it.
+    let creditsGoWith = activeTurn.current;
     const takeCredits = async () => {
       if (!creditFile) return;
       const c = { name: creditFile.name, data: new Uint8Array(await creditFile.arrayBuffer()) };
-      if (myCredits === creditsTurn.current) setCredits(c);
+      if (myCredits === creditsTurn.current && (creditsGoWith === 0 || creditsGoWith === activeTurn.current)) keepCredits(c, creditsGoWith);
     };
     if (pngs.length === 0) {
       if (creditFile) await takeCredits();
@@ -135,6 +157,20 @@ export default function LpcToGodot() {
       return;
     }
     const mine = ++sheetTurn.current;
+    activeTurn.current = mine;
+    let cleared: string | null = null;
+    if (creditFile) creditsGoWith = mine;
+    else if (creditsName.current !== null && creditsFor.current !== 0) {
+      cleared = creditsName.current;
+      ++creditsTurn.current;
+      keepCredits(null, 0);
+    } else if (creditsName.current !== null) creditsFor.current = mine;
+    // A sheet that fails shows nothing, and its credits file goes with the next.
+    const dropSheet = () => {
+      setSheet(null);
+      activeTurn.current = 0;
+      if (creditsFor.current === mine) creditsFor.current = 0;
+    };
     setReading(true);
     try {
       const file = pngs[0];
@@ -143,20 +179,20 @@ export default function LpcToGodot() {
       const canvas = isPngBytes(bytes) ? await decode(bytes) : null;
       await takeCredits();
       if (mine !== sheetTurn.current) return;
-      const notes = pngs.length > 1 ? [W.oneSheet] : [];
+      const notes = [...(pngs.length > 1 ? [W.oneSheet] : []), ...(cleared ? [W.creditsCleared(cleared)] : [])];
       if (!isPngBytes(bytes)) {
-        setSheet(null);
+        dropSheet();
         setLines([...notes, W.notPng]);
         return;
       }
       if (!canvas) {
-        setSheet(null);
+        dropSheet();
         setLines([...notes, W.unreadable]);
         return;
       }
       const layout = lpcLayoutOf(canvas.width, canvas.height);
       if (!layout.ok) {
-        setSheet(null);
+        dropSheet();
         setLines([...notes, layout.reason]);
         return;
       }
@@ -169,7 +205,7 @@ export default function LpcToGodot() {
     } finally {
       if (mine === sheetTurn.current) setReading(false);
     }
-  }, []);
+  }, [keepCredits]);
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -292,7 +328,13 @@ export default function LpcToGodot() {
             {sheet.animations.length > 0 && lpcLeftOut(sheet.empty, sheet.idleClear).map((l) => <p key={l} className="text-text-muted">{l}</p>)}
           </>
         )}
-        {!reading && credits && <p className="text-text-muted" data-lpc-credits={credits.name}>{W.creditsKept(credits.name)}</p>}
+        {!reading && credits && (
+          <p className="text-text-muted" data-lpc-credits={credits.name}>
+            {W.creditsKept(credits.name)}{' '}
+            <button type="button" data-lpc-credits-remove="" aria-label={W.creditsRemoveLabel(credits.name)} onClick={removeCredits} className="underline underline-offset-2 text-text-secondary hover:text-text-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-amber pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11 pointer-coarse:px-2">{W.creditsRemove}</button>
+          </p>
+        )}
+        {!reading && creditsNote && <p className="text-text-muted">{creditsNote}</p>}
       </div>
 
       {sheet && (

@@ -619,6 +619,26 @@ attempt('8k the settle\'s picture-wide passes give the page a turn at least ever
   const quarters = Math.ceil((p.W * p.H) / 16384);
   return { ok: p.W * p.H >= 65536 && pieces >= 8 * quarters && sp >= 7 * quarters && same(Array.from(r.value.kinds), Array.from(one.kinds)) && same(Array.from(r.value.from), Array.from(one.from)), detail: { W: p.W, pieces, sp, quarters } };
 });
+attempt('8m the change in steps: applyLeftoverSteps and applySettledSteps give the same pixels as in one go, in several pieces on a 256 px frame; the card changes its frames in steps too', () => {
+  const p = up(frame({ gem: true }), 11);
+  const scan = E.scanLeftover(p.d, p.W, p.H, 11);
+  const a = new Uint8ClampedArray(p.d); E.applyLeftover(a, scan);
+  const b = new Uint8ClampedArray(p.d);
+  let pieces = 0;
+  const it = E.applyLeftoverSteps(b, scan);
+  let r = it.next();
+  while (!r.done) { pieces++; r = it.next(); }
+  const { cand, figure } = masks(p, isKey);
+  const st = S.settleLeftover(p.d, p.W, p.H, cand, figure, 11, []);
+  const c = new Uint8ClampedArray(p.d); S.applySettled(c, st);
+  const d = new Uint8ClampedArray(p.d);
+  let sp = 0;
+  const it2 = S.applySettledSteps(d, st);
+  let q2 = it2.next();
+  while (!q2.done) { sp++; q2 = it2.next(); }
+  const rc = src('src/lib/resultCheck.ts');
+  return { ok: scan.clear + scan.despill + scan.fill > 0 && same(a, b) && r.value === true && pieces >= 16 && same(c, d) && sp >= 7 && /yield\* applySettledSteps\(f\.data, settled, background\);/.test(rc) && !/[^.]applySettled\(/.test(rc), detail: { pieces, sp, n: p.W * p.H } };
+});
 attempt('8i the words while it works: "Cleaning…" on both Clean buttons, after 200 ms (DESIGN sets the final words)', () => {
   const CARD = RCC;
   return E.CLEAN_LEFTOVER_BUSY === 'Cleaning…' && E.CLEAN_BUSY_MS === 200 && CARD.CLEANING_LABEL === 'Cleaning…' && CARD.CLEAN_BUSY_MS === 200;
@@ -638,7 +658,9 @@ attempt('9a2 the store\'s sliced scan and Clean (HQ 2026-12-30-069): the art pix
     && (f[0].match(/await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/g) ?? []).length === 3
     && /const keys = holdsGreenBlueCyan\(pixels\);\s*await turnIfDue\(\);/.test(f[0]) && /if \(keys\) others\.push\(cachedKeyScan\(f\.pixels, width, height, size\)\);/.test(f[0])
     && /pocketSignsInSlices\(f\.pixels, width, height, size, turnIfDue, stopped\)/.test(f[0]) && /return scanLeftoverInSlices\(pixels, width, height, size, others, pockets, turnIfDue, stopped\);/.test(f[0])
-    && /if \(scan\) await turnIfDue\(\);\s*if \(!scan \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0]) && /return applyCleanScan\(get, set, scan, !!e\);/.test(c[0]), detail: { f: !!f, c: !!c } };
+    && /if \(scan\) await turnIfDue\(\);\s*if \(!scan \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0]) && /return applyCleanScanInSlices\(get, set, scan, !!e, changed\);/.test(c[0])
+    // HQ 2026-12-30-069: the change itself in steps too, then a turn, then the one history entry.
+    && /if \(!\(await stepsInSlices\(applyLeftoverSteps\(cleaned, scan\), turnIfDue, changed\)\)\) return null;\s*await turnIfDue\(\);\s*if \(changed\(\) \|\| refusal\(get, set\)\) return null;\s*commitCleaned\(get, set, cleaned, base\.onDrawing\);/.test(s), detail: { f: !!f, c: !!c } };
 });
 attempt('9b the editor counts a fill as cleaned and passes what was marked to the toast, which stays as long as a color-left toast', () => {
   const s = src('src/components/sprites/PixelEditorBody.tsx');
@@ -658,7 +680,7 @@ attempt('9f the card\'s picture side reads each picture as a piece of its own, t
   const between = (a, b) => /await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/.test(f[0].slice(order[a], order[b]));
   return { ok: order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])) && between(0, 1) && between(1, 2) && between(2, 3) && between(3, 4) && between(6, 7) && between(7, 8)
     && /data\.set\(ctx\.getImageData\(0, y, W, Math\.min\(band, H - y\)\)\.data, y \* W \* 4\);/.test(s) && /for \(let y = 0; y < H; y \+= band\) \{\s*await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/.test(s)
-    && /bitmap = typeof createImageBitmap === 'function' \? await createImageBitmap\(el\) : null;/.test(s) && /ctx\.drawImage\(bitmap \?\? el, 0, 0\);\s*bitmap\?\.close\(\);/.test(s), detail: order };
+    && /bitmap = typeof createImageBitmap === 'function' && !isGecko\(\) \? await createImageBitmap\(el, \{ premultiplyAlpha: 'none' \}\) : null;/.test(s) && /ctx\.drawImage\(bitmap \?\? el, 0, 0\);\s*bitmap\?\.close\(\);/.test(s), detail: order };
 });
 attempt('9e the card\'s Clean says it is working after a blink, and a result replaced or left stops it (HQ 2026-12-30-069)', () => {
   const hook = src('src/components/sprites/useResultCheck.ts'), block = src('src/components/sprites/ResultCheckBlock.tsx'), card = src('src/components/sprites/GenerationResult.tsx');

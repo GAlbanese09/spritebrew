@@ -67,4 +67,7 @@ export const LPC_WORDS = {
     },
     { q: 'Can I make my own sprites in this layout?', a: 'SpriteBrew makes and edits pixel art sprites, and its Export has the same Godot files.', href: '/' },
   ] as readonly { q: string; a: string; href?: string }[],
+
+  // Export's Godot note (the ticket's URL section; HQ -410).
+  exportLink: 'Have an LPC sheet? Turn it into Godot files',
 } as const;

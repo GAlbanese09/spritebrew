@@ -13,21 +13,37 @@
  * left; a drawn trim was greyed and a drawn gem holed. So, per area of key
  * pixels (8-connected):
  *
- * - **Touching the outside:** bright pixels are cleared. A dark pixel is the
- *   outline mixed with the key, and keeps its alpha and loses the magenta so
- *   the outline keeps its shape, unless it is an extra fringe outside the
- *   outline: within one art pixel (8-way, through key pixels) of the
- *   picture's outline and not of any other art. That fringe goes, and the
- *   outline it stood against is the edge. The outline is the dark colors
- *   (near shades pooled) that make up at least SETTLE.outlineShare of the
- *   art at the picture's outside, the key there taken away; with none, no
- *   fringe is told apart.
+ * - **First, the art's own colors** (research 13, HQ 2026-12-30-063): where
+ *   key reaches the outside, a color the art uses inside in quantity
+ *   (SETTLE.ownShare of the picture, counting only pixels more than two art
+ *   pixels from the outside, in areas that reach from the outside into the
+ *   art: a cape, not a pocket), or a dark one that is SETTLE.ownEdge of the picture's
+ *   edge (an outline drawn in violet), is the art's, and is left. A halo of
+ *   key round a picture is on the edge, not inside, and bright; the key
+ *   mixed into an outline comes in several strengths, each a small part of
+ *   it. Key closed in by the art is judged as below.
+ * - **Touching the outside:** an extra fringe outside the outline goes:
+ *   within one art pixel (8-way, through key pixels) of the picture's
+ *   outline and not of any other art; the outline it stood against is the
+ *   edge. Any other dark pixel is the outline mixed with the key: it keeps
+ *   its place and alpha and is repainted with the clean color among its
+ *   neighbors (research 13's unmixing: the outline color first). A bright
+ *   pixel where the outline should be, in a picture with an outline, is
+ *   repainted too when it is a mix of the key and the outline's color F
+ *   (observed = a F + (1 - a) key, within SETTLE.mixOff) with a at least
+ *   SETTLE.repaintShare; otherwise it is mostly key, or no such mix, and
+ *   goes.
+ *   The outline is the dark colors (near shades pooled) that make up at
+ *   least SETTLE.outlineShare of the art at the picture's outside, the key
+ *   there taken away; with none, no fringe is told apart.
  * - **Closed in by art:**
- *   - all dark, against dark art (outline mixed with the key): despilled;
+ *   - all dark, against dark art, up to SETTLE.speckNoisyArt art pixels
+ *     (outline mixed with the key): repainted, each pixel with its nearest
+ *     art pixel's color;
  *   - flat, with the picture's outline round it, or between parts of
  *     different colors
  *     (a gap between an arm and the body, where the key is background seen
- *     through): opens, its dark pixels despilled, but only when the frames
+ *     through): opens, its dark pixels repainted, but only when the frames
  *     show it changing. One that holds its color and shape in the other
  *     frames, or a picture with no other frames, is something drawn as far
  *     as anyone can tell, and is marked;
@@ -50,7 +66,8 @@
 export const SETTLE_NONE = 0;
 /** Made see-through (or the background color, on an opaque sheet). */
 export const SETTLE_CLEAR = 1;
-/** Keeps its alpha and loses its magenta. */
+/** Keeps its place and alpha and takes the clean color among its neighbors
+ *  (the art pixel in `from`), or, with none, loses its magenta. */
 export const SETTLE_DESPILL = 2;
 /** Takes the color of its nearest art pixel. */
 export const SETTLE_FILL = 4;
@@ -74,6 +91,16 @@ export const SETTLE = {
   /** "Inside shading": this share of the art round it has its commonest color's hue: red less green and blue less green each within shadeTol. */
   shadeShare: 0.75,
   shadeTol: 24,
+  /** A bright key pixel where the outline should be is repainted when at least this share of it is the outline's color... */
+  repaintShare: 0.2,
+  /** ...and it is within this RGB distance of that mix (observed = a F + (1 - a) key). */
+  mixOff: 48,
+  /** A key color used inside (no outside next to it) by this share of the picture is the art's own. */
+  ownShare: 0.03,
+  /** A dark key color covering this share of the picture's edge (its pixels next to the outside) is the art's own: an outline drawn in it. */
+  ownEdge: 0.3,
+  /** The fill the key comes from. */
+  key: [255, 0, 255] as readonly [number, number, number],
   /** "The outline round it": this share of the art it touches is the picture's outline. */
   outlinedBorder: 0.6,
   /** Dark key against art this dark (share) is outline mixed with the key. */
@@ -93,12 +120,14 @@ export interface PocketSign {
 export interface Settled {
   /** One entry per pixel: SETTLE_NONE, _CLEAR, _DESPILL, _FILL or _ASK. */
   kinds: Uint8Array;
-  /** For SETTLE_FILL, the art pixel whose color it takes; -1 elsewhere. */
+  /** For SETTLE_FILL and SETTLE_DESPILL, the art pixel whose color it takes; -1 elsewhere. */
   from: Int32Array;
   clear: number;
   despill: number;
   fill: number;
   ask: number;
+  /** Key pixels found but left as the art's own colors. */
+  own: number;
   /** This picture's pocket signs, for the other frames' judgment. */
   pockets: PocketSign[];
 }
@@ -131,55 +160,122 @@ function steady(sign: PocketSign, others: readonly (readonly PocketSign[])[]): b
  * file) without changing it. `figure` marks the picture's own pixels (cand
  * among them); `size` is the art pixel, in image pixels; `others` are the
  * pocket signs of the animation's other frames (Settled.pockets of each).
+ * With `signsOnly`, it reads only this picture's pocket signs, for the
+ * other frames, and decides nothing.
  */
 export function settleLeftover(
   px: Uint8ClampedArray | Uint8Array,
   W: number,
   H: number,
-  cand: Uint8Array,
+  found: Uint8Array,
   figure: Uint8Array,
   size = 1,
-  others: readonly (readonly PocketSign[])[] = []
+  others: readonly (readonly PocketSign[])[] = [],
+  opts: { signsOnly?: boolean } = {}
 ): Settled {
   const N = W * H;
   const kinds = new Uint8Array(N);
   const from = new Int32Array(N).fill(-1);
-  const out: Settled = { kinds, from, clear: 0, despill: 0, fill: 0, ask: 0, pockets: [] };
+  const out: Settled = { kinds, from, clear: 0, despill: 0, fill: 0, ask: 0, own: 0, pockets: [] };
   if (N === 0 || px.length < N * 4) return out;
   const s = Math.max(1, Math.floor(size));
   const area1 = s * s;
-  const isArt = (q: number) => figure[q] === 1 && cand[q] !== 1;
-  const dark = (q: number) => luma(px[q * 4], px[q * 4 + 1], px[q * 4 + 2]) <= SETTLE.darkLuma;
+  const colorOf = (q: number) => (px[q * 4] << 16) | (px[q * 4 + 1] << 8) | px[q * 4 + 2];
 
-  // Key pixels in areas that touch the outside: once taken away, the art
-  // next to them is at the picture's outside too.
-  const outer = new Uint8Array(N);
-  {
+  // The art's own colors: a key color the picture uses in quantity.
+  // Each area (8-way) of key pixels in `mask`: per pixel, 1 when its area
+  // touches the outside (side by side: a pixel-art outline drawn with
+  // diagonal steps still closes it in), 2 when it touches art (other
+  // picture pixels, a corner counting).
+  const areasOf = (mask: Uint8Array): Uint8Array => {
+    const res = new Uint8Array(N);
     const seen0 = new Uint8Array(N);
     for (let first = 0; first < N; first++) {
-      if (cand[first] !== 1 || seen0[first]) continue;
+      if (mask[first] !== 1 || seen0[first]) continue;
       const area: number[] = [];
       const st0 = [first];
       seen0[first] = 1;
-      let out0 = false;
+      let flags = 0;
       while (st0.length) {
         const p = st0.pop() as number;
         area.push(p);
         const x = p % W, y = (p - x) / W;
-        if (x === 0 || y === 0 || x === W - 1 || y === H - 1) out0 = true;
+        if (x === 0 || y === 0 || x === W - 1 || y === H - 1) flags |= 1;
         for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
           for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
             const q = ny * W + nx;
-            if (cand[q] === 1) {
+            if (mask[q] === 1) {
               if (!seen0[q]) { seen0[q] = 1; st0.push(q); }
-            } else if (figure[q] !== 1) out0 = true;
+            } else if (figure[q] === 1) flags |= 2;
+            else if (nx === x || ny === y) flags |= 1;
           }
         }
       }
-      if (out0) for (const p of area) outer[p] = 1;
+      for (const p of area) res[p] = flags;
+    }
+    return res;
+  };
+  const foundAreas = areasOf(found);
+
+  // How near each pixel is to the outside, in 8-way steps, out to two art
+  // pixels: "inside" is farther than that.
+  const nearOut = new Uint8Array(N);
+  {
+    let front: number[] = [];
+    for (let p = 0; p < N; p++) {
+      const x = p % W, y = (p - x) / W;
+      if (figure[p] === 1 && (x === 0 || y === 0 || x === W - 1 || y === H - 1)) { nearOut[p] = 1; front.push(p); continue; }
+      if (figure[p] !== 1) continue;
+      let o = false;
+      for (let ny = y - 1; ny <= y + 1 && !o; ny++) for (let nx = x - 1; nx <= x + 1; nx++) if (figure[ny * W + nx] !== 1) { o = true; break; }
+      if (o) { nearOut[p] = 1; front.push(p); }
+    }
+    for (let d = 2; d <= 2 * s && front.length; d++) {
+      const next: number[] = [];
+      for (const p of front) {
+        const x = p % W, y = (p - x) / W;
+        for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
+          const q = ny * W + nx;
+          if (figure[q] === 1 && nearOut[q] === 0) { nearOut[q] = d; next.push(q); }
+        }
+      }
+      front = next;
     }
   }
-  const outsideAt = (q: number) => figure[q] !== 1 || outer[q] === 1;
+  const inside = new Map<number, number>();
+  const onEdge = new Map<number, number>();
+  let figureN = 0, edgeN = 0;
+  for (let p = 0; p < N; p++) {
+    if (figure[p] !== 1) continue;
+    figureN++;
+    const x = p % W, y = (p - x) / W;
+    const edge = x === 0 || y === 0 || x === W - 1 || y === H - 1 || figure[p - 1] !== 1 || figure[p + 1] !== 1 || figure[p - W] !== 1 || figure[p + W] !== 1;
+    if (edge) edgeN++;
+    if (found[p] !== 1) continue;
+    const c = colorOf(p);
+    if (edge) onEdge.set(c, (onEdge.get(c) ?? 0) + 1);
+    if (nearOut[p] === 0 && foundAreas[p] === 3) inside.set(c, (inside.get(c) ?? 0) + 1);
+  }
+  const own = new Set<number>();
+  for (const [c, n] of inside) if (n >= SETTLE.ownShare * figureN) own.add(c);
+  for (const [c, n] of onEdge) if (n >= SETTLE.ownEdge * edgeN && luma((c >> 16) & 255, (c >> 8) & 255, c & 255) <= SETTLE.darkLuma) own.add(c);
+  // The art's own colors are left where they reach the outside (research
+  // 13: a rim pixel whose color the art uses inside); closed-in key is
+  // judged below.
+  const cand = new Uint8Array(N);
+  for (let p = 0; p < N; p++) {
+    if (found[p] !== 1) continue;
+    if ((foundAreas[p] & 1) !== 0 && own.has(colorOf(p))) out.own++;
+    else cand[p] = 1;
+  }
+
+  const isArt = (q: number) => figure[q] === 1 && cand[q] !== 1;
+  const dark = (q: number) => luma(px[q * 4], px[q * 4 + 1], px[q * 4 + 2]) <= SETTLE.darkLuma;
+
+  // Once the key at the outside is taken away, the art next to it is at the
+  // picture's outside too.
+  const outer = areasOf(cand);
+  const outsideAt = (q: number) => figure[q] !== 1 || (outer[q] & 1) !== 0;
 
   // The picture's outline: the dark colors that make up enough of the art
   // at its outside, with the key there taken away.
@@ -250,10 +346,118 @@ export function settleLeftover(
     }
     return dist;
   };
-  const toArt = reachFrom((q) => !isOutline(q));
-  const toOutline = reachFrom(isOutline);
+  let toArt: Uint16Array | null = null, toOutline: Uint16Array | null = null;
   /** An extra fringe outside the outline, not the outline itself. */
-  const fringe = (p: number) => toArt[p] > s && toOutline[p] <= s;
+  const fringe = (p: number) => {
+    if (!toArt || !toOutline) { toArt = reachFrom((q) => !isOutline(q)); toOutline = reachFrom(isOutline); }
+    return toArt[p] > s && toOutline[p] <= s;
+  };
+  const nearArt = (p: number) => { fringe(p); return (toArt as Uint16Array)[p] <= s; };
+
+  /** The clean color for a dark key pixel: among the art within one art
+   *  pixel, the commonest outline color, else, in a picture with an
+   *  outline, the outline where it goes on past the key mixed into it (the
+   *  nearest outline pixel next to the key's own area, within six art
+   *  pixels through it), else the commonest color; the nearest pixel of it
+   *  (research 13: "preferring dark outline colors"). -1 with no art near. */
+  const cleanFor = (p: number): number => {
+    const near = cleanWithin(p, s);
+    if (near < 0 || isOutline(near) || outline.length === 0) return near;
+    const far = areaOutline ? areaOutline.get(p) ?? -1 : -1;
+    return far >= 0 ? far : near;
+  };
+  /** For the area being settled: each key pixel's nearest outline pixel,
+   *  reached through the area (8-way) within six art pixels. */
+  let areaOutline: Map<number, number> | null = null;
+  const readAreaOutline = (area: number[]) => {
+    areaOutline = new Map();
+    if (outline.length === 0) return;
+    const inArea = new Set(area);
+    let front: number[] = [];
+    for (const p of area) {
+      const x = p % W, y = (p - x) / W;
+      let src = -1;
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1) && src < 0; ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
+          const q = ny * W + nx;
+          if (isArt(q) && isOutline(q)) { src = q; break; }
+        }
+      }
+      if (src >= 0) { areaOutline.set(p, src); front.push(p); }
+    }
+    for (let d = 1; d < 6 * s && front.length; d++) {
+      const next: number[] = [];
+      for (const p of front) {
+        const x = p % W, y = (p - x) / W;
+        for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
+          for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
+            const q = ny * W + nx;
+            if (inArea.has(q) && !areaOutline.has(q)) { areaOutline.set(q, areaOutline.get(p) as number); next.push(q); }
+          }
+        }
+      }
+      front = next;
+    }
+  };
+  const cleanWithin = (p: number, r: number): number => {
+    const x = p % W, y = (p - x) / W;
+    const counts = new Map<number, { n: number; best: number; d: number; line: boolean }>();
+    for (let ny = Math.max(0, y - r); ny <= Math.min(H - 1, y + r); ny++) {
+      for (let nx = Math.max(0, x - r); nx <= Math.min(W - 1, x + r); nx++) {
+        const q = ny * W + nx;
+        if (!isArt(q)) continue;
+        const c = colorOf(q), d = Math.max(Math.abs(nx - x), Math.abs(ny - y));
+        const e = counts.get(c);
+        if (!e) counts.set(c, { n: 1, best: q, d, line: isOutline(q) });
+        else {
+          e.n++;
+          if (d < e.d) { e.d = d; e.best = q; }
+        }
+      }
+    }
+    let pick: { n: number; best: number; d: number; line: boolean } | null = null;
+    for (const e of counts.values()) {
+      if (!pick || (e.line && !pick.line) || (e.line === pick.line && (e.n > pick.n || (e.n === pick.n && e.best < pick.best)))) pick = e;
+    }
+    return pick ? pick.best : -1;
+  };
+  /** Pixel p as a mix of the key and art pixel f: how much of it is f's
+   *  color (0 to 1), and how far it is from that mix (RGB distance). */
+  const unmix = (p: number, f: number): { a: number; off: number } => {
+    const K = SETTLE.key;
+    const o0 = px[p * 4] - K[0], o1 = px[p * 4 + 1] - K[1], o2 = px[p * 4 + 2] - K[2];
+    const f0 = px[f * 4] - K[0], f1 = px[f * 4 + 1] - K[1], f2 = px[f * 4 + 2] - K[2];
+    const len = f0 * f0 + f1 * f1 + f2 * f2;
+    const a = len === 0 ? 0 : Math.min(1, Math.max(0, (o0 * f0 + o1 * f1 + o2 * f2) / len));
+    return { a, off: Math.hypot(o0 - a * f0, o1 - a * f1, o2 - a * f2) };
+  };
+  /** For a bright key pixel where the outline should be: the outline pixel
+   *  within two art pixels whose color, mixed with the key, best makes it,
+   *  when at least SETTLE.repaintShare of it is that color and the mix is
+   *  within SETTLE.mixOff; else -1 (the pixel is mostly key, or no mix of
+   *  the outline: a halo beside a light part of the art is not repainted
+   *  as that part). */
+  const mixedFrom = (p: number): number => {
+    const x = p % W, y = (p - x) / W, r = 2 * s;
+    let best = -1, bestOff = Infinity, bestD = Infinity;
+    const tried = new Set<number>();
+    for (let ny = Math.max(0, y - r); ny <= Math.min(H - 1, y + r); ny++) {
+      for (let nx = Math.max(0, x - r); nx <= Math.min(W - 1, x + r); nx++) {
+        const q = ny * W + nx;
+        if (!isArt(q) || !isOutline(q)) continue;
+        const c = colorOf(q), d = Math.max(Math.abs(nx - x), Math.abs(ny - y));
+        if (tried.has(c) && d >= bestD) continue;
+        tried.add(c);
+        const m = unmix(p, q);
+        if (m.a < SETTLE.repaintShare || m.off > SETTLE.mixOff) continue;
+        if (m.off < bestOff - 1e-9 || (Math.abs(m.off - bestOff) <= 1e-9 && d < bestD)) { best = q; bestOff = m.off; bestD = d; }
+      }
+    }
+    return best;
+  };
+  const repaint = (p: number) => {
+    from[p] = cleanFor(p);
+  };
 
   const set = (p: number, k: number) => {
     kinds[p] = k;
@@ -292,18 +496,26 @@ export function settleLeftover(
               stack.push(q);
             }
           } else if (figure[q] === 1) art = true;
-          else outside = true;
+          else if (nx === x || ny === y) outside = true;
         }
       }
     }
     area.sort((a, b) => a - b);
 
+    if (opts.signsOnly && (!art || outside)) continue;
     if (!art) {
       for (const p of area) set(p, SETTLE_CLEAR);
       continue;
     }
     if (outside) {
-      for (const p of area) set(p, dark(p) && !fringe(p) ? SETTLE_DESPILL : SETTLE_CLEAR);
+      readAreaOutline(area);
+      for (const p of area) {
+        if (fringe(p)) { set(p, SETTLE_CLEAR); continue; }
+        if (dark(p)) { repaint(p); set(p, SETTLE_DESPILL); continue; }
+        const f = outline.length > 0 && nearArt(p) ? mixedFrom(p) : -1;
+        if (f >= 0) { from[p] = f; set(p, SETTLE_DESPILL); }
+        else set(p, SETTLE_CLEAR);
+      }
       continue;
     }
 
@@ -352,16 +564,19 @@ export function settleLeftover(
 
     const outlined = border.size > 0 && outlineBorder >= SETTLE.outlinedBorder * border.size;
     let kind: 'despill' | 'fill' | 'open' | 'ask';
-    if (allDark && darkShare >= SETTLE.blendBorder) kind = 'despill';
+    if (allDark && darkShare >= SETTLE.blendBorder && art1 <= SETTLE.speckNoisyArt) kind = 'despill';
     else if (flat && (outlined || !shading)) {
       const sign: PocketSign = { color: mode, art: Math.round(art1), w: Math.round((x1 - x0 + 1) / s), h: Math.round((y1 - y0 + 1) / s) };
       out.pockets.push(sign);
       kind = steady(sign, others) ? 'ask' : 'open';
     } else if (shading && !outlined && (art1 <= SETTLE.speckArt || (!flat && art1 <= SETTLE.speckNoisyArt))) kind = 'fill';
     else kind = 'ask';
+    if (opts.signsOnly) continue;
 
-    if (kind === 'despill') for (const p of area) set(p, SETTLE_DESPILL);
-    else if (kind === 'open') for (const p of area) set(p, dark(p) ? SETTLE_DESPILL : SETTLE_CLEAR);
+    if (kind === 'open') {
+      readAreaOutline(area);
+      for (const p of area) { if (dark(p)) { repaint(p); set(p, SETTLE_DESPILL); } else set(p, SETTLE_CLEAR); }
+    }
     else if (kind === 'ask') for (const p of area) set(p, SETTLE_ASK);
     else {
       // Each pixel takes its nearest art pixel's color: outward from the
@@ -389,7 +604,7 @@ export function settleLeftover(
         }
         ring = next;
       }
-      for (const p of area) set(p, SETTLE_FILL);
+      for (const p of area) set(p, kind === 'despill' ? SETTLE_DESPILL : SETTLE_FILL);
     }
   }
   return out;
@@ -398,8 +613,10 @@ export function settleLeftover(
 /**
  * Makes a settle's changes in place: a cleared pixel becomes see-through
  * (its color zeroed too, so no key hides under it) or `background` on an
- * opaque sheet; a despilled one loses its magenta excess; a filled one takes
- * its art pixel's color and alpha. Marked pixels are left.
+ * opaque sheet; a repainted (SETTLE_DESPILL) one takes its art pixel's color
+ * and keeps its alpha, or loses its magenta excess when it has none; a
+ * filled one takes its art pixel's color and alpha. Marked pixels are left.
+ * Every source is an art pixel no settle changes.
  */
 export function applySettled(px: Uint8ClampedArray | Uint8Array, s: Settled, background?: readonly [number, number, number] | null): void {
   for (let p = 0; p < s.kinds.length; p++) {
@@ -418,6 +635,13 @@ export function applySettled(px: Uint8ClampedArray | Uint8Array, s: Settled, bac
         px[i + 3] = 0;
       }
     } else if (k === SETTLE_DESPILL) {
+      const j = s.from[p] * 4;
+      if (j >= 0) {
+        px[i] = px[j];
+        px[i + 1] = px[j + 1];
+        px[i + 2] = px[j + 2];
+        continue;
+      }
       const over = Math.min(px[i], px[i + 2]) - px[i + 1];
       if (over > 0) {
         px[i] -= over;

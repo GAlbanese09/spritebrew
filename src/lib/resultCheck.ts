@@ -519,7 +519,7 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
   });
   // Every frame's pockets, so a pocket opens only when the frames show it
   // changing (measured before any change).
-  const pockets: PocketSign[][] = frames.map((f, i) => settleLeftover(f.data, f.width, f.height, looked[i].pink, looked[i].fig.mask, size).pockets);
+  const pockets: PocketSign[][] = frames.map((f, i) => settleLeftover(f.data, f.width, f.height, looked[i].pink, looked[i].fig.mask, size, [], { signsOnly: true }).pockets);
   for (const i of new Set(which)) {
     const f = frames[i];
     if (!f) continue;

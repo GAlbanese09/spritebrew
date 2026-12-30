@@ -213,11 +213,12 @@ function magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: num
 }
 
 /** The magenta settled for a picture at an art pixel (leftoverSettle), with
- *  the specks off the art marked. */
-function settleMagenta(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number, otherPockets: readonly (readonly PocketSign[])[]): Settled | null {
+ *  the specks off the art marked; with `signsOnly`, its pocket signs only. */
+function settleMagenta(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number, otherPockets: readonly (readonly PocketSign[])[], signsOnly = false): Settled | null {
   const { cand, specks, figure, count } = magentaCandidates(px, W, H, size);
   if (count === 0) return null;
-  const settled = settleLeftover(px, W, H, cand, figure, size, otherPockets);
+  const settled = settleLeftover(px, W, H, cand, figure, size, otherPockets, { signsOnly });
+  if (signsOnly) return settled;
   for (let p = 0; p < specks.length; p++) {
     if (!specks[p]) continue;
     settled.kinds[p] = SETTLE_ASK;
@@ -310,10 +311,13 @@ export function scanLeftover(
 /** Makes the changes a scan of this picture found, in place (marked pixels
  *  are left). */
 export function applyLeftover(px: Uint8ClampedArray | Uint8Array, scan: LeftoverScan): void {
-  // Fills first, each from an art pixel as it was.
-  if (scan.fill > 0) applySettled(px, { kinds: scan.kinds.map((k) => (k === SETTLE_FILL ? k : 0)), from: scan.from, clear: 0, despill: 0, fill: scan.fill, ask: 0, pockets: [] });
+  // Pixels that take an art pixel's color first, each from that pixel as it
+  // was (leftoverSettle's applySettled).
+  const copies = scan.kinds.map((k, p) => ((k === SETTLE_FILL || k === RESIDUE_DESPILL) && scan.from[p] >= 0 ? k : 0));
+  applySettled(px, { kinds: copies, from: scan.from, clear: 0, despill: 0, fill: 0, ask: 0, own: 0, pockets: [] });
   for (let p = 0, i = 0; p < scan.kinds.length; p++, i += 4) {
     const k = scan.kinds[p];
+    if (copies[p] !== 0) continue;
     if (k === RESIDUE_CLEAR) {
       // Color too, so no key color hides under the transparency.
       px[i] = 0;
@@ -420,7 +424,7 @@ export function cachedPocketSigns(px: Uint8ClampedArray, W: number, H: number, a
   const at = `${W}x${H}@${artPixel}`;
   let signs = bySize.get(at);
   if (!signs) {
-    signs = W * H > 0 && px.length >= W * H * 4 && holdsLeftoverColour(px) ? settleMagenta(px, W, H, artPixel, [])?.pockets ?? [] : [];
+    signs = W * H > 0 && px.length >= W * H * 4 && holdsLeftoverColour(px) ? settleMagenta(px, W, H, artPixel, [], true)?.pockets ?? [] : [];
     bySize.set(at, signs);
   }
   return signs;

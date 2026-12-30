@@ -333,8 +333,8 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /const missedText = b\.kind === 'most' \? CLEAN_MISSED_MOST : cleanMissedLine\(nums\);/.test(hook)
     && /const cleanNote = missed !== null && missed\.key === resultKey && missed\.src === pictureUrl && \(view\.block\.kind === 'lines' \|\| view\.block\.kind === 'most'\) \? missed\.text : null;/.test(hook)
     && /note=\{resultCheck\.cleanNote\}/.test(cardRaw) && /\{note && <p className=\{LINE\} data-check-note>\{note\}<\/p>\}/.test(block));
-  check('5z: a clean that changes no pixel hands back nothing, so the card never says "Cleaned" for it (REV 2026-12-27-047 L2, break c9)',
-    /const done = cleanLeftover\(input, opts\.frames\);\s*if \(done\.cleared \+ done\.despilled === 0\) return null;/.test(image));
+  check('5z: a clean that changes no pixel hands back nothing, so the card never says "Cleaned" for it (REV 2026-12-27-047 L2, break c9); a pixel given the color around it is a change (HQ 2026-12-30-046)',
+    /const done = cleanLeftover\(input, opts\.frames\);\s*if \(done\.cleared \+ done\.despilled \+ done\.filled === 0\) return null;/.test(image));
   check('5y: the line goes on the next press of any button: Not a problem (a look line\'s too), Take out, Put them back, Clean and Undo cleaning each clear it (DESIGN -046)',
     (hook.match(/setMissed\(null\);/g) ?? []).length === 6);
   check('5x: Clean moves focus to Undo cleaning from both blocks, works on the "Most frames" block, and a double press runs one clean (REV 2026-12-27-042 L2: c14, c21, c24)',
@@ -355,8 +355,8 @@ check('1m: the card has one reason only: "a different character" and "something 
   check('5t: Take out acts on the cleaned block\'s frames left, and Undo cleaning clears a Not a problem given after the clean, so the first line comes back',
     /const button = b\.kind === 'lines' \? b\.button : b\.kind === 'cleaned' \? b\.left\?\.button \?\? null : null;/.test(hook)
     && /const undoCleanNow = useCallback\(\(\) => \{\s*setMissed\(null\);\s*setAnswered\(null\);\s*onCleaned\(null\);\s*\}, \[onCleaned\]\);/.test(hook));
-  check('5p: the clean runs the library\'s cleanLeftover on the frames named, against the keyed start, and makes a PNG',
-    /cleanLeftover\(input, opts\.frames\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover, delivered \};/.test(image)
+  check('5p: the clean runs the library\'s cleanLeftover on the frames named, against the keyed start, at the frames\' art pixel (HQ 2026-12-30-046), and makes a PNG',
+    /cleanLeftover\(input, opts\.frames\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover, delivered, artPixel \};/.test(image)
     && /pasteFrames\(/.test(image) && /toDataURL\('image\/png'\)/.test(image));
   check('5q: after the clean it checks the cleaned frames again, and hands back the ones still marked (AUDIT 2026-12-27-028 L2)',
     /const left = checkResult\(input\)\.leftover\.filter\(\(f\) => opts\.frames\.includes\(f\)\);/.test(image) && /left,/.test(image)

@@ -212,7 +212,8 @@ check('1a: the thresholds are the frozen values', JSON.stringify(rc.THRESHOLDS) 
   changedNearShare: 0.5, growMax: 2.5, fadeMin: 0.6, runMin: 2, groupNear: 24, mixMax: 0.5,
   maxReferenceColors: 1024, maxFrameColors: 16384, keptMin: 0.6,
 }), rc.THRESHOLDS);
-check('1b: the library is pure: no import at all, no DOM, no network', !/^\s*import /m.test(src) && !/\b(document|window|fetch|XMLHttpRequest|HTMLCanvasElement)\b/.test(src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')));
+check('1b: the library is pure: no import but leftoverSettle, the clean it shares with the editor and pure too (HQ 2026-12-30-046), no DOM, no network',
+  (src.match(/^\s*import /gm) ?? []).length === 1 && /^import \{[^}]*\} from '\.\/leftoverSettle';$/m.test(src) && !/\b(document|window|fetch|XMLHttpRequest|HTMLCanvasElement)\b/.test(src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')));
 check('1c: the rule that marked a redrawn cape is gone: no over-full shades, no far-color area, no box', !/excess|farArea|boxGrow|addedShare|solidRadius/.test(src));
 check('1d: the pale half is gone (AUDIT 2026-12-27-028 M1: it marked a white beard and dust, and Clean cut into them)', !/paleOutside|paleMin|paleBlock|paleShare|\bpale:/.test(src));
 
@@ -374,8 +375,12 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const r = rc.cleanLeftover({ frames: work, start }, [1, 4, 6]);
   check('7a: the clean takes the pink fringe, the sparks and the pink square, so the check is quiet after it',
     rc.checkResult({ frames: work, start }).leftover.length === 0 && r.cleared > 0, { r, after: left(rc.checkResult({ frames: work, start })) });
-  check('7b: what it clears is see-through, and every other pixel is as it was (the frames match the clean ones)',
-    [1, 4, 6].every((i) => diff(work[i], frames[i]) === 0) && alpha(work[4], 1, 1) === 0, [1, 4, 6].map((i) => diff(work[i], frames[i])));
+  // HQ 2026-12-30-046: a speck closed in by one shade takes the color around
+  // it. The fringe filled one one-pixel hole inside a single shade of the
+  // wizard (27, 44): that pixel now has the shade, the rest is as it was.
+  const shadeAt = (f, x, y) => Array.from(f.data.subarray((y * f.width + x) * 4, (y * f.width + x) * 4 + 4));
+  check('7b: what it clears is see-through, and every other pixel is as it was (the frames match the clean ones), but for one one-pixel hole inside a single shade, which takes that shade (HQ 2026-12-30-046)',
+    [4, 6].every((i) => diff(work[i], frames[i]) === 0) && diff(work[1], frames[1]) === 1 && alpha(frames[1], 27, 44) === 0 && shadeAt(work[1], 27, 44).join() === shadeAt(work[1], 27, 43).join() && alpha(work[4], 1, 1) === 0, [1, 4, 6].map((i) => diff(work[i], frames[i])));
   const only = dirty.map(clone);
   rc.cleanLeftover({ frames: only, start }, [4]);
   check('7c: frames not named are left as they are', diff(only[1], dirty[1]) === 0 && diff(only[6], dirty[6]) === 0 && diff(only[4], frames[4]) === 0);
@@ -388,14 +393,27 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const od = frames.map((f, i) => (i === 2 ? outlined(f) : f)).map(clone);
   const before = clone(od[2]);
   rc.cleanLeftover({ frames: od, start }, [2]);
-  let keptAlpha = true, unpinked = true;
+  // HQ 2026-12-30-046 (BUILD-2's knight test): where the picture's outline
+  // is behind it, a dark magenta at the edge is a fringe outside the outline
+  // and goes, the outline staying the edge; elsewhere it is the outline mixed
+  // with the fill and keeps its alpha.
+  const darkAt = (f, x, y) => x >= 0 && y >= 0 && x < f.width && y < f.height && f.data[(y * f.width + x) * 4 + 3] >= 128 && 0.299 * f.data[(y * f.width + x) * 4] + 0.587 * f.data[(y * f.width + x) * 4 + 1] + 0.114 * f.data[(y * f.width + x) * 4 + 2] <= 90;
+  let keptAlpha = 0, unpinked = true, gone = 0, goneOnOutline = true;
   for (let i = 0; i < before.data.length; i += 4) {
     if (before.data[i] === darkPink[0] && before.data[i + 1] === darkPink[1] && before.data[i + 2] === darkPink[2]) {
-      if (od[2].data[i + 3] !== 255) keptAlpha = false;
-      if (Math.min(od[2].data[i], od[2].data[i + 2]) - od[2].data[i + 1] > 0) unpinked = false;
+      const x = (i / 4) % before.width, y = Math.floor(i / 4 / before.width);
+      if (od[2].data[i + 3] === 255) {
+        keptAlpha++;
+        if (Math.min(od[2].data[i], od[2].data[i + 2]) - od[2].data[i + 1] > 0) unpinked = false;
+      } else {
+        gone++;
+        let dark = false;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (darkAt(od[2], x + dx, y + dy)) dark = true;
+        if (!dark) goneOnOutline = false;
+      }
     }
   }
-  check('7e: a dark magenta on the figure\'s outline keeps its alpha and loses its magenta (no hole in the outline)', keptAlpha && unpinked);
+  check('7e: a dark magenta on the figure\'s outline keeps its alpha and loses its magenta; where only the outline is behind it, it goes and the outline is the edge: no hole (HQ 2026-12-30-046)', keptAlpha > gone && gone > 0 && unpinked && goneOnOutline, { keptAlpha, gone, unpinked, goneOnOutline });
   // Bright pink closed in by the art: fill left in a gap, cleared as the residue cleaner clears it.
   const inner = (f) => square(square(f, 12, [30, 30, 40], 1, 1), 8, FILL_PINK, 3, 3);
   const io = frames.map((f, i) => (i === 6 ? inner(f) : f)).map(clone);
@@ -442,8 +460,11 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const big = [bigFrame(), bigFrame(), bigFrame(), bigFrame()];
   const ex = big.map((f, i) => (i === 2 ? dots(f, 70, [255, 0, 255], 20, 20) : f)).map(clone);
   const rex = rc.cleanLeftover({ frames: ex, start: smallStart }, [2]);
+  // HQ 2026-12-30-046: the far pink here is a flat block inside one shade,
+  // which the clean cannot tell from a drawn patch: it is marked (asked),
+  // not cleared. What is held back is what this test is about.
   check('7o: 100 pixels of the character\'s own exact pink in a frame cleaned of far pink: nothing is held back (AUDIT -039 L1)',
-    rex.cleared >= 70 && JSON.stringify(rex.heldBack) === '[]', rex);
+    rex.cleared + rex.asked >= 70 && JSON.stringify(rex.heldBack) === '[]', rex);
   const r75 = rc.cleanLeftover({ frames: big.map((f, i) => (i === 1 ? dots(f, 75, near, 20, 20) : f)).map(clone), start: smallStart }, [1]);
   const r120 = rc.cleanLeftover({ frames: big.map((f, i) => (i === 1 ? dots(f, 120, near, 20, 20) : f)).map(clone), start: smallStart }, [1]);
   check('7q: the count to name a frame comes from the same size as the check\'s own (the frames\' median, 22,500 pixels, so 90): 75 near pixels are not enough, 120 are (AUDIT -039 L1)',

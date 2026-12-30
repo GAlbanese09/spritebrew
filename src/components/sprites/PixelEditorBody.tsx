@@ -288,7 +288,7 @@ import { encodeAsepriteLayers } from '@/lib/asepriteWriter';
 import { ASE_LAYERS_WORDS } from '@/lib/asepriteWords';
 import { DOWNLOAD_PNG_LABEL, DOWNLOAD_PNG_SHORT, downloadPngHint, discardBrokenDraftText, MAKE_OPAQUE_LABEL, colorControlName, opacityLine } from '@/lib/editorCopy';
 import { hexAlpha, opaqueHex } from '@/lib/colorUtils';
-import { REPLACE_COLOR_LABEL, REPLACE_EVERYWHERE_LABEL, SHEET_VIEW_START, hexFromRgb, sheetClosed, sheetFitted, sheetInset, type SheetView } from '@/lib/replaceColor';
+import { REPLACE_COLOR_LABEL, REPLACE_EVERYWHERE_LABEL, SHEET_VIEW_START, hexFromRgb, sheetClosed, sheetFitted, sheetInset, sheetReach, type SheetView } from '@/lib/replaceColor';
 import { nextTrapIndex, tabbableIn } from '@/lib/focusTrap';
 import { savePicture } from '@/lib/aiMarkFile';
 import { editorMarkNow } from './editorAiMark';
@@ -975,6 +975,8 @@ export default function PixelEditorBody({
   // sits under the strip; the zoom control is under the strip too, so the
   // fitted picture keeps only the top's padding below it.
   const [stripInset, setStripInset] = useState(0);
+  // The strip's inset as last drawn, for Replace color's sheet (XF-R1).
+  const stripInsetRef = useRef(0);
   const stripArrivedRef = useRef(false);
   const padBottomRef = useRef<number>(FIT_PAD_BOTTOM);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -4261,6 +4263,7 @@ export default function PixelEditorBody({
   const viewBottom = Math.max(replaceInset, stripInset);
   useLayoutEffect(() => {
     padBottomRef.current = stripInset > 0 && stripInset >= replaceInset ? FIT_PAD_TOP : FIT_PAD_BOTTOM;
+    stripInsetRef.current = stripInset;
   }, [stripInset, replaceInset]);
 
   // DESIGN -081: how far Replace color's sheet reaches over the canvas area
@@ -4271,12 +4274,15 @@ export default function PixelEditorBody({
   const sheetKind = wide ? null : replaceUi ? 'replace' : remapOpen ? 'remap' : null;
   const replaceSheetShown = sheetKind !== null;
   useLayoutEffect(() => {
+    // XF-R1: only what reaches past the frame strip counts; a sheet no
+    // higher than the strip leaves the view as it is, with nothing waiting.
     const setInset = (v: number) => {
-      const r = sheetInset(sheetViewStateRef.current, v, { zoom: zoomRef.current, pan: panRef.current });
+      const reach = sheetReach(v, stripInsetRef.current);
+      const r = sheetInset(sheetViewStateRef.current, reach, { zoom: zoomRef.current, pan: panRef.current });
       if (r.step === 'none') return;
       sheetViewStateRef.current = r.state;
       refitAboveSheetRef.current = r.step === 'fit';
-      setReplaceInset(v);
+      setReplaceInset(reach);
     };
     if (!replaceSheetShown) {
       const before = sheetViewStateRef.current;

@@ -45,7 +45,8 @@
 import { magentaExcess } from './fillCleanup';
 import { isResidueColour, scanResidue, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_KEEP, RESIDUE_REACH, type Rgb } from './residueCleanup';
 import { applySettledSteps, drainSteps, settleSteps, stepsInSlices, PASS_PIXELS, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
-import { artPixelRead, artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_HIGH, KEY_LOW, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
+import { artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_HIGH, KEY_LOW, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
+import { leftoverArtPixelRead } from './artPixelAside';
 
 // ---- The words (DESIGN ticket editor-magic-fix, Part 1) ----
 
@@ -465,14 +466,15 @@ export function leftoverOverlay(scan: LeftoverScan): Uint8ClampedArray<ArrayBuff
 const reads = new WeakMap<object, { w: number; h: number; read: number | null }>();
 
 /**
- * artPixelRead, kept per buffer. For buffers that never change (the editor's
- * committed frames, which every edit replaces rather than writes into), so
- * each is read once however often Show scans.
+ * The art pixel read with the leftover set aside (leftoverArtPixelRead), kept
+ * per buffer. For buffers that never change (the editor's committed frames,
+ * which every edit replaces rather than writes into), so each is read once
+ * however often Show scans.
  */
 export function cachedArtPixelRead(px: Uint8ClampedArray, W: number, H: number): number | null {
   const hit = reads.get(px);
   if (hit && hit.w === W && hit.h === H) return hit.read;
-  const read = artPixelRead(px, W, H);
+  const read = leftoverArtPixelRead(px, W, H);
   reads.set(px, { w: W, h: H, read });
   return read;
 }

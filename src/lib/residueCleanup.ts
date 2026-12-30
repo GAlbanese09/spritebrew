@@ -197,7 +197,8 @@ export function scanResidue(
     frontier = next;
   }
 
-  // Each run (8-way component) of residue-coloured pixels, judged whole.
+  // Each run (8-way component, a corner joining only through a shared side
+  // neighbour) of residue-coloured pixels, judged whole.
   const seen = new Uint8Array(N);
   const stack = new Int32Array(N);
   const run: number[] = [];
@@ -220,7 +221,10 @@ export function scanResidue(
         for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
           const q = ny * W + nx;
           if (px[q * 4 + 3] === 0) outside = true;
-          else if (res[q] && !seen[q]) {
+          // A corner joins only through a side neighbour that is residue too:
+          // a cape inside a stepped outline is its own run, not the halo's
+          // (AUDIT S7-H1).
+          else if (res[q] && !seen[q] && (nx === x || ny === y || res[y * W + nx] || res[ny * W + x])) {
             seen[q] = 1;
             stack[top++] = q;
           }

@@ -16,7 +16,8 @@ import { applyLeftover, applyLeftoverSteps, cachedArtPixelRead, cachedKeyScan, c
 import { turnIfDue } from '@/lib/normalExport';
 import { stepsInSlices } from '@/lib/leftoverSettle';
 import { applyRecorded, cleanMarkedPixels, cleanSheetInSlices, rgbaAt, type RecordedClean, type SheetClean } from '@/lib/sheetClean';
-import { artPixelRead, sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
+import { sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
+import { leftoverArtPixelRead } from '@/lib/artPixelAside';
 import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
 import { applyMapping, colorsIn, type ColorCount, type RemapOptions, type RemapScope } from '@/lib/paletteRemap';
@@ -1155,7 +1156,7 @@ function pushPixels(get: StoreGet, set: StoreSet, committed: Uint8ClampedArray, 
 function leftoverArtPixel(st: PixelEditorState): number {
   const { pixels, width, height, frames, activeFrame } = st;
   if (!pixels) return 1;
-  const all: (number | null)[] = [artPixelRead(pixels, width, height)];
+  const all: (number | null)[] = [leftoverArtPixelRead(pixels, width, height)];
   frames.forEach((f, i) => {
     if (i !== activeFrame && f.pixels.length === width * height * 4) all.push(cachedArtPixelRead(f.pixels, width, height));
   });
@@ -1192,7 +1193,7 @@ async function leftoverScanInSlices(st: PixelEditorState, stopped: () => boolean
   const keys = holdsGreenBlueCyan(pixels);
   await turnIfDue();
   if (stopped()) return null;
-  const all: (number | null)[] = [artPixelRead(pixels, width, height)];
+  const all: (number | null)[] = [leftoverArtPixelRead(pixels, width, height)];
   for (const f of rest) {
     await turnIfDue();
     if (stopped()) return null;

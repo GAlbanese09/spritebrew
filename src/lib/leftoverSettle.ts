@@ -11,11 +11,15 @@
  * wrong: the key mixed into the outline was cleared, so the outline went;
  * key closed in by the armor was cleared to holes; specks off the cape were
  * left; a drawn trim was greyed and a drawn gem holed. So, per area of key
- * pixels (8-connected):
+ * pixels (8-connected, but two that meet only at a corner join only through
+ * a side neighbour that is key too, so key inside a stepped outline never
+ * joins a halo outside it: AUDIT S7-H1):
  *
  * - **First, the art's own colors** (research 13, HQ 2026-12-30-063): where
  *   key reaches the outside, a dark color that is SETTLE.ownEdge of the
- *   picture's edge (an outline drawn in violet) is the art's, and is left;
+ *   picture's edge (an outline drawn in violet), read with the pure key set
+ *   aside so a halo round it does not hide it (AUDIT S7-H2), is the art's,
+ *   and is left;
  *   a color the art uses inside in quantity (SETTLE.ownShare of the
  *   picture, counting only pixels more than two art pixels from the
  *   outside, in areas that reach from the outside into the art: a cape, not
@@ -49,7 +53,8 @@
  *     through): opens, its dark pixels repainted, but only when the frames
  *     show it changing, or when every pixel of it is the key itself
  *     (within SETTLE.pureTol: nobody shades art in pure key, HQ
- *     2026-12-30-069). One of another color that holds its color and shape
+ *     2026-12-30-069); a speck of up to SETTLE.speckArt art pixels opens
+ *     only then (AUDIT S7-L4). One of another color that holds its color and shape
  *     in the other frames, or in a picture with no other frames, is
  *     something drawn as far as anyone can tell, and is marked;
  *   - inside shading (the art round it one color in lighter or darker
@@ -182,13 +187,14 @@ export async function stepsInSlices<T>(steps: Generator<void, T, void>, turn: ()
   return r.value;
 }
 
-/** Key pixels settled between two turns of the page, at most (one area
- *  bigger than this is a piece of its own). */
-const PIECE_PIXELS = 512;
-
 /** Pixels a whole-picture pass reads between two turns of the page, at
  *  most (a 256 px frame is eight). */
 export const PASS_PIXELS = 8192;
+
+/** Pixel reads settling the key areas between two turns of the page, at
+ *  most: counted inside an area too, so a big area at a big art pixel is
+ *  many pieces (AUDIT S7-M1). Exported for the tests. */
+export const PIECE_WORK = PASS_PIXELS;
 
 /**
  * Settles the key pixels `cand` of a W x H RGBA picture (see the top of this
@@ -234,11 +240,14 @@ export function* settleSteps(
   const pureAt = (q: number) => Math.abs(px[q * 4] - SETTLE.key[0]) <= SETTLE.pureTol && Math.abs(px[q * 4 + 1] - SETTLE.key[1]) <= SETTLE.pureTol && Math.abs(px[q * 4 + 2] - SETTLE.key[2]) <= SETTLE.pureTol;
 
   // The art's own colors: a key color the picture uses in quantity.
-  // Each area (8-way) of key pixels in `mask`: per pixel, 1 when its area
-  // touches the outside (side by side: a pixel-art outline drawn with
-  // diagonal steps still closes it in), 2 when it touches art (other
-  // picture pixels, a corner counting).
+  // Each area of key pixels in `mask`: per pixel, 1 when its area touches
+  // the outside (side by side: a pixel-art outline drawn with diagonal
+  // steps still closes it in), 2 when it touches art (other picture pixels,
+  // a corner counting). Two key pixels that meet only at a corner join only
+  // when a side neighbour they share is key too: key inside a stepped
+  // outline does not join a halo outside it through the step (AUDIT S7-H1).
   let work = 0;
+  const joins = (mask: Uint8Array, x: number, y: number, nx: number, ny: number) => nx === x || ny === y || mask[y * W + nx] === 1 || mask[ny * W + x] === 1;
   function* areasOf(mask: Uint8Array): Generator<void, Uint8Array, void> {
     const res = new Uint8Array(N);
     const seen0 = new Uint8Array(N);
@@ -259,7 +268,7 @@ export function* settleSteps(
           for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
             const q = ny * W + nx;
             if (mask[q] === 1) {
-              if (!seen0[q]) { seen0[q] = 1; st0.push(q); }
+              if (!seen0[q] && joins(mask, x, y, nx, ny)) { seen0[q] = 1; st0.push(q); }
             } else if (figure[q] === 1) flags |= 2;
             else if (nx === x || ny === y) flags |= 1;
           }
@@ -297,14 +306,18 @@ export function* settleSteps(
   const inside = new Map<number, number>();
   const onEdge = new Map<number, number>();
   let figureN = 0, edgeN = 0;
+  // The picture's edge is read with the pure key set aside, as the rim is
+  // below: an outline a key halo hugs is still the edge (AUDIT S7-H2).
+  const keyOff = (q: number) => figure[q] !== 1 || (found[q] === 1 && pureAt(q));
   for (let p = 0; p < N; p++) {
     if (++work >= PASS_PIXELS) { work = 0; yield; }
     if (figure[p] !== 1) continue;
     figureN++;
+    if (found[p] === 1 && pureAt(p)) continue;
     const x = p % W, y = (p - x) / W;
-    const edge = x === 0 || y === 0 || x === W - 1 || y === H - 1 || figure[p - 1] !== 1 || figure[p + 1] !== 1 || figure[p - W] !== 1 || figure[p + W] !== 1;
+    const edge = x === 0 || y === 0 || x === W - 1 || y === H - 1 || keyOff(p - 1) || keyOff(p + 1) || keyOff(p - W) || keyOff(p + W);
     if (edge) edgeN++;
-    if (found[p] !== 1 || pureAt(p)) continue;
+    if (found[p] !== 1) continue;
     const c = colorOf(p);
     if (edge) onEdge.set(c, (onEdge.get(c) ?? 0) + 1);
     if (outDist[p] > 2 * s && foundAreas[p] === 3) inside.set(c, (inside.get(c) ?? 0) + 1);
@@ -434,12 +447,13 @@ export function* settleSteps(
   /** For the area being settled: each key pixel's nearest outline pixel,
    *  reached through the area (8-way) within six art pixels. */
   let areaOutline: Map<number, number> | null = null;
-  const readAreaOutline = (area: number[]) => {
+  function* readAreaOutline(area: number[]): Generator<void, void, void> {
     areaOutline = new Map();
     if (outline.length === 0) return;
     const inArea = new Set(area);
     let front: number[] = [];
     for (const p of area) {
+      if ((work += 9) >= PIECE_WORK) { work = 0; yield; }
       const x = p % W, y = (p - x) / W;
       let src = -1;
       for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1) && src < 0; ny++) {
@@ -453,6 +467,7 @@ export function* settleSteps(
     for (let d = 1; d < 6 * s && front.length; d++) {
       const next: number[] = [];
       for (const p of front) {
+        if ((work += 9) >= PIECE_WORK) { work = 0; yield; }
         const x = p % W, y = (p - x) / W;
         for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
           for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
@@ -463,7 +478,7 @@ export function* settleSteps(
       }
       front = next;
     }
-  };
+  }
   const cleanWithin = (p: number, r: number): number => {
     const x = p % W, y = (p - x) / W;
     const counts = new Map<number, { n: number; best: number; d: number; line: boolean }>();
@@ -545,14 +560,12 @@ export function* settleSteps(
 
   const seen = new Uint8Array(N);
   const stack: number[] = [];
-  let piece = 0;
+  // What one pixel's clean color and one bright pixel's mix read (their
+  // windows), for the budget.
+  const cleanCost = (2 * s + 1) * (2 * s + 1), mixCost = (4 * s + 1) * (4 * s + 1);
   for (let first = 0; first < N; first++) {
-    if (++work >= PASS_PIXELS) { work = 0; yield; }
+    if (++work >= PIECE_WORK) { work = 0; yield; }
     if (cand[first] !== 1 || seen[first]) continue;
-    if (piece >= PIECE_PIXELS) {
-      piece = 0;
-      yield;
-    }
     const area: number[] = [];
     let outside = false;
     let art = false;
@@ -560,6 +573,7 @@ export function* settleSteps(
     stack.push(first);
     let x0 = W, y0 = H, x1 = -1, y1 = -1;
     while (stack.length) {
+      if ((work += 9) >= PIECE_WORK) { work = 0; yield; }
       const p = stack.pop() as number;
       area.push(p);
       const x = p % W, y = (p - x) / W;
@@ -573,7 +587,7 @@ export function* settleSteps(
           const q = ny * W + nx;
           if (q === p) continue;
           if (cand[q] === 1) {
-            if (!seen[q]) {
+            if (!seen[q] && joins(cand, x, y, nx, ny)) {
               seen[q] = 1;
               stack.push(q);
             }
@@ -583,7 +597,6 @@ export function* settleSteps(
       }
     }
     area.sort((a, b) => a - b);
-    piece += area.length;
 
     if (opts.signsOnly && (!art || outside)) continue;
     if (!art) {
@@ -591,10 +604,12 @@ export function* settleSteps(
       continue;
     }
     if (outside) {
-      readAreaOutline(area);
+      yield* readAreaOutline(area);
       for (const p of area) {
+        if (++work >= PIECE_WORK) { work = 0; yield; }
         if (fringe(p)) { set(p, SETTLE_CLEAR); continue; }
-        if (dark(p)) { repaint(p); set(p, SETTLE_DESPILL); continue; }
+        if (dark(p)) { work += cleanCost; repaint(p); set(p, SETTLE_DESPILL); continue; }
+        if (outline.length > 0 && nearArt(p)) work += mixCost;
         const f = outline.length > 0 && nearArt(p) ? mixedFrom(p) : -1;
         if (f >= 0) { from[p] = f; set(p, SETTLE_DESPILL); }
         else set(p, SETTLE_CLEAR);
@@ -605,6 +620,7 @@ export function* settleSteps(
     // Closed in by art. What it touches (4-way), its commonest color, its size.
     const border = new Set<number>();
     for (const p of area) {
+      if ((work += 8) >= PIECE_WORK) { work = 0; yield; }
       const x = p % W, y = (p - x) / W;
       if (x > 0 && isArt(p - 1)) border.add(p - 1);
       if (x < W - 1 && isArt(p + 1)) border.add(p + 1);
@@ -651,14 +667,20 @@ export function* settleSteps(
     else if (flat && (outlined || !shading)) {
       const sign: PocketSign = { color: mode, art: Math.round(art1), w: Math.round((x1 - x0 + 1) / s), h: Math.round((y1 - y0 + 1) / s) };
       out.pockets.push(sign);
-      kind = pureKey(area) || !steady(sign, others) ? 'open' : 'ask';
+      // A speck (up to SETTLE.speckArt art pixels) opens only when it is the
+      // key itself: one drawn pixel of a moving cape looks like a pocket
+      // that changes (AUDIT S7-L4; HQ -069, specks are marked).
+      kind = pureKey(area) || (art1 > SETTLE.speckArt && !steady(sign, others)) ? 'open' : 'ask';
     } else if (shading && !outlined && (art1 <= SETTLE.speckArt || (!flat && art1 <= SETTLE.speckNoisyArt))) kind = 'fill';
     else kind = 'ask';
     if (opts.signsOnly) continue;
 
     if (kind === 'open') {
-      readAreaOutline(area);
-      for (const p of area) { if (dark(p)) { repaint(p); set(p, SETTLE_DESPILL); } else set(p, SETTLE_CLEAR); }
+      yield* readAreaOutline(area);
+      for (const p of area) {
+        if (++work >= PIECE_WORK) { work = 0; yield; }
+        if (dark(p)) { work += cleanCost; repaint(p); set(p, SETTLE_DESPILL); } else set(p, SETTLE_CLEAR);
+      }
     }
     else if (kind === 'ask') for (const p of area) set(p, SETTLE_ASK);
     else {
@@ -677,6 +699,7 @@ export function* settleSteps(
       while (ring.length) {
         const next: number[] = [];
         for (const p of ring) {
+          if ((work += 4) >= PIECE_WORK) { work = 0; yield; }
           const x = p % W, y = (p - x) / W;
           for (const q of [y > 0 ? p - W : -1, x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, y < H - 1 ? p + W : -1]) {
             if (q >= 0 && inArea.has(q) && from[q] < 0) {

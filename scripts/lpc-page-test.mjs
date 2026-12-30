@@ -45,6 +45,15 @@ check('1c the page uses them, shows the tool, and the four answers under it in t
   W?.answers?.length === 4 && W.answers.map((a) => a.q).join('|') === 'Does it upload my sheet?|Which Godot version?|What about credits?|Can I make my own sprites in this layout?' && W.answers[3].href === '/');
 check('1d public and in the sitemap', /SITEMAP_PATHS = \[[^\]]*'\/lpc-to-godot'[^\]]*\]/.test(read('src/lib/seo.ts')) && !/NOINDEX|robots/.test(page));
 check('1e the home page\'s free tools link it, beside the resizer', /Free tools \(slicer, editor, exporter,\{' '\}\s*<Link href="\/resize"[^>]*>resizer<\/Link>,\{' '\}\s*<Link href="\/lpc-to-godot"[^>]*>LPC to Godot<\/Link>\s*\) work without AI and without an account\./.test(read('src/app/page.tsx')));
+// Export's Godot note links the page (the ticket's URL section; HQ -410: once
+// no other branch holds ExportConfig.tsx). Outside the note's live region, so
+// it is not read out again with each pick; 44 px tall on a touch screen.
+const exportCfg = read('src/components/sprites/ExportConfig.tsx');
+check('1f Export\'s Godot note links the page in the ticket\'s words, only for Godot, outside the note\'s live region',
+  W?.exportLink === 'Have an LPC sheet? Turn it into Godot files' &&
+  /import \{ LPC_WORDS \} from '@\/lib\/lpcWords';/.test(exportCfg) &&
+  /: 'Pick your engine to choose the format and settings for it, or pick a format below\.'\}\s*<\/p>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?\{activePreset\?\.target === 'godot-tres' && \(\s*<p data-lpc-export-link="" className="[^"]*">\s*<a href="\/lpc-to-godot" className=\{`\$\{TEXT_LINK\} [^`]*pointer-coarse:min-h-11[^`]*`\}>\{LPC_WORDS\.exportLink\}<\/a>\s*<\/p>\s*\)\}/.test(exportCfg) &&
+  (exportCfg.match(/\/lpc-to-godot/g) ?? []).length === 1);
 
 // ── 2. The tool ──
 check('2a one chooser takes the sheet and a credits file: PNG, CSV or text, several at once', /'use client'/.test(tool) && /type="file"/.test(tool) && /\bmultiple\b/.test(tool) && /accept="image\/png,\.png,\.csv,\.txt"/.test(tool));

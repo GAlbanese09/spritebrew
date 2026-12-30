@@ -74,7 +74,7 @@ async function decode(bytes: Uint8Array): Promise<HTMLCanvasElement | null> {
 /** One action's rows in the layout picture: a line of 13 cells per row,
  *  filled where the sheet has a frame. Plain cells; the labels are text. */
 function LayoutGroup({ action }: { action: LpcAction }) {
-  const frames = new Set([...action.frames, ...(action.fullSheetFrames ?? [])]);
+  const frames = new Set([...action.frames, ...(action.standingFrame === undefined ? [] : [action.standingFrame])]);
   return (
     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] sm:grid-cols-[10rem_minmax(0,1fr)] gap-x-3 items-start text-xs font-mono">
       <div className="leading-tight">
@@ -172,6 +172,7 @@ export default function LpcToGodot() {
     return seen.map((n) => LPC_ACTIONS.find((a) => a.name === n)!);
   }, [sheet]);
   const idleFromWalk = sheet?.kind === 'classic' && actionsFound.some((a) => a.name === 'idle');
+  const walkNoStanding = sheet?.kind === 'full' && actionsFound.some((a) => a.name === 'walk');
   const facings = animation && sheet ? sheet.animations.filter((a) => a.action === animation.action && a.facing) : [];
 
   // The whole sheet, drawn once, scaled by CSS with nearest neighbor.
@@ -314,6 +315,7 @@ export default function LpcToGodot() {
                 ))}
               </div>
               {idleFromWalk && <p className="text-xs font-mono text-text-muted">{W.idleFromWalk}</p>}
+              {walkNoStanding && <p className="text-xs font-mono text-text-muted">{W.walkNoStanding}</p>}
               {facings.length > 0 && (
                 <div role="group" aria-label={W.facingLabel} className="flex flex-wrap gap-2">
                   {LPC_FACINGS.filter((f) => facings.some((a) => a.facing === f)).map((f) => (

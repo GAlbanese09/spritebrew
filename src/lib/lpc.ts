@@ -13,8 +13,9 @@
  * unchanged. LPC art is not our AI's, so nothing here touches the AI mark.
  * DESIGN's ticket (design/tickets/lpc-to-godot.md 2458bf54, approved in HQ
  * -410): a classic sheet has no Idle rows, so Idle is made from Walk's
- * standing frame and Walk plays the other eight; on a full sheet Walk plays
- * all nine. The page chooses one speed and a loop per action.
+ * standing frame and Walk plays the other eight; a full sheet's Walk leaves
+ * that frame out too, as the generator does (HQ 2026-12-30-004). The page
+ * chooses one speed and a loop per action.
  *
  * Pure, so it is tested offline (scripts/lpc-test.mjs).
  */
@@ -39,8 +40,9 @@ export interface LpcAction {
   facings: 1 | 4;
   /** The columns it plays, in order, as the generator plays them. */
   frames: readonly number[];
-  /** What it plays on a full sheet, where that differs (Walk: all nine). */
-  fullSheetFrames?: readonly number[];
+  /** A frame the sheet holds that the action does not play: Walk's standing
+   *  frame, column 0. A classic sheet's Idle is made from it. */
+  standingFrame?: number;
   loop: boolean;
 }
 
@@ -52,7 +54,7 @@ const span = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) 
 export const LPC_ACTIONS: readonly LpcAction[] = [
   { name: 'spellcast', label: 'Spellcast', row: 0, facings: 4, frames: span(0, 6), loop: false },
   { name: 'thrust', label: 'Thrust', row: 4, facings: 4, frames: span(0, 7), loop: false },
-  { name: 'walk', label: 'Walk', row: 8, facings: 4, frames: span(1, 8), fullSheetFrames: span(0, 8), loop: true },
+  { name: 'walk', label: 'Walk', row: 8, facings: 4, frames: span(1, 8), standingFrame: 0, loop: true },
   { name: 'slash', label: 'Slash', row: 12, facings: 4, frames: span(0, 5), loop: false },
   { name: 'shoot', label: 'Shoot', row: 16, facings: 4, frames: span(0, 12), loop: false },
   { name: 'hurt', label: 'Hurt', row: 20, facings: 1, frames: span(0, 5), loop: false },
@@ -135,7 +137,7 @@ export function lpcAnimations(picture: RgbaPicture, layout: Extract<LpcLayout, {
     }
   }
   for (const action of LPC_ACTIONS) {
-    const plays = layout.kind === 'full' && action.fullSheetFrames ? action.fullSheetFrames : action.frames;
+    const plays = action.frames;
     for (let f = 0; f < action.facings; f++) {
       const row = action.row + f;
       if (row >= layout.rows) continue;

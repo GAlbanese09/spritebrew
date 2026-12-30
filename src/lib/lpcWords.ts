@@ -6,7 +6,8 @@
  * under the H1, kept within 155 characters.
  */
 export const LPC_WORDS = {
-  metaTitle: 'LPC sprite sheet to Godot 4 SpriteFrames, free, in your browser | SpriteBrew',
+  // Within 60, like every page (HQ 2026-12-30-004).
+  metaTitle: 'LPC Spritesheet to Godot 4 Converter, Free | SpriteBrew',
   metaDescription: 'Drop a Universal LPC character sheet and get Godot 4 SpriteFrames, every action and direction named. In your browser: no sign-up, nothing uploaded.',
   title: 'LPC sprite sheet to Godot 4',
   intro: 'Drop a Universal LPC character sheet and get Godot 4 SpriteFrames, with every action and direction named. It runs in your browser: no sign-up, and your sheet is not uploaded.',
@@ -25,6 +26,8 @@ export const LPC_WORDS = {
   facingLabel: 'Direction',
   facings: { up: 'Up', left: 'Left', down: 'Down', right: 'Right' } as Record<string, string>,
   idleFromWalk: "Idle uses Walk's standing frame. Walk plays the other eight.",
+  // A full sheet's Walk (HQ 2026-12-30-004).
+  walkNoStanding: 'Walk leaves out its standing frame, as the LPC generator does.',
   previewLabel: (name: string) => `The animation ${name}, playing`,
   play: 'Play',
   pause: 'Pause',

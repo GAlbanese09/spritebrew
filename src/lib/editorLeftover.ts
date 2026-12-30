@@ -43,10 +43,10 @@
  */
 
 import { magentaExcess } from './fillCleanup';
-import { isResidueColour, scanResidue, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_KEEP, RESIDUE_REACH, type Rgb } from './residueCleanup';
+import { isResidueColour, scanResidueSteps, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_KEEP, RESIDUE_REACH, type Rgb } from './residueCleanup';
 import { applySettledSteps, drainSteps, settleSteps, stepsInSlices, PASS_PIXELS, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
 import { artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_HIGH, KEY_LOW, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
-import { leftoverArtPixelRead } from './artPixelAside';
+import { leftoverArtPixelReadSteps } from './artPixelAside';
 
 // ---- The words (DESIGN ticket editor-magic-fix, Part 1) ----
 
@@ -190,7 +190,7 @@ function* magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: nu
   const specks = new Uint8Array(N);
   const figure = new Uint8Array(N);
   for (let p = 0; p < N; p++) if (px[p * 4 + 3] !== 0) figure[p] = 1;
-  const m = scanResidue(px, W, H, [], { reach: RESIDUE_REACH * size });
+  const m = yield* scanResidueSteps(px, W, H, [], { reach: RESIDUE_REACH * size });
   yield;
   let count = 0;
   for (let p = 0; p < N; p++) {
@@ -472,9 +472,15 @@ const reads = new WeakMap<object, { w: number; h: number; read: number | null }>
  * however often Show scans.
  */
 export function cachedArtPixelRead(px: Uint8ClampedArray, W: number, H: number): number | null {
+  return drainSteps(cachedArtPixelReadSteps(px, W, H));
+}
+
+/** cachedArtPixelRead as steps (AUDIT S7-M1): the read stops every 8192
+ *  pixels; a buffer read before answers at once. */
+export function* cachedArtPixelReadSteps(px: Uint8ClampedArray, W: number, H: number): Generator<void, number | null, void> {
   const hit = reads.get(px);
   if (hit && hit.w === W && hit.h === H) return hit.read;
-  const read = leftoverArtPixelRead(px, W, H);
+  const read = yield* leftoverArtPixelReadSteps(px, W, H);
   reads.set(px, { w: W, h: H, read });
   return read;
 }

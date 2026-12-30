@@ -134,6 +134,25 @@ export function scanResidue(
   protect: readonly Rgb[] = [],
   opts: { enclosed?: boolean; reach?: number } = {}
 ): ResidueScan {
+  const it = scanResidueSteps(px, W, H, protect, opts);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
+/** Pixels scanResidueSteps reads between two stops, at most. */
+const RESIDUE_PIECE = 8192;
+
+/** scanResidue as steps: it stops after every RESIDUE_PIECE pixels of work,
+ *  so a caller can give the page a turn between them (AUDIT S7-M1). */
+export function* scanResidueSteps(
+  px: Uint8ClampedArray | Uint8Array,
+  W: number,
+  H: number,
+  protect: readonly Rgb[] = [],
+  opts: { enclosed?: boolean; reach?: number } = {}
+): Generator<void, ResidueScan, void> {
+  let work = 0;
   const enclosedToo = opts.enclosed !== false;
   const reach = Number.isFinite(opts.reach) ? Math.min(253, Math.max(1, Math.floor(opts.reach as number))) : RESIDUE_REACH;
   const N = W * H;
@@ -145,6 +164,7 @@ export function scanResidue(
   const res = new Uint8Array(N);
   let any = false;
   for (let p = 0, i = 0; p < N; p++, i += 4) {
+    if (++work >= RESIDUE_PIECE) { work = 0; yield; }
     if (px[i + 3] !== 0 && isResidueColour(px[i], px[i + 1], px[i + 2]) && !isProtected(px[i], px[i + 1], px[i + 2], protect)) {
       res[p] = 1;
       any = true;
@@ -161,6 +181,7 @@ export function scanResidue(
   const dist = new Uint8Array(N).fill(255);
   let frontier: number[] = [];
   for (let p = 0; p < N; p++) {
+    if (++work >= RESIDUE_PIECE) { work = 0; yield; }
     if (!res[p]) continue;
     const x = p % W;
     const y = (p - x) / W;
@@ -182,6 +203,7 @@ export function scanResidue(
   for (let d = 2; d <= reach + 1 && frontier.length > 0; d++) {
     const next: number[] = [];
     for (const p of frontier) {
+      if ((work += 9) >= RESIDUE_PIECE) { work = 0; yield; }
       const x = p % W;
       const y = (p - x) / W;
       for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
@@ -203,6 +225,7 @@ export function scanResidue(
   const stack = new Int32Array(N);
   const run: number[] = [];
   for (let start = 0; start < N; start++) {
+    if (++work >= RESIDUE_PIECE) { work = 0; yield; }
     if (!res[start] || seen[start]) continue;
     run.length = 0;
     let top = 0;
@@ -211,6 +234,7 @@ export function scanResidue(
     let outside = false;
     let far = false;
     while (top > 0) {
+      if ((work += 9) >= RESIDUE_PIECE) { work = 0; yield; }
       const p = stack[--top];
       run.push(p);
       if (dist[p] > reach) far = true;

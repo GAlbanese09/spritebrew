@@ -8,7 +8,7 @@
 import { checkLooksInSlices, checkResultInSlices, cleanLeftoverInSlices, type LeftoverCleaned, type LookFlags, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
 import { turnIfDue } from '@/lib/normalExport';
 import { sheetArtPixel } from '@/lib/keyResidue';
-import { leftoverArtPixelRead } from '@/lib/artPixelAside';
+import { leftoverArtPixelReadSteps } from '@/lib/artPixelAside';
 import type { LookGates } from '@/lib/resultCheckCard';
 import { isGecko } from '@/lib/browserEngine';
 
@@ -311,7 +311,14 @@ export async function runLeftoverClean(opts: {
     for (const f of frames) {
       await turnIfDue();
       if (stopped()) return null;
-      reads.push(leftoverArtPixelRead(f.data, f.width, f.height));
+      const it = leftoverArtPixelReadSteps(f.data, f.width, f.height);
+      let r = it.next();
+      while (!r.done) {
+        await turnIfDue();
+        if (stopped()) return null;
+        r = it.next();
+      }
+      reads.push(r.value);
     }
     const artPixel = sheetArtPixel(reads);
     const input = { frames, start, background, checkLeftover: opts.checkLeftover, delivered, artPixel };

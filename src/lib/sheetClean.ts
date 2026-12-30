@@ -11,7 +11,7 @@
  * named by pixel, for the person's second press ("Clean the marked pixels
  * too"). In slices, a turn of the page between pieces; null once `stopped`.
  */
-import { applyLeftoverSteps, cachedArtPixelRead, cachedKeyScan, holdsGreenBlueCyan, holdsLeftoverColour, pocketSignsInSlices, scanLeftoverInSlices, type LeftoverScan } from './editorLeftover';
+import { applyLeftoverSteps, cachedArtPixelReadSteps, cachedKeyScan, holdsGreenBlueCyan, holdsLeftoverColour, pocketSignsInSlices, scanLeftoverInSlices, type LeftoverScan } from './editorLeftover';
 import { sheetArtPixel, KEY_NAMES, type FrameKeyScan, type KeyName } from './keyResidue';
 import { SETTLE_ASK, stepsInSlices, type PocketSign } from './leftoverSettle';
 import { OUTLINE_CLEAR, scanOutline } from './outlineClean';
@@ -46,6 +46,11 @@ export interface SheetClean {
   left: KeyName[];
 }
 
+/** Steps whose answer may be null, boxed, so a stop (null) is told apart. */
+function* boxed<T>(steps: Generator<void, T, void>): Generator<void, { value: T }, void> {
+  return { value: yield* steps };
+}
+
 /** Clears a pixel to see-through, its color too, so nothing hides under it. */
 function clearAt(px: Uint8ClampedArray, p: number): void {
   px[p * 4] = 0;
@@ -69,7 +74,10 @@ export async function cleanSheetInSlices(
   for (const f of frames) {
     await turn();
     if (stopped()) return null;
-    reads.push(cachedArtPixelRead(f, W, H));
+    // In steps: two reads of a big frame are a long piece (AUDIT S7-M1).
+    const read = await stepsInSlices(boxed(cachedArtPixelReadSteps(f, W, H)), turn, stopped);
+    if (!read) return null;
+    reads.push(read.value);
   }
   const size = sheetArtPixel(reads);
   // White patches across the frames, before anything changes.
@@ -129,6 +137,8 @@ export async function cleanSheetInSlices(
     await turn();
     if (stopped()) return null;
     if (next) for (let p = 0; p < N; p++) if (ring.kinds[p] === OUTLINE_CLEAR || wm[p] === WHITE_TAKE) clearAt(next, p);
+    await turn();
+    if (stopped()) return null;
     // Marked: the scan's unsure pink, and white the finder could not tell,
     // where nothing above took the pixel.
     const marked: number[] = [];

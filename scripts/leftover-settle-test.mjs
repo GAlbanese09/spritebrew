@@ -216,6 +216,17 @@ attempt('2g the same pocket is marked when it holds its color and shape in two t
   const t = settle(slotted(8), 1, [signOf(8), signOf(5), signOf(3)]);
   return { ok: s.ask === 16 && s.clear === 0 && t.clear === 16, detail: { s: [s.ask, s.clear], t: [t.ask, t.clear] } };
 });
+attempt('2g2 a flat pocket of the key itself (within 24 of #FF00FF in every channel) opens even when it holds still in every frame or stands alone: nobody shades art in pure key (HQ 2026-12-30-069); off-color fill held still stays marked', () => {
+  const pure = slotted(8, [251, 6, 249]);
+  const signPure = S.settleLeftover(pure.d, 24, 24, ...Object.values(masks(pure, isKey)), 1).pockets;
+  const alone = settle(pure);
+  const still = settle(slotted(8, [251, 6, 249]), 1, [signPure, signPure, signPure]);
+  const hairP = slotted(8, [230, 25, 232]);
+  const signHair = S.settleLeftover(hairP.d, 24, 24, ...Object.values(masks(hairP, isKey)), 1).pockets;
+  const hair = settle(hairP, 1, [signHair, signHair]);
+  const off = settle(slotted(8), 1, [signOf(8), signOf(8), signOf(8)]);
+  return { ok: alone.clear === 16 && still.clear === 16 && hair.ask === 16 && off.ask === 16 && off.clear === 0, detail: { alone: alone.clear, still: still.clear, hair: [hair.clear, hair.ask], off: [off.clear, off.ask] } };
+});
 attempt('2h an opened pocket keeps its dark rim pixels, despilled', () => {
   const p = slotted(8);
   p.set(10, 7, DM);

@@ -27,6 +27,7 @@ async function load(rel, opts = {}) {
   }
 }
 const S = await load('src/components/sprites/editorStore.ts', { external: ['zustand', 'zustand/*'] });
+const W2 = await load('src/lib/sheetCleanWords.ts');
 
 let failed = 0;
 function check(name, ok, detail) {
@@ -262,11 +263,59 @@ const src = (rel) => {
 };
 const body = src('src/components/sprites/PixelEditorBody.tsx');
 const strip = src('src/components/sprites/EditorFrameStrip.tsx');
+// HQ 2026-12-30-130: a white ring all round (outlineClean's case, George's Nov 24 "white outline around the sprite")
+// is taken in the first press; what protects a drawn sticker line is the line, which names the frames where white
+// was taken, and one Undo cleaning.
+function ringFrame() {
+  const d = frame();
+  const solid = (x, y) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] !== 0;
+  const ring = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!solid(x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([dx, dy]) => solid(x + dx, y + dy))) ring.push(y * W + x);
+  for (const p of ring) d.set([250, 250, 250, 255], p * 4);
+  return { d, ring };
+}
+await attempt('s12 a one-tone white ring all round in every frame (HQ -130, S7-L1 closed): taken in the first press as one step; the line names every frame where white was taken; one Undo cleaning brings every pixel back', async () => {
+  if (!hasStore()) return false;
+  const { ring } = ringFrame();
+  const before = open(() => ringFrame().d, 8);
+  const h0 = s().historyIndex;
+  const r = await s().cleanResidueInSlices();
+  const line = r && W2.cleanLine ? W2.cleanLine({ ...r, took: true }).text : '';
+  const gone = framesNow().every((f) => ring.every((p) => alpha0(f, p)));
+  const live = s().liveClean();
+  s().undo();
+  const back = framesNow().every((f, i) => same(f, before[i])) && s().historyIndex === h0;
+  return { ok: !!r && r.pixels === ring.length * 8 && r.whiteFrames.join() === range(1, 8).join() && r.marked === 0 && /White was taken in frames 1 to 8\./.test(line) && gone && !!live && live.clean.took === true && back, detail: { r, line, n: ring.length, gone, back } };
+});
+await attempt('s13 a later Clean that finds nothing leaves the first Clean as it was (AUDIT S7-L2): its line and its Undo cleaning stay, no step; nothing found is said as a note', async () => {
+  if (!hasStore()) return false;
+  const before = open((i) => frame({ fringe: true }));
+  await s().cleanResidueInSlices();
+  const c1 = s().lastClean, h1 = s().historyIndex;
+  const r2 = await s().cleanResidueInSlices();
+  const kept = s().lastClean === c1 && s().historyIndex === h1;
+  const live = s().liveClean();
+  s().undo();
+  const back = framesNow().every((f, i) => same(f, before[i]));
+  return { ok: !!c1 && c1.took === true && !!r2 && r2.pixels === 0 && r2.marked === 0 && kept && !!live && live.clean === c1 && live.second === false && back
+    && /if \(r\.frames === 0 && r\.marked === 0\) setCleanNote\(cleanLine\(\{ \.\.\.r, took: false \}\)\.text\);/.test(src('src/components/sprites/PixelEditorBody.tsx')),
+    detail: { kept, live: !!live, r2, back } };
+});
+await attempt('s14 the second press only from the Clean\'s own step: pressed again from its own step it takes nothing and adds no step (AUDIT S7-L3)', async () => {
+  if (!hasStore()) return false;
+  open((i) => frame({ fringe: true, rim: i >= 3 }));
+  await s().cleanResidueInSlices();
+  const m1 = s().cleanMarked();
+  const h = s().historyIndex, c = s().lastClean;
+  const m2 = s().cleanMarked();
+  return { ok: m1.pixels === RIMS * 9 && m2.pixels === 0 && m2.frames === 0 && s().historyIndex === h && s().lastClean === c && s().liveClean().second === true, detail: { m1, m2 } };
+});
+
 await attempt('e1 the line after Clean sits under the header, after the opened notice, in the quiet style (a thin amber rule), its words a live status; its words come from cleanLine on the store\'s last Clean, or a note', () => {
   const at = body.indexOf('data-opened-notice=""'), line = body.indexOf('data-clean-line=""'), end = body.indexOf('aria-label="Tools"');
   const row = line < 0 ? '' : body.slice(line, body.indexOf('</div>\n      )}', line));
   return { ok: at > 0 && line > at && line < end && /border-l-2 border-accent-amber/.test(row) && /role="status" aria-live="polite"/.test(row) && /\{cleanRow\.text\}/.test(row) && /\{cleanRow\.after && <p className="text-\[11px\] text-text-muted">\{cleanRow\.after\}<\/p>\}/.test(body)
-    && body.includes('? cleanLine({ ...cleanShown.done, took: cleanShown.took }, cleanStage === 2 ? cleanShown.more : null)') && body.includes(": cleanNote ? { text: cleanNote, after: '', marked: null, undo: false } : null;")
+    && body.includes('? cleanLine({ ...cleanShown.done, took: cleanShown.took }, cleanStage === 2 ? cleanShown.more : null)') && body.includes("const cleanRow = cleanNote ? { text: cleanNote, after: '', marked: null, undo: false } : cleanShown")
     && body.includes("const cleanStage = useEditorStore((s) => { const l = s.liveClean(); return l ? (l.second ? 2 : 1) : 0; });"), detail: { at, line, end } };
 });
 await attempt('e2 its buttons: "Clean the marked pixels too", the main one in the lead form, then "Undo cleaning"; 44 px on a touch screen; the second press is cleanMarked, Undo cleaning the toolbar\'s Undo', () => {
@@ -274,8 +323,8 @@ await attempt('e2 its buttons: "Clean the marked pixels too", the main one in th
     && body.indexOf('{CLEAN_MARKED_TOO}') < body.indexOf('{UNDO_CLEAN}') && /const LINE_TAP = 'min-h-11 md:min-h-8 pointer-coarse:min-h-11';/.test(body) && /const LINE_MAIN = `\$\{LINE_TAP\}[^`]*bg-accent-amber text-bg-primary/.test(body)
     && /const handleCleanMarked = useCallback\(\(\) => \{\s*const m = cleanMarked\(\);/.test(body) && /const handleUndoCleaning = useCallback\(\(\) => \{[\s\S]*?undo\(\);/.test(body);
 });
-await attempt('e3 a line with nothing marked to press goes after 10 s; one with marks stays while they do; a note goes at the next edit; the picture changing mid-read is said (section 8.2)', () => {
-  return /const CLEAN_LINE_MS = 10_000;/.test(body) && body.includes('const lineWaits = cleanShown ? cleanStage === 2 || cleanShown.done.marked === 0 : !!cleanNote;')
+await attempt('e3 a line with nothing marked to press goes after 10 s; one with marks stays while they do; a note goes at the next edit, and while it shows it comes first, the last Clean\'s line back after it (AUDIT S7-L2); the picture changing mid-read is said (section 8.2)', () => {
+  return /const CLEAN_LINE_MS = 10_000;/.test(body) && body.includes('const lineWaits = cleanNote ? true : cleanShown ? cleanStage === 2 || cleanShown.done.marked === 0 : false;') && body.includes("const cleanRow = cleanNote ? { text: cleanNote, after: '', marked: null, undo: false } : cleanShown")
     && body.includes('useEffect(() => useEditorStore.subscribe((st) => st.revision, () => setCleanNote(null)), []);') && body.includes('setCleanNote(CHANGED_WHILE_LINE);');
 });
 await attempt('e4 the marks: a dashed amber outline, 2 on and 2 off, over a 3 px dark stroke, in screen px; from the last Clean at once, else Show marks\' preview; only pixels still holding their color', () => {

@@ -338,6 +338,24 @@ await attempt('e5 Show marks turned off puts the marks away; the frame strip dot
     && body.includes('marked={markedFrameIds}') && /\{marked\?\.has\(f\.id\) && <span aria-hidden="true" data-marked-dot="" className="absolute top-0\.5 right-0\.5 w-1 h-1 rounded-full bg-accent-amber" \/>\}/.test(strip)
     && body.includes("shownMark === 'leftover' && previewNow && !previewNow.any && !(cleanMarksNow && cleanMarksNow.length > 0) ? NOTHING_MARKED : showingLine(shownMark)");
 });
+// DESIGN's ticket leftover-on-open, draft 7, section 8.4 (HQ 2026-12-30-120: approved, all four).
+await attempt('e8 what a screen reader hears of marks (8.4.1): the line ends with "48 pixels marked in 3 frames." in a visually hidden span while marks stand; the badge with marks is named "Showing: leftover background, 48 pixels marked in 3 frames", its visible words hidden from readers; each marked frame\'s tile adds "12 pixels marked", the dot hidden; "1 pixel", "1 frame"', () => {
+  const w = W2.markedCountLine && W2.showingMarkedName && W2.frameMarkedWords;
+  const words = w && W2.markedCountLine(48, 3) === '48 pixels marked in 3 frames.' && W2.markedCountLine(1, 1) === '1 pixel marked in 1 frame.' && W2.markedCountLine(2, 1) === '2 pixels marked in 1 frame.'
+    && W2.showingMarkedName(48, 3) === 'Showing: leftover background, 48 pixels marked in 3 frames' && W2.frameMarkedWords(12) === '12 pixels marked' && W2.frameMarkedWords(1) === '1 pixel marked';
+  const row = body.slice(body.indexOf('data-clean-line=""'), body.indexOf('</div>\n      )}', body.indexOf('data-clean-line=""')));
+  const line = /\{cleanCount && <span className="sr-only"> \{cleanCount\}<\/span>\}/.test(row)
+    && body.includes('const cleanCount = !cleanNote && cleanShown && cleanStage === 1 && cleanShown.done.marked > 0 ? markedCountLine(cleanShown.done.marked, cleanShown.done.markedFrames.length) : null;');
+  const badge = body.includes('const marksCount = cleanMarksNow && cleanMarksNow.length > 0 && lastClean ? [lastClean.done.marked, lastClean.done.markedFrames.length] : previewNow && previewNow.idx.length > 0 ? [previewNow.idx.length, 1] : null;')
+    && /\{shownMark === 'leftover' && marksCount \? <><span aria-hidden="true">\{SHOWING_LEFTOVER\}<\/span><span className="sr-only">\{showingMarkedName\(marksCount\[0\], marksCount\[1\]\)\}<\/span><\/> :/.test(body);
+  const tile = /aria-label=\{`\$\{frameLabel\(i \+ 1\)\}, \$\{durationText\(f\.durationMs\)\}\$\{marked\?\.has\(f\.id\) \? `, \$\{frameMarkedWords\(marked\.get\(f\.id\) \?\? 0\)\}` : ''\}`\}/.test(strip)
+    && strip.includes('marked?: ReadonlyMap<string, number> | null;') && body.includes('new Map([...lastClean.byFrame].map(([id, m]) => [id, m.idx.length]))');
+  return { ok: !!words && line && badge && tile, detail: { words: !!words, line, badge, tile } };
+});
+await attempt('e9 Show marks\' card line (8.4.2): "Marks one thing on the canvas at a time: leftover background, or colors outside your project palette. For leftover background, solid marks are what Clean takes and dashed ones are left for you to check."', () => {
+  const c = src('src/lib/editorToolCards.ts');
+  return c.includes("showmarks: { line: 'Marks one thing on the canvas at a time: leftover background, or colors outside your project palette. For leftover background, solid marks are what Clean takes and dashed ones are left for you to check.', greyed: HAS_PIXELS },");
+});
 await attempt('e7 the opening line: in the same place as the line after Clean and shown only when that is not; its three buttons in order (Clean the main one, across the row at 390); for the AI\'s own pictures, unanswered drafts, not when opened with the card\'s marks; any Clean answers it; Show where turns the marks on and opens Fix and check', () => {
   const row = body.slice(body.indexOf('data-opening-line=""'), body.indexOf('</div>\n      )}', body.indexOf('data-opening-line=""')));
   const after = body.indexOf('data-clean-line=""');

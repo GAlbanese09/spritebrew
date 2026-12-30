@@ -75,9 +75,9 @@ const APPROVED = {
   cleanleftover: ['Removes bits of the old background left around the sprite: pink, green, blue, cyan or white.', 'Available once the image has pixels.'],
   // Project palette P4 (DESIGN's spec, section 3).
   showoffpalette: ['Marks pixels whose colors are not in your project palette.'],
-  // "Show marks" (DESIGN design/editor-panel.md, pick 7; BUILD-2's draft line).
-  // Without the white edge since draft 6, section 7; still BUILD-2's draft line.
-  showmarks: ['Marks one thing on the canvas at a time: leftover background, or colors outside the project palette.', 'Available once the image has pixels.'],
+  // "Show marks" (DESIGN design/editor-panel.md, pick 7). DESIGN's words,
+  // ticket leftover-on-open draft 7, section 8.4.2 (HQ 2026-12-30-120).
+  showmarks: ['Marks one thing on the canvas at a time: leftover background, or colors outside your project palette. For leftover background, solid marks are what Clean takes and dashed ones are left for you to check.', 'Available once the image has pixels.'],
 };
 attempt('1a: 21 buttons have words, and only those', () => {
   const ids = Object.keys(lib.CARD_WORDS ?? {}).sort();

@@ -79,7 +79,19 @@ check('5a /help: "Help", DESIGN\'s lead, its title, edge like the other pages', 
 check('5b the structured data goes in the page, "<" escaped', /<script type="application\/ld\+json" dangerouslySetInnerHTML=\{\{ __html: structured \}\} \/>/.test(page) && page.includes(".replace(/</g, '\\\\u003c')"));
 const ans = read('src/components/help/HelpAnswers.tsx');
 check('5c each answer a native <details>, its question the <summary>, 44 px at least, with its link as its id', /<details\s+key=\{a\.id\}\s+id=\{a\.id\}/.test(ans) && /<summary className="flex items-center min-h-11/.test(ans));
-check('5d the filter is labelled "Filter answers", with DESIGN\'s example', ans.includes('Filter answers') && ans.includes(`placeholder='e.g. "tokens" or "white edge"'`));
+check('5d the filter is labelled "Filter answers", with DESIGN\'s example (ticket leftover-on-open 8.4.3: "pink" for "white edge")', ans.includes('Filter answers') && ans.includes(`placeholder='e.g. "tokens" or "pink"'`));
+{
+  // Every example in the filter finds at least one answer, so it cannot go stale again (8.4.3).
+  const ph = (ans.match(/placeholder='([^']*)'/) || [])[1] || '';
+  const examples = [...ph.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const found = examples.map((e) => [e, H.filterHelp(content, e).size]);
+  check('5l every example in the filter finds at least one answer', examples.length >= 2 && found.every(([, n]) => n >= 1) && H.filterHelp(content, 'pink').has('leftover-background') && H.filterHelp(content, 'pink').has('check-sheet'), found);
+}
+{
+  const cs = answers.find((a) => a.id === 'check-sheet');
+  const t = cs ? H.answerText(cs) : '';
+  check('5m "#check-sheet" after ship 7 (8.4.4): Clean removes old background, pink or white, and marks what may be art; the second press named; "Check this sheet" still does not look for white patches', t.includes('"Clean leftover background" in the same group removes old background, pink or white, and marks with a dashed outline what may be part of your art; "Clean the marked pixels too" takes those as well.') && t.includes('it does not look for white patches or stray marks'), t.slice(0, 200));
+}
 check('5e an address with a link opens that answer and brings it into view', /if \(el instanceof HTMLDetailsElement\) el\.open = true;\s*el\.scrollIntoView/.test(ans) && ans.includes("window.addEventListener('hashchange', openNamed)"));
 check('5f "Copy link" copies the full address, said as "Link copied"', ans.includes('`${window.location.origin}/help#${id}`') && ans.includes("say('Link copied')"));
 check('5g the sitemap lists /help', /SITEMAP_PATHS = \[[^\]]*'\/help'[^\]]*\]/.test(read('src/lib/seo.ts')));

@@ -303,7 +303,9 @@ attempt('2m an outline drawn in one dark violet all round is the art\'s own: not
   const s = settle(p);
   return { ok: s.own === 36 && s.clear + s.despill + s.fill + s.ask === 0, detail: { own: s.own, clear: s.clear, despill: s.despill } };
 });
-attempt('2n a magenta cape the art uses deep inside, reaching the outside, is the art\'s own; a halo of key round a picture is not (on the edge, not inside, and bright)', () => {
+// REV-CR-H1 (room 2026-12-30-074): a color used inside may be a cape or a thick patch of leftover, so where it
+// reaches the outside it is marked, never taken, and no longer left unsaid; it was "left as the art's own" before.
+attempt('2n a magenta cape the art uses deep inside, reaching the outside, is marked, never taken (REV-CR-H1); a halo of key round a picture is not (on the edge, not inside, and bright)', () => {
   const p = pic(32, 32);
   block(p, 4, 4, 27, 27);
   p.rect(5, 5, 14, 26, [192, 48, 159]);
@@ -312,7 +314,7 @@ attempt('2n a magenta cape the art uses deep inside, reaching the outside, is th
   const h = pic(16, 16);
   h.rect(2, 2, 13, 13, [176, 41, 177]); h.rect(3, 3, 12, 12, LIGHT);
   const t = settle(h);
-  return { ok: s.own > 0 && kindAt(s, p, 3, 10) === 0 && t.own === 0 && t.clear === 44, detail: { own: s.own, k: kindAt(s, p, 3, 10), t: [t.own, t.clear] } };
+  return { ok: s.own === 0 && s.ask > 0 && s.clear + s.despill + s.fill === 0 && kindAt(s, p, 3, 10) === S.SETTLE_ASK && t.own === 0 && t.clear === 44, detail: { own: s.own, ask: s.ask, k: kindAt(s, p, 3, 10), t: [t.own, t.clear] } };
 });
 attempt('2o the key mixed into part of an outline in several strengths is not the art\'s own', () => {
   const p = pic(24, 16);
@@ -320,6 +322,72 @@ attempt('2o the key mixed into part of an outline in several strengths is not th
   for (let x = 5; x <= 12; x++) p.set(x, 2, x % 2 ? DM : DM2);
   const s = settle(p);
   return { ok: s.own === 0 && s.despill === 8, detail: { own: s.own, despill: s.despill } };
+});
+
+// REV-CR-H1: leftover that reaches the outside cannot vouch for itself. REV's pictures: a plain outlined figure.
+const REV_OUT = [30, 24, 40], REV_ARM = [140, 150, 160], REV_SKIN = [220, 170, 130], PINK = [255, 0, 255];
+function revFigure(W = 64, H = 56) {
+  const p = pic(W, H);
+  p.rect(20, 10, 43, 45, REV_OUT); p.rect(21, 11, 42, 44, REV_ARM);
+  p.rect(26, 4, 37, 11, REV_OUT); p.rect(27, 5, 36, 10, REV_SKIN);
+  return p;
+}
+function revHalo(th, col = PINK) {
+  const base = revFigure(), p = pic(64, 56);
+  for (let y = 0; y < 56; y++) for (let x = 0; x < 64; x++) {
+    let near = false;
+    for (let dy = -th; dy <= th && !near; dy++) for (let dx = -th; dx <= th; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < 64 && yy < 56 && base.d[(yy * 64 + xx) * 4 + 3]) { near = true; break; } }
+    if (near) p.set(x, y, col);
+  }
+  for (let q = 0; q < 64 * 56; q++) if (base.d[q * 4 + 3]) p.d.set(base.d.subarray(q * 4, q * 4 + 4), q * 4);
+  return p;
+}
+const pinkLeft = (d) => { let n = 0; for (let q = 0; q < d.length; q += 4) if (d[q + 3] > 0 && d[q] > 200 && d[q + 1] < 60 && d[q + 2] > 200) n++; return n; };
+const cardClean = (p, start) => { const fr = { width: p.W, height: p.H, data: new Uint8ClampedArray(p.d) }; const r = RC.cleanLeftover({ frames: [fr], start: { width: start.W, height: start.H, data: start.d }, checkLeftover: true, artPixel: 1 }, [0]); return { r, left: pinkLeft(fr.data), data: fr.data }; };
+attempt('2r a pink halo 3 to 5 px thick round a figure is cleared by the card, and at 3 px by the editor\'s Show and Clean, as before the repair (REV-CR-H1)', () => {
+  const res = [3, 4, 5].map((th) => { const c = cardClean(revHalo(th), revFigure()); return { th, cleared: c.r.cleared, asked: c.r.asked, left: c.left }; });
+  const h = revHalo(3);
+  const s = E.scanLeftover(h.d, 64, 56, 1);
+  const ed = new Uint8ClampedArray(h.d); E.applyLeftover(ed, s);
+  return { ok: res.every((r) => r.left === 0 && r.asked === 0) && res[0].cleared === 432 && s.clear === 432 && s.ask === 0 && pinkLeft(ed) === 0, detail: { res, editor: [s.clear, s.ask, pinkLeft(ed)] } };
+});
+attempt('2s a 12 px pink blob attached outside, one of two near-pure shades, and pink between two legs open below are cleared by the card (REV-CR-H1)', () => {
+  const blob = revFigure(); blob.rect(44, 18, 55, 29, PINK);
+  const two = revFigure(); for (let y = 18; y < 30; y++) for (let x = 44; x < 56; x++) two.set(x, y, (x + y) % 2 ? PINK : [240, 10, 235]);
+  const legs = pic(64, 64);
+  legs.rect(18, 6, 45, 35, REV_OUT); legs.rect(19, 7, 44, 34, REV_ARM);
+  legs.rect(18, 35, 25, 62, REV_OUT); legs.rect(19, 36, 24, 61, REV_ARM);
+  legs.rect(38, 35, 45, 62, REV_OUT); legs.rect(39, 36, 44, 61, REV_ARM);
+  legs.rect(26, 36, 37, 63, PINK);
+  const legsStart = pic(64, 64); legsStart.d.set(legs.d); for (let y = 36; y <= 63; y++) for (let x = 26; x <= 37; x++) legsStart.set(x, y, [0, 0, 0], 0);
+  const a = cardClean(blob, revFigure()), b = cardClean(two, revFigure()), c = cardClean(legs, legsStart);
+  return { ok: a.r.cleared === 144 && a.left === 0 && b.r.cleared === 144 && b.left === 0 && c.r.cleared === 336 && c.left === 0, detail: [[a.r.cleared, a.left], [b.r.cleared, b.left], [c.r.cleared, c.left]] };
+});
+attempt('2t a flat dark magenta shadow under the feet (not pure key, used thickly) is marked by the card, never taken and never left unsaid (REV-CR-H1, HQ 2026-12-30-063: what it cannot tell, it marks)', () => {
+  const p = revFigure(); p.rect(22, 46, 41, 50, [110, 0, 110]);
+  const fr = { width: 64, height: 56, data: new Uint8ClampedArray(p.d) };
+  const r = RC.cleanLeftover({ frames: [fr], start: { width: 64, height: 56, data: revFigure().d }, checkLeftover: true, artPixel: 1 }, [0]);
+  return { ok: r.asked === 100 && r.cleared + r.despilled + r.filled === 0 && same(fr.data, p.d), detail: r };
+});
+attempt('2u a filled patch takes every pixel from art, never from a key pixel nearer in (REV-CR-L1): a 4 x 4 patch over two shades, its middle two steps in, each source outside the patch', () => {
+  const p = pic(24, 24);
+  block(p, 3, 3, 20, 20, MID);
+  p.rect(10, 4, 19, 19, LIGHT);
+  for (let y = 9; y <= 12; y++) for (let x = 8; x <= 11; x++) p.set(x, y, (x * 3 + y) % 4 ? BM : BM2);
+  const { cand, figure } = masks(p, isKey);
+  const s = S.settleLeftover(p.d, p.W, p.H, cand, figure, 1, []);
+  let fills = 0, fromKey = 0, deep = 0;
+  for (let y = 9; y <= 12; y++) for (let x = 8; x <= 11; x++) {
+    const q = y * 24 + x;
+    if (s.kinds[q] !== S.SETTLE_FILL) continue;
+    fills++;
+    if (s.from[q] < 0 || cand[s.from[q]] === 1) fromKey++;
+    if (Math.min(y - 8, 13 - y) >= 2 && Math.min(x - 7, 12 - x) >= 2) deep++;
+  }
+  const q2 = new Uint8ClampedArray(p.d); S.applySettled(q2, s);
+  let art = true;
+  for (let y = 9; y <= 12; y++) for (let x = 8; x <= 11; x++) { const c = Array.from(q2.subarray((y * 24 + x) * 4, (y * 24 + x) * 4 + 3)); art = art && (same(c, MID) || same(c, LIGHT)); }
+  return { ok: fills === 16 && fromKey === 0 && deep === 4 && art, detail: { fills, fromKey, deep, art } };
 });
 
 // ---- 3. Touching no art ----

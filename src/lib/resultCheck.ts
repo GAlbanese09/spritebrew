@@ -1,12 +1,15 @@
 // The result check (design/tickets/result-check.md, draft 2; HQ 2026-12-23-015,
 // -018, -022, -034; HQ 2026-12-27-018): checks on the frames of an Animate My
 // Character result.
-//   Leftover background, the card's one check (HQ 2026-12-27-018): the
+//   Leftover background, the card's first check (HQ 2026-12-27-018): the
 //   fill's pink-magenta left around the figure (the Animate fill is #ff00ff):
 //   fringes, halos, sparks, in colors the start does not have. A pale half
 //   (white patches) was tried and came out: on AUDIT's blind set it marked a
 //   character's own white beard and dust, and Clean cut into them (AUDIT
 //   2026-12-27-028 M1, by HQ 2026-12-27-023's rule).
+//   The look checks (HQ 2026-12-29-404, -407): a color that vanishes or
+//   appears, drift, one odd frame, the frames against each other; in the
+//   section at the end.
 //   Check 2, the character changed: a frame that no longer looks like the
 //   start. Kept for the full sheet check; the card does not show it (HQ
 //   2026-12-27-018 item 2: it never fired on the ten runs).
@@ -499,4 +502,344 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
     }
   }
   return done;
+}
+
+// ---------------------------------------------------------------------------
+// The look checks (HQ 2026-12-29-404 item 2, -407; DESIGN -405; research/
+// checking-frames-by-code-2026-12-29.md): the frames against each other, not
+// against the start, each check naming its worst frame only.
+//   A color that vanishes: a color most frames have in some amount, down to
+//   under a quarter of it in one frame (a glove, a trim).
+//   A color that appears: a color most frames lack, over 2% of one frame;
+//   never the fill's pink, which is the leftover check's.
+//   Drift, in loops that stay in place: the lowest row, the height or the
+//   middle of one frame off the frames' median.
+//   One odd frame: a frame that overlaps neither neighbor, while the two
+//   neighbors overlap each other well, each after a shift of a few pixels.
+// Measures and limits are apart, so the limits can be tuned on measures taken
+// once (BUILD-2's tuning, numbers in the post). Pure, like the rest.
+
+/** Why the drift check names a frame, in DESIGN's order (first wins). */
+export type DriftCause = 'feet' | 'size' | 'sideways';
+
+/** The look checks' findings: per check, the sheet frame (0-based) it names,
+ *  or null. A color is '#RRGGBB'. */
+export interface LookFlags {
+  vanish: { frame: number; color: string } | null;
+  appear: { frame: number; color: string } | null;
+  drift: { frame: number; cause: DriftCause } | null;
+  odd: { frame: number } | null;
+}
+
+export interface LookInput {
+  /** The result's frames, in sheet order, all the same size. */
+  frames: readonly RgbaImage[];
+  /** An opaque background color left in the frames, if any. */
+  background?: readonly [number, number, number] | null;
+  /** Which checks run; each off unless set (the card sets them by action). */
+  vanish?: boolean;
+  appear?: boolean;
+  /** The feet and the size. */
+  drift?: boolean;
+  sideways?: boolean;
+  odd?: boolean;
+  /** The frames loop, so the last one's neighbor is the first (odd frame). */
+  loops?: boolean;
+}
+
+export const LOOK_LIMITS = {
+  /** Under this many frames with a figure, no look check says anything. */
+  minFrames: 4,
+  /** Colors closer than this (RGB distance) count as one. */
+  colorMerge: 24,
+  /** Drift: bits under this many pixels... */
+  speckMin: 3,
+  /** ...or this share of the frames' median figure, if more, are not counted
+   *  in a frame's box (sparks, dust, a stray pixel). */
+  speckShare: 0.005,
+  /** Feet: the lowest row off the median by more than this many pixels... */
+  feetPx: 1,
+  /** ...or this share of the frame's height, if more. */
+  feetShare: 0.02,
+  /** Size: the height off the median by more than this many pixels... */
+  sizePx: 2,
+  /** ...or this share of the median height, if more. */
+  sizeShare: 0.06,
+  /** Sideways: the middle off the median by more than this many pixels... */
+  sidePx: 2,
+  /** ...or this share of the frame's width, if more. */
+  sideShare: 0.05,
+  /** Vanish: only colors most frames have at least this many pixels of... */
+  lostMinPx: 4,
+  /** ...or this share of the median figure, if more... */
+  lostMinShare: 0.01,
+  /** ...and a frame is named when it has under this part of that usual amount. */
+  lostBelow: 0.25,
+  /** Appear: a frame is named when a color covers over this share of it... */
+  gainedShare: 0.02,
+  /** ...and the frames' usual amount of it is under this part of that. */
+  gainedUsualBelow: 0.1,
+  /** Every look check names a frame only when it also stands apart from its
+   *  neighbors (one frame, not a slow change): drift, off each neighbor by
+   *  more than this part of the limit... */
+  driftNeighbors: 1,
+  /** ...vanish, each neighbor holding at least this part of the usual amount... */
+  lostNeighbors: 0.75,
+  /** ...appear, each neighbor under gainedUsualBelow of the frame's amount too. */
+  gainedNeighbors: true,
+  /** Odd frame: the shift tried each way, in pixels. */
+  oddShift: 3,
+  /** Odd frame: only with at least this many frames (in a short loop every
+   *  frame is far from its neighbors). */
+  oddMinFrames: 6,
+  /** Odd frame: named when its overlap with each neighbor is under this part
+   *  of the neighbors' overlap with each other... */
+  oddBelow: 0.5,
+  /** ...and the neighbors overlap each other at least this much. */
+  oddNeighbors: 0.3,
+};
+
+export type LookLimits = typeof LOOK_LIMITS;
+
+/** What the look checks measure, once per picture. */
+export interface LookMeasures {
+  width: number;
+  height: number;
+  /** Figure pixels per frame (0: an empty frame, skipped). */
+  count: number[];
+  /** Per frame, its figure without specks: lowest row, highest row, middle
+   *  (mean x); NaN when nothing is left. */
+  bottom: number[];
+  top: number[];
+  middle: number[];
+  /** The merged colors, most used first, as 0xRRGGBB. */
+  colors: number[];
+  /** Per frame, its pixels of each merged color. */
+  colorCounts: number[][];
+  /** Best overlap of frame i with frame i + 1 (the last with the first). */
+  overlapNext: number[];
+  /** Best overlap of frame i - 1 with frame i + 1, around each frame. */
+  overlapAround: number[];
+  /** Whether the frames are too many colors to be pixel art. */
+  notPixelArt: boolean;
+}
+
+const hexOf = (v: number) => `#${v.toString(16).padStart(6, '0').toUpperCase()}`;
+
+/** A mask without its small bits: 8-connected parts under `min` pixels go. */
+function withoutSpecks(mask: Uint8Array, w: number, h: number, min: number): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  const seen = new Uint8Array(mask.length);
+  const stack: number[] = [];
+  const part: number[] = [];
+  for (let s = 0; s < mask.length; s++) {
+    if (!mask[s] || seen[s]) continue;
+    part.length = 0;
+    stack.push(s);
+    seen[s] = 1;
+    while (stack.length) {
+      const p = stack.pop() as number;
+      part.push(p);
+      const x = p % w, y = (p - x) / w;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const q = ny * w + nx;
+        if (mask[q] && !seen[q]) { seen[q] = 1; stack.push(q); }
+      }
+    }
+    if (part.length >= min) for (const p of part) out[p] = 1;
+  }
+  return out;
+}
+
+/** The best overlap of two frames, b shifted by up to `shift` pixels each
+ *  way: the pixels both have in the same merged color, over the pixels
+ *  either has. `a` and `b` hold each pixel's merged color plus 1, 0 for none.
+ *  A flipped or swapped frame keeps much of its outline, so colors count. */
+function bestOverlap(a: Int32Array, b: Int32Array, w: number, h: number, shift: number): number {
+  const xs: number[] = [], ys: number[] = [], cs: number[] = [];
+  let nb = 0;
+  for (let p = 0; p < a.length; p++) {
+    if (b[p]) nb++;
+    if (a[p]) { xs.push(p % w); ys.push((p / w) | 0); cs.push(a[p]); }
+  }
+  const na = xs.length;
+  if (na === 0 || nb === 0) return 0;
+  let best = 0;
+  for (let dy = -shift; dy <= shift; dy++) for (let dx = -shift; dx <= shift; dx++) {
+    let same = 0;
+    for (let k = 0; k < na; k++) {
+      const x = xs[k] + dx, y = ys[k] + dy;
+      if (x >= 0 && y >= 0 && x < w && y < h && b[y * w + x] === cs[k]) same++;
+    }
+    const o = same / (na + nb - same);
+    if (o > best) best = o;
+  }
+  return best;
+}
+
+/** Everything the look checks need from the frames, measured once. */
+export function lookMeasures(input: Pick<LookInput, 'frames' | 'background'>, limits: LookLimits = LOOK_LIMITS): LookMeasures {
+  const { frames, background } = input;
+  const w = frames[0]?.width ?? 0, h = frames[0]?.height ?? 0;
+  const n = frames.length;
+  const figs = frames.map((f) => figureOf(f, background));
+  const count = figs.map((f) => f.count);
+  const empty: LookMeasures = {
+    width: w, height: h, count, bottom: [], top: [], middle: [], colors: [], colorCounts: [], overlapNext: [], overlapAround: [], notPixelArt: false,
+  };
+  // The frames' colors, merged within colorMerge, most used first.
+  const totals = new Map<number, number>();
+  for (let i = 0; i < n; i++) {
+    const d = frames[i].data, mask = figs[i].mask;
+    for (let p = 0; p < mask.length; p++) {
+      if (!mask[p]) continue;
+      const v = (d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2];
+      totals.set(v, (totals.get(v) ?? 0) + 1);
+    }
+    if (totals.size > THRESHOLDS.maxFrameColors) return { ...empty, notPixelArt: true };
+  }
+  const merge2 = limits.colorMerge * limits.colorMerge;
+  const seeds: Rgb[] = [];
+  const colors: number[] = [];
+  const clusterOf = new Map<number, number>();
+  for (const [v] of [...totals.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])) {
+    const rgb = rgbOf(v);
+    let k = seeds.findIndex((s) => dist2(s, rgb) < merge2);
+    if (k < 0) { k = seeds.length; seeds.push(rgb); colors.push(v); }
+    clusterOf.set(v, k);
+  }
+  // Each pixel's merged color plus 1 (0: not the figure), and the counts.
+  const colorMaps = frames.map((f, i) => {
+    const out = new Int32Array(w * h);
+    const d = f.data, mask = figs[i].mask;
+    for (let p = 0; p < mask.length; p++) if (mask[p]) out[p] = (clusterOf.get((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]) as number) + 1;
+    return out;
+  });
+  const colorCounts = colorMaps.map((map) => {
+    const c = new Array<number>(colors.length).fill(0);
+    for (let p = 0; p < map.length; p++) if (map[p]) c[map[p] - 1]++;
+    return c;
+  });
+  // Each frame's box and middle, without specks.
+  const live = count.filter((c) => c > 0);
+  const speck = Math.max(limits.speckMin, limits.speckShare * (live.length ? median(live) : 0));
+  const bottom: number[] = [], top: number[] = [], middle: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const m = count[i] > 0 ? withoutSpecks(figs[i].mask, w, h, speck) : null;
+    let lo = -1, hi = -1, sx = 0, k = 0;
+    if (m) for (let p = 0; p < m.length; p++) {
+      if (!m[p]) continue;
+      const y = (p / w) | 0;
+      if (hi < 0) hi = y;
+      lo = y;
+      sx += p % w;
+      k++;
+    }
+    bottom.push(k ? lo : NaN);
+    top.push(k ? hi : NaN);
+    middle.push(k ? sx / k : NaN);
+  }
+  // Overlaps with the next frame and around each frame.
+  const ov = (i: number, j: number) => (count[i] > 0 && count[j] > 0 ? bestOverlap(colorMaps[i], colorMaps[j], w, h, limits.oddShift) : 0);
+  const overlapNext = frames.map((_, i) => (n > 1 ? ov(i, (i + 1) % n) : 0));
+  const overlapAround = frames.map((_, i) => (n > 2 ? ov((i - 1 + n) % n, (i + 1) % n) : 0));
+  return { width: w, height: h, count, bottom, top, middle, colors, colorCounts, overlapNext, overlapAround, notPixelArt: false };
+}
+
+/** The look checks' findings from their measures. */
+export function lookFlagsFrom(m: LookMeasures, input: Omit<LookInput, 'frames' | 'background'>, limits: LookLimits = LOOK_LIMITS): LookFlags {
+  const none: LookFlags = { vanish: null, appear: null, drift: null, odd: null };
+  const n = m.count.length;
+  const liveIdx = m.count.map((c, i) => (c > 0 ? i : -1)).filter((i) => i >= 0);
+  if (m.notPixelArt || liveIdx.length < limits.minFrames) return none;
+  const medCount = median(liveIdx.map((i) => m.count[i]));
+  const out: LookFlags = { ...none };
+  // A frame's neighbors with a figure: around the loop when it loops, else
+  // the one or two beside it.
+  const at = new Map(liveIdx.map((i, j) => [i, j]));
+  const neighbors = (i: number): number[] => {
+    const j = at.get(i) as number, L = liveIdx.length;
+    if (input.loops) return [liveIdx[(j - 1 + L) % L], liveIdx[(j + 1) % L]];
+    return [j > 0 ? liveIdx[j - 1] : -1, j < L - 1 ? liveIdx[j + 1] : -1].filter((x) => x >= 0);
+  };
+
+  if (input.vanish || input.appear) {
+    let lost: { frame: number; k: number; by: number } | null = null;
+    let gained: { frame: number; k: number; by: number } | null = null;
+    for (let k = 0; k < m.colors.length; k++) {
+      const usual = median(liveIdx.map((i) => m.colorCounts[i][k]));
+      // The fill's pink is the leftover check's, with its own words and Clean.
+      const pink = isFill((m.colors[k] >> 16) & 255, (m.colors[k] >> 8) & 255, m.colors[k] & 255);
+      const enough = usual >= Math.max(limits.lostMinPx, limits.lostMinShare * medCount);
+      for (const i of liveIdx) {
+        const c = m.colorCounts[i][k];
+        if (input.vanish && enough && c < limits.lostBelow * usual
+          && neighbors(i).every((b) => m.colorCounts[b][k] >= limits.lostNeighbors * usual)) {
+          const by = usual - c;
+          if (!lost || by > lost.by) lost = { frame: i, k, by };
+        }
+        if (input.appear && !pink && c > limits.gainedShare * m.count[i] && usual < limits.gainedUsualBelow * c
+          && (!limits.gainedNeighbors || neighbors(i).every((b) => m.colorCounts[b][k] < limits.gainedUsualBelow * c))) {
+          const by = c / m.count[i];
+          if (!gained || by > gained.by) gained = { frame: i, k, by };
+        }
+      }
+    }
+    if (lost) out.vanish = { frame: lost.frame, color: hexOf(m.colors[lost.k]) };
+    if (gained) out.appear = { frame: gained.frame, color: hexOf(m.colors[gained.k]) };
+  }
+
+  if (input.drift || input.sideways) {
+    const steady = liveIdx.filter((i) => !Number.isNaN(m.bottom[i]));
+    if (steady.length >= limits.minFrames) {
+      const heights = steady.map((i) => m.bottom[i] - m.top[i] + 1);
+      const medBottom = median(steady.map((i) => m.bottom[i]));
+      const medHeight = median(heights);
+      const medMiddle = median(steady.map((i) => m.middle[i]));
+      const feetLim = Math.max(limits.feetPx, limits.feetShare * m.height);
+      const sizeLim = Math.max(limits.sizePx, limits.sizeShare * medHeight);
+      const sideLim = Math.max(limits.sidePx, limits.sideShare * m.width);
+      const heightOf = (i: number) => m.bottom[i] - m.top[i] + 1;
+      // Off the median, and off each neighbor too: [cause, how far, apart].
+      const apart = (i: number, v: (x: number) => number, lim: number) =>
+        neighbors(i).every((b) => !Number.isNaN(m.bottom[b]) && Math.abs(v(i) - v(b)) > limits.driftNeighbors * lim);
+      let worst: { frame: number; cause: DriftCause; by: number } | null = null;
+      steady.forEach((i) => {
+        const by: [DriftCause, number, boolean][] = [];
+        if (input.drift) {
+          by.push(['feet', Math.abs(m.bottom[i] - medBottom) / feetLim, apart(i, (x) => m.bottom[x], feetLim)]);
+          by.push(['size', Math.abs(heightOf(i) - medHeight) / sizeLim, apart(i, heightOf, sizeLim)]);
+        }
+        if (input.sideways) by.push(['sideways', Math.abs(m.middle[i] - medMiddle) / sideLim, apart(i, (x) => m.middle[x], sideLim)]);
+        const failing = by.filter(([, r, away]) => r > 1 && away);
+        if (!failing.length) return;
+        const r = Math.max(...failing.map(([, x]) => x));
+        if (!worst || r > worst.by) worst = { frame: i, cause: failing[0][0], by: r };
+      });
+      if (worst) out.drift = { frame: (worst as { frame: number }).frame, cause: (worst as { cause: DriftCause }).cause };
+    }
+  }
+
+  if (input.odd && n >= limits.oddMinFrames) {
+    let worst: { frame: number; by: number } | null = null;
+    for (const i of liveIdx) {
+      if (!input.loops && (i === 0 || i === n - 1)) continue;
+      const a = (i - 1 + n) % n, b = (i + 1) % n;
+      if (m.count[a] === 0 || m.count[b] === 0) continue;
+      const around = m.overlapAround[i];
+      const by = Math.max(m.overlapNext[a], m.overlapNext[i]) / around;
+      if (around < limits.oddNeighbors || by >= limits.oddBelow) continue;
+      if (!worst || by < worst.by) worst = { frame: i, by };
+    }
+    if (worst) out.odd = { frame: (worst as { frame: number }).frame };
+  }
+  return out;
+}
+
+/** The look checks on a result's frames. */
+export function checkLooks(input: LookInput, limits: LookLimits = LOOK_LIMITS): LookFlags {
+  if (input.frames.length === 0) return { vanish: null, appear: null, drift: null, odd: null };
+  return lookFlagsFrom(lookMeasures(input, limits), input, limits);
 }

@@ -28,7 +28,7 @@ import { outlineOfPicture } from '@/lib/outlinePicture';
 import { ORIGINAL_LINE, SNAP_BUTTON, TOGGLE_LABEL, paletteKey, snapOffer, snappedLine } from '@/lib/snapNewArt';
 import { snapPicture, useNewArtSetting } from '@/lib/snapPicture';
 import { deliveredOf, resultKeyOf, shownOf, type CardImage, type CardVersion } from '@/lib/cardImage';
-import { leftoverCheckOn } from '@/lib/resultCheckCard';
+import { leftoverCheckOn, lookChecksFor } from '@/lib/resultCheckCard';
 import { tipsFor, type GenerateTab } from '@/lib/generateTabs';
 import { mirrorX } from '@/lib/mirrorImage';
 import {
@@ -684,6 +684,9 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
   // Attack and Destroy. Its marks go on the strip, its block under it, and Take out and
   // Put them back change the loop the way the strip does, so Download, the
   // GIF, Download for and Send to Slicer follow.
+  // The look checks the result's action allows (HQ 2026-12-29-407): drift on
+  // loops in place only, the extra color off on Attack and Destroy.
+  const lookGates = useMemo(() => lookChecksFor(resultStyle), [resultStyle]);
   const resultCheck = useResultCheck({
     enabled: kind === 'D',
     resultKey,
@@ -693,6 +696,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     startUrl: cardStartDataUrl,
     geometry: loopGeometry,
     checkLeftover: leftoverCheckOn(resultStyle),
+    looks: lookGates,
     sequence: loopSeq,
     onChange: handleLoopChange,
     cleaned: leftoverShown ? { words: leftoverShown.words, left: leftoverShown.left, heldBack: leftoverShown.heldBack, asDelivered: playedSheetReady } : null,
@@ -1569,6 +1573,8 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             onClean={resultCheck.cleanNow}
             onUndoClean={resultCheck.undoCleanNow}
             note={resultCheck.cleanNote}
+            lookLines={resultCheck.looks}
+            onDismissLook={resultCheck.dismissLook}
           />
         </div>
       )}

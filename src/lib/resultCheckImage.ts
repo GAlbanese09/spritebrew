@@ -5,7 +5,8 @@
 // The helpers above runResultCheck are pure; runResultCheck needs a DOM.
 // No network: the pictures are the card's own data or object URLs.
 
-import { checkResult, cleanLeftover, type LeftoverCleaned, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
+import { checkLooks, checkResult, cleanLeftover, type LeftoverCleaned, type LookFlags, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
+import type { LookGates } from '@/lib/resultCheckCard';
 
 export interface CheckGeometry {
   frameW: number;
@@ -155,8 +156,9 @@ export async function deliveredFramesOf(
 
 /**
  * Runs the check on a sheet as delivered, against the start when there is
- * one. Null when a picture does not decode or the sheet cannot hold the
- * geometry: then the card says nothing.
+ * one, and the look checks the card's gates allow on the same frames. Null
+ * when a picture does not decode or the sheet cannot hold the geometry: then
+ * the card says nothing.
  */
 export async function runResultCheck(opts: {
   sheetUrl: string;
@@ -165,7 +167,9 @@ export async function runResultCheck(opts: {
   startUrl: string | null;
   geometry: CheckGeometry;
   checkLeftover: boolean;
-}): Promise<ResultCheckResult | null> {
+  /** Which look checks run (lookChecksFor, by the result's action). */
+  looks: LookGates;
+}): Promise<(ResultCheckResult & { looks: LookFlags }) | null> {
   try {
     const sheet = pixelsOf(await decode(opts.sheetUrl));
     if (!sheet) return null;
@@ -179,13 +183,17 @@ export async function runResultCheck(opts: {
       start = decoded ? keyedStart(decoded) : null;
     }
     const delivered = await deliveredFramesOf(opts.deliveredUrl, opts.sheetUrl, sheet, opts.geometry);
-    return checkResult({
-      frames,
-      start,
-      background: sheetBackground(sheet.data, sheet.width, sheet.height),
-      checkLeftover: opts.checkLeftover,
-      delivered,
-    });
+    const background = sheetBackground(sheet.data, sheet.width, sheet.height);
+    return {
+      ...checkResult({
+        frames,
+        start,
+        background,
+        checkLeftover: opts.checkLeftover,
+        delivered,
+      }),
+      looks: checkLooks({ frames, background, ...opts.looks }),
+    };
   } catch {
     return null;
   }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
-import { NOT_A_PROBLEM, PUT_BACK, UNDO_CLEAN, type CheckBlock, type FlagReason } from '@/lib/resultCheckCard';
+import { NOT_A_PROBLEM, PUT_BACK, UNDO_CLEAN, type CheckBlock, type FlagReason, type LookLine, type LookReason } from '@/lib/resultCheckCard';
 
 // 44 px tap target on touch, compact from md up, and 44 px wherever the
 // pointer is a finger (the frame strip's own rule).
@@ -26,6 +26,9 @@ interface ResultCheckBlockProps {
   onUndoClean: () => void;
   /** A line under the block when a Clean changed nothing. */
   note: string | null;
+  /** The look checks' lines, after the leftover block (DESIGN 2026-12-29-405). */
+  lookLines: readonly LookLine[];
+  onDismissLook: (which: LookReason) => void;
 }
 
 /**
@@ -34,10 +37,12 @@ interface ResultCheckBlockProps {
  * 2026-12-27-024): its line, then one row that wraps in this order: Clean
  * leftover background (the main button), Take out, Not a problem. After a
  * clean: Undo cleaning, and for frames still marked Take out and Not a
- * problem before it, with no second Clean. Nothing flagged shows nothing. A
- * polite live region, so its lines are read when they appear.
+ * problem before it, with no second Clean. Then the look checks' lines, each
+ * with its color's square when it names one and its own Not a problem, and
+ * no fix button (DESIGN 2026-12-29-405; HQ -407). Nothing flagged shows
+ * nothing. A polite live region, so its lines are read when they appear.
  */
-export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, onUndoClean, note }: ResultCheckBlockProps) {
+export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, onUndoClean, note, lookLines, onDismissLook }: ResultCheckBlockProps) {
   const id = useId();
   const takeOutRef = useRef<HTMLButtonElement>(null);
   const putBackRef = useRef<HTMLButtonElement>(null);
@@ -80,9 +85,13 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
     pendingFocus.current = 'afterDismiss';
     onDismiss(which);
   };
+  const dismissLook = (which: LookReason) => {
+    pendingFocus.current = 'afterDismiss';
+    onDismissLook(which);
+  };
 
   return (
-    <div ref={rootRef} aria-live="polite" data-result-check={block.kind} className={block.kind === 'none' ? undefined : 'mt-3 space-y-2'}>
+    <div ref={rootRef} aria-live="polite" data-result-check={block.kind} className={block.kind === 'none' && lookLines.length === 0 ? undefined : 'mt-3 space-y-2'}>
       {block.kind === 'lines' && (
         <>
           {block.lines.map((line) => (
@@ -205,6 +214,27 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
           </button>
         </>
       )}
+      {lookLines.map((line) => (
+        <div key={line.reason} className="space-y-2" data-look-line={line.reason}>
+          <p id={`${id}-${line.reason}`} className={LINE} data-check-line={line.mark}>
+            {line.text}
+            {line.color && (
+              <span
+                role="img"
+                aria-label={`color ${line.color}`}
+                data-look-swatch
+                className="inline-block w-4 h-4 ml-1.5 align-middle rounded-sm border border-border-default"
+                style={{ backgroundColor: line.color }}
+              />
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => dismissLook(line.reason)} aria-describedby={`${id}-${line.reason}`} className={TEXT_BUTTON}>
+              {NOT_A_PROBLEM}
+            </button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

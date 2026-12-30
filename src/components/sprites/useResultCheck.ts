@@ -18,6 +18,7 @@ import {
   checkView,
   cleanMissedLine,
   frameListWords,
+  lookView,
   placesOf,
   putBack,
   takeOut,
@@ -27,8 +28,13 @@ import {
   type CheckFlags,
   type CheckView,
   type FlagReason,
+  type LookDismissed,
+  type LookGates,
+  type LookLine,
+  type LookReason,
   type TakenOut,
 } from '@/lib/resultCheckCard';
+import type { LookFlags } from '@/lib/resultCheck';
 import { runLeftoverClean, runResultCheck, type CheckGeometry } from '@/lib/resultCheckImage';
 
 /** A clean, held by the card with the picture and the result it was made for. */
@@ -52,6 +58,8 @@ export interface LeftoverCleanedPicture {
 
 const NOTHING: CheckView = { block: { kind: 'none' }, marks: [] };
 const NONE_DISMISSED: CheckDismissed = { leftover: false };
+const NO_LOOKS_DISMISSED: LookDismissed = {};
+const NO_LOOKS: { lines: LookLine[]; marks: null[] } = { lines: [], marks: [] };
 
 export interface ResultCheckOptions {
   /** An Animate My Character result with a loop. */
@@ -70,6 +78,8 @@ export interface ResultCheckOptions {
   geometry: CheckGeometry | null;
   /** The leftover background check; off on Attack and Destroy. */
   checkLeftover: boolean;
+  /** Which look checks run, by the result's action (lookChecksFor). */
+  looks: LookGates;
   /** The loop as it stands, and the card's own way to change it. */
   sequence: LoopSequence;
   onChange: (next: LoopSequence) => void;
@@ -88,6 +98,10 @@ export interface ResultCheck {
   flags: ({ label: string } | null)[] | undefined;
   /** "Not a problem" on one line, or on the most-flagged line ('all'). */
   dismiss: (which: FlagReason | 'all') => void;
+  /** The look checks' lines (HQ 2026-12-29-404, DESIGN -405), each with its
+   *  own "Not a problem", and no fix button. */
+  looks: LookLine[];
+  dismissLook: (which: LookReason) => void;
   takeOutNow: () => void;
   putBackNow: () => void;
   cleanNow: () => void;
@@ -97,8 +111,10 @@ export interface ResultCheck {
 }
 
 export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
-  const { enabled, resultKey, pictureUrl, deliveredUrl, rootUrl, startUrl, geometry, checkLeftover, sequence, onChange, cleaned, onCleaned, carry } = opts;
-  const [found, setFound] = useState<{ key: string; src: string; flags: CheckFlags } | null>(null);
+  const { enabled, resultKey, pictureUrl, deliveredUrl, rootUrl, startUrl, geometry, checkLeftover, looks, sequence, onChange, cleaned, onCleaned, carry } = opts;
+  const [found, setFound] = useState<{ key: string; src: string; flags: CheckFlags; looks: LookFlags } | null>(null);
+  // "Not a problem" on look lines, with the result it was for.
+  const [lookAnswered, setLookAnswered] = useState<{ key: string; dismissed: LookDismissed } | null>(null);
   // A Clean that changed nothing, and its line, until the next press.
   const [missed, setMissed] = useState<{ key: string; src: string; text: string } | null>(null);
   const [answered, setAnswered] = useState<{ key: string; dismissed: CheckDismissed } | null>(null);
@@ -117,18 +133,20 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     if (!enabled || !resultKey || !pictureUrl || frames < 1) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void runResultCheck({ sheetUrl: pictureUrl, deliveredUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkLeftover }).then((r) => {
+      void runResultCheck({ sheetUrl: pictureUrl, deliveredUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkLeftover, looks }).then((r) => {
         if (cancelled || !r) return;
-        setFound({ key: resultKey, src: pictureUrl, flags: { leftover: r.leftover } });
+        setFound({ key: resultKey, src: pictureUrl, flags: { leftover: r.leftover }, looks: r.looks });
       });
     }, 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, resultKey, pictureUrl, deliveredUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover]);
+  }, [enabled, resultKey, pictureUrl, deliveredUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover, looks]);
 
   const flagsNow = enabled && found !== null && found.key === resultKey && found.src === pictureUrl ? found.flags : null;
+  const looksNow = enabled && found !== null && found.key === resultKey && found.src === pictureUrl ? found.looks : null;
+  const lookDismissed = lookAnswered !== null && lookAnswered.key === resultKey ? lookAnswered.dismissed : NO_LOOKS_DISMISSED;
   const dismissed = answered !== null && answered.key === resultKey ? answered.dismissed : NONE_DISMISSED;
   const takenNow = taken !== null && taken.key === resultKey ? taken.taken : null;
 
@@ -136,9 +154,17 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     () => (flagsNow ? checkView(flagsNow, sequence, dismissed, takenNow, cleaned) : NOTHING),
     [flagsNow, sequence, dismissed, takenNow, cleaned]
   );
+  const lookShown = useMemo(() => (looksNow ? lookView(looksNow, sequence, lookDismissed) : NO_LOOKS), [looksNow, sequence, lookDismissed]);
+  // One mark a tile: the leftover check's, else a look check's.
   const flags = useMemo(
-    () => (flagsNow ? view.marks.map((m, pos) => (m === null ? null : { label: tileLabel(pos, m) })) : undefined),
-    [flagsNow, view]
+    () =>
+      flagsNow
+        ? sequence.order.map((_, pos) => {
+            const mark = view.marks[pos] ?? lookShown.marks[pos] ?? null;
+            return mark === null ? null : { label: tileLabel(pos, mark) };
+          })
+        : undefined,
+    [flagsNow, view, lookShown, sequence]
   );
 
   const dismiss = useCallback(
@@ -152,6 +178,21 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
       });
     },
     [resultKey]
+  );
+
+  // "Not a problem" on a look line: kept with the frame the check named, so
+  // the line comes back if a new check names another one.
+  const dismissLook = useCallback(
+    (which: LookReason) => {
+      const f = looksNow?.[which];
+      if (!resultKey || !f) return;
+      setMissed(null);
+      setLookAnswered((prev) => {
+        const was = prev !== null && prev.key === resultKey ? prev.dismissed : NO_LOOKS_DISMISSED;
+        return { key: resultKey, dismissed: { ...was, [which]: f.frame } };
+      });
+    },
+    [resultKey, looksNow]
   );
 
   // Take out: the frames the first line names, or after a clean the frames
@@ -222,5 +263,5 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
 
   const cleanNote = missed !== null && missed.key === resultKey && missed.src === pictureUrl && (view.block.kind === 'lines' || view.block.kind === 'most') ? missed.text : null;
 
-  return { view, flags, dismiss, takeOutNow, putBackNow, cleanNow, undoCleanNow, cleanNote };
+  return { view, flags, dismiss, looks: lookShown.lines, dismissLook, takeOutNow, putBackNow, cleanNow, undoCleanNow, cleanNote };
 }

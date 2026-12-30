@@ -93,15 +93,20 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 // ---- 1. Touching the outside ----
 
-attempt('1a the key mixed into the outline (dark, against light art) keeps its alpha and loses its magenta', () => {
+attempt('1a the key mixed into the outline (dark, against light art) keeps its place and alpha and takes the outline\'s own color (research 13: the clean color among its neighbors, the outline first)', () => {
   const p = pic(16, 16);
   block(p, 4, 4, 11, 11);
   for (let x = 5; x <= 10; x++) p.set(x, 3, x % 2 ? DM : DM2);
   const s = settle(p);
   const ok = [5, 6, 7, 8, 9, 10].every((x) => kindAt(s, p, x, 3) === S.SETTLE_DESPILL);
   const q = new Uint8ClampedArray(p.d); S.applySettled(q, s);
-  const after = Array.from(q.subarray((3 * 16 + 5) * 4, (3 * 16 + 5) * 4 + 4));
-  return { ok: ok && after[3] === 255 && Math.min(after[0], after[2]) - after[1] <= 0, detail: { after } };
+  const row = [5, 6, 7, 8, 9, 10].map((x) => Array.from(q.subarray((3 * 16 + x) * 4, (3 * 16 + x) * 4 + 4)));
+  return { ok: ok && row.every((c) => same(c, [...OUTL, 255])), detail: { row } };
+});
+attempt('1a2 with no art near to take a color from, a dark key pixel at the edge still keeps its alpha and loses its magenta', () => {
+  const s = { kinds: Uint8Array.from([S.SETTLE_DESPILL]), from: Int32Array.from([-1]), clear: 0, despill: 1, fill: 0, ask: 0, own: 0, pockets: [] };
+  const q = Uint8ClampedArray.from([...DM, 255]); S.applySettled(q, s);
+  return { ok: q[3] === 255 && Math.min(q[0], q[2]) - q[1] === 0, detail: Array.from(q) };
 });
 attempt('1b a dark key pixel outside the outline (against the outline only) is cleared, not despilled', () => {
   const p = pic(16, 16);
@@ -110,11 +115,29 @@ attempt('1b a dark key pixel outside the outline (against the outline only) is c
   const s = settle(p);
   return [5, 6, 7, 8, 9].every((y) => kindAt(s, p, 2, y) === S.SETTLE_CLEAR);
 });
-attempt('1c a bright key pixel in the outline\'s place is cleared', () => {
+attempt('1c a bright key pixel in the outline\'s place is cleared when it is no mix of the key and the outline (mostly key, or another color with it)', () => {
   const p = pic(16, 16);
   block(p, 4, 4, 11, 11);
-  p.set(7, 3, BM2);
-  return kindAt(settle(p), p, 7, 3) === S.SETTLE_CLEAR;
+  p.set(7, 3, BM2); p.set(8, 3, [255, 0, 255]);
+  const s = settle(p);
+  return kindAt(s, p, 7, 3) === S.SETTLE_CLEAR && kindAt(s, p, 8, 3) === S.SETTLE_CLEAR;
+});
+attempt('1c2 a bright key pixel in the outline\'s place that is a mix of the key and the outline (a 35% or more) takes the outline\'s color: an outline pixel more than half key keeps its place (HQ 2026-12-30-063)', () => {
+  const p = pic(16, 16);
+  block(p, 4, 4, 11, 11);
+  const mix = (a) => [0, 1, 2].map((c) => Math.round(a * OUTL[c] + (1 - a) * [255, 0, 255][c]));
+  p.set(7, 3, mix(0.35)); p.set(8, 3, mix(0.1));
+  const s = settle(p);
+  const q = new Uint8ClampedArray(p.d); S.applySettled(q, s);
+  return { ok: kindAt(s, p, 7, 3) === S.SETTLE_DESPILL && same(Array.from(q.subarray((3 * 16 + 7) * 4, (3 * 16 + 7) * 4 + 4)), [...OUTL, 255]) && kindAt(s, p, 8, 3) === S.SETTLE_CLEAR, detail: [mix(0.35), kindAt(s, p, 7, 3), kindAt(s, p, 8, 3)] };
+});
+attempt('1c3 a halo of light pink round a light part of the art, with an outline elsewhere, goes: it is no mix of the outline, and is not painted as that part', () => {
+  const p = pic(20, 16);
+  block(p, 4, 4, 15, 11);
+  p.rect(12, 3, 16, 12, [244, 241, 246]);
+  for (let y = 3; y <= 12; y++) p.set(17, y, [248, 139, 250]);
+  const s = settle(p);
+  return [3, 6, 9, 12].every((y) => kindAt(s, p, 17, y) === S.SETTLE_CLEAR);
 });
 attempt('1d at 2 image px per art px both layers of the mixed outline are despilled and both layers of the fringe outside it go; read at 1, only the fringe layer against the outline goes', () => {
   const p = pic(16, 16);
@@ -132,12 +155,13 @@ attempt('1d at 2 image px per art px both layers of the mixed outline are despil
 
 // ---- 2. Closed in by the art ----
 
-attempt('2a dark key closed in by dark art (outline mixed with it) is despilled', () => {
+attempt('2a dark key closed in by dark art (outline mixed with it) keeps its place and takes the dark art\'s color', () => {
   const p = pic(16, 16);
   block(p, 4, 4, 11, 11, DARKART);
   p.rect(7, 7, 8, 8, [158, 33, 123]);
   const s = settle(p);
-  return [[7, 7], [8, 7], [7, 8], [8, 8]].every(([x, y]) => kindAt(s, p, x, y) === S.SETTLE_DESPILL);
+  const q = new Uint8ClampedArray(p.d); S.applySettled(q, s);
+  return [[7, 7], [8, 7], [7, 8], [8, 8]].every(([x, y]) => kindAt(s, p, x, y) === S.SETTLE_DESPILL && same(Array.from(q.subarray((y * 16 + x) * 4, (y * 16 + x) * 4 + 4)), [...DARKART, 255]));
 });
 attempt('2b a one-pixel speck inside the shading takes the color around it, never a hole', () => {
   const p = pic(16, 16);
@@ -234,6 +258,50 @@ attempt('2l a one-pixel speck inside one color\'s lighter and darker shades take
   p.set(8, 7, BM2);
   const a = settle(p), b = settle(p, 1, [[], [], []]);
   return { ok: kindAt(a, p, 8, 7) === S.SETTLE_FILL && kindAt(b, p, 8, 7) === S.SETTLE_FILL, detail: [kindAt(a, p, 8, 7), kindAt(b, p, 8, 7)] };
+});
+
+attempt('2p a dark key area closed in by dark art but bigger than a blend (over 16 art pixels: a drawn violet cape, say) is not repainted: it is marked', () => {
+  const p = pic(24, 24);
+  block(p, 3, 3, 20, 20, DARKART);
+  p.rect(6, 6, 11, 11, [144, 48, 160]); p.rect(6, 9, 11, 11, [96, 28, 112]);
+  const s = settle(p, 1, [[], []]);
+  return { ok: s.ask === 36 && s.despill === 0 && s.clear === 0, detail: { ask: s.ask, despill: s.despill, clear: s.clear } };
+});
+
+attempt('2q a key area that meets the outside only at a corner, where an outline steps diagonally, is closed in, not at the edge', () => {
+  const p = pic(16, 16);
+  p.rect(4, 4, 11, 11, OUTL); p.rect(5, 5, 10, 10, MID);
+  p.set(4, 4, [0, 0, 0], 0);
+  p.rect(5, 5, 7, 7, POCKET);
+  const s = settle(p);
+  return { ok: kindAt(s, p, 5, 5) === S.SETTLE_ASK && s.clear === 0, detail: { k: kindAt(s, p, 5, 5), clear: s.clear, ask: s.ask } };
+});
+
+// ---- 2b. The art's own colors (research 13; HQ 2026-12-30-063) ----
+
+attempt('2m an outline drawn in one dark violet all round is the art\'s own: nothing changes, and it is counted as kept', () => {
+  const p = pic(16, 16);
+  p.rect(3, 3, 12, 12, [110, 30, 130]); p.rect(4, 4, 11, 11, LIGHT);
+  const s = settle(p);
+  return { ok: s.own === 36 && s.clear + s.despill + s.fill + s.ask === 0, detail: { own: s.own, clear: s.clear, despill: s.despill } };
+});
+attempt('2n a magenta cape the art uses deep inside, reaching the outside, is the art\'s own; a halo of key round a picture is not (on the edge, not inside, and bright)', () => {
+  const p = pic(32, 32);
+  block(p, 4, 4, 27, 27);
+  p.rect(5, 5, 14, 26, [192, 48, 159]);
+  p.rect(4, 4, 4, 27, [192, 48, 159]); p.rect(3, 5, 3, 26, [192, 48, 159]);
+  const s = settle(p);
+  const h = pic(16, 16);
+  h.rect(2, 2, 13, 13, [176, 41, 177]); h.rect(3, 3, 12, 12, LIGHT);
+  const t = settle(h);
+  return { ok: s.own > 0 && kindAt(s, p, 3, 10) === 0 && t.own === 0 && t.clear === 44, detail: { own: s.own, k: kindAt(s, p, 3, 10), t: [t.own, t.clear] } };
+});
+attempt('2o the key mixed into part of an outline in several strengths is not the art\'s own', () => {
+  const p = pic(24, 16);
+  block(p, 3, 3, 20, 12);
+  for (let x = 5; x <= 12; x++) p.set(x, 2, x % 2 ? DM : DM2);
+  const s = settle(p);
+  return { ok: s.own === 0 && s.despill === 8, detail: { own: s.own, despill: s.despill } };
 });
 
 // ---- 3. Touching no art ----

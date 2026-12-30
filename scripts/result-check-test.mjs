@@ -387,33 +387,38 @@ for (const { name, frames } of loaded.slice(0, 2)) {
   const again = work.map(clone);
   const r2 = rc.cleanLeftover({ frames: again, start }, [1, 4, 6]);
   check('7d: a second clean changes nothing', r2.cleared === 0 && r2.despilled === 0 && again.every((f, i) => diff(f, work[i]) === 0), r2);
-  // A dark magenta on the outline (the fill blended into it): it keeps its place and loses its magenta.
-  const darkPink = [120, 10, 130];
-  const outlined = (f) => { const g = clone(f); for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) { if (!isFig(f, x, y)) continue; if (!isFig(f, x - 1, y) || !isFig(f, x + 1, y) || !isFig(f, x, y - 1) || !isFig(f, x, y + 1)) put(g, x, y, darkPink, 255, false); } return g; };
-  const od = frames.map((f, i) => (i === 2 ? outlined(f) : f)).map(clone);
+  // A dark magenta on the outline (the fill blended into it). HQ 2026-12-30-063
+  // (research 13): a dark color that is the whole outline is the art's own
+  // (an outline drawn in violet) and is left; the key mixed into part of an
+  // outline, in two strengths, keeps its place and alpha and takes the clean
+  // color among its neighbors, or goes where it is a fringe against the
+  // outline (HQ -046), the outline then the edge: no hole.
+  const darkPink = [120, 10, 130], darkPink2 = [96, 14, 118];
+  const outlined = (f, part) => { const g = clone(f); for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) { if (!isFig(f, x, y)) continue; if (part && y >= f.height / 2) continue; if (!isFig(f, x - 1, y) || !isFig(f, x + 1, y) || !isFig(f, x, y - 1) || !isFig(f, x, y + 1)) put(g, x, y, part && (x + y) % 2 ? darkPink2 : darkPink, 255, false); } return g; };
+  const od = frames.map((f, i) => (i === 2 ? outlined(f, false) : f)).map(clone);
   const before = clone(od[2]);
-  rc.cleanLeftover({ frames: od, start }, [2]);
-  // HQ 2026-12-30-046 (BUILD-2's knight test): where the picture's outline
-  // is behind it, a dark magenta at the edge is a fringe outside the outline
-  // and goes, the outline staying the edge; elsewhere it is the outline mixed
-  // with the fill and keeps its alpha.
+  const rWhole = rc.cleanLeftover({ frames: od, start }, [2]);
+  const op = frames.map((f, i) => (i === 2 ? outlined(f, true) : f)).map(clone);
+  const beforeP = clone(op[2]);
+  rc.cleanLeftover({ frames: op, start }, [2]);
   const darkAt = (f, x, y) => x >= 0 && y >= 0 && x < f.width && y < f.height && f.data[(y * f.width + x) * 4 + 3] >= 128 && 0.299 * f.data[(y * f.width + x) * 4] + 0.587 * f.data[(y * f.width + x) * 4 + 1] + 0.114 * f.data[(y * f.width + x) * 4 + 2] <= 90;
+  const isPink = (d, i) => (d[i] === darkPink[0] && d[i + 1] === darkPink[1] && d[i + 2] === darkPink[2]) || (d[i] === darkPink2[0] && d[i + 1] === darkPink2[1] && d[i + 2] === darkPink2[2]);
   let keptAlpha = 0, unpinked = true, gone = 0, goneOnOutline = true;
-  for (let i = 0; i < before.data.length; i += 4) {
-    if (before.data[i] === darkPink[0] && before.data[i + 1] === darkPink[1] && before.data[i + 2] === darkPink[2]) {
-      const x = (i / 4) % before.width, y = Math.floor(i / 4 / before.width);
-      if (od[2].data[i + 3] === 255) {
-        keptAlpha++;
-        if (Math.min(od[2].data[i], od[2].data[i + 2]) - od[2].data[i + 1] > 0) unpinked = false;
-      } else {
-        gone++;
-        let dark = false;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (darkAt(od[2], x + dx, y + dy)) dark = true;
-        if (!dark) goneOnOutline = false;
-      }
+  for (let i = 0; i < beforeP.data.length; i += 4) {
+    if (!isPink(beforeP.data, i)) continue;
+    const x = (i / 4) % beforeP.width, y = Math.floor(i / 4 / beforeP.width);
+    if (op[2].data[i + 3] === 255) {
+      keptAlpha++;
+      if (Math.min(op[2].data[i], op[2].data[i + 2]) - op[2].data[i + 1] >= 20) unpinked = false;
+    } else {
+      gone++;
+      let dark = false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (darkAt(op[2], x + dx, y + dy)) dark = true;
+      if (!dark) goneOnOutline = false;
     }
   }
-  check('7e: a dark magenta on the figure\'s outline keeps its alpha and loses its magenta; where only the outline is behind it, it goes and the outline is the edge: no hole (HQ 2026-12-30-046)', keptAlpha > gone && gone > 0 && unpinked && goneOnOutline, { keptAlpha, gone, unpinked, goneOnOutline });
+  check('7e: the whole outline in one dark magenta is the art\'s own (research 13: an outline drawn in violet) and is left; the key mixed into part of the outline keeps its place and alpha and takes a clean color (no magenta excess of 20 or more), or goes as a fringe against the outline, the outline then the edge: no hole (HQ 2026-12-30-046, -063)',
+    rWhole.cleared + rWhole.despilled + rWhole.filled === 0 && diff(od[2], before) === 0 && keptAlpha > gone && keptAlpha > 0 && unpinked && goneOnOutline, { rWhole, keptAlpha, gone, unpinked, goneOnOutline });
   // Bright pink closed in by the art: fill left in a gap, cleared as the residue cleaner clears it.
   const inner = (f) => square(square(f, 12, [30, 30, 40], 1, 1), 8, FILL_PINK, 3, 3);
   const io = frames.map((f, i) => (i === 6 ? inner(f) : f)).map(clone);

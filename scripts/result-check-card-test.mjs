@@ -330,7 +330,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     c.CLEAN_MISSED === undefined && c.cleanMissedLine([5, 6, 7, 8, 9, 10, 11, 12]) === 'Cleaning changed nothing in frames 5 to 12.'
     && c.cleanMissedLine([5]) === 'Cleaning changed nothing in frame 5.' && c.CLEAN_MISSED_MOST === 'Cleaning changed nothing in most frames.'
     // Since DESIGN's ticket leftover-on-open, section 8.1: pink left because it may be art says so (L3); else, as before.
-    && /if \(askedAt\.length > 0\) setMissed\(\{ key, src, text: askedNothingLine\(askedAt\.map\(\(p\) => p \+ 1\)\), see: true \}\);\s*else setMissed\(\{ key, src, text: missedText \}\);/.test(hook)
+    && /if \(r && askedAt\.length > 0\) setMissed\(\{ key, src, text: askedNothingLine\(askedAt\.map\(\(p\) => p \+ 1\)\), see: true, askedAt: r\.askedAt \}\);\s*else setMissed\(\{ key, src, text: missedText \}\);/.test(hook)
     && /const missedText = b\.kind === 'most' \? CLEAN_MISSED_MOST : cleanMissedLine\(nums\);/.test(hook)
     && /const noteShown = missed !== null && missed\.key === resultKey && missed\.src === pictureUrl && \(view\.block\.kind === 'lines' \|\| view\.block\.kind === 'most'\);\s*const cleanNote = noteShown \? missed\.text : null;/.test(hook)
     && /note=\{resultCheck\.cleanNote\}/.test(cardRaw) && /\{note && <p className=\{LINE\} data-check-note>\{note\}<\/p>\}/.test(block));
@@ -366,7 +366,7 @@ check('1m: the card has one reason only: "a different character" and "something 
   check('5q: after the clean it checks the cleaned frames again, and hands back the ones still marked (AUDIT 2026-12-27-028 L2)',
     /const after = await checkResultInSlices\(input, turnIfDue, stopped\);\s*if \(!after\) return null;\s*const left = after\.leftover\.filter\(\(f\) => opts\.frames\.includes\(f\)\);/.test(image) && /left,/.test(image)
     // Section 8.1: the clean held carries what it cleaned and left too.
-    && /onCleaned\(\{ src, key, root: rootUrl, frames: \[\.\.\.b\.clean\.frames\], url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0, pixels: r\.cleared \+ r\.despilled \+ r\.filled, asked: r\.asked, askedFrames: r\.askedFrames \}\);/.test(hook) && /cleaned: leftoverShown \? \{ words: leftoverShown\.words, left: leftoverShown\.left, heldBack: leftoverShown\.heldBack, asDelivered: playedSheetReady, pixels: leftoverShown\.pixels, asked: leftoverShown\.asked, askedFrames: leftoverShown\.askedFrames \} : null,/.test(card));
+    && /onCleaned\(\{ src, key, root: rootUrl, frames: \[\.\.\.b\.clean\.frames\], url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0, pixels: r\.cleared \+ r\.despilled \+ r\.filled, asked: r\.asked, askedFrames: r\.askedFrames, askedAt: r\.askedAt \}\);/.test(hook) && /cleaned: leftoverShown \? \{ words: leftoverShown\.words, left: leftoverShown\.left, heldBack: leftoverShown\.heldBack, asDelivered: playedSheetReady, pixels: leftoverShown\.pixels, asked: leftoverShown\.asked, askedFrames: leftoverShown\.askedFrames \} : null,/.test(card));
   check('5r: after a hand-on with the snap comes back, a Clean starts from the picture it was made from and is the one shown (AUDIT 2026-12-27-028, a lead)',
     /const handedOrigin = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : null;/.test(card)
     && /const snapBaseUrl = leftoverCleanedUrl \?\? handedOrigin \?\? snapRawUrl;/.test(card));
@@ -382,7 +382,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /rootUrl: leftoverRoot,/.test(card) && /carry: leftoverCarry,/.test(card)
     && /if \(!carry \|\| !pictureUrl \|\| !geometry \|\| carry\.src === pictureUrl\) return;/.test(hook)
     && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry\.frames, checkLeftover, stopped: \(\) => cancelled \}\)/.test(hook)
-    && /onCleaned\(r && r\.url \? \{ \.\.\.carry, src, url: r\.url, left: r\.left, heldBack: r\.heldBack\.length > 0, pixels: r\.cleared \+ r\.despilled \+ r\.filled, asked: r\.asked, askedFrames: r\.askedFrames \} : null\);/.test(hook));
+    && /onCleaned\(r && r\.url \? \{ \.\.\.carry, src, url: r\.url, left: r\.left, heldBack: r\.heldBack\.length > 0, pixels: r\.cleared \+ r\.despilled \+ r\.filled, asked: r\.asked, askedFrames: r\.askedFrames, askedAt: r\.askedAt \} : null\);/.test(hook));
   check('5m: the card asks the library for leftover background and the look checks (scripts/result-check-looks-test.mjs), and never shows "the character changed"',
     /flags: \{ leftover: r\.leftover \}, looks: r\.looks/.test(hook) && !/r\.changed|r\.added/.test(hook) && /checkLeftover: opts\.checkLeftover/.test(image));
   check('5c: the block sits right under the frame strip, inside its wrapper (so Sheet view hides it with the strip), above Zoom and Download',
@@ -475,17 +475,19 @@ check('L1: the card\'s words when its Clean left pink that may be art: cleaned f
   check('L3: the card\'s Clean stops when its picture changes and says so; a clean that changed nothing but left pink says so with the way into the editor; a clean holds what it cleaned and left',
     hook.includes('const stopped = () => keyNow.current !== key || pictureNow.current !== src;')
     && hook.includes('if (pictureNow.current) setMissed({ key, src: pictureNow.current, text: CHANGED_WHILE_LINE });')
-    && hook.includes("if (askedAt.length > 0) setMissed({ key, src, text: askedNothingLine(askedAt.map((p) => p + 1)), see: true });")
-    && hook.includes('pixels: r.cleared + r.despilled + r.filled, asked: r.asked, askedFrames: r.askedFrames')
-    && hook.includes('const cleanNoteSee = noteShown && missed.see === true;')
+    && hook.includes('pixels: r.cleared + r.despilled + r.filled, asked: r.asked, askedFrames: r.askedFrames, askedAt: r.askedAt')
+    && hook.includes("if (r && askedAt.length > 0) setMissed({ key, src, text: askedNothingLine(askedAt.map((p) => p + 1)), see: true, askedAt: r.askedAt });")
+    && hook.includes('const cleanNoteSee = noteShown && missed.see === true;') && hook.includes('const cleanNoteAsked = cleanNoteSee ? missed.askedAt ?? null : null;')
     && card.includes('pixels: leftoverShown.pixels, asked: leftoverShown.asked, askedFrames: leftoverShown.askedFrames'));
-  check('L4: "See it in the editor" opens the picture the card shows the way Gallery\'s Edit does, on the card\'s grid, with one switch, marks on; the editor turns Show marks on once the picture is in',
+  // HQ 2026-12-30-093, option 1: what the card left goes with it, per frame, and the editor shows it as its marks.
+  check('L4: "See it in the editor" opens the picture the card shows the way Gallery\'s Edit does, on the card\'s grid, with what its Clean left by frame (turned with a mirrored picture); the editor takes them as its marks once the frames are in',
     /\{block\.see && onSeeInEditor && \(\s*<button type="button" onClick=\{onSeeInEditor\} className=\{BUTTON\} data-see-in-editor="">\s*\{SEE_IN_EDITOR\}/.test(block)
     && /\{note && noteSee && onSeeInEditor && \(/.test(block)
-    && /sendGalleryToEditor\(\{\s*url,\s*grid: \{ frameW: loopGeometry\.frameW, frameH: loopGeometry\.frameH, offsetX: 0, offsetY: 0, padding: 0, count: loopGeometry\.frames \},[\s\S]*?marks: true,\s*\}\);\s*router\.push\('\/editor'\);/.test(card)
+    && /sendGalleryToEditor\(\{\s*url,\s*grid: \{ frameW: loopGeometry\.frameW, frameH: loopGeometry\.frameH, offsetX: 0, offsetY: 0, padding: 0, count: loopGeometry\.frames \},[\s\S]*?marks,\s*\}\);\s*router\.push\('\/editor'\);/.test(card)
+    && card.includes('const asked = leftoverShown?.askedAt ?? resultCheck.cleanNoteAsked;') && card.includes('idx: Int32Array.from(m.idx, (p) => p - (p % fw) + (fw - 1 - (p % fw)))')
     && card.includes('onSeeInEditor={handleSeeInEditor}') && card.includes('noteSee={resultCheck.cleanNoteSee}')
-    && /marks\?: boolean;/.test(hand) && page.includes("...(handed.marks ? { marks: true } : {})") && page.includes('(pending.marks ? { showMarksOnOpen: true } : {})')
-    && /if \(!showMarksOnOpen \|\| marksOpenedRef\.current \|\| !hasPixels\) return;\s*marksOpenedRef\.current = true;\s*if \(!showResidueRef\.current\) toggleShowResidue\(\);/.test(body));
+    && /marks\?: \{ frame: number; idx: Int32Array \}\[\];/.test(hand) && page.includes('...(handed.marks && handed.marks.length > 0 ? { marks: handed.marks } : {})') && page.includes('(pending.marks ? { openMarks: pending.marks } : {})')
+    && /if \(!openMarks \|\| marksOpenedRef\.current \|\| !hasPixels\) return;\s*marksOpenedRef\.current = true;\s*useEditorStore\.getState\(\)\.takeMarks\(openMarks\);/.test(body));
 }
 
 if (failed) {

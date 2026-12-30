@@ -369,13 +369,17 @@ attempt('2t a flat dark magenta shadow under the feet (not pure key, used thickl
   const r = RC.cleanLeftover({ frames: [fr], start: { width: 64, height: 56, data: revFigure().d }, checkLeftover: true, artPixel: 1 }, [0]);
   return { ok: r.asked === 100 && r.cleared + r.despilled + r.filled === 0 && same(fr.data, p.d), detail: r };
 });
-attempt('2t2 the card names the frames where it left pink it could not tell from art (DESIGN\'s ticket leftover-on-open, section 8.1), and none when it left none', () => {
+attempt('2t2 the card names the frames, and the pixels, where it left pink it could not tell from art (DESIGN\'s ticket leftover-on-open, section 8.1; HQ 2026-12-30-093), and none when it left none', () => {
   const p = revFigure(); p.rect(22, 46, 41, 50, [110, 0, 110]);
   const fr = { width: 64, height: 56, data: new Uint8ClampedArray(p.d) };
   const clean = { width: 64, height: 56, data: new Uint8ClampedArray(revFigure().d) };
   const r = RC.cleanLeftover({ frames: [clean, fr], start: { width: 64, height: 56, data: revFigure().d }, checkLeftover: true, artPixel: 1 }, [0, 1]);
   const none = RC.cleanLeftover({ frames: [new Uint8ClampedArray(revFigure().d)].map((d) => ({ width: 64, height: 56, data: d })), start: { width: 64, height: 56, data: revFigure().d }, checkLeftover: true, artPixel: 1 }, [0]);
-  return { ok: r.asked === 100 && Array.isArray(r.askedFrames) && r.askedFrames.join() === '1' && Array.isArray(none.askedFrames) && none.askedFrames.length === 0, detail: { r, none } };
+  // HQ 2026-12-30-093: and the pixels, by frame, for "See it in the editor".
+  const at = r.askedAt && r.askedAt[0];
+  const want = []; for (let y = 46; y <= 50; y++) for (let x = 22; x <= 41; x++) want.push(y * 64 + x);
+  return { ok: r.asked === 100 && Array.isArray(r.askedFrames) && r.askedFrames.join() === '1' && Array.isArray(none.askedFrames) && none.askedFrames.length === 0
+    && r.askedAt.length === 1 && at.frame === 1 && Array.from(at.idx).join() === want.join() && none.askedAt.length === 0, detail: { r: { asked: r.asked, askedFrames: r.askedFrames, at: at && [at.frame, at.idx.length] }, none: none.askedFrames } };
 });
 attempt('2u a filled patch takes every pixel from art, never from a key pixel nearer in (REV-CR-L1): a 4 x 4 patch over two shades, its middle two steps in, each source outside the patch', () => {
   const p = pic(24, 24);

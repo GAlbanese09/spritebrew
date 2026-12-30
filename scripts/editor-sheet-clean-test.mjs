@@ -216,6 +216,21 @@ await attempt('s9 Show marks\' preview reads what Clean would take and mark in t
   return { ok: !!v && v.width === W && v.height === H && white === PATCH && fringe === FRINGE && v.marked.length === RIMS && untouched && stopped === null, detail: { white, fringe, marked: v && v.marked.length, untouched } };
 });
 
+await attempt('s10 marks handed over by the result card (HQ 2026-12-30-093) are kept as a Clean that took nothing: no step, the line\'s counts, only pixels that are there, the second press takes them as one step, and an edit puts them away', async () => {
+  if (!hasStore() || typeof s().takeMarks !== 'function') return false;
+  open(() => frame({ rim: true }), 4, 0);
+  const h0 = s().historyIndex;
+  const rimAt = []; for (let x = 14; x <= 29; x++) rimAt.push(5 * W + x, 6 * W + x, 7 * W + x);
+  const n = s().takeMarks([{ frame: 1, idx: Int32Array.from([...rimAt, 0, 1]) }, { frame: 3, idx: Int32Array.from(rimAt) }, { frame: 9, idx: Int32Array.from(rimAt) }]);
+  const live = s().liveClean();
+  const d = live && live.clean.done;
+  const noStep = s().historyIndex === h0;
+  const m = s().cleanMarked();
+  const taken = framesNow().every((f, i) => (i === 1 || i === 3) === rimAt.every((p) => alpha0(f, p)));
+  return { ok: n === 96 && !!live && live.second === false && live.clean.took === false && d.marked === 96 && d.markedFrames.join() === '2,4' && d.pixels === 0 && !d.whiteOnly && noStep
+    && m.pixels === 96 && m.frames === 2 && s().historyIndex === h0 + 1 && taken, detail: { n, d, noStep, m, taken } };
+});
+
 // ---- e. The editor, pinned in the source (sections 3, 7, 8, 8.2, 8.3) ----
 const src = (rel) => {
   try {

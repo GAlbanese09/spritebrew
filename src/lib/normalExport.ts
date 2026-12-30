@@ -56,18 +56,44 @@ function pixelsOf(canvas: HTMLCanvasElement): { width: number; height: number; d
   return { width: canvas.width, height: canvas.height, data: img.data };
 }
 
-/** Lets the page answer between two pieces of work: the normal maps are
- *  made a frame or a cell per task, not in one go (AUDIT S4NM-L3). */
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** About how long the normal maps are worked on before the page gets a
+ *  turn (AUDIT S4NM-L3, REV-S6L-M1). */
+export const SLICE_MS = 8;
 
-/** The slope for an export: from the deepest of its frames, read a frame
- *  per task. */
+/** Gives the page a turn by a message on a fresh channel, which runs as its
+ *  own task, after what is already waiting: never a timer, so there is no
+ *  4 ms floor per turn and none of the timer throttling a hidden tab gets
+ *  (REV-S6L-M1). Not scheduler.yield: its turn comes back before the page's
+ *  own timers run. */
+function giveWay(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
+/** One clock for every call, so frames made one by one share it too. */
+let sliceStart = 0;
+
+/** After a piece of work: when about SLICE_MS have gone since the page's
+ *  last turn, gives it one. */
+async function turnIfDue(): Promise<void> {
+  if (performance.now() - sliceStart < SLICE_MS) return;
+  await giveWay();
+  sliceStart = performance.now();
+}
+
+/** The slope for an export: from the deepest of its frames, in slices. */
 export async function exportSlope(frames: readonly HTMLCanvasElement[]): Promise<number> {
   let depth = 0;
   for (const f of frames) {
     if (f.width < 1 || f.height < 1) continue;
     depth = Math.max(depth, cellDepth(pixelsOf(f), { x: 0, y: 0, w: f.width, h: f.height }));
-    await nextTask();
+    await turnIfDue();
   }
   return slopeFromDepth(depth);
 }
@@ -83,14 +109,15 @@ export function stripCells(count: number, fw: number, fh: number): CellRect[] {
 }
 
 /** The normal map of a written canvas, as a canvas of the same size: flat,
- *  then a cell per task, so the page answers while it is made (AUDIT
- *  S4NM-L3). The pixels are the library's normalMap at this slope. */
+ *  then cell by cell in slices, so the page answers while it is made (AUDIT
+ *  S4NM-L3, REV-S6L-M1). The pixels are the library's normalMap at this
+ *  slope. */
 export async function normalCanvas(source: HTMLCanvasElement, cells: readonly CellRect[], slopePx: number, choice: NormalMapChoice): Promise<HTMLCanvasElement> {
   const src = pixelsOf(source);
   const map = normalMap(src, [], { strength: choice.strength, slopePx });
   for (const cell of cells) {
     normalCell(src, cell, map.data, { strength: choice.strength, slopePx });
-    await nextTask();
+    await turnIfDue();
   }
   const out = document.createElement('canvas');
   out.width = source.width;

@@ -137,6 +137,12 @@ check('1i (AUDIT L1, DESIGN -094): with several frames, the flag says "in this f
     return [s1.say === '5 pixels in 2 colors are outside the project palette.' && s1.show === false && s2.say === null && s2.show === true
       && s3.say === 'All colors are in the project palette.' && s3.show === false && s4.say === '' && s4.show === false && s5.say === null, [s1, s2, s3, s4, s5]];
   });
+  // AUDIT 2026-12-29-310, FU2-L1: the flag cleared ("All colors are in the
+  // project palette."), then the palette deleted: the read-out still said so.
+  check('2j (AUDIT FU2-L1): with no project palette the read-out is emptied whatever came before, the flag already cleared too', () => {
+    const s6 = pp.flagStep(null, null, false, false), s7 = pp.flagStep(null, null, true, false);
+    return [s6.say === '' && s6.show === false && s7.say === '' && s7.show === false, [s6, s7]];
+  });
 }
 
 // ── 3. The swatches ──

@@ -39,7 +39,7 @@ await build({
 const {
   motionDirectionCatch, motionPlaceholder, motionLabel, directionsLine, motionLine, askedFacing, SIDE_LINE, LEFT_LINE, MOTION_HELP, MOTION_CATCH_DELAY_MS,
   MOTION_SPEAK_AGAIN_MS, MOTION_SPOKEN_CLEAR_MS, DIRECTION_ACTIONS, LOOSE_DIRECTIONS_ACTIONS, PAIR_QUIET_ACTIONS, SEEN_FROM_ACTIONS, SIDE_VIEW_STYLE_ID, FOUR_ANGLE_STYLE_ID,
-  FORWARD_ACTIONS, TURN_ACTIONS,
+  FORWARD_ACTIONS, TURN_ACTIONS, shortCatch,
 } = await import(pathToFileURL(path.join(OUT_DIR, 'motionWords.mjs')).href);
 const { getStyleById, OFFERED_STYLES } = await import(pathToFileURL(path.join(OUT_DIR, 'styleRegistry.mjs')).href);
 
@@ -248,7 +248,22 @@ const all = (texts, action, want) => { const got = caught(texts, action); return
   check('C8: both styles are in the registry, with a name and a cost, and Create offers them', !!side && !!four && side.label === 'Platformer' && four.label === '4-Angle Walking' && side.tokenCost > 0 && four.tokenCost > 0 && OFFERED_STYLES.includes(side) && OFFERED_STYLES.includes(four), [side?.label, four?.label]);
   const dash = String.fromCharCode(0x2014);
   check('C9: no em dash in any string', ![MOTION_HELP, motionLabel(true), motionLabel(false), SIDE_LINE, LEFT_LINE, directionsLine('x'), ...EVERY_ACTION.map(motionPlaceholder)].some((t) => t.includes(dash)));
-  check('C10: the line waits a moment after the last key; a line that comes back is said again only after a real gap', MOTION_CATCH_DELAY_MS === 400 && MOTION_SPEAK_AGAIN_MS === 3000 && MOTION_SPOKEN_CLEAR_MS === 1000 && MOTION_SPEAK_AGAIN_MS > 4 * MOTION_CATCH_DELAY_MS);
+  // DESIGN 2026-12-29-313 (AUDIT -310, FU2-L3; HQ -316): every line in the
+  // motion box waits for typing to pause for one second, so "the " is not
+  // taken for a short prompt while a sentence is still coming. A line that
+  // comes back is said again only after a gap more than four times that.
+  check('C10: the line waits one second after the last key; a line that comes back is said again only after a real gap', MOTION_CATCH_DELAY_MS === 1000 && MOTION_SPEAK_AGAIN_MS === 5000 && MOTION_SPOKEN_CLEAR_MS === 1000 && MOTION_SPEAK_AGAIN_MS > 4 * MOTION_CATCH_DELAY_MS);
+  {
+    // AUDIT's case: "the armored knight runs fast" typed a word at a time with
+    // 600 ms pauses. The settle runs only after a pause of the delay, so it
+    // never runs between the words, and runs once, after the last key.
+    const words = 'the armored knight runs fast'.split(' ');
+    let t = 0;
+    const keys = [];
+    for (const w of words) for (const ch of `${w} `) { keys.push({ t, text: (keys.at(-1)?.text ?? '') + ch }); t += ch === ' ' ? 600 : 80; }
+    const settled = keys.filter((k, i) => i === keys.length - 1 || keys[i + 1].t - k.t >= MOTION_CATCH_DELAY_MS).map((k) => k.text);
+    check('C10b (AUDIT FU2-L3): typed with 600 ms pauses, the text is taken once, whole, so the short line never shows for "the "', settled.length === 1 && settled[0] === 'the armored knight runs fast ' && shortCatch('the armored knight runs fast ', 'custom_action') === null && shortCatch('the ', 'custom_action') === 'short', settled);
+  }
   check('C11: no line names a control Create does not have, or sends the person to type words', !/Side, facing right|on Create, pick|start your description/.test(SIDE_LINE + LEFT_LINE + directionsLine('4-Angle Walking')));
   const facingCases = [['walks right', 'right'], ['walks to the left', 'left'], ['leftwards', 'left'], ['walks toward the camera', 'front'], ['walks north', null], ['left arm swings, walks on', null], ['left and right', null], ['RIGHT', 'right']];
   const facingWrong = facingCases.filter(([t, want]) => askedFacing(t) !== want).map(([t, want]) => `${t}: ${askedFacing(t)}, want ${want}`);

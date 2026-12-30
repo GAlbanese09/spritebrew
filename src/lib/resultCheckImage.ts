@@ -122,16 +122,35 @@ function pixelsOf(el: HTMLImageElement): RgbaImage | null {
   return { width: W, height: H, data: ctx.getImageData(0, 0, W, H).data };
 }
 
-/** The delivered sheet's frames, when it is given, is another picture than
- *  the one checked, and has its size; else undefined, and every pink counts
- *  (REV 2026-12-27-047 LO6-L1). */
-async function deliveredFramesOf(url: string | null, sheetUrl: string, sheet: RgbaImage, g: CheckGeometry): Promise<RgbaImage[] | undefined> {
-  if (!url || url === sheetUrl) return undefined;
+/** Reads a picture's pixels, or null when it does not decode. */
+export type PixelsLoader = (url: string) => Promise<RgbaImage | null>;
+
+const loadPixels: PixelsLoader = async (url) => {
   const el = await decode(url).catch(() => null);
-  const d = el ? pixelsOf(el) : null;
+  return el ? pixelsOf(el) : null;
+};
+
+/** The delivered picture's frames when it has the checked sheet's size and
+ *  holds the geometry; else undefined. Pure (AUDIT 2026-12-29-310, FU2-L2). */
+export function deliveredFramesFrom(d: RgbaImage | null, sheet: { width: number; height: number }, g: CheckGeometry): RgbaImage[] | undefined {
   if (!d || d.width !== sheet.width || d.height !== sheet.height) return undefined;
   const frames = cutFrames(d.data, d.width, d.height, g);
   return frames.length > 0 ? frames : undefined;
+}
+
+/** The delivered sheet's frames, when it is given, is another picture than
+ *  the one checked, and has its size; else undefined, and every pink counts
+ *  (REV 2026-12-27-047 LO6-L1). The same picture, or none, is not read at
+ *  all. The loader is the page's own unless a test hands one in. */
+export async function deliveredFramesOf(
+  url: string | null,
+  sheetUrl: string,
+  sheet: RgbaImage,
+  g: CheckGeometry,
+  load: PixelsLoader = loadPixels,
+): Promise<RgbaImage[] | undefined> {
+  if (!url || url === sheetUrl) return undefined;
+  return deliveredFramesFrom(await load(url), sheet, g);
 }
 
 /**

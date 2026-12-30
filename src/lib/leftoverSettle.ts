@@ -44,9 +44,11 @@
  *     different colors
  *     (a gap between an arm and the body, where the key is background seen
  *     through): opens, its dark pixels repainted, but only when the frames
- *     show it changing. One that holds its color and shape in the other
- *     frames, or a picture with no other frames, is something drawn as far
- *     as anyone can tell, and is marked;
+ *     show it changing, or when every pixel of it is the key itself
+ *     (within SETTLE.pureTol: nobody shades art in pure key, HQ
+ *     2026-12-30-069). One of another color that holds its color and shape
+ *     in the other frames, or in a picture with no other frames, is
+ *     something drawn as far as anyone can tell, and is marked;
  *   - inside shading (the art round it one color in lighter or darker
  *     shades: red less green and blue less green within SETTLE.shadeTol of
  *     its commonest color's, for SETTLE.shadeShare of it), a speck up to
@@ -101,6 +103,8 @@ export const SETTLE = {
   ownEdge: 0.3,
   /** The fill the key comes from. */
   key: [255, 0, 255] as readonly [number, number, number],
+  /** A pocket every pixel of which is within this of the key, per channel, is the fill itself. */
+  pureTol: 24,
   /** "The outline round it": this share of the art it touches is the picture's outline. */
   outlinedBorder: 0.6,
   /** Dark key against art this dark (share) is outline mixed with the key. */
@@ -459,6 +463,11 @@ export function settleLeftover(
     from[p] = cleanFor(p);
   };
 
+  const pureKey = (area: readonly number[]) => {
+    const K = SETTLE.key, t = SETTLE.pureTol;
+    return area.every((p) => Math.abs(px[p * 4] - K[0]) <= t && Math.abs(px[p * 4 + 1] - K[1]) <= t && Math.abs(px[p * 4 + 2] - K[2]) <= t);
+  };
+
   const set = (p: number, k: number) => {
     kinds[p] = k;
     if (k === SETTLE_CLEAR) out.clear++;
@@ -568,7 +577,7 @@ export function settleLeftover(
     else if (flat && (outlined || !shading)) {
       const sign: PocketSign = { color: mode, art: Math.round(art1), w: Math.round((x1 - x0 + 1) / s), h: Math.round((y1 - y0 + 1) / s) };
       out.pockets.push(sign);
-      kind = steady(sign, others) ? 'ask' : 'open';
+      kind = pureKey(area) || !steady(sign, others) ? 'open' : 'ask';
     } else if (shading && !outlined && (art1 <= SETTLE.speckArt || (!flat && art1 <= SETTLE.speckNoisyArt))) kind = 'fill';
     else kind = 'ask';
     if (opts.signsOnly) continue;

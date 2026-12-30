@@ -16,8 +16,9 @@
  * fit, as a new reference layer above the active one).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Copy, Eye, EyeOff, ImagePlus, Lock, LockOpen, PenLine, Plus, RotateCcw, ScanEye, Shirt, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, Copy, Ellipsis, Eye, EyeOff, ImagePlus, Lock, LockOpen, PenLine, Plus, RotateCcw, ScanEye, Shirt, Trash2 } from 'lucide-react';
 import { useEditorStore } from './editorStore';
 import {
   ADD_EQUIPMENT_LABEL,
@@ -50,6 +51,8 @@ import {
   LAST_LAYER_REASON,
   LAYER_LIMIT_LINE,
   LAYERS_LABEL,
+  LAYER_MENU_LABEL,
+  LAYER_MENU_LINE,
   LOCKED_DELETE_LINE,
   MOVE_LAYER_DOWN_LABEL,
   MOVE_LAYER_UP_LABEL,
@@ -65,7 +68,16 @@ const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:
 /** How long a refusal's line stays. */
 const LINE_MS = 5000;
 
-export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' }) {
+/** `bare`: inside the side column's "Layers" section, whose heading names
+ *  it, so the group's own heading is left out (DESIGN design/editor-panel.md).
+ *  `menuHost`: where the "Layer menu" button goes, the section's heading;
+ *  without one it sits at the right of the group's own heading row.
+ *
+ *  The foot (DESIGN 2026-12-29-165, 3; HQ -168): "+ Add layer" stays under
+ *  the list; the rest are in one "Layer menu", in today's order and words.
+ *  An item that cannot run stays pressable and says why in the status line,
+ *  as the buttons did. */
+export default function EditorLayersPanel({ where, bare = false, menuHost = null, onMenuOpenChange }: { where: 'panel' | 'sheet'; bare?: boolean; menuHost?: HTMLElement | null; onMenuOpenChange?: (open: boolean) => void }) {
   const layers = useEditorStore((s) => s.layers);
   const active = useEditorStore((s) => s.activeLayer);
   const frames = useEditorStore((s) => s.frames.length);
@@ -211,20 +223,141 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
     if (keep && r) st().renameLayer(r.index, r.text);
     // Back to Rename layer after Enter or Escape; a click or Tab elsewhere
     // keeps the focus where it went (AUDIT layers-l1 r1 LOW-5).
-    if (refocus) requestAnimationFrame(() => renameButton.current?.focus());
+    if (refocus) requestAnimationFrame(() => (renameButton.current ?? menuButtonRef.current)?.focus());
+  };
+
+  // The layer menu: Arrow keys, Home and End move; Escape closes and gives
+  // the focus back; Tab or a press outside closes.
+  const [menuOpen, setMenuOpen] = useState(false);
+  // While it is open the editor's one-key tools wait (REV 2026-12-29-199, 3).
+  useEffect(() => { onMenuOpenChange?.(menuOpen); }, [menuOpen, onMenuOpenChange]);
+  useEffect(() => () => onMenuOpenChange?.(false), [onMenuOpenChange]);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  useEffect(() => {
+    if (!menuOpen) return;
+    menuRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (menuRef.current?.contains(t) || menuButtonRef.current?.contains(t)) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [menuOpen]);
+  const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []);
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    } else if (e.key === 'Tab') {
+      setMenuOpen(false);
+    }
   };
 
   if (!hasPixels || layers.length === 0) return null;
 
   const rowHeight = sheet ? 'min-h-11' : 'min-h-8 pointer-coarse:min-h-11';
   const iconButton = `shrink-0 flex items-center justify-center ${sheet ? 'w-11 h-11' : 'w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11'} rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
+  // `focusBack`: false where the action takes the focus itself (Rename,
+  // the file picker).
+  type MenuKey = 'duplicate' | 'merge' | 'equipment' | 'addref' | 'reference' | 'delete' | 'up' | 'down' | 'rename';
+  const runMenu = (key: MenuKey) => {
+    setMenuOpen(false);
+    if (key !== 'rename' && key !== 'addref') menuButtonRef.current?.focus();
+    if (key === 'duplicate') duplicate();
+    else if (key === 'merge') mergeDown();
+    else if (key === 'equipment') addEquipment();
+    else if (key === 'addref') addReference();
+    else if (key === 'reference') toggleReference();
+    else if (key === 'delete') remove();
+    else if (key === 'up') { if (active < layers.length - 1) st().moveLayer(active, active + 1); }
+    else if (key === 'down') { if (active > 0) st().moveLayer(active, active - 1); }
+    else startRename();
+  };
+  const menuItem = (label: string, Icon: typeof Plus, key: MenuKey, o: { held?: boolean; title?: string; checked?: boolean } = {}) => (
+    <button
+      key={label}
+      type="button"
+      role={o.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+      aria-checked={o.checked}
+      aria-disabled={o.held || undefined}
+      title={o.title}
+      data-layer-menu-item={label}
+      onClick={() => runMenu(key)}
+      className={`flex items-center gap-2 w-full text-left px-2 py-1.5 min-h-8 pointer-coarse:min-h-11 rounded text-xs font-mono text-text-secondary hover:bg-bg-hover hover:text-text-primary focus:bg-bg-hover cursor-pointer aria-disabled:opacity-50 ${FOCUS_RING}`}
+    >
+      <Icon size={14} aria-hidden="true" className="shrink-0" />
+      <span className="flex-1">{label}</span>
+      {o.checked && <Check size={14} aria-hidden="true" className="text-accent-amber" />}
+    </button>
+  );
+
   const footButton = `flex flex-col items-center justify-center gap-0.5 ${sheet ? 'min-h-14' : 'min-h-11'} px-1 py-1 rounded text-[10px] leading-tight font-mono text-center text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed aria-disabled:opacity-40 ${FOCUS_RING}`;
   // Top layer first.
   const order = layers.map((_, i) => layers.length - 1 - i);
 
+  // The menu, in DESIGN's order with today's words; Reference layer after
+  // Add reference image, as the two sat together.
+  const layerMenu = (
+    <div className="relative flex">
+      <button
+        ref={menuButtonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
+        aria-label={LAYER_MENU_LABEL}
+        title={LAYER_MENU_LABEL}
+        data-layer-menu-button={where}
+        onClick={() => setMenuOpen((o) => !o)}
+        className={`flex items-center justify-center ${sheet ? 'h-11 w-11' : 'h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11'} rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer ${menuOpen ? 'bg-bg-hover text-text-primary' : ''} ${FOCUS_RING}`}
+      >
+        <Ellipsis size={16} aria-hidden="true" />
+      </button>
+      {menuOpen && (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={LAYER_MENU_LABEL}
+          data-layer-menu={where}
+          onKeyDown={onMenuKey}
+          className="absolute right-0 top-full mt-1 z-30 flex flex-col w-60 rounded border border-border-default bg-bg-secondary p-1 shadow-lg"
+        >
+          {menuItem(DUPLICATE_LAYER_LABEL, Copy, 'duplicate', { held: !room, title: room ? undefined : LAYER_LIMIT_LINE })}
+          {menuItem(MERGE_DOWN_LABEL, ArrowDownToLine, 'merge', { held: mergeHeld !== null, title: mergeHeld ?? undefined })}
+          {menuItem(ADD_EQUIPMENT_LABEL, Shirt, 'equipment', { held: !room, title: room ? undefined : LAYER_LIMIT_LINE })}
+          {menuItem(ADD_REFERENCE_IMAGE_LABEL, ImagePlus, 'addref', { held: !room })}
+          {menuItem(REFERENCE_LAYER_LABEL, ScanEye, 'reference', { checked: isRef, held: isEquipment, title: isEquipment ? EQUIPMENT_NOT_REFERENCE_TITLE : undefined })}
+          {menuItem(DELETE_LAYER_LABEL, Trash2, 'delete', { held: last || lockedHere, title: last ? LAST_LAYER_REASON : lockedHere ? LOCKED_DELETE_LINE : undefined })}
+          {menuItem(MOVE_LAYER_UP_LABEL, ArrowUp, 'up', { held: active >= layers.length - 1 })}
+          {menuItem(MOVE_LAYER_DOWN_LABEL, ArrowDown, 'down', { held: active <= 0 })}
+          {menuItem(RENAME_LAYER_LABEL, PenLine, 'rename')}
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div role="group" aria-label={LAYERS_LABEL} data-layers-panel={where} className={`flex flex-col gap-1 ${sheet ? 'pt-2 border-t border-border-subtle' : ''}`}>
-      <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">{LAYERS_LABEL}</div>
+    <div role="group" aria-label={LAYERS_LABEL} data-layers-panel={where} className={`flex flex-col gap-1 ${sheet && !bare ? 'pt-2 border-t border-border-subtle' : ''}`}>
+      {(!bare || !menuHost) && (
+        <div className={`flex items-center ${bare ? 'justify-end' : 'justify-between'}`}>
+          {!bare && <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">{LAYERS_LABEL}</div>}
+          {!menuHost && layerMenu}
+        </div>
+      )}
+      {menuHost && createPortal(layerMenu, menuHost)}
       {/* At most about 4 rows show; more scroll inside the list (DESIGN
           2026-12-21-084, AUDIT layers-l1 r1 LOW-8). */}
       <ul ref={listRef} className={`relative flex flex-col gap-0.5 overflow-y-auto overscroll-contain ${sheet ? 'max-h-[11.75rem]' : 'max-h-[8.75rem] pointer-coarse:max-h-[11.75rem]'}`}>
@@ -281,50 +414,16 @@ export default function EditorLayersPanel({ where }: { where: 'panel' | 'sheet' 
           );
         })}
       </ul>
-      <div className="grid grid-cols-5 gap-1">
-        <button type="button" onClick={add} aria-disabled={!room} aria-label={ADD_LAYER_LABEL} className={footButton}>
-          <Plus size={16} aria-hidden="true" /><span>{ADD_LAYER_LABEL}</span>
+      {/* "+ Add layer" stays in view; the rest are in the layer menu. */}
+      <p className="flex flex-wrap items-center gap-x-1 text-[10px] font-mono leading-tight text-text-muted">
+        <button type="button" onClick={add} aria-disabled={!room} aria-label={ADD_LAYER_LABEL} title={room ? undefined : LAYER_LIMIT_LINE} data-add-layer="" className={`inline-flex items-center gap-0.5 ${sheet ? 'min-h-11' : 'min-h-8 pointer-coarse:min-h-11'} pr-0.5 rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer aria-disabled:opacity-40 ${FOCUS_RING}`}>
+          <Plus size={12} aria-hidden="true" />{ADD_LAYER_LABEL}
         </button>
-        <button type="button" onClick={remove} aria-disabled={last || lockedHere} aria-label={DELETE_LAYER_LABEL} title={last ? LAST_LAYER_REASON : lockedHere ? LOCKED_DELETE_LINE : undefined} className={footButton}>
-          <Trash2 size={16} aria-hidden="true" /><span>{DELETE_LAYER_LABEL}</span>
-        </button>
-        {/* At the ends they stay focusable (aria-disabled), so a keyboard
-            keeps its place (AUDIT layers-l1 r1 LOW-4). */}
-        <button type="button" onClick={() => { if (active < layers.length - 1) st().moveLayer(active, active + 1); }} aria-disabled={active >= layers.length - 1} aria-label={MOVE_LAYER_UP_LABEL} className={footButton}>
-          <ArrowUp size={16} aria-hidden="true" /><span>{MOVE_LAYER_UP_LABEL}</span>
-        </button>
-        <button type="button" onClick={() => { if (active > 0) st().moveLayer(active, active - 1); }} aria-disabled={active <= 0} aria-label={MOVE_LAYER_DOWN_LABEL} className={footButton}>
-          <ArrowDown size={16} aria-hidden="true" /><span>{MOVE_LAYER_DOWN_LABEL}</span>
-        </button>
-        <button ref={renameButton} type="button" onClick={startRename} aria-label={RENAME_LAYER_LABEL} className={footButton}>
-          <PenLine size={16} aria-hidden="true" /><span>{RENAME_LAYER_LABEL}</span>
-        </button>
-      </div>
-      {/* Layers L2 (DESIGN 2026-12-21-118). */}
-      <div className="grid grid-cols-2 gap-1">
-        <button type="button" onClick={toggleReference} aria-pressed={isRef} aria-label={REFERENCE_LAYER_LABEL} aria-disabled={isEquipment || undefined} title={isEquipment ? EQUIPMENT_NOT_REFERENCE_TITLE : undefined} className={isRef ? footButton.replace('text-text-secondary', 'text-accent-amber bg-accent-amber/15') : footButton}>
-          <ScanEye size={16} aria-hidden="true" /><span>{REFERENCE_LAYER_LABEL}</span>
-        </button>
-        <button type="button" onClick={addReference} aria-disabled={!room} aria-label={ADD_REFERENCE_IMAGE_LABEL} className={footButton}>
-          <ImagePlus size={16} aria-hidden="true" /><span>{ADD_REFERENCE_IMAGE_LABEL}</span>
-        </button>
-        <input ref={fileInput} type="file" accept="image/png,image/webp,image/gif,image/jpeg" className="hidden" tabIndex={-1} aria-hidden="true"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void takeReference(f); }} />
-      </div>
-      {/* Layers L3: one row of three under the L2 row, and the equipment
-          block under the foot (DESIGN 2026-12-22-047 1.1; AUDIT layers-l3 r1
-          L8). */}
-      <div className="grid grid-cols-3 gap-1">
-        <button type="button" onClick={duplicate} aria-disabled={!room} aria-label={DUPLICATE_LAYER_LABEL} title={room ? undefined : LAYER_LIMIT_LINE} className={footButton}>
-          <Copy size={16} aria-hidden="true" /><span>{DUPLICATE_LAYER_LABEL}</span>
-        </button>
-        <button type="button" onClick={mergeDown} aria-disabled={mergeHeld !== null} aria-label={MERGE_DOWN_LABEL} title={mergeHeld ?? undefined} className={footButton}>
-          <ArrowDownToLine size={16} aria-hidden="true" /><span>{MERGE_DOWN_LABEL}</span>
-        </button>
-        <button type="button" onClick={addEquipment} aria-disabled={!room} aria-label={ADD_EQUIPMENT_LABEL} title={room ? undefined : LAYER_LIMIT_LINE} className={footButton}>
-          <Shirt size={16} aria-hidden="true" /><span>{ADD_EQUIPMENT_LABEL}</span>
-        </button>
-      </div>
+        <span aria-hidden="true">·</span>
+        <span>{LAYER_MENU_LINE}</span>
+      </p>
+      <input ref={fileInput} type="file" accept="image/png,image/webp,image/gif,image/jpeg" className="hidden" tabIndex={-1} aria-hidden="true"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void takeReference(f); }} />
       {eq && (
         <div data-equipment-block="" className="flex flex-col gap-1">
           <p className="text-[11px] font-mono leading-snug text-text-secondary">{EQUIPMENT_HINT}</p>

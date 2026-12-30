@@ -586,7 +586,8 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Removed 12 pixels
     && has(card, 'setOutlineSaid(outlineCleanedLine(outlineFound.n));') && has(card, 'setOutlineSaid(OUTLINE_RESTORED);'));
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
   // "White edge" in the editor (DESIGN pick 2, HQ 2026-12-29-083).
-  check('W4: the editor\'s buttons and tool are named', has(ed, 'aria-label={SHOW_WHITE_EDGE}') && has(ed, 'aria-label={CLEAN_WHITE_EDGE}')
+  // "Show white edge" is "White edge" in the rail's "Show marks" since the editor panel (DESIGN design/editor-panel.md, pick 7).
+  check('W4: the editor\'s buttons and tool are named', has(ed, "if (next === 'whiteedge' && !showOutlineRef.current) toggleShowOutline();") && has(ed, 'aria-label={CLEAN_WHITE_EDGE}')
     && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }") && has(ed, 'title={cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE}'));
   check('W5: the editor\'s status lines come from the module', has(ed, 'editorOutlineCleaned(n)') && has(ed, 'erasedLine(n)'));
   check('W6: on a touch screen, a first tap with Erase area marks the run and says how many; a tap inside the mark erases it',

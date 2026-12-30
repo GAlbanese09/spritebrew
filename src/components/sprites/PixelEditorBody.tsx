@@ -3,21 +3,24 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Scan, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso, ListChecks } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso, ListChecks, Layers2, CircleHelp } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
 import EditorSheet from './EditorSheet';
 import EditorKeysDialog from './EditorKeysDialog';
 import EditorReplaceColor from './EditorReplaceColor';
 import EditorRemapColors from './EditorRemapColors';
+import EditorPanelSection from './EditorPanelSection';
+import EditorMarksMenu from './EditorMarksMenu';
+import EditorHelpMenu from './EditorHelpMenu';
+import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
+import { PANEL_STORE_KEY, PANEL_WORDS, SHOW_MARKS_LABEL, chooseMark, layersInBar, marksOffered, parseSections, sectionOpen, sectionTitle, serializeSections, showingLine, toggleSection, type MarkKind, type PanelSectionId, type SectionState } from '@/lib/editorPanel';
 import { CHECKERBOARD_STYLE, EditorToolDemo, ToolCardFloat, useCoarsePointer, useToolCards, type FloatInfo } from './EditorToolCards';
 import {
-  CARDS_SWITCH_LABEL,
   CARD_WORDS,
   IMAGE_LINES_LABEL,
   cardLine,
   cardParts,
-  demoScale,
   hasCard,
   imageLinesFirstOpen,
   markImageLinesSeen,
@@ -87,7 +90,6 @@ import {
 import { PIXEL_PERFECT_HELP, PIXEL_PERFECT_HELP_WIDE, PIXEL_PERFECT_LABEL, PIXEL_PERFECT_TITLE } from '@/lib/pixelPerfect';
 import {
   TOOL_DEFS,
-  KEYS_LINK_LABEL,
   MIRROR_KEY,
   MORE_TOOLS_LABEL,
   OPTIONS_HINT,
@@ -195,6 +197,8 @@ const RAIL_ANCHOR = 'flex has-[:disabled]:cursor-not-allowed [&>button:disabled]
 const IMAGE_ANCHOR = 'flex flex-col has-[:disabled]:cursor-not-allowed [&>button:disabled]:pointer-events-none';
 /** A labelled button in the side panel or a sheet: 44 px tall by touch. */
 /** A button in a phone sheet: icon over its name, 44 px tall at least. */
+/** A heading in the phone's More sheet (DESIGN design/editor-panel.md, section 2). */
+const SHEET_HEADING = 'text-[10px] font-mono text-text-muted uppercase tracking-wider';
 const SHEET_BUTTON = `flex flex-col items-center justify-center gap-1 min-h-14 px-1 py-1.5 rounded text-xs leading-tight font-mono text-center text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING}`;
 // A header action held while Remap colors is open: dimmed, still focusable.
 const HELD = 'opacity-40 cursor-not-allowed';
@@ -216,6 +220,8 @@ const MIRROR_NOTE_KEY = 'spritebrew_mirror_note_seen';
 const OPTIONS_HINT_KEY = 'spritebrew_tool_options_hint_';
 /** The Pencil's Pixel-perfect (ED-17), kept per browser as Fill's options are. */
 const PIXEL_PERFECT_KEY = 'spritebrew_pixel_perfect';
+/** A draft that would not open; its line gets "What to do" (help ticket, section 4). */
+const RECOVERY_FAILED = 'That recovery draft could not be restored.';
 
 // Wave 2a continuous-zoom range. Buttons remain as preset shortcuts inside
 // [4, 16], but pinch/wheel can land anywhere from the smallest zoom to
@@ -246,7 +252,7 @@ function clamp(v: number, lo: number, hi: number): number {
 import { useSpriteStore } from '@/stores/spriteStore';
 import { extractPaletteFromImageData } from '@/lib/imagePalette';
 import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
-import EditorFrameStrip, { FrameTimingFields } from './EditorFrameStrip';
+import EditorFrameStrip from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
 import { sessionFits, sessionRefusal, type EditorFrameSource, type PlayMode, type SavedEditorFrame } from '@/lib/editorFrames';
 import { blockedReason, celsOf, compositePixel, cutName, nowDrawingOnLine, snapOfferLayer, EQUIPMENT_EVERY_FRAME_LINE, EQUIPMENT_OFF_DRAWING_LINE, EQUIPMENT_NOTHING_MOVED_LINE, equipmentMovedLine, offDrawing, offsetOf, magicFixLayerLine, REFERENCE_ALPHA, frameShown, livePicture, liveRegion, SAVE_HIDDEN_LINE, someHidden } from '@/lib/editorLayers';
@@ -254,7 +260,7 @@ import { PALETTE_LABEL, PALETTE_LINE_MS } from '@/lib/palettes';
 import { REMAP_COLORS_LABEL, REMAP_HOLD_LINE } from '@/lib/paletteRemap';
 import { artUndoStands, markEntry, markedIndex, rampFollow, rampLayerName, shiftUndoStands, undoShift, type RampArt, type RampArtStep } from '@/lib/paletteRamps';
 import type { SavedPalette } from '@/lib/palettes';
-import { NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, countOutside, flagStep, offPalette, offPaletteLine, offPaletteOverlay, projectColorsFirst, scopeFrames, shouldOffer, snapOfferLine, snapScope } from '@/lib/projectPalette';
+import { ALL_IN_PALETTE_LINE, NOT_NOW_LABEL, PREVIEW_SNAP_LABEL, SHOW_OFF_PALETTE_LABEL, colorsButtonLabel, countOutside, flagStep, offPalette, offPaletteLine, offPaletteOverlay, projectColorsFirst, scopeFrames, shouldOffer, snapOfferLine, snapScope } from '@/lib/projectPalette';
 import { useEditorRecovery, closeEditorDraft, flushEditorDraft } from './useEditorRecovery';
 import { useLeaveSaveState } from './useLeaveSaveState';
 import DraftDiscardDialog from './DraftDiscardDialog';
@@ -465,6 +471,36 @@ export default function PixelEditorBody({
   // Layers L2: with layers, Magic fix's card and bar name the layer it
   // works on, the layer drawn on.
   const fixLayerName = useEditorStore((s) => (s.layers.length > 1 ? s.layers[s.activeLayer]?.name ?? null : null));
+  // The side column's sections (DESIGN design/editor-panel.md, pick 4):
+  // which are open, remembered in this browser. Read after mount, so the
+  // server's markup and the first render agree.
+  const layerCount = useEditorStore((s) => s.layers.length);
+  const [sections, setSections] = useState<SectionState>({});
+  useEffect(() => {
+    setSections(parseSections(safeStorage()?.getItem(PANEL_STORE_KEY) ?? null));
+  }, []);
+  const flipSection = useCallback((id: PanelSectionId) => {
+    setSections((prev) => {
+      const next = toggleSection(prev, id, useEditorStore.getState().layers.length);
+      try { safeStorage()?.setItem(PANEL_STORE_KEY, serializeSections(next)); } catch { /* kept for this visit only */ }
+      return next;
+    });
+  }, []);
+  // Where the Layers section's "Layer menu" goes: its heading row.
+  const [layerMenuHost, setLayerMenuHost] = useState<HTMLSpanElement | null>(null);
+  const panelSection = (id: PanelSectionId, children: React.ReactNode, extra?: { count?: number; bodyProps?: Record<string, unknown>; action?: React.ReactNode }) => (
+    <EditorPanelSection
+      id={id}
+      title={sectionTitle(id)}
+      open={sectionOpen(id, sections, layerCount)}
+      onToggle={id === 'draw' ? undefined : () => flipSection(id)}
+      count={extra?.count}
+      bodyProps={extra?.bodyProps}
+      action={extra?.action}
+    >
+      {children}
+    </EditorPanelSection>
+  );
   // Broader dirty signal (historyIndex > 0 || hasAttemptedEdit) — used ONLY
   // by the beforeunload guard so an iOS-cancelled-stroke session still
   // prompts on reload/close. Revert button keeps the narrower isDirty above
@@ -624,6 +660,22 @@ export default function PixelEditorBody({
   const [paletteUiOpen, setPaletteUiOpen] = useState(false);
   // The header's Download menu is open: the one-key tools wait.
   const [downloadOpen, setDownloadOpen] = useState(false);
+  // The header's "?" menu is open: the one-key tools wait too.
+  const [helpOpen, setHelpOpen] = useState(false);
+  // So do the rail's "Show marks" and the Layers section's layer menu.
+  const [marksOpen, setMarksOpen] = useState(false);
+  const [layerMenuOpen, setLayerMenuOpen] = useState(false);
+  // The palette panel shows in parts now (Draw's swatches, "Colors and
+  // palettes", Recolor's ramps) and in the Colors sheet: the editor's keys
+  // wait while any one of them has a menu or a dialog open.
+  const paletteOpenParts = useRef(new Set<string>());
+  const paletteOpenFor = useMemo(() => {
+    const make = (key: string) => (open: boolean) => {
+      if (open) paletteOpenParts.current.add(key); else paletteOpenParts.current.delete(key);
+      setPaletteUiOpen(paletteOpenParts.current.size > 0);
+    };
+    return { swatches: make('swatches'), palettes: make('palettes'), ramps: make('ramps'), sheet: make('sheet') };
+  }, []);
   // The palette dialogs open here, beside the keys list, outside the Colors
   // sheet whose slide would hold them (AUDIT ED-09 r1 M2).
   const [paletteDialogHost, setPaletteDialogHost] = useState<HTMLDivElement | null>(null);
@@ -833,15 +885,10 @@ export default function PixelEditorBody({
     writeCardsOn(on, safeStorage());
   }, []);
   const cards = useToolCards(cardsOn && !coarse);
-  const [demoAsked, setDemoAsked] = useState(false);
-  useEffect(() => useEditorStore.subscribe((st, prev) => {
-    if (st.activeTool !== prev.activeTool) setDemoAsked(true);
-  }), []);
   const [imageLinesOpen, setImageLinesOpen] = useState(() => typeof window !== 'undefined' && imageLinesFirstOpen(window.matchMedia('(pointer: coarse)').matches, safeStorage()));
   useEffect(() => {
     if (imageLinesOpen && coarse) markImageLinesSeen(safeStorage());
   }, [imageLinesOpen, coarse]);
-  const [panelDemoWidth, setPanelDemoWidth] = useState(192);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const optionsReturnRef = useRef<HTMLElement | null>(null);
   // Mirror drawing's first-time note (A4).
@@ -930,13 +977,6 @@ export default function PixelEditorBody({
     return o.x === 0 && o.y === 0 ? '' : `${o.x},${o.y}`;
   });
   const storeActive = useEditorStore((s) => s.activeFrame);
-  // ED-12: the frames' timing in the side panel (placed by frame count below).
-  const frameGroup = (
-    <div role="group" aria-label="Frame" className="flex flex-col gap-2">
-      <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">Frame</div>
-      <FrameTimingFields />
-    </div>
-  );
   const onionAvailable = framesMode ? storeFrames.length > 1 : !!onion && onion.back.length + onion.ahead.length > 0;
   const [onionOn, setOnionOn] = useState(false);
   // Neighbours are decoded only once the person first turns onion skin on,
@@ -1058,7 +1098,7 @@ export default function PixelEditorBody({
       const ok = loadProject(restore.envelope, restore.bytes, restore.frames);
       if (!ok) {
         // Layers L4: an opened .aseprite file goes through here too.
-        setLoadError(openedNotice ? ASE_LAYERS_WORDS.readFailed : 'That recovery draft could not be restored.');
+        setLoadError(openedNotice ? ASE_LAYERS_WORDS.readFailed : RECOVERY_FAILED);
       } else {
         // toProject() emits an empty palette, so the controller merged the
         // live palette into the envelope at save time; seed it back here.
@@ -1532,6 +1572,7 @@ export default function PixelEditorBody({
     if (next) refreshOutline();
     setShowOutline(next);
   }, [refreshOutline]);
+
 
   // "Erase area": mark the run a click on the hovered cell would erase.
   // Reads the store, the tool and the tolerance at draw time, so a redraw
@@ -2283,6 +2324,26 @@ export default function PixelEditorBody({
     setBrushToast(text);
     brushToastTimerRef.current = setTimeout(() => setBrushToast(null), ms);
   }, []);
+
+  // "Show marks" (DESIGN design/editor-panel.md, pick 7): one set at a time.
+  // Choosing another turns the one showing off first; choosing the one
+  // showing hides it. With nothing outside the project palette, there is
+  // nothing to mark, and the status line says so.
+  const shownMark: MarkKind | null = showOutline ? 'whiteedge' : showResidue ? 'leftover' : showOffPalette ? 'offpalette' : null;
+  const pickMark = useCallback((kind: MarkKind) => {
+    const now: MarkKind | null = showOutlineRef.current ? 'whiteedge' : showResidueRef.current ? 'leftover' : showOffPaletteRef.current ? 'offpalette' : null;
+    if (kind === 'offpalette' && now !== 'offpalette' && !offPalRef.current) {
+      say(ALL_IN_PALETTE_LINE, 3000);
+      return;
+    }
+    const next = chooseMark(now, kind);
+    if (showOutlineRef.current && next !== 'whiteedge') toggleShowOutline();
+    if (showResidueRef.current && next !== 'leftover') toggleShowResidue();
+    if (showOffPaletteRef.current && next !== 'offpalette') toggleShowOffPalette();
+    if (next === 'whiteedge' && !showOutlineRef.current) toggleShowOutline();
+    if (next === 'leftover' && !showResidueRef.current) toggleShowResidue();
+    if (next === 'offpalette' && !showOffPaletteRef.current) toggleShowOffPalette();
+  }, [say, toggleShowOutline, toggleShowResidue, toggleShowOffPalette]);
   // Revert to original: one step; with layers it is refused while a layer
   // is locked, and says why (Layers L1).
   const handleRevert = useCallback(() => {
@@ -2421,6 +2482,9 @@ export default function PixelEditorBody({
     }
   }, [setTool, say]);
   const closeMore = useCallback(() => setMoreOpen(false), []);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const layersTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeLayers = useCallback(() => setLayersOpen(false), []);
   // An image action or a view chosen in More tools closes the sheet, so the
   // picture shows what it did; Redo and Mirror keep it open (Mirror's own
   // option sits under it).
@@ -3831,9 +3895,9 @@ export default function PixelEditorBody({
   // at the editor (or at nothing), never while the zoom menu, the Colors
   // sheet or the leave dialog is open, and never with Ctrl, Cmd or Alt.
   useLayoutEffect(() => {
-    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen || downloadOpen;
+    sheetOpenRef.current = sheetOpen || moreOpen || optionsOpen || keysOpen || paletteUiOpen || framesUiOpen || downloadOpen || helpOpen || marksOpen || layerMenuOpen;
     leaveAskOpenRef.current = leaveAsk !== null;
-  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, downloadOpen, leaveAsk]);
+  }, [sheetOpen, moreOpen, optionsOpen, keysOpen, paletteUiOpen, framesUiOpen, downloadOpen, helpOpen, marksOpen, layerMenuOpen, leaveAsk]);
   // A sheet that opens takes the one-line hint away, so it never sits
   // behind one (DESIGN 2026-11-30-049).
   useEffect(() => {
@@ -4293,7 +4357,10 @@ export default function PixelEditorBody({
             />
             {PIXEL_PERFECT_LABEL}
           </label>
-          <p id={`${pixelPerfectId}-${where}`} className="text-xs font-mono text-text-muted">
+          {/* In the column the note is the Pencil's card's now (DESIGN
+              2026-12-29-174, 4), and stays for screen readers; on a phone,
+              with no cards, it shows. */}
+          <p id={`${pixelPerfectId}-${where}`} className={where === 'panel' ? 'sr-only' : 'text-xs font-mono text-text-muted'}>
             {brushSize === 1 ? PIXEL_PERFECT_HELP : PIXEL_PERFECT_HELP_WIDE}
           </p>
         </div>,
@@ -4380,17 +4447,6 @@ export default function PixelEditorBody({
   const activeDef = toolDef(tool);
   const EditorHeading = layout === 'page' ? 'h1' : 'h2';
 
-  // The panel's demo fits its room by whole pixels: 192, then 96.
-  useEffect(() => {
-    const el = panelRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const fit = () => setPanelDemoWidth(demoScale(el.clientWidth - 24 - 2));
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
   // What the tip and the card say for each rail and IMAGE button: the tip is
   // what the native title said; the card adds the line, and while a button
   // is greyed, when it becomes available.
@@ -4403,6 +4459,7 @@ export default function PixelEditorBody({
       case 'mirror': return info('mirror', toolTitle(MIRROR_LABEL, MIRROR_KEY), MIRROR_LABEL, MIRROR_KEY, false, 'right');
       case 'showleftover': return info('showleftover', SHOW_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL, null, !hasPixels, 'right');
       case 'showoutline': return info('showoutline', SHOW_WHITE_EDGE, SHOW_WHITE_EDGE, null, !hasPixels, 'right');
+      case 'showmarks': return info('showmarks', SHOW_MARKS_LABEL, SHOW_MARKS_LABEL, null, !hasPixels, 'right');
       case 'onion': return info('onion', 'Onion skin (O)', 'Onion skin', 'O', false, 'right');
       case 'undo': return info('undo', undoTitle(apple), 'Undo', undoTitle(apple).slice(6, -1), !canUndo, 'right');
       case 'redo': return info('redo', redoTitle(apple), 'Redo', redoTitle(apple).slice(6, -1), !canRedo, 'right');
@@ -4425,7 +4482,25 @@ export default function PixelEditorBody({
       <EditorToolDemo key={id} id={id} name={toolDef(id)?.label ?? id} width={192} mode="twice" load={load} />
     </div>
   );
-  // The IMAGE group's lines, under "What do these do?".
+  // "What do these do?": one switch, shown at the top of Fix and check,
+  // Recolor and Image, opens the lines under their actions.
+  // DESIGN 2026-12-29-174, 3: a "?" on each section's heading that has the
+  // lines, keeping the full words as its name and tooltip; pressed, the
+  // lines show in all three.
+  const linesSwitch = (
+    <button
+      type="button"
+      onClick={() => setImageLinesOpen((v) => !v)}
+      aria-pressed={imageLinesOpen}
+      aria-label={IMAGE_LINES_LABEL}
+      title={IMAGE_LINES_LABEL}
+      data-lines-button=""
+      className={`flex items-center justify-center h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 rounded cursor-pointer ${imageLinesOpen ? 'text-accent-amber bg-accent-amber/15' : 'text-text-muted hover:text-text-primary hover:bg-bg-hover'} ${FOCUS_RING}`}
+    >
+      <CircleHelp size={14} aria-hidden="true" />
+    </button>
+  );
+  // The lines, under "What do these do?".
   const imageLine = (id: CardId, greyed: boolean) =>
     imageLinesOpen ? <p className="px-2 pb-1 text-[11px] font-mono leading-snug text-text-muted">{cardLine(id, greyed)}</p> : null;
 
@@ -4440,7 +4515,7 @@ export default function PixelEditorBody({
         <span {...cards.anchorProps('showoffpalette', true)} className="flex">
           <button
             type="button"
-            onClick={toggleShowOffPalette}
+            onClick={() => pickMark('offpalette')}
             aria-pressed={showOffPalette}
             aria-describedby={cards.describedBy('showoffpalette')}
             className={`text-[11px] font-mono text-accent-amber hover:text-accent-amber-strong cursor-pointer px-1.5 py-0.5 pointer-coarse:min-h-11 rounded hover:bg-bg-hover ${showOffPalette ? 'bg-accent-amber/15' : ''} ${FOCUS_RING}`}
@@ -4451,7 +4526,7 @@ export default function PixelEditorBody({
       ) : (
         <button
           type="button"
-          onClick={toggleShowOffPalette}
+          onClick={() => pickMark('offpalette')}
           aria-pressed={showOffPalette}
           className={`min-h-11 px-3 rounded text-xs font-mono text-accent-amber hover:text-accent-amber-strong hover:bg-bg-hover border border-border-subtle cursor-pointer ${showOffPalette ? 'bg-accent-amber/15' : ''}`}
         >
@@ -4546,6 +4621,7 @@ export default function PixelEditorBody({
               <span className="hidden md:inline">{DOWNLOAD_PNG_LABEL}</span>
             </Button>
             <span id={downloadHintId} hidden>{downloadHint}</span>
+            <EditorHelpMenu coarse={coarse} onKeys={openKeys} cardsOn={cardsOn} onCardsChange={changeCardsOn} onOpenChange={setHelpOpen} />
             {/* Primary Save in the always-visible header — replaces the
                 sidepanel footer Save, which lived under `hidden md:flex`
                 and was inaccessible on mobile. Routes through the same
@@ -4580,6 +4656,9 @@ export default function PixelEditorBody({
                 <span className="sr-only md:not-sr-only">Send to Animator</span>
               </Button>
             )}
+            {/* The "?" (DESIGN 2026-12-29-174, 1): the help page, the keys
+                and the tool cards' switch, beside "Download". */}
+            <EditorHelpMenu coarse={coarse} onKeys={openKeys} cardsOn={cardsOn} onCardsChange={changeCardsOn} onOpenChange={setHelpOpen} />
             {/* The Download menu (DESIGN pick 1; HQ 2026-12-29-083): the
                 sheet first, then the frame showing and the Aseprite file.
                 "Save" gave one frame of twelve. */}
@@ -4678,31 +4757,21 @@ export default function PixelEditorBody({
                     <SquareSplitHorizontal size={16} />
                   </button>
                 </span>
-                <span {...cards.anchorProps('showleftover', true)} className={RAIL_ANCHOR}>
-                  <button
-                    type="button"
-                    onClick={toggleShowResidue}
-                    aria-label={SHOW_LEFTOVER_LABEL}
-                    aria-pressed={showResidue}
-                    aria-describedby={cards.describedBy('showleftover')}
+                {/* "Show marks" (DESIGN design/editor-panel.md, pick 7): one
+                    button for white edge, leftover background and colors
+                    outside the project palette, one set at a time. */}
+                <span {...cards.anchorProps('showmarks', true)} className={RAIL_ANCHOR}>
+                  <EditorMarksMenu
+                    where="rail"
+                    describedBy={cards.describedBy('showmarks')}
+                    onOpenChange={setMarksOpen}
+                    offered={marksOffered(!!palettes.project)}
+                    showing={shownMark}
+                    onChoose={pickMark}
                     disabled={!hasPixels}
-                    className={`${RAIL_BUTTON} ${showResidue ? RAIL_ON : RAIL_OFF}`}
-                  >
-                    <ScanEye size={16} />
-                  </button>
-                </span>
-                <span {...cards.anchorProps('showoutline', true)} className={RAIL_ANCHOR}>
-                  <button
-                    type="button"
-                    onClick={toggleShowOutline}
-                    aria-label={SHOW_WHITE_EDGE}
-                    aria-pressed={showOutline}
-                    aria-describedby={cards.describedBy('showoutline')}
-                    disabled={!hasPixels}
-                    className={`${RAIL_BUTTON} ${showOutline ? RAIL_ON : RAIL_OFF}`}
-                  >
-                    <Scan size={16} />
-                  </button>
+                    buttonClass={`${RAIL_BUTTON} ${shownMark ? RAIL_ON : RAIL_OFF}`}
+                    icon={<ScanEye size={16} />}
+                  />
                 </span>
                 {onionAvailable && (
                   <span {...cards.anchorProps('onion', true)} className={RAIL_ANCHOR}>
@@ -4804,6 +4873,23 @@ export default function PixelEditorBody({
         >
           <Undo2 size={18} />
         </button>
+        {/* Pick 3: with more than one layer, "Layers (2)" opens them as their
+            own sheet. */}
+        {layersInBar(layerCount, narrow) && (
+          <button
+            ref={layersTriggerRef}
+            type="button"
+            onClick={() => setLayersOpen(true)}
+            title={PANEL_WORDS.layersBar(layerCount)}
+            aria-label={PANEL_WORDS.layersBar(layerCount)}
+            aria-haspopup="dialog"
+            data-layers-bar=""
+            className={`${BAR_BUTTON} relative ${RAIL_OFF}`}
+          >
+            <Layers2 size={18} />
+            <span aria-hidden="true" className="absolute right-0.5 bottom-0 text-[10px] font-mono text-accent-amber tabular-nums">{layerCount}</span>
+          </button>
+        )}
         <button
           ref={moreTriggerRef}
           type="button"
@@ -4842,6 +4928,7 @@ export default function PixelEditorBody({
                 </p>
                 <p className="text-[11px] font-mono text-text-secondary leading-relaxed">
                   <EditorRefusalText message={loadError} />
+                  {loadError === RECOVERY_FAILED && <>{' '}<WhatToDo to={HELP_LINKS.whereIsMyWork} /></>}
                 </p>
                 <div className="mt-3 flex items-center gap-3">
                   <button
@@ -5465,6 +5552,13 @@ export default function PixelEditorBody({
             />
           </div>
 
+          {/* "Showing: white edge": the set of marks on the canvas, named
+              (DESIGN design/editor-panel.md, pick 7). */}
+          {shownMark && (
+            <p data-marks-line="" className="absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)] px-2 py-1 rounded bg-bg-primary/90 backdrop-blur-sm border border-border-subtle text-[11px] font-mono text-text-secondary pointer-events-none">
+              {showingLine(shownMark)}
+            </p>
+          )}
           {/* The crop warning, while part of a lifted piece is past the edge:
               at the bottom, with the status line, so the bars above never
               change height mid-drag. */}
@@ -5499,6 +5593,10 @@ export default function PixelEditorBody({
         style={{ touchAction: 'pan-x pan-y' }}
         className="[grid-area:sidepanel] hidden md:flex relative flex-col gap-4 border-l border-border-default bg-bg-secondary overflow-y-auto [scrollbar-gutter:stable] p-3"
       >
+        {/* Draw (DESIGN design/editor-panel.md, pick 4): the tool in use and
+            the color, always open. The tools themselves stay on the rail, as
+            icons with their names (HQ 2026-12-29-100 item 3). */}
+        {panelSection('draw', (<>
         {/* Tool: the tool in use, its key and its options; Mirror drawing's
             option while it is on (DESIGN's tools batch, A5). */}
         {replaceUi && wide ? (
@@ -5531,29 +5629,18 @@ export default function PixelEditorBody({
           />
         ) : (
         <div role="group" aria-label="Tool" className="flex flex-col gap-2">
-          <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
-            Tool
-          </div>
+          {/* No "Tool" label to the eye: "Draw" names the section; the group
+              keeps its name for screen readers (DESIGN 2026-12-29-174, 2). */}
           {activeDef && (
             <div className="text-xs font-mono text-text-primary">{toolTitle(activeDef.label, activeDef.key)}</div>
           )}
-          {/* The tool's line and its demo (DESIGN's tool cards, section 4):
-              the demo plays twice when a tool is picked, then stops; a
-              press plays it twice again. It loads only once a tool has
-              been picked, or its box pressed. */}
+          {/* The tool's line (DESIGN's tool cards, section 4). Its demo plays
+              only in the rail's hover card now (DESIGN 2026-12-29-165, 1; HQ
+              -168): a tool's little film should not cost the column 146 px. */}
           {activeDef && (
             <>
               <p className="text-[11px] font-mono leading-snug text-text-secondary">{CARD_WORDS[activeDef.id].line}</p>
               {activeDef.id === 'magicfix' && fixLayerName && <p data-magic-layer="" className="text-[11px] font-mono leading-snug text-text-primary [overflow-wrap:anywhere]">{magicFixLayerLine(fixLayerName)}</p>}
-              <EditorToolDemo
-                key={activeDef.id}
-                id={activeDef.id}
-                name={activeDef.label}
-                width={panelDemoWidth}
-                mode="twice"
-                load={wide && demoAsked}
-                onAskLoad={() => setDemoAsked(true)}
-              />
             </>
           )}
           {toolOptions('panel')}
@@ -5563,36 +5650,16 @@ export default function PixelEditorBody({
               {mirrorOptions}
             </div>
           )}
-          {/* The keys list, on fine pointers only (DESIGN -049, 7). */}
-          <button
-            type="button"
-            onClick={openKeys}
-            aria-haspopup="dialog"
-            className={`pointer-coarse:hidden self-start text-[11px] font-mono text-text-muted hover:text-text-primary underline underline-offset-2 cursor-pointer rounded ${FOCUS_RING}`}
-          >
-            {KEYS_LINK_LABEL}
-          </button>
-          {/* The off switch (section 7): cards on hover, on fine pointers
-              only. The tips and this panel stay either way. */}
-          <label className="pointer-coarse:hidden flex items-center gap-2 min-h-8 text-[11px] font-mono text-text-secondary cursor-pointer">
-            <input
-              type="checkbox"
-              checked={cardsOn}
-              onChange={(e) => changeCardsOn(e.target.checked)}
-              className="accent-[var(--accent-amber)] w-4 h-4 cursor-pointer"
-            />
-            {CARDS_SWITCH_LABEL}
-          </label>
+          {/* "Keyboard shortcuts" and "Show tool cards on hover" moved into
+              the header's "?" (DESIGN 2026-12-29-174, 1). */}
         </div>
         )}
 
         {/* Color: the current colour and its hex, then the palette under it
             (one group). */}
         <div role="group" aria-label="Color" className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-[9px] font-mono text-text-muted uppercase tracking-wider">
-            <span>Color</span>
-            <span className="normal-case tracking-normal text-[11px] text-text-secondary">{color}</span>
-          </div>
+          {/* No "Color" label to the eye (DESIGN 2026-12-29-174, 2); the hex
+              sits under "Click to pick". */}
           <div className="flex items-center gap-2">
             <span className="block w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded" style={seeThrough ? CHECKERBOARD_STYLE : undefined}>
               <input
@@ -5605,7 +5672,10 @@ export default function PixelEditorBody({
                 title="Click to pick a foreground color"
               />
             </span>
-            <span className="text-xs font-mono text-text-muted">Click to pick</span>
+            <span className="flex flex-col">
+              <span className="text-xs font-mono text-text-muted">Click to pick</span>
+              <span data-color-hex="" className="text-[11px] font-mono text-text-secondary">{color}</span>
+            </span>
           </div>
           {seeThrough && (
             <div className="flex items-center gap-2">
@@ -5623,87 +5693,38 @@ export default function PixelEditorBody({
           {offPaletteFlag('panel')}
           <EditorPalettes
             where="panel"
+            part="swatches"
             book={palettes}
             imageColors={swatchColors}
             color={color}
             onPick={(c) => pickColor(c)}
             onStatus={sayPalette}
-            onOpenChange={setPaletteUiOpen}
+            onOpenChange={paletteOpenFor.swatches}
             dialogHost={paletteDialogHost}
             emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
             art={rampArt}
           />
         </div>
+        </>))}
 
-        {/* ED-12: with more than one frame, the frames' timing comes straight
-            after Color (DESIGN 2026-12-01-044): timing is the timeline's job. */}
-        {framesMode && storeFrames.length > 1 && frameGroup}
+        {/* ED-12: the frames' timing left the column for the frame strip's
+            "Timing" (DESIGN 2026-12-29-165, 2; HQ -168), and the Frames sheet
+            below 1024 px: timing sits where the frames are. */}
 
         {/* Layers L1: the sprite's layers, below Color and the palette, so
             Color keeps its place (DESIGN 2026-12-21-084, AUDIT layers-l1 r1
             LOW-8), and after the frames' timing, which DESIGN placed
             straight after Color. */}
-        <EditorLayersPanel where="panel" />
+        {/* Layers folds; with one layer it starts folded, never gone (HQ
+            -100 item 2), so "Add layer" is a press away. */}
+        {panelSection('layers', <EditorLayersPanel where="panel" bare menuHost={layerMenuHost} onMenuOpenChange={setLayerMenuOpen} />, { count: layerCount, action: <span ref={setLayerMenuHost} className="flex" /> })}
 
-        {/* Image: what changes the whole picture (A5: moved here from the
-            tool column). Onion skin's settings sit here under its name when
-            it is on. */}
-        <div role="group" aria-label="Image" {...cards.groupProps()} className="flex flex-col gap-1">
-          <div className="text-[9px] font-mono text-text-muted uppercase tracking-wider">
-            Image
-          </div>
-          {/* Each action's line under it (DESIGN's tool cards, section 4):
-              closed, and open the first time on a touch device. */}
-          <button
-            type="button"
-            onClick={() => setImageLinesOpen((v) => !v)}
-            aria-expanded={imageLinesOpen}
-            className={`self-start mb-1 text-[11px] font-mono text-text-muted hover:text-text-primary underline underline-offset-2 cursor-pointer rounded pointer-coarse:min-h-11 ${FOCUS_RING}`}
-          >
-            {IMAGE_LINES_LABEL}
-          </button>
-          <span {...cards.anchorProps('revert', true)} className={IMAGE_ANCHOR}>
-            <button type="button" onClick={handleRevert} disabled={!isDirty || noOriginal} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
-              <History size={14} /> Revert to original
-            </button>
-          </span>
-          {imageLine('revert', !isDirty)}
-          {/* "Flip image", as in More tools on a phone: the selection bar's
-              "Flip horizontally" flips only the piece (DESIGN 2026-11-30-102). */}
-          <span {...cards.anchorProps('flip', true)} className={IMAGE_ANCHOR}>
-            <button type="button" aria-describedby={cards.describedBy('flip')} onClick={flipHorizontal} disabled={!hasPixels} aria-label="Flip image" className={PANEL_BUTTON}>
-              <FlipHorizontal size={14} /> Flip image
-            </button>
-          </span>
-          {imageLine('flip', !hasPixels)}
-          <span {...cards.anchorProps('replace', true)} className={IMAGE_ANCHOR}>
-            <button
-              type="button"
-              data-replace-trigger=""
-              onClick={(e) => { const el = e.currentTarget; openReplace({ returnTo: () => el }); }}
-              disabled={!hasPixels}
-              aria-expanded={!!replaceUi}
-              aria-describedby={cards.describedBy('replace')}
-              className={PANEL_BUTTON}
-            >
-              <Replace size={14} /> {REPLACE_COLOR_LABEL}
-            </button>
-          </span>
-          {imageLine('replace', !hasPixels)}
-          <span {...cards.anchorProps('remap', true)} className={IMAGE_ANCHOR}>
-            <button
-              type="button"
-              data-remap-trigger=""
-              onClick={(e) => { const el = e.currentTarget; openRemap({ returnTo: () => el }); }}
-              disabled={!hasPixels}
-              aria-expanded={remapOpen}
-              aria-describedby={cards.describedBy('remap')}
-              className={PANEL_BUTTON}
-            >
-              <Palette size={14} /> {REMAP_COLORS_LABEL}
-            </button>
-          </span>
-          {imageLine('remap', !hasPixels)}
+        {/* Fix and check, Recolor and Image (DESIGN design/editor-panel.md,
+            picks 5 and 6): what was one "Image" group, in three sections.
+            Each keeps "What do these do?" and its lines under the actions
+            (DESIGN's tool cards, section 4: closed, and open the first time
+            on a touch device); one switch opens the lines in all three. */}
+        {panelSection('fix', (<>
           <span {...cards.anchorProps('cleanleftover', true)} className={IMAGE_ANCHOR}>
             <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-describedby={cards.describedBy('cleanleftover')} className={PANEL_BUTTON}>
               <Sparkles size={14} /> {CLEAN_LEFTOVER_LABEL}
@@ -5734,7 +5755,89 @@ export default function PixelEditorBody({
           >
             <ListChecks size={14} /> {SHEET_CHECK_WORDS.button}
           </button>
-        </div>
+          <p data-fix-line="" className="px-2 text-[11px] font-mono leading-snug text-text-muted">{PANEL_WORDS.fixLine}</p>
+        </>), { bodyProps: cards.groupProps(), action: linesSwitch })}
+
+        {/* "Colors and palettes" (DESIGN design/editor-panel.md, pick 4):
+            the project palette's line and setting, the palette menu and
+            "Browse palettes", folded to start; the swatches stay in Draw. */}
+        {panelSection('colors', (
+          <EditorPalettes
+            part="palettes"
+            where="panel"
+            book={palettes}
+            imageColors={swatchColors}
+            color={color}
+            onPick={(c) => pickColor(c)}
+            onStatus={sayPalette}
+            dialogHost={paletteDialogHost}
+            emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
+            art={rampArt}
+            onOpenChange={paletteOpenFor.palettes}
+          />
+        ))}
+
+        {panelSection('recolor', (<>
+          <span {...cards.anchorProps('replace', true)} className={IMAGE_ANCHOR}>
+            <button
+              type="button"
+              data-replace-trigger=""
+              onClick={(e) => { const el = e.currentTarget; openReplace({ returnTo: () => el }); }}
+              disabled={!hasPixels}
+              aria-expanded={!!replaceUi}
+              aria-describedby={cards.describedBy('replace')}
+              className={PANEL_BUTTON}
+            >
+              <Replace size={14} /> {REPLACE_COLOR_LABEL}
+            </button>
+          </span>
+          {imageLine('replace', !hasPixels)}
+          <span {...cards.anchorProps('remap', true)} className={IMAGE_ANCHOR}>
+            <button
+              type="button"
+              data-remap-trigger=""
+              onClick={(e) => { const el = e.currentTarget; openRemap({ returnTo: () => el }); }}
+              disabled={!hasPixels}
+              aria-expanded={remapOpen}
+              aria-describedby={cards.describedBy('remap')}
+              className={PANEL_BUTTON}
+            >
+              <Palette size={14} /> {REMAP_COLORS_LABEL}
+            </button>
+          </span>
+          {imageLine('remap', !hasPixels)}
+          {/* With a project palette: its ramps and "Shift ramp" (pick 5). */}
+          <EditorPalettes
+            part="ramps"
+            where="panel"
+            book={palettes}
+            imageColors={swatchColors}
+            color={color}
+            onPick={(c) => pickColor(c)}
+            onStatus={sayPalette}
+            dialogHost={paletteDialogHost}
+            emptyText="Use the color picker above. Colors from your source image will appear here when you upload one."
+            art={rampArt}
+            onOpenChange={paletteOpenFor.ramps}
+          />
+        </>), { bodyProps: cards.groupProps(), action: linesSwitch })}
+
+        {panelSection('image', (<>
+          {/* "Flip image", as in More tools on a phone: the selection bar's
+              "Flip horizontally" flips only the piece (DESIGN 2026-11-30-102). */}
+          <span {...cards.anchorProps('flip', true)} className={IMAGE_ANCHOR}>
+            <button type="button" aria-describedby={cards.describedBy('flip')} onClick={flipHorizontal} disabled={!hasPixels} aria-label="Flip image" className={PANEL_BUTTON}>
+              <FlipHorizontal size={14} /> Flip image
+            </button>
+          </span>
+          {imageLine('flip', !hasPixels)}
+          <span {...cards.anchorProps('revert', true)} className={IMAGE_ANCHOR}>
+            <button type="button" onClick={handleRevert} disabled={!isDirty || noOriginal} aria-label="Revert to original" aria-describedby={cards.describedBy('revert')} className={PANEL_BUTTON}>
+              <History size={14} /> Revert to original
+            </button>
+          </span>
+          {imageLine('revert', !isDirty)}
+        </>), { bodyProps: cards.groupProps(), action: linesSwitch })}
 
         {/* Onion skin settings (desktop; phones use the defaults). */}
         {onionAvailable && (
@@ -5790,9 +5893,6 @@ export default function PixelEditorBody({
           </div>
         )}
 
-        {/* ED-12: the frames' timing (the 1x preview moves to the strip); with
-            one frame it stays down here. */}
-        {framesMode && storeFrames.length <= 1 && frameGroup}
 
         {/* 1× preview — sidepanel placement (Phase 1.5: was below the canvas
             grid, now lives alongside the palette so it's visible without
@@ -5916,7 +6016,7 @@ export default function PixelEditorBody({
           imageColors={swatchColors}
           color={color}
           onPick={(c) => { pickColor(c); setSheetOpen(false); }}
-          onOpenChange={setPaletteUiOpen}
+          onOpenChange={paletteOpenFor.sheet}
           dialogHost={paletteDialogHost}
           emptyText="Colors from your source image appear here when you upload one."
           art={rampArt}
@@ -5934,86 +6034,113 @@ export default function PixelEditorBody({
           {toolHasOptions(moreSelected.id) && toolOptions('sheet')}
         </div>
       )}
-      <div className="grid grid-cols-4 gap-1">
-        <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" className={SHEET_BUTTON}>
-          <Redo2 size={18} /><span>Redo</span>
-        </button>
-        {TOOL_DEFS.filter((t) => t.phone !== 'bar').map(({ id, label, phone }) => {
-          const Icon = TOOL_ICONS[id];
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={(e) => pressTool(id, e.currentTarget)}
-              aria-label={label}
-              aria-pressed={tool === id}
-              className={`${SHEET_BUTTON} ${phone === 'bar360' ? 'min-[360px]:hidden' : ''} ${tool === id ? 'bg-accent-amber/15 text-accent-amber' : ''}`}
-            >
-              <Icon size={18} /><span>{label}</span>
+      {/* DESIGN design/editor-panel.md, section 2: Tools, Fix and check,
+          Recolor and Image, each under its name. */}
+      <div role="group" aria-label={PANEL_WORDS.moreTools} className="flex flex-col gap-1">
+        <div className={SHEET_HEADING}>{PANEL_WORDS.moreTools}</div>
+        <div className="grid grid-cols-4 gap-1">
+          {TOOL_DEFS.filter((t) => t.phone !== 'bar').map(({ id, label, phone }) => {
+            const Icon = TOOL_ICONS[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={(e) => pressTool(id, e.currentTarget)}
+                aria-label={label}
+                aria-pressed={tool === id}
+                className={`${SHEET_BUTTON} ${phone === 'bar360' ? 'min-[360px]:hidden' : ''} ${tool === id ? 'bg-accent-amber/15 text-accent-amber' : ''}`}
+              >
+                <Icon size={18} /><span>{label}</span>
+              </button>
+            );
+          })}
+          <button type="button" onClick={toggleMirror} aria-label={MIRROR_LABEL} aria-pressed={mirror} className={`${SHEET_BUTTON} ${mirror ? 'bg-teal-400/15 text-teal-300' : ''}`}>
+            <SquareSplitHorizontal size={18} /><span>{MIRROR_LABEL}</span>
+          </button>
+          <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" className={SHEET_BUTTON}>
+            <Redo2 size={18} /><span>Redo</span>
+          </button>
+          {onionAvailable && (
+            <button type="button" onClick={fromMore(toggleOnion)} aria-label="Onion skin" aria-pressed={onionOn} className={`${SHEET_BUTTON} ${onionOn ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
+              <Layers size={18} /><span>Onion skin</span>
             </button>
-          );
-        })}
-        <button type="button" onClick={toggleMirror} aria-label={MIRROR_LABEL} aria-pressed={mirror} className={`${SHEET_BUTTON} ${mirror ? 'bg-teal-400/15 text-teal-300' : ''}`}>
-          <SquareSplitHorizontal size={18} /><span>{MIRROR_LABEL}</span>
-        </button>
+          )}
+        </div>
       </div>
       {mirrorOptions}
-      {/* Layers L1: a section of More tools on phones. */}
-      <EditorLayersPanel where="sheet" />
-      <div role="group" aria-label="Image" className="grid grid-cols-4 gap-1 pt-2 border-t border-border-subtle">
-        <button type="button" onClick={fromMore(flipHorizontal)} disabled={!hasPixels} aria-label="Flip image" className={SHEET_BUTTON}>
-          <FlipHorizontal size={18} /><span>Flip image</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openReplace({ returnTo: () => moreTriggerRef.current })}
-          disabled={!hasPixels}
-          className={SHEET_BUTTON}
-        >
-          <Replace size={18} /><span>{REPLACE_COLOR_LABEL}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openRemap({ returnTo: () => moreTriggerRef.current })}
-          disabled={!hasPixels}
-          className={SHEET_BUTTON}
-        >
-          <Palette size={18} /><span>{REMAP_COLORS_LABEL}</span>
-        </button>
-        <button type="button" onClick={fromMore(toggleShowResidue)} disabled={!hasPixels} aria-label={SHOW_LEFTOVER_LABEL} aria-pressed={showResidue} className={`${SHEET_BUTTON} ${showResidue ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
-          <ScanEye size={18} /><span>{SHOW_LEFTOVER_LABEL}</span>
-        </button>
-        <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} className={SHEET_BUTTON}>
-          <Sparkles size={18} /><span>{CLEAN_LEFTOVER_LABEL}</span>
-        </button>
-        <button type="button" onClick={fromMore(toggleShowOutline)} disabled={!hasPixels} aria-label={SHOW_WHITE_EDGE} aria-pressed={showOutline} className={`${SHEET_BUTTON} ${showOutline ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
-          <Scan size={18} /><span>{SHOW_WHITE_EDGE}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => { if (cleanOutlineOn) fromMore(handleCleanOutline)(); }}
-          aria-label={CLEAN_WHITE_EDGE}
-          aria-disabled={!cleanOutlineOn || undefined}
-          aria-describedby={cleanOutlineOn ? undefined : noOutlineId}
-          title={cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE}
-          className={`${SHEET_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed'}`}
-        >
-          <WandSparkles size={18} /><span>{CLEAN_WHITE_EDGE}</span>
-        </button>
-        {onionAvailable && (
-          <button type="button" onClick={fromMore(toggleOnion)} aria-label="Onion skin" aria-pressed={onionOn} className={`${SHEET_BUTTON} ${onionOn ? 'bg-accent-amber/15 text-accent-amber' : ''}`}>
-            <Layers size={18} /><span>Onion skin</span>
+      {/* Layers: here with one layer, or under 360 px; with more, the bar's
+          own "Layers (2)" opens them (pick 3). */}
+      {!layersInBar(layerCount, narrow) && <EditorLayersPanel where="sheet" />}
+      <div role="group" aria-label={sectionTitle('fix')} className="flex flex-col gap-1 pt-2 border-t border-border-subtle">
+        <div className={SHEET_HEADING}>{sectionTitle('fix')}</div>
+        <div className="grid grid-cols-4 gap-1">
+          <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} className={SHEET_BUTTON}>
+            <Sparkles size={18} /><span>{CLEAN_LEFTOVER_LABEL}</span>
           </button>
-        )}
-        <button type="button" onClick={fromMore(handleRevert)} disabled={!isDirty || noOriginal} aria-label="Revert to original" className={SHEET_BUTTON}>
-          <History size={18} /><span>Revert</span>
-        </button>
-        <button type="button" onClick={fromMore(() => sheetCheck.open(() => moreTriggerRef.current))} disabled={!hasPixels} className={SHEET_BUTTON} data-sheet-check-sheet-button="">
-          <ListChecks size={18} /><span>{SHEET_CHECK_WORDS.button}</span>
-        </button>
-        {/* The Aseprite download left More tools: it is in the header's
-            Download menu, at every width (DESIGN design/editor-panel.md). */}
+          <button
+            type="button"
+            onClick={() => { if (cleanOutlineOn) fromMore(handleCleanOutline)(); }}
+            aria-label={CLEAN_WHITE_EDGE}
+            aria-disabled={!cleanOutlineOn || undefined}
+            aria-describedby={cleanOutlineOn ? undefined : noOutlineId}
+            title={cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE}
+            className={`${SHEET_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed'}`}
+          >
+            <WandSparkles size={18} /><span>{CLEAN_WHITE_EDGE}</span>
+          </button>
+          <button type="button" onClick={fromMore(() => sheetCheck.open(() => moreTriggerRef.current))} disabled={!hasPixels} className={SHEET_BUTTON} data-sheet-check-sheet-button="">
+            <ListChecks size={18} /><span>{SHEET_CHECK_WORDS.button}</span>
+          </button>
+          <EditorMarksMenu
+            where="sheet"
+            offered={marksOffered(!!palettes.project)}
+            showing={shownMark}
+            onChoose={(k) => { pickMark(k); closeMore(); }}
+            disabled={!hasPixels}
+            buttonClass={`${SHEET_BUTTON} ${shownMark ? 'bg-accent-amber/15 text-accent-amber' : ''}`}
+            icon={<ScanEye size={18} />}
+          />
+        </div>
+        <p className="text-xs font-mono leading-snug text-text-muted">{PANEL_WORDS.fixLine}</p>
       </div>
+      <div role="group" aria-label={sectionTitle('recolor')} className="flex flex-col gap-1 pt-2 border-t border-border-subtle">
+        <div className={SHEET_HEADING}>{sectionTitle('recolor')}</div>
+        <div className="grid grid-cols-4 gap-1">
+          <button
+            type="button"
+            onClick={() => openReplace({ returnTo: () => moreTriggerRef.current })}
+            disabled={!hasPixels}
+            className={SHEET_BUTTON}
+          >
+            <Replace size={18} /><span>{REPLACE_COLOR_LABEL}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openRemap({ returnTo: () => moreTriggerRef.current })}
+            disabled={!hasPixels}
+            className={SHEET_BUTTON}
+          >
+            <Palette size={18} /><span>{REMAP_COLORS_LABEL}</span>
+          </button>
+        </div>
+      </div>
+      <div role="group" aria-label={sectionTitle('image')} className="flex flex-col gap-1 pt-2 border-t border-border-subtle">
+        <div className={SHEET_HEADING}>{sectionTitle('image')}</div>
+        <div className="grid grid-cols-4 gap-1">
+          <button type="button" onClick={fromMore(flipHorizontal)} disabled={!hasPixels} aria-label="Flip image" className={SHEET_BUTTON}>
+            <FlipHorizontal size={18} /><span>Flip image</span>
+          </button>
+          <button type="button" onClick={fromMore(handleRevert)} disabled={!isDirty || noOriginal} aria-label="Revert to original" className={SHEET_BUTTON}>
+            <History size={18} /><span>Revert to original</span>
+          </button>
+          {/* The Aseprite download left More tools: it is in the header's
+              Download menu, at every width (DESIGN design/editor-panel.md). */}
+        </div>
+      </div>
+    </EditorSheet>
+    {/* Pick 3: the layers as their own sheet, from the bar's "Layers (2)". */}
+    <EditorSheet open={layersOpen && layersInBar(layerCount, narrow)} onClose={closeLayers} label={sectionTitle('layers')} returnFocusTo={layersTriggerRef}>
+      {layersInBar(layerCount, narrow) && <EditorLayersPanel where="sheet" bare />}
     </EditorSheet>
     {/* A bar tool's options on a phone: press the tool in use again (A5). */}
     <EditorSheet

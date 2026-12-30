@@ -45,6 +45,9 @@ export default function EditorSheet({
       const target = e.target as Node | null;
       if (!sheet || !(target === document.body || (target && sheet.contains(target)))) return;
       if (e.key === 'Escape') {
+        // A menu open in the sheet (the layer menu, "Show marks") closes
+        // first, on its own Escape; the sheet stays.
+        if (target instanceof Element && target.closest('[role="menu"]')) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();

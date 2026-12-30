@@ -177,6 +177,8 @@ export interface FloatInfo {
   line: string;
   /** While the button is greyed: when it becomes available. */
   greyed: string | null;
+  /** A second line (the Pencil's Pixel-perfect note). */
+  more?: string | null;
   demo: boolean;
   side: 'left' | 'right';
 }
@@ -238,6 +240,7 @@ export function ToolCardFloat({ state, info, anchorOf }: { state: HoverState; in
             )}
           </div>
           <p className="mt-1 text-[11px] leading-snug text-text-secondary">{info.line}</p>
+          {info.more && <p data-card-more="" className="mt-1 text-[11px] leading-snug text-text-secondary">{info.more}</p>}
           {/* Why the button is grey, apart from what it does (DESIGN 2026-12-15-018). */}
           {info.greyed && (
             <p className="mt-1 text-[11px] leading-snug text-text-secondary">{info.greyed}</p>

@@ -76,10 +76,12 @@ const APPROVED = {
   cleanoutline: ['Removes the white edge left around the art when a background was removed.', 'No white edge found, so there is nothing to clean.'],
   // Project palette P4 (DESIGN's spec, section 3).
   showoffpalette: ['Marks pixels whose colors are not in your project palette.'],
+  // "Show marks" (DESIGN design/editor-panel.md, pick 7; BUILD-2's draft line).
+  showmarks: ['Marks one thing on the canvas at a time: the white edge, leftover background, or colors outside the project palette.', 'Available once the image has pixels.'],
 };
-attempt('1a: 22 buttons have words, and only those', () => {
+attempt('1a: 23 buttons have words, and only those', () => {
   const ids = Object.keys(lib.CARD_WORDS ?? {}).sort();
-  return { ok: ids.length === 22 && JSON.stringify(ids) === JSON.stringify(Object.keys(APPROVED).sort()), detail: ids };
+  return { ok: ids.length === 23 && JSON.stringify(ids) === JSON.stringify(Object.keys(APPROVED).sort()), detail: ids };
 });
 for (const [id, [line, greyed]] of Object.entries(APPROVED)) {
   attempt(`1b ${id}: the line${greyed ? ' and its greyed sentence' : ''} as approved`, () => {
@@ -409,17 +411,22 @@ attempt('7b2: the heading\'s name and size are apart in its text, not just by a 
   /<span className="sr-only md:not-sr-only">Pixel Editor<\/span>\{' '\}\s*<span className=\{`\$\{layout === 'page' \? '' : 'sr-only md:not-sr-only '\}text-text-muted/.test(body));
 attempt('7c: the rail and the IMAGE buttons have no native title any more', () => {
   const rail = body.slice(body.indexOf('aria-label="Tools"'), body.indexOf('aria-label="Tools"', body.indexOf('aria-label="Tools"') + 20));
-  const image = body.slice(body.indexOf('role="group" aria-label="Image"'), body.indexOf('Onion skin settings'));
+  // The Image group became Fix and check, Recolor and Image (DESIGN design/editor-panel.md).
+  const image = body.slice(body.indexOf("{panelSection('fix'"), body.indexOf('Onion skin settings'));
   return { ok: rail.length > 100 && image.length > 100 && !/\stitle=/.test(rail) && !/\stitle=/.test(image), detail: { railTitle: /\stitle=/.test(rail), imageTitle: /\stitle=/.test(image) } };
 });
 attempt('7d: the card is a tooltip that never takes the pointer or the focus', () =>
   /role="tooltip"/.test(cardsUi) && /pointer-events-none/.test(cardsUi) && !/tabIndex=\{0\}/.test(cardsUi) && /aria-describedby/.test(body + cardsUi));
 attempt('7e: the demo is a plain img, async, pixelated, on a checkerboard', () =>
   /<img/.test(cardsUi) && /decoding="async"/.test(cardsUi) && /pixelated/.test(cardsUi) && /CHECKER|checker/i.test(cardsUi));
-attempt('7f: the off switch sits under Tool, on fine pointers only', () =>
-  /<label[^>]*pointer-coarse:hidden[^>]*>[\s\S]{0,700}?\{CARDS_SWITCH_LABEL\}/.test(body)
-  && body.indexOf('{CARDS_SWITCH_LABEL}') > body.indexOf('role="group" aria-label="Tool"')
-  && body.indexOf('{CARDS_SWITCH_LABEL}') < body.indexOf('role="group" aria-label="Color"'));
+// Since DESIGN 2026-12-29-174, 1 (HQ -177) the switch is in the header's "?"
+// menu, checked when on; on a touch screen the "?" is a link to the help page.
+attempt('7f: the off switch is the header\'s "?" menu\'s checked item, on fine pointers only', () => {
+  const help = read('src/components/sprites/EditorHelpMenu.tsx');
+  return /role="menuitemcheckbox" aria-checked=\{cardsOn\}[^>]*onClick=\{\(\) => \{ onCardsChange\(!cardsOn\); close\(true\); \}\}[\s\S]{0,200}\{CARDS_SWITCH_LABEL\}/.test(help)
+    && /if \(coarse\) \{\s*return \(\s*<a href=\{HELP_MENU\.href\} target="_blank"/.test(help)
+    && /<EditorHelpMenu coarse=\{coarse\} onKeys=\{openKeys\} cardsOn=\{cardsOn\} onCardsChange=\{changeCardsOn\}/.test(body) && !/\{CARDS_SWITCH_LABEL\}/.test(body);
+});
 attempt('7h: in the card the greyed sentence is its own line, in the same 11 px (DESIGN -018)', () =>
   /info\.greyed && \(\s*<p className="[^"]*text-\[11px\][^"]*">\{info\.greyed\}<\/p>/.test(cardsUi));
 attempt('7i: More tools is back to icon and name: no line row (DESIGN -018)', () => {
@@ -431,11 +438,12 @@ attempt('7j: a pressable demo box is a button with its name, reachable by keyboa
   && /tabIndex=\{pressable \? 0 : undefined\}/.test(cardsUi) && /e\.key === 'Enter' \|\| e\.key === ' '/.test(cardsUi));
 attempt('7k: Enter and Space on the box replay it and stop the key from scrolling the page (AUDIT r2 N1)', () =>
   /if \(e\.key === 'Enter' \|\| e\.key === ' '\) \{\s*e\.preventDefault\(\);\s*replay\(\);\s*\}/.test(cardsUi));
-attempt('7l: the panel\'s and the sheets\' boxes take the tool\'s own name, not its id (AUDIT r2 N1)', () => {
-  const panel = /<EditorToolDemo\s+key=\{activeDef\.id\}\s+id=\{activeDef\.id\}\s+name=\{activeDef\.label\}/.test(body);
+// Since DESIGN 2026-12-29-165, 1 (HQ -168) the side panel shows no demo: it
+// plays only in the rail's hover card, and on a phone in the tool's sheet.
+attempt('7l: the sheets\' box takes the tool\'s own name, not its id (AUDIT r2 N1); the side panel has no box of its own', () => {
   const sheet = /<EditorToolDemo key=\{id\} id=\{id\} name=\{toolDef\(id\)\?\.label \?\? id\}/.test(body);
   const boxes = (body.match(/<EditorToolDemo\b/g) || []).length;
-  return { ok: panel && sheet && boxes === 2, detail: { panel, sheet, boxes } };
+  return { ok: sheet && boxes === 1 && !/panelDemoWidth/.test(body), detail: { sheet, boxes } };
 });
 // ---------------------------------------------------------------------------
 // 8. REV-L1 (REV 2026-12-15-053, placed by HQ 2026-12-20-082): the Escape

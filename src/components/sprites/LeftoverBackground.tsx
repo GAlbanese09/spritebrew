@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
 import {
   CLEAN_FAILED,
   CLEAN_STALE,
@@ -571,7 +572,7 @@ export default function LeftoverBackground({ sheet, frameDataUrls, selectedFrame
               </button>
             </div>
           </div>
-          {note && <p className="mt-2 text-xs text-text-secondary">{note}</p>}
+          {note && <p className="mt-2 text-xs text-text-secondary">{note}{note === CLEAN_FAILED && <>{' '}<WhatToDo to={HELP_LINKS.leftoverBackground} /></>}</p>}
         </section>
       )}
       {foundOpen && (
@@ -697,7 +698,7 @@ export default function LeftoverBackground({ sheet, frameDataUrls, selectedFrame
             </div>
           </div>
           {noneTicked && !quiet && <p id={reasonId} className="mt-2 text-xs text-text-secondary">{NONE_TICKED}</p>}
-          {note && <p className="mt-2 text-xs text-text-secondary">{note}</p>}
+          {note && <p className="mt-2 text-xs text-text-secondary">{note}{note === CLEAN_FAILED && <>{' '}<WhatToDo to={HELP_LINKS.leftoverBackground} /></>}</p>}
         </section>
       )}
     </>

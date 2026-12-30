@@ -226,6 +226,11 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
             <a href="/refund-policy" onClick={close} className="text-text-muted hover:text-text-primary transition-colors">
               Refunds
             </a>
+            {/* "Help" ends the row (DESIGN design/tickets/help-page.md, section 3). */}
+            <span className="text-text-muted/40">&middot;</span>
+            <a href="/help" onClick={close} className="text-text-muted hover:text-text-primary transition-colors">
+              Help
+            </a>
             {/* "Feedback" once, in the menu's list with its icon (DESIGN
                 design/editor-panel.md section 4, item 5). */}
           </div>

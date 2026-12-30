@@ -15,12 +15,15 @@
  *   opened from the strip's own button.
  * - The preview at its end plays the stored durations; strokes show in the
  *   next pass (it reads the committed frames).
- * - FrameTimingFields: Duration (the selected frames) and Frame rate, in the
- *   side panel's Frame group and in the Frames sheet.
+ * - FrameTimingFields: Duration (the selected frames) and Frame rate, behind
+ *   the strip's "Timing" from 1024 px, and in the Frames sheet below it
+ *   (DESIGN 2026-12-29-165, 2: timing sits where the frames are).
+ * - "Timing" opens a small panel above the strip; Escape, a press outside or
+ *   "Timing" again closes it, and the focus goes back to "Timing".
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Copy, Pause, Play, Plus, Repeat, Repeat1, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Copy, Pause, Play, Plus, Repeat, Repeat1, SlidersHorizontal, Timer, Trash2 } from 'lucide-react';
 import { useEditorStore } from './editorStore';
 import {
   ADD_FRAME_LABEL,
@@ -31,6 +34,7 @@ import {
   DURATION_LABEL,
   FRAME_RATE_LABEL,
   FRAMES_SHEET_LABEL,
+  TIMING_LABEL,
   LAST_FRAME_REASON,
   LOOP_LABEL,
   MIXED_LABEL,
@@ -398,6 +402,34 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
     window.addEventListener('keydown', onEsc, true);
   };
 
+  // "Timing" (DESIGN 2026-12-29-165, 2), from 1024 px; below, the Frames
+  // sheet holds the same fields.
+  const [timingOpen, setTimingOpen] = useState(false);
+  const timingButtonRef = useRef<HTMLButtonElement>(null);
+  const timingPanelRef = useRef<HTMLDivElement>(null);
+  const timingId = useId();
+  useEffect(() => {
+    if (!timingOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (timingPanelRef.current?.contains(t) || timingButtonRef.current?.contains(t)) return;
+      setTimingOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setTimingOpen(false);
+      timingButtonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [timingOpen]);
+
   const btn = 'shrink-0 min-h-11 min-w-11 md:min-h-8 md:min-w-8 md:pointer-coarse:min-h-11 md:pointer-coarse:min-w-11 flex items-center justify-center gap-1.5 rounded-lg text-xs font-mono';
   const live = `${btn} text-text-primary hover:bg-bg-hover cursor-pointer`;
   const dim = `${btn} text-text-muted opacity-50 cursor-default`;
@@ -419,6 +451,20 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
         {mode === 'loop' ? <Repeat size={14} /> : <Repeat1 size={14} />}
         <span className={inSheet ? '' : 'sr-only'}>{PING_PONG_LABEL}</span>
       </button>
+      {!inSheet && (
+        <button
+          ref={timingButtonRef}
+          type="button"
+          className={`${live} px-1.5 ${timingOpen ? 'bg-accent-amber/15 text-accent-amber' : ''}`}
+          aria-expanded={timingOpen}
+          aria-controls={timingOpen ? timingId : undefined}
+          data-timing-button=""
+          onClick={() => setTimingOpen((o) => !o)}
+        >
+          <Timer size={14} aria-hidden="true" />
+          <span>{TIMING_LABEL}</span>
+        </button>
+      )}
       {/* At the limit the dimmed buttons' tip says why (DESIGN 2026-12-21-084,
           AUDIT layers-l1 r1 LOW-9). */}
       <button type="button" className={canGrow ? live : dim} aria-disabled={!canGrow || undefined} onClick={() => { if (canGrow) { onPlayingChange(false); st().addFrame(); } }} aria-label={ADD_FRAME_LABEL} aria-describedby={canGrow ? undefined : `${listId}-room`} title={canGrow ? ADD_FRAME_LABEL : FRAME_LIMIT_LINE}>
@@ -454,6 +500,18 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
         className="absolute inset-x-2 bottom-[3.75rem] md:bottom-11 md:pointer-coarse:bottom-[3.75rem] z-10 flex items-center gap-2 p-1.5 rounded-xl bg-bg-primary/95 backdrop-blur-sm border border-border-subtle"
       >
         <div className="hidden lg:flex items-center gap-0.5 shrink-0">{buttons(false)}</div>
+        {timingOpen && (
+          <div
+            ref={timingPanelRef}
+            id={timingId}
+            role="group"
+            aria-label={TIMING_LABEL}
+            data-timing-panel=""
+            className="hidden lg:flex absolute left-0 bottom-full mb-2 w-72 flex-col gap-2 rounded-xl border border-border-default bg-bg-secondary p-3 shadow-lg"
+          >
+            <FrameTimingFields />
+          </div>
+        )}
         <button
           ref={sheetButtonRef}
           type="button"

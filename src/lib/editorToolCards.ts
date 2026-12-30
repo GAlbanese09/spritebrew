@@ -11,6 +11,7 @@
 import type { ToolId } from './editorToolbar';
 import { DEMO_VERSIONS } from './editorDemoVersions';
 import { MAGIC_FIX_HINT } from './magicFix';
+import { PIXEL_PERFECT_HELP } from './pixelPerfect';
 
 /** Every button that has words: the 9 tools, the rail's toggles, Undo and
  *  Redo, and the 6 IMAGE actions. */
@@ -18,7 +19,7 @@ export type CardId =
   | ToolId
   | 'mirror' | 'showleftover' | 'showoutline' | 'onion' | 'undo' | 'redo'
   | 'revert' | 'flip' | 'replace' | 'remap' | 'cleanleftover' | 'cleanoutline'
-  | 'showoffpalette';
+  | 'showoffpalette' | 'showmarks';
 
 export interface CardWords {
   /** What the button does, in one plain line. */
@@ -26,6 +27,9 @@ export interface CardWords {
   /** For a button that can be greyed out: when it becomes available. Shown
    *  after the line, only while the button is greyed. */
   greyed?: string;
+  /** A second line, after the first: the Pencil's Pixel-perfect note, which
+   *  left the side column (DESIGN 2026-12-29-174, 4). */
+  more?: string;
 }
 
 const HAS_PIXELS = 'Available once the image has pixels.';
@@ -39,7 +43,7 @@ function sentence(s: string): string {
 /** The 21 lines, as HQ approved them (DESIGN's table, section 6), with
  *  DESIGN's four rewords where the tool won (2026-12-15-018). */
 export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
-  pencil: { line: 'Draws pixels in the current color. Set the brush size in its options.' },
+  pencil: { line: 'Draws pixels in the current color. Set the brush size in its options.', more: PIXEL_PERFECT_HELP },
   eraser: { line: 'Erases pixels, leaving them see-through.' },
   eyedropper: { line: 'Picks a color from the image to draw with.' },
   fill: { line: 'Fills a connected area of one color with the current color.' },
@@ -51,6 +55,8 @@ export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
   mirror: { line: 'Mirrors what you draw, erase or fill onto the other side.' },
   showleftover: { line: 'Marks leftover background pixels so you can see them.', greyed: HAS_PIXELS },
   showoutline: { line: 'Marks any white edge left around the art when a background was removed.', greyed: HAS_PIXELS },
+  // "Show marks" on the rail (DESIGN design/editor-panel.md, pick 7); a draft line until DESIGN words it.
+  showmarks: { line: 'Marks one thing on the canvas at a time: the white edge, leftover background, or colors outside the project palette.', greyed: HAS_PIXELS },
   onion: { line: 'Shows the frames before and after this one, faintly, to line up a motion.' },
   undo: { line: 'Takes back your last change.' },
   redo: { line: 'Puts back a change you took back.' },
@@ -73,9 +79,9 @@ export function cardLine(id: CardId, greyed = false): string {
 
 /** The card's two parts: the line, and while the button is greyed, when it
  *  becomes available, on its own line (DESIGN 2026-12-15-018). */
-export function cardParts(id: CardId, greyed = false): { line: string; greyed: string | null } {
+export function cardParts(id: CardId, greyed = false): { line: string; greyed: string | null; more: string | null } {
   const w = CARD_WORDS[id];
-  return { line: w.line, greyed: greyed && w.greyed ? w.greyed : null };
+  return { line: w.line, greyed: greyed && w.greyed ? w.greyed : null, more: w.more ?? null };
 }
 
 /** The name of the panel's demo box, which plays the demo when pressed. */

@@ -20,6 +20,8 @@ export const DUPLICATE_FRAME_LABEL = 'Duplicate frame';
 export const DELETE_FRAME_LABEL = 'Delete frame';
 export const LAST_FRAME_REASON = 'An animation needs at least one frame.';
 export const FRAMES_SHEET_LABEL = 'Frames';
+/** The strip's button for the frames' timing, from 1024 px (DESIGN 2026-12-29-165, 2). */
+export const TIMING_LABEL = 'Timing';
 export const DURATION_LABEL = 'Duration';
 export const MIXED_LABEL = 'Mixed';
 export const DURATION_HELP = 'Use 20 to 5,000 ms, in steps of 10.';

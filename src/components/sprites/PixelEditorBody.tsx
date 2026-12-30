@@ -1064,18 +1064,21 @@ export default function PixelEditorBody({
   // 8.2 and 8.3), from the store's last Clean: its own step showing, then
   // the second press's; Undo, by its button or the toolbar's, walks back.
   const cleanShown = cleanStage > 0 && lastClean && !(cleanLineHidden && cleanLineHidden.clean === lastClean && cleanLineHidden.stage === cleanStage) ? lastClean : null;
-  const cleanRow = cleanShown
+  // A note (the last press found nothing, or the picture changed while it
+  // read) comes first while it shows; then the last Clean's line, which a
+  // press that found nothing leaves standing (AUDIT S7-L2).
+  const cleanRow = cleanNote ? { text: cleanNote, after: '', marked: null, undo: false } : cleanShown
     ? cleanLine({ ...cleanShown.done, took: cleanShown.took }, cleanStage === 2 ? cleanShown.more : null)
-    : cleanNote ? { text: cleanNote, after: '', marked: null, undo: false } : null;
+    : null;
   // A line with nothing marked to press goes after 10 s; one with marks
   // stays while they do.
-  const lineWaits = cleanShown ? cleanStage === 2 || cleanShown.done.marked === 0 : !!cleanNote;
+  const lineWaits = cleanNote ? true : cleanShown ? cleanStage === 2 || cleanShown.done.marked === 0 : false;
   useEffect(() => {
     if (!lineWaits) return;
-    const clean = cleanShown, stage = cleanStage;
+    const clean = cleanShown, stage = cleanStage, note = cleanNote;
     const t = setTimeout(() => {
-      if (clean) setCleanLineHidden({ clean, stage });
-      else setCleanNote(null);
+      if (note) setCleanNote(null);
+      else if (clean) setCleanLineHidden({ clean, stage });
     }, CLEAN_LINE_MS);
     return () => clearTimeout(t);
   }, [lineWaits, cleanShown, cleanStage, cleanNote]);

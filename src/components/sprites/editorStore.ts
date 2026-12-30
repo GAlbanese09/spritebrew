@@ -1386,9 +1386,11 @@ function commitCleanStep(get: StoreGet, set: StoreSet, st: PixelEditorState, out
       });
     }
   }
-  // A Clean that took nothing and marked nothing has nothing to come back to.
+  // A Clean that took nothing and marked nothing has nothing to come back
+  // to, and leaves the last one as it was: its line and Undo cleaning stay
+  // (AUDIT S7-L2).
   const took = frames > 0 && get().historyIndex >= 0 && get().historyStack !== st.historyStack;
-  set({ lastClean: took || marked > 0 ? { done, byFrame, first: tagStep(get, set), second: null, took, more: null } : null });
+  if (took || marked > 0) set({ lastClean: { done, byFrame, first: tagStep(get, set), second: null, took, more: null } });
   return done;
 }
 
@@ -2906,7 +2908,7 @@ export const useEditorStore = create<PixelEditorState>()(
         const sheet: SheetCleanDone = { ...emptySheetDone(), ...done, asked: 0, pixels: n, frames: n > 0 ? 1 : 0 };
         // The drawing's Clean marks nothing; it can still be undone from its line.
         const took = n > 0 && get().historyStack !== before;
-        set({ lastClean: took ? { done: sheet, byFrame: new Map(), first: tagStep(get, set), second: null, took, more: null } : null });
+        if (took) set({ lastClean: { done: sheet, byFrame: new Map(), first: tagStep(get, set), second: null, took, more: null } });
         return sheet;
       }
       // Every frame in one go (DESIGN's ticket leftover-on-open, sections 3,

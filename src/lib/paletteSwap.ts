@@ -16,7 +16,10 @@
  *   AtlasTexture's UV is the whole sheet's), the color from the chosen row by
  *   texelFetch, and the alpha from the sprite, times the node's modulate and
  *   self_modulate, kept from the vertex (REV-VG-L1), so a fade or a hurt
- *   flash still works.
+ *   flash still works. The palette is read as color (source_color), so with
+ *   HDR 2D on (Forward+, Mobile) the swap shows as the plain sprite does; the
+ *   index sheet holds places and is read as data (PILOT 2026-12-30-064 case
+ *   6; HQ 2026-12-30-065).
  *
  * Only exact ramp colors change in a variant (variantMapping), so each row
  * draws what the editor's download of that variant holds. Pure, so it is
@@ -125,8 +128,9 @@ export const PALETTE_SWAP_SHADER = `shader_type canvas_item;
 // column, green the band. palette has a row per variant, the original first.
 // Set palette_row on this material: 0 is the original. The node's modulate
 // and self_modulate still apply.
+// palette is color, so it is read as sRGB (source_color) and HDR 2D shows it as drawn; index_sheet holds places, not color.
 uniform sampler2D index_sheet : filter_nearest;
-uniform sampler2D palette : filter_nearest;
+uniform sampler2D palette : source_color, filter_nearest;
 uniform int palette_row = 0;
 uniform int palette_bands = 1;
 

@@ -35,6 +35,8 @@ const E = await load('src/lib/editorLeftover.ts');
 const RC = await load('src/lib/resultCheck.ts');
 const RCC = await load('src/lib/resultCheckCard.ts');
 const KR = await load('src/lib/keyResidue.ts');
+const AP = await load('src/lib/artPixelAside.ts');
+const RES = await load('src/lib/residueCleanup.ts');
 const src = (rel) => (fs.existsSync(path.join(ROOT, rel)) ? fs.readFileSync(path.join(ROOT, rel), 'utf8') : '');
 
 let failed = 0;
@@ -668,6 +670,19 @@ attempt('8n one area at a big art pixel is many pieces (AUDIT S7-M1): on a 512 p
   return { ok: best <= 0.05 && one.clear > 0 && same(Array.from(r.value.kinds), Array.from(one.kinds)) && same(Array.from(r.value.from), Array.from(one.from)), detail: { share: Math.round(best * 1000) / 1000, steps, clear: one.clear } };
 });
 attempt('8n2 PIECE_WORK is a budget of pixel reads, the same as a whole-picture pass', () => ({ ok: S.PIECE_WORK === S.PASS_PIXELS && S.PASS_PIXELS === 8192, detail: { work: S.PIECE_WORK, pass: S.PASS_PIXELS } }));
+attempt('8n3 the art pixel read and the residue scan in steps too (AUDIT S7-M1, at CPU x4 they were the long pieces on 384 px frames): artPixelReadSteps, leftoverArtPixelReadSteps and scanResidueSteps give the answers of one go, in many pieces; the editor\'s Clean reads in slices', () => {
+  const p = m1Frame(384, 8);
+  const count = (it) => { let n = 0, r = it.next(); while (!r.done) { n++; r = it.next(); } return { n, v: r.value }; };
+  const a = KR.artPixelReadSteps ? count(KR.artPixelReadSteps(p.d, p.W, p.H)) : { n: 0 };
+  const b = AP.leftoverArtPixelReadSteps ? count(AP.leftoverArtPixelReadSteps(p.d, p.W, p.H)) : { n: 0 };
+  const c = RES.scanResidueSteps ? count(RES.scanResidueSteps(p.d, p.W, p.H, [], { reach: 24 })) : { n: 0 };
+  const one = RES.scanResidue(p.d, p.W, p.H, [], { reach: 24 });
+  const sc = src('src/lib/sheetClean.ts');
+  const ok = a.n >= 17 && a.v === KR.artPixelRead(p.d, p.W, p.H) && b.n >= 30 && b.v === AP.leftoverArtPixelRead(p.d, p.W, p.H) && b.v === 8
+    && c.n >= 17 && same(Array.from(c.v.kinds), Array.from(one.kinds)) && c.v.clear === one.clear && c.v.keep === one.keep
+    && sc.includes('const read = await stepsInSlices(boxed(cachedArtPixelReadSteps(f, W, H)), turn, stopped);') && /const m = yield\* scanResidueSteps\(px, W, H, \[\], \{ reach: RESIDUE_REACH \* size \}\);/.test(src('src/lib/editorLeftover.ts'));
+  return { ok, detail: { art: [a.n, a.v], aside: [b.n, b.v], residue: c.n } };
+});
 attempt('8m the change in steps: applyLeftoverSteps and applySettledSteps give the same pixels as in one go, in several pieces on a 256 px frame; the card changes its frames in steps too', () => {
   const p = up(frame({ gem: true }), 11);
   const scan = E.scanLeftover(p.d, p.W, p.H, 11);
@@ -721,7 +736,7 @@ attempt('9b the editor counts a fill as cleaned and says what was marked in the 
 });
 attempt('9c the card\'s picture side gives the clean the frames\' art pixel, keeps a clean that only filled, and works in slices that a replaced result stops (HQ 2026-12-30-069)', () => {
   const s = src('src/lib/resultCheckImage.ts');
-  return s.includes('reads.push(leftoverArtPixelRead(f.data, f.width, f.height));') && s.includes('const artPixel = sheetArtPixel(reads);') && s.includes('delivered, artPixel };')
+  return s.includes('const it = leftoverArtPixelReadSteps(f.data, f.width, f.height);') && /while \(!r\.done\) \{\s*await turnIfDue\(\);\s*if \(stopped\(\)\) return null;\s*r = it\.next\(\);\s*\}\s*reads\.push\(r\.value\);/.test(s) && s.includes('const artPixel = sheetArtPixel(reads);') && s.includes('delivered, artPixel };')
     // A clean that changed nothing hands back what it left, with no picture (DESIGN's ticket leftover-on-open, section 8.1).
     && s.includes('await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped)') && s.includes('if (!done) return null;') && s.includes('if (done.cleared + done.despilled + done.filled === 0) return { url: null, left: [], ...done };') && s.includes('await checkResultInSlices(input, turnIfDue, stopped)')
     && !/[^.]cleanLeftover\(/.test(s) && !/checkResult\(input\)/.test(s);

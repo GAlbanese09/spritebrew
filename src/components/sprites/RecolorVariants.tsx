@@ -26,6 +26,7 @@ import {
 import { RV_WORDS as W } from '@/lib/recolorVariantsWords';
 import { canvasToBlob, downloadAsZip, downloadFile } from '@/lib/downloadUtils';
 import { useEditorStore } from './editorStore';
+import { SUGGEST_MIN_LOOSE, SUGGEST_WORDS } from '@/lib/suggestRamps';
 
 // Recolor variants, slice 1 (HQ 2026-12-29-006, -025, -030; DESIGN
 // design/tickets/recolor-variants.md draft 2; BUILD-2
@@ -174,14 +175,18 @@ function useShare(palette: SavedPalette | null, onScreen: boolean): RampShare | 
 }
 
 /** "Make variants" and the line under it, by DESIGN's table. */
-export default function MakeVariants({ palette, onPreviewSnap }: { palette: SavedPalette | null; onPreviewSnap?: () => void }) {
+/** `onSuggest`: the palette has no ramps yet; "Suggest ramps" turns on "Show
+ *  as ramps" and runs the suggestion (DESIGN's suggest-ramps ticket). */
+export default function MakeVariants({ palette, onPreviewSnap, onSuggest }: { palette: SavedPalette | null; onPreviewSnap?: () => void; onSuggest?: () => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const onScreen = useOnScreen(rootRef);
   const share = useShare(palette, onScreen);
   const state = makeState(palette, share);
   const counting = !!palette && rowsOf(palette).rows.length > 0 && share === null;
   const enabled = !counting && (state === 'ready' || state === 'low');
-  const hint = counting ? null : W.hint(state, share?.percent ?? 0);
+  // No ramps yet: the suggest ticket's two lines take the hint's place.
+  const few = !!palette && palette.colors.length < SUGGEST_MIN_LOOSE;
+  const hint = counting ? null : state === 'no-ramps' && onSuggest ? (few ? SUGGEST_WORDS.variantsFew : SUGGEST_WORDS.variantsNone) : W.hint(state, share?.percent ?? 0);
   const [open, setOpen] = useState(false);
   const hintId = useId();
   return (
@@ -199,6 +204,11 @@ export default function MakeVariants({ palette, onPreviewSnap }: { palette: Save
         <p id={hintId} data-make-hint="" className={`text-[11px] font-mono leading-snug break-words ${state === 'low' ? 'text-accent-amber' : 'text-text-muted'}`}>
           {hint}
         </p>
+      )}
+      {!counting && state === 'no-ramps' && onSuggest && !few && (
+        <button type="button" onClick={onSuggest} data-suggest-from-variants="" className={`w-full ${TAP} px-2 rounded border border-border-subtle text-xs font-mono text-text-secondary hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`}>
+          {SUGGEST_WORDS.button}
+        </button>
       )}
       {!counting && state === 'ready' && <p data-make-limit="" className="text-[11px] font-mono leading-snug text-text-muted break-words">{W.limit}</p>}
       {!counting && (state === 'none' || state === 'low') && onPreviewSnap && (

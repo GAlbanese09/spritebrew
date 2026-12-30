@@ -133,6 +133,7 @@ import {
   type RampArtStep,
 } from '@/lib/paletteRamps';
 import MakeVariants from './RecolorVariants';
+import { SUGGEST_WORDS, canSuggest, suggestRamps, suggestUndoStands, undoSuggest } from '@/lib/suggestRamps';
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-amber';
 const LONG_PRESS_MS = 500;
@@ -408,6 +409,28 @@ export default function EditorPalettes({
   // An open "Shift ramp" holds the rows it was opened on: once they change,
   // it is closed, not handed to the row that takes its number (REV p5 REV-L1).
   const shift = shiftState && saved && shiftState.key === rowsKey(saved) ? shiftState : null;
+  // "Suggest ramps" (DESIGN design/tickets/suggest-ramps.md; HQ -205): the
+  // palette before and after the press, and its line, while Undo stands.
+  // The line and its Undo stand where the press came from: under "Not in a
+  // ramp" or under "Make variants", which on a phone shows the project
+  // palette while the Draw view may not (AUDIT SR-M2). A press that makes
+  // nothing says why and leaves the last press's Undo as it was (AUDIT
+  // SR-L2; DESIGN 2026-12-29-313).
+  const [suggested, setSuggested] = useState<{ before: SavedPalette; after: SavedPalette; line: string; from: 'ramps' | 'variants' } | null>(null);
+  const runSuggest = (p: SavedPalette, from: 'ramps' | 'variants') => {
+    const s = suggestRamps(p);
+    if (s.made === 0) { sayLine(SUGGEST_WORDS.noneLine(s.why ?? null)); return; }
+    const line = SUGGEST_WORDS.made(s);
+    book.replacePalette(s.palette);
+    setSuggested({ before: p, after: s.palette, line, from });
+    sayLine(line);
+  };
+  const suggestLine = (p: SavedPalette, s: { before: SavedPalette; line: string }) => (
+    <div className="flex items-center justify-between gap-2" data-suggest-line="">
+      <p className="text-[11px] font-mono leading-snug text-text-secondary break-words">{s.line}</p>
+      <button type="button" onClick={() => { book.replacePalette(undoSuggest(p, s.before)); setSuggested(null); }} className={smallButton}>{SUGGEST_WORDS.undo}</button>
+    </div>
+  );
   const [shifted, setShifted] = useState<{ row: number; before: SavedPalette; after: SavedPalette; art: RampArtStep | null; nothing: { layer: string | null } | null } | null>(null);
   const dragRef = useRef<number | null>(null);
 
@@ -797,7 +820,17 @@ export default function EditorPalettes({
             {loose.map((i) => swatch(shown[i], i, p.colors[i]))}
             {addSwatch(p)}
           </div>
+          {/* "Suggest ramps", while three colors or more are in no ramp. */}
+          {canSuggest(p) && (
+            <div className="flex flex-col gap-1 pt-1" data-suggest-ramps="">
+              <button type="button" onClick={() => runSuggest(p, 'ramps')} className={`w-full ${smallButton}`}>{SUGGEST_WORDS.button}</button>
+              <p className="text-[11px] font-mono leading-snug text-text-muted break-words">{SUGGEST_WORDS.hint}</p>
+            </div>
+          )}
         </div>
+        {/* The line after, with one Undo while the palette is as the press
+            left it (as "Shift ramp"'s Undo). */}
+        {suggested && suggested.from === 'ramps' && suggestUndoStands(p, suggested.after) && suggestLine(p, suggested)}
         <div data-new-ramp="" onDragOver={allowDrop} onDrop={dropOnNew} className="flex items-center justify-center min-h-7 pointer-coarse:min-h-11 rounded border border-dashed border-border-default text-[11px] font-mono text-text-muted">
           {NEW_RAMP_LABEL}
         </div>
@@ -907,7 +940,14 @@ export default function EditorPalettes({
           ramps, in Recolor in the side column (DESIGN design/editor-panel.md)
           and in the phone's Colors sheet; what it would do is said before
           the press. */}
-      {(part === 'all' || part === 'ramps') && <MakeVariants palette={book.project} onPreviewSnap={onPreviewSnap} />}
+      {(part === 'all' || part === 'ramps') && (
+        <MakeVariants
+          palette={book.project}
+          onPreviewSnap={onPreviewSnap}
+          onSuggest={book.project ? () => { const pr = book.project; if (!pr) return; if (!book.ramps) book.setRamps(true); runSuggest(pr, 'variants'); } : undefined}
+        />
+      )}
+      {(part === 'all' || part === 'ramps') && suggested && suggested.from === 'variants' && book.project && suggestUndoStands(book.project, suggested.after) && suggestLine(book.project, suggested)}
 
       {showPalettes && (
       <div className="flex flex-col gap-2">

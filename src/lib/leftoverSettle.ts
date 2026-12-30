@@ -53,8 +53,10 @@
  *     through): opens, its dark pixels repainted, but only when the frames
  *     show it changing, or when every pixel of it is the key itself
  *     (within SETTLE.pureTol: nobody shades art in pure key, HQ
- *     2026-12-30-069); a speck of up to SETTLE.speckArt art pixels opens
- *     only then (AUDIT S7-L4). One of another color that holds its color and shape
+ *     2026-12-30-069). Only then in the editor: a swaying flat cape
+ *     changes as a gap does (HQ -128 L4). The card's settle (openChanging)
+ *     also opens one the frames show changing, never a speck of up to
+ *     SETTLE.speckArt art pixels (AUDIT S7-L4). One of another color that holds its color and shape
  *     in the other frames, or in a picture with no other frames, is
  *     something drawn as far as anyone can tell, and is marked;
  *   - inside shading (the art round it one color in lighter or darker
@@ -212,7 +214,7 @@ export function settleLeftover(
   figure: Uint8Array,
   size = 1,
   others: readonly (readonly PocketSign[])[] = [],
-  opts: { signsOnly?: boolean } = {}
+  opts: { signsOnly?: boolean; openChanging?: boolean } = {}
 ): Settled {
   return drainSteps(settleSteps(px, W, H, found, figure, size, others, opts));
 }
@@ -227,7 +229,7 @@ export function* settleSteps(
   figure: Uint8Array,
   size = 1,
   others: readonly (readonly PocketSign[])[] = [],
-  opts: { signsOnly?: boolean } = {}
+  opts: { signsOnly?: boolean; openChanging?: boolean } = {}
 ): Generator<void, Settled, void> {
   const N = W * H;
   const kinds = new Uint8Array(N);
@@ -667,10 +669,12 @@ export function* settleSteps(
     else if (flat && (outlined || !shading)) {
       const sign: PocketSign = { color: mode, art: Math.round(art1), w: Math.round((x1 - x0 + 1) / s), h: Math.round((y1 - y0 + 1) / s) };
       out.pockets.push(sign);
-      // A speck (up to SETTLE.speckArt art pixels) opens only when it is the
-      // key itself: one drawn pixel of a moving cape looks like a pocket
-      // that changes (AUDIT S7-L4; HQ -069, specks are marked).
-      kind = pureKey(area) || (art1 > SETTLE.speckArt && !steady(sign, others)) ? 'open' : 'ask';
+      // Only the key itself opens in the editor: a flat cape that sways
+      // changes across the frames just as an arm gap does (the bar grid; HQ
+      // -128 L4). The card (openChanging), whose pink is far from the
+      // start's colors, still opens a pocket the frames show changing,
+      // but never a speck of up to SETTLE.speckArt art pixels (AUDIT S7-L4).
+      kind = pureKey(area) || (opts.openChanging && art1 > SETTLE.speckArt && !steady(sign, others)) ? 'open' : 'ask';
     } else if (shading && !outlined && (art1 <= SETTLE.speckArt || (!flat && art1 <= SETTLE.speckNoisyArt))) kind = 'fill';
     else kind = 'ask';
     if (opts.signsOnly) continue;

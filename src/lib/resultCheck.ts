@@ -559,7 +559,7 @@ function* cleanLeftoverSteps(input: ResultCheckInput, which: readonly number[]):
     if (!f) continue;
     const { fig, pink, held } = looked[i];
     if (held >= heldMin) done.heldBack.push(i);
-    const settled = yield* settleSteps(f.data, f.width, f.height, pink, fig.mask, size, pockets.filter((_, j) => j !== i));
+    const settled = yield* settleSteps(f.data, f.width, f.height, pink, fig.mask, size, pockets.filter((_, j) => j !== i), { openChanging: true });
     yield* applySettledSteps(f.data, settled, background);
     done.cleared += settled.clear;
     done.despilled += settled.despill;

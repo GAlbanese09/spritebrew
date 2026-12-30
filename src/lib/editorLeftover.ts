@@ -44,7 +44,7 @@
 
 import { magentaExcess } from './fillCleanup';
 import { isResidueColour, scanResidueSteps, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_KEEP, RESIDUE_REACH, type Rgb } from './residueCleanup';
-import { applySettledSteps, drainSteps, settleSteps, stepsInSlices, PASS_PIXELS, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
+import { applySettledSteps, drainSteps, settleSteps, stepsInSlices, PASS_PIXELS, SETTLE, SETTLE_ASK, SETTLE_FILL, type Settled } from './leftoverSettle';
 import { artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_HIGH, KEY_LOW, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
 import { leftoverArtPixelReadSteps } from './artPixelAside';
 
@@ -240,13 +240,12 @@ function* magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: nu
 }
 
 /** The magenta settled for a picture at an art pixel (leftoverSettle), with
- *  the specks off the art marked; with `signsOnly`, its pocket signs only. */
-function* settleMagentaSteps(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number, otherPockets: readonly (readonly PocketSign[])[], signsOnly = false): Generator<void, Settled | null, void> {
+ *  the specks off the art marked. */
+function* settleMagentaSteps(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number): Generator<void, Settled | null, void> {
   const { cand, specks, figure, count } = yield* magentaCandidates(px, W, H, size);
   yield;
   if (count === 0) return null;
-  const settled = yield* settleSteps(px, W, H, cand, figure, size, otherPockets, { signsOnly });
-  if (signsOnly) return settled;
+  const settled = yield* settleSteps(px, W, H, cand, figure, size);
   for (let p = 0; p < specks.length; p++) {
     if (!specks[p]) continue;
     settled.kinds[p] = SETTLE_ASK;
@@ -261,20 +260,18 @@ function* settleMagentaSteps(px: Uint8ClampedArray | Uint8Array, W: number, H: n
  * reads it across its frames); without it the picture's own read is used.
  * `others` are the key scans of the animation's other frames at the same art
  * pixel (cachedKeyScan): with the picture's own, the evidence that a green,
- * blue or cyan is a background left behind and not part of the art.
- * `otherPockets` are the other frames' pocket signs (cachedPocketSigns): a
- * flat magenta pocket inside an outline opens only when they show it
- * changing.
+ * blue or cyan is a background left behind and not part of the art. A flat
+ * pocket inside an outline opens only when it is the key itself: a swaying
+ * flat cape changes across the frames as a gap does (HQ -128 L4).
  */
 export function scanLeftover(
   px: Uint8ClampedArray | Uint8Array,
   W: number,
   H: number,
   artPixel?: number,
-  others: Iterable<FrameKeyScan> = [],
-  otherPockets: Iterable<readonly PocketSign[]> = []
+  others: Iterable<FrameKeyScan> = []
 ): LeftoverScan {
-  return drainSteps(scanLeftoverSteps(px, W, H, artPixel, others, otherPockets));
+  return drainSteps(scanLeftoverSteps(px, W, H, artPixel, others));
 }
 
 /** The same in slices (HQ 2026-12-30-069, as CHK-L1): `turn` is awaited
@@ -285,11 +282,10 @@ export function scanLeftoverInSlices(
   H: number,
   artPixel: number | undefined,
   others: Iterable<FrameKeyScan>,
-  otherPockets: Iterable<readonly PocketSign[]>,
   turn: () => Promise<void>,
   stopped: () => boolean
 ): Promise<LeftoverScan | null> {
-  return stepsInSlices(scanLeftoverSteps(px, W, H, artPixel, others, otherPockets), turn, stopped);
+  return stepsInSlices(scanLeftoverSteps(px, W, H, artPixel, others), turn, stopped);
 }
 
 function* scanLeftoverSteps(
@@ -297,8 +293,7 @@ function* scanLeftoverSteps(
   W: number,
   H: number,
   artPixel: number | undefined,
-  others: Iterable<FrameKeyScan>,
-  otherPockets: Iterable<readonly PocketSign[]>
+  others: Iterable<FrameKeyScan>
 ): Generator<void, LeftoverScan, void> {
   const N = W * H;
   const kinds = new Uint8Array(N);
@@ -311,7 +306,7 @@ function* scanLeftoverSteps(
   const taken = new Set<number>();
 
   // Magenta, by residueCleanup and leftoverSettle, the reach in art pixels.
-  const m = yield* settleMagentaSteps(px, W, H, size, [...otherPockets]);
+  const m = yield* settleMagentaSteps(px, W, H, size);
   if (m) {
     for (let p = 0; p < N; p++) {
       const k = m.kinds[p];
@@ -483,49 +478,6 @@ export function* cachedArtPixelReadSteps(px: Uint8ClampedArray, W: number, H: nu
   const read = yield* leftoverArtPixelReadSteps(px, W, H);
   reads.set(px, { w: W, h: H, read });
   return read;
-}
-
-const pocketSigns = new WeakMap<object, Map<string, PocketSign[]>>();
-
-/**
- * A picture's own pocket signs at an art pixel (leftoverSettle), kept per
- * buffer and size, for the same never-changing buffers: what an animation's
- * other frames tell the frame showing about a flat pocket.
- */
-export function cachedPocketSigns(px: Uint8ClampedArray, W: number, H: number, artPixel: number): PocketSign[] {
-  let bySize = pocketSigns.get(px);
-  if (!bySize) {
-    bySize = new Map();
-    pocketSigns.set(px, bySize);
-  }
-  const at = `${W}x${H}@${artPixel}`;
-  let signs = bySize.get(at);
-  if (!signs) {
-    signs = W * H > 0 && px.length >= W * H * 4 && holdsLeftoverColour(px) ? drainSteps(settleMagentaSteps(px, W, H, artPixel, [], true))?.pockets ?? [] : [];
-    bySize.set(at, signs);
-  }
-  return signs;
-}
-
-/** cachedPocketSigns in slices, into the same store; null once `stopped`
- *  says so (nothing is kept then). */
-export async function pocketSignsInSlices(px: Uint8ClampedArray, W: number, H: number, artPixel: number, turn: () => Promise<void>, stopped: () => boolean): Promise<PocketSign[] | null> {
-  const at = `${W}x${H}@${artPixel}`;
-  const hit = pocketSigns.get(px)?.get(at);
-  if (hit) return hit;
-  let signs: PocketSign[] = [];
-  if (W * H > 0 && px.length >= W * H * 4 && holdsLeftoverColour(px)) {
-    const settled = await stepsInSlices(settleMagentaSteps(px, W, H, artPixel, [], true), turn, stopped);
-    if (stopped()) return null;
-    signs = settled?.pockets ?? [];
-  }
-  let bySize = pocketSigns.get(px);
-  if (!bySize) {
-    bySize = new Map();
-    pocketSigns.set(px, bySize);
-  }
-  bySize.set(at, signs);
-  return signs;
 }
 
 const keyScans = new WeakMap<object, Map<string, FrameKeyScan>>();

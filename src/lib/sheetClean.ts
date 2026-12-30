@@ -3,7 +3,7 @@
  * ticket leftover-on-open, sections 7 and 8; HQ 2026-12-30-086): one act for
  * pink, the other key colors and white.
  * - **Pink and the key colors:** the editor's leftover scan, frame by frame,
- *   with the other frames' key scans and pocket signs (editorLeftover).
+ *   with the other frames' key scans (editorLeftover).
  * - **A white sticker ring:** the ring test (outlineClean), taken when found.
  * - **White patches:** rule R8 across the frames (whitePatches): taken when
  *   sure, marked when not.
@@ -11,9 +11,9 @@
  * named by pixel, for the person's second press ("Clean the marked pixels
  * too"). In slices, a turn of the page between pieces; null once `stopped`.
  */
-import { applyLeftoverSteps, cachedArtPixelReadSteps, cachedKeyScan, holdsGreenBlueCyan, holdsLeftoverColour, pocketSignsInSlices, scanLeftoverInSlices, type LeftoverScan } from './editorLeftover';
+import { applyLeftoverSteps, cachedArtPixelReadSteps, cachedKeyScan, holdsGreenBlueCyan, holdsLeftoverColour, scanLeftoverInSlices, type LeftoverScan } from './editorLeftover';
 import { sheetArtPixel, KEY_NAMES, type FrameKeyScan, type KeyName } from './keyResidue';
-import { SETTLE_ASK, stepsInSlices, type PocketSign } from './leftoverSettle';
+import { SETTLE_ASK, stepsInSlices } from './leftoverSettle';
 import { OUTLINE_CLEAR, scanOutline } from './outlineClean';
 import { whitePatchSteps, WHITE_ASK, WHITE_TAKE } from './whitePatches';
 
@@ -83,21 +83,13 @@ export async function cleanSheetInSlices(
   // White patches across the frames, before anything changes.
   const white = await stepsInSlices(whitePatchSteps(frames.map((data) => ({ width: W, height: H, data })), size), turn, stopped);
   if (!white) return null;
-  // Each frame's leftover scan, with the others' key scans and pocket signs.
+  // Each frame's leftover scan, with the others' key scans.
   const keys = frames.map((f) => holdsGreenBlueCyan(f));
-  const pockets: (readonly PocketSign[])[] = [];
-  for (const f of frames) {
-    await turn();
-    if (stopped()) return null;
-    const signs = holdsLeftoverColour(f) ? await pocketSignsInSlices(f, W, H, size, turn, stopped) : [];
-    if (!signs) return null;
-    pockets.push(signs);
-  }
   const out: FrameClean[] = [];
   const colors = new Set<KeyName>(), left = new Set<KeyName>();
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i];
-    // Show marks reads one frame; the white finder and the signs still read all.
+    // Show marks reads one frame; the white finder still reads all.
     if (opts.only !== undefined && i !== opts.only) {
       out.push({ out: null, taken: 0, white: 0, marked: new Int32Array(0), whiteMarked: 0, cleared: 0, despilled: 0, filled: 0 });
       continue;
@@ -108,7 +100,7 @@ export async function cleanSheetInSlices(
     if (holdsLeftoverColour(f)) {
       const others: FrameKeyScan[] = [];
       if (keys[i]) for (let j = 0; j < frames.length; j++) if (j !== i) others.push(cachedKeyScan(frames[j], W, H, size));
-      scan = await scanLeftoverInSlices(f, W, H, size, others, pockets.filter((_, j) => j !== i), turn, stopped);
+      scan = await scanLeftoverInSlices(f, W, H, size, others, turn, stopped);
       if (!scan) return null;
       for (const c of scan.colors) colors.add(c);
       for (const c of scan.left) left.add(c);

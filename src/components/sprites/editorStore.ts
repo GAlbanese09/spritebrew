@@ -12,7 +12,7 @@ import type { SpriteAsepriteFileV2 } from '@/lib/spriteProject';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
-import { applyLeftover, applyLeftoverSteps, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsGreenBlueCyan, holdsLeftoverColour, pocketSignsInSlices, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
+import { applyLeftover, applyLeftoverSteps, cachedArtPixelRead, cachedKeyScan, holdsGreenBlueCyan, holdsLeftoverColour, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
 import { turnIfDue } from '@/lib/normalExport';
 import { stepsInSlices } from '@/lib/leftoverSettle';
 import { applyRecorded, cleanMarkedPixels, cleanSheetInSlices, rgbaAt, type RecordedClean, type SheetClean } from '@/lib/sheetClean';
@@ -1165,8 +1165,7 @@ function leftoverArtPixel(st: PixelEditorState): number {
 
 /** What Show leftover background marks and Clean changes in the frame
  *  showing: its scan at the frames' art pixel, each key color judged with
- *  the other frames' key scans and a magenta pocket with their pocket signs
- *  (each read once). Null with no pixels. */
+ *  the other frames' key scans (each read once). Null with no pixels. */
 function leftoverScan(st: PixelEditorState): LeftoverScan | null {
   const { pixels, width, height, frames, activeFrame } = st;
   if (!pixels || width <= 0 || height <= 0) return null;
@@ -1175,12 +1174,11 @@ function leftoverScan(st: PixelEditorState): LeftoverScan | null {
   const size = leftoverArtPixel(st);
   const rest = frames.filter((f, i) => i !== activeFrame && f.pixels.length === width * height * 4);
   const others = rest.map((f) => cachedKeyScan(f.pixels, width, height, size));
-  const pockets = rest.map((f) => cachedPocketSigns(f.pixels, width, height, size));
-  return scanLeftover(pixels, width, height, size, others, pockets);
+  return scanLeftover(pixels, width, height, size, others);
 }
 
-/** leftoverScan in slices: the art pixel, the other frames' key scans and
- *  pocket signs (each read once, a frame a piece) and the scan itself, the
+/** leftoverScan in slices: the art pixel, the other frames' key scans (each
+ *  read once, a frame a piece) and the scan itself, the
  *  page given a turn when one is due. Null with no pixels, or once
  *  `stopped` says so. */
 async function leftoverScanInSlices(st: PixelEditorState, stopped: () => boolean): Promise<LeftoverScan | null> {
@@ -1201,16 +1199,12 @@ async function leftoverScanInSlices(st: PixelEditorState, stopped: () => boolean
   }
   const size = sheetArtPixel(all);
   const others = [];
-  const pockets = [];
   for (const f of rest) {
     await turnIfDue();
     if (stopped()) return null;
     if (keys) others.push(cachedKeyScan(f.pixels, width, height, size));
-    const signs = await pocketSignsInSlices(f.pixels, width, height, size, turnIfDue, stopped);
-    if (!signs) return null;
-    pockets.push(signs);
   }
-  return scanLeftoverInSlices(pixels, width, height, size, others, pockets, turnIfDue, stopped);
+  return scanLeftoverInSlices(pixels, width, height, size, others, turnIfDue, stopped);
 }
 
 /** Clean leftover background's change, from a scan of the frame showing

@@ -259,15 +259,19 @@ attempt('2j a 3 x 3 gem with a dark rim and a band with dark lines on both sides
   return { ok: s.ask === 9 + 32 && s.clear + s.despill + s.fill === 0, detail: { ask: s.ask, clear: s.clear, own } };
 });
 
-attempt('2k a flat key pixel between parts of different colors (no outline, not one shade) is a pocket: opens when the frames show it changing, marked alone', () => {
-  const p = pic(16, 16);
-  block(p, 3, 3, 12, 12, [155, 76, 38]);
-  p.rect(9, 3, 12, 12, [88, 134, 198]);
-  p.rect(8, 9, 8, 12, [88, 134, 198]);
-  p.set(8, 7, BM2); p.set(8, 8, BM2);
-  const alone = settle(p);
-  const changing = settle(p, 1, [[], [], []]);
-  return { ok: kindAt(alone, p, 8, 7) === S.SETTLE_ASK && kindAt(changing, p, 8, 7) === S.SETTLE_CLEAR && changing.clear === 2, detail: [kindAt(alone, p, 8, 7), kindAt(changing, p, 8, 7)] };
+attempt('2k flat key between parts of different colors (no outline, not one shade) is a pocket: three pixels open when the frames show it changing, marked alone; two pixels are a speck, marked either way (AUDIT S7-L4)', () => {
+  const at = (n) => {
+    const p = pic(16, 16);
+    block(p, 3, 3, 12, 12, [155, 76, 38]);
+    p.rect(9, 3, 12, 12, [88, 134, 198]);
+    p.rect(8, 9, 8, 12, [88, 134, 198]);
+    for (let y = 9 - n; y <= 8; y++) p.set(8, y, BM2);
+    return p;
+  };
+  const p3 = at(3), p2 = at(2);
+  const alone = settle(p3), changing = settle(p3, 1, [[], [], []]);
+  const speck = settle(p2), speckChanging = settle(p2, 1, [[], [], []]);
+  return { ok: kindAt(alone, p3, 8, 7) === S.SETTLE_ASK && kindAt(changing, p3, 8, 7) === S.SETTLE_CLEAR && changing.clear === 3 && speck.ask === 2 && speckChanging.ask === 2 && speckChanging.clear === 0, detail: { alone: kindAt(alone, p3, 8, 7), changing: [kindAt(changing, p3, 8, 7), changing.clear], speck: speck.ask, speckChanging: [speckChanging.ask, speckChanging.clear] } };
 });
 attempt('2l a one-pixel speck inside one color\'s lighter and darker shades takes the color around it, dark shading being no outline, whatever the other frames hold', () => {
   const p = pic(16, 16);
@@ -631,6 +635,39 @@ attempt('8k the settle\'s picture-wide passes give the page a turn at least ever
   const quarters = Math.ceil((p.W * p.H) / 16384);
   return { ok: p.W * p.H >= 65536 && pieces >= 8 * quarters && sp >= 7 * quarters && same(Array.from(r.value.kinds), Array.from(one.kinds)) && same(Array.from(r.value.from), Array.from(one.from)), detail: { W: p.W, pieces, sp, quarters } };
 });
+// AUDIT S7-M1: one area is settled in many pieces, its own pixels' work counted. AUDIT's sheet (`mine/repro-m1.cjs`):
+// a 512 px frame at 8 image px per art px, a head and body with a 1 art px outline, a key halo one art px thick, one
+// area. Timed after a warm run, the best of three: no step over 5% of the settle (at 6afb686f the halo was one step,
+// about 15%), and the same answer as in one go.
+const m1Frame = (W, S) => {
+  const A = Math.floor(W / S), p = pic(W, W);
+  const shape = (x, y) => (((x - A / 2) ** 2 + (y - A * 0.25) ** 2 <= (A * 0.12) ** 2) ? [230, 180, 150] : (x >= A * 0.35 && x <= A * 0.65 && y >= A * 0.38 && y <= A * 0.85) ? ((x + y) % 6 === 0 ? [100, 104, 120] : [130, 135, 150]) : null);
+  for (let y = 0; y < A; y++) for (let x = 0; x < A; x++) {
+    let c = shape(x, y);
+    if (c) { if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !shape(x + dx, y + dy))) c = [30, 22, 30]; }
+    else { let near = false; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (shape(x + dx, y + dy)) near = true; if (near) c = [255, 0, 255]; }
+    if (c) p.rect(x * S, y * S, x * S + S - 1, y * S + S - 1, c);
+  }
+  return p;
+};
+attempt('8n one area at a big art pixel is many pieces (AUDIT S7-M1): on a 512 px frame at 8 image px per art px with a key halo, no step of the settle is over 5% of it, and the answer is the same as in one go', () => {
+  const p = m1Frame(512, 8);
+  const { cand, figure } = masks(p, isKey);
+  const one = S.settleLeftover(p.d, p.W, p.H, cand, figure, 8, []);
+  let best = Infinity, steps = 0, r = null;
+  for (let run = 0; run < 3; run++) {
+    const it = S.settleSteps(p.d, p.W, p.H, cand, figure, 8, []);
+    let longest = 0, n = 0;
+    const t0 = performance.now();
+    let last = t0;
+    for (r = it.next(); !r.done; r = it.next()) { const now = performance.now(); longest = Math.max(longest, now - last); n++; last = now; }
+    const total = performance.now() - t0;
+    best = Math.min(best, longest / total);
+    steps = n;
+  }
+  return { ok: best <= 0.05 && one.clear > 0 && same(Array.from(r.value.kinds), Array.from(one.kinds)) && same(Array.from(r.value.from), Array.from(one.from)), detail: { share: Math.round(best * 1000) / 1000, steps, clear: one.clear } };
+});
+attempt('8n2 PIECE_WORK is a budget of pixel reads, the same as a whole-picture pass', () => ({ ok: S.PIECE_WORK === S.PASS_PIXELS && S.PASS_PIXELS === 8192, detail: { work: S.PIECE_WORK, pass: S.PASS_PIXELS } }));
 attempt('8m the change in steps: applyLeftoverSteps and applySettledSteps give the same pixels as in one go, in several pieces on a 256 px frame; the card changes its frames in steps too', () => {
   const p = up(frame({ gem: true }), 11);
   const scan = E.scanLeftover(p.d, p.W, p.H, 11);
@@ -684,7 +721,7 @@ attempt('9b the editor counts a fill as cleaned and says what was marked in the 
 });
 attempt('9c the card\'s picture side gives the clean the frames\' art pixel, keeps a clean that only filled, and works in slices that a replaced result stops (HQ 2026-12-30-069)', () => {
   const s = src('src/lib/resultCheckImage.ts');
-  return s.includes('reads.push(artPixelRead(f.data, f.width, f.height));') && s.includes('const artPixel = sheetArtPixel(reads);') && s.includes('delivered, artPixel };')
+  return s.includes('reads.push(leftoverArtPixelRead(f.data, f.width, f.height));') && s.includes('const artPixel = sheetArtPixel(reads);') && s.includes('delivered, artPixel };')
     // A clean that changed nothing hands back what it left, with no picture (DESIGN's ticket leftover-on-open, section 8.1).
     && s.includes('await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped)') && s.includes('if (!done) return null;') && s.includes('if (done.cleared + done.despilled + done.filled === 0) return { url: null, left: [], ...done };') && s.includes('await checkResultInSlices(input, turnIfDue, stopped)')
     && !/[^.]cleanLeftover\(/.test(s) && !/checkResult\(input\)/.test(s);

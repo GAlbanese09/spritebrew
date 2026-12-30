@@ -1,44 +1,70 @@
 /**
- * The words of the LPC sheet to Godot 4 page (HQ room 2026-12-29-404 item 3,
- * -407). BUILD's draft; DESIGN sets the layout and words after the sheet
- * check's three lines. No license is named as the one: an LPC sheet's parts
- * each carry their own.
+ * The words of the LPC sheet to Godot 4 page: DESIGN's ticket,
+ * design/tickets/lpc-to-godot.md (2458bf54), approved as written in HQ room
+ * 2026-12-29-410. No license is named as the one: an LPC sheet's parts each
+ * carry their own (HQ -407). The description is BUILD's, from the line
+ * under the H1, kept within 155 characters.
  */
 export const LPC_WORDS = {
-  metaTitle: 'LPC Spritesheet to Godot 4: Free Converter | SpriteBrew',
-  metaDescription: 'Drop an LPC character sheet and get Godot 4 files: the sheet, its SpriteFrames and a starter scene. Free, in your browser, nothing uploaded.',
-  title: 'LPC sheet to Godot 4',
-  intro: 'Drop a character sheet from the Liberated Pixel Cup generator and download Godot 4 files: the sheet, a SpriteFrames with every action and facing, and a starter scene. It all happens in your browser; nothing is uploaded.',
-  drop: 'Drop an LPC sheet (PNG) here, with its credits file if you have it',
-  choose: 'or choose files',
+  metaTitle: 'LPC sprite sheet to Godot 4 SpriteFrames, free, in your browser | SpriteBrew',
+  metaDescription: 'Drop a Universal LPC character sheet and get Godot 4 SpriteFrames, every action and direction named. In your browser: no sign-up, nothing uploaded.',
+  title: 'LPC sprite sheet to Godot 4',
+  intro: 'Drop a Universal LPC character sheet and get Godot 4 SpriteFrames, with every action and direction named. It runs in your browser: no sign-up, and your sheet is not uploaded.',
+
+  drop: 'Drop an LPC sheet (PNG) here, or choose a file',
+  dropUnder: 'Reads LPC sheets with 64 \u00d7 64 frames, 13 across: the classic 832 \u00d7 1344 and the full 832 \u00d7 3456 from the Universal LPC generator.',
   reading: 'Reading the sheet...',
-  notPng: 'This file is not a PNG. The page reads LPC sheets saved as PNG.',
-  unreadable: 'This PNG could not be read.',
-  noSheet: 'Add the sheet itself, a PNG, with the credits file.',
-  oneSheet: 'This page reads one sheet at a time. Here is the first.',
-  wrongSize: (w: number, h: number) =>
-    `This picture is ${w} x ${h} px. The page reads LPC sheets 832 px wide and 1,344 px (21 rows) or 3,456 px (54 rows) tall.`,
-  classic: (n: number) => `Classic LPC sheet, 21 rows: ${n} ${n === 1 ? 'animation' : 'animations'} found.`,
-  full: (n: number) => `Full LPC sheet, 54 rows: ${n} ${n === 1 ? 'animation' : 'animations'} found.`,
-  rowsBelow: 'The rows below row 54 (the larger weapon frames) are not read yet.',
-  empty: (names: readonly string[]) => `Empty, so left out: ${names.join(', ')}.`,
-  nothingDrawn: 'No row of this sheet has a frame drawn, so there is nothing to export.',
-  creditsKept: (name: string) => `${name} goes into the download unchanged.`,
-  action: 'Action',
-  facing: 'Facing',
+
+  fullRows: 'Full sheet rows',
+  directions: 'up \u00b7 left \u00b7 down \u00b7 right',
+  layoutUnder: 'Each action has four rows, one per direction: up, left, down, right. Hurt and Climb have one.',
+
+  sheetLine: (name: string, w: number, h: number, n: number) => `${name} \u00b7 ${w} \u00d7 ${h} \u00b7 ${n} ${n === 1 ? 'action' : 'actions'} found`,
+  sheetLabel: 'Your sheet',
+  actionsLabel: 'Actions',
+  facingLabel: 'Direction',
+  facings: { up: 'Up', left: 'Left', down: 'Down', right: 'Right' } as Record<string, string>,
+  idleFromWalk: "Idle uses Walk's standing frame. Walk plays the other eight.",
+  previewLabel: (name: string) => `The animation ${name}, playing`,
   play: 'Play',
   pause: 'Pause',
-  previewLabel: (name: string) => `The animation ${name}`,
+  speed: (n: number) => `Speed: ${n} ${n === 1 ? 'frame' : 'frames'} a second`,
+  speedLabel: 'Frames a second',
+  loop: 'Loop',
+  leftOutRows: (label: string) => `Left out ${label}: its rows are empty.`,
+  leftOutRow: (label: string) => `Left out ${label}: its row is empty.`,
+  name: 'Name',
+
   download: 'Download for Godot 4 (.zip)',
   downloaded: (file: string) => `Downloaded ${file}.`,
-  layoutHeading: 'How an LPC sheet is laid out',
-  layoutIntro: 'Frames are 64 px, 13 to a row. Each action has a row for each way it faces: up, left, down, right.',
-  layoutRows: (first: number, last: number) => (first === last ? `Row ${first}` : `Rows ${first} to ${last}`),
-  layoutFrames: (n: number) => `${n} ${n === 1 ? 'frame' : 'frames'}`,
-  notTheProject: 'SpriteBrew is not the LPC project and is not part of the Liberated Pixel Cup.',
-  licenses: 'LPC art is not ours. Each part of a sheet has its own license, which you must follow: most ask you to credit the artists, and some ask that what you change is shared the same way.',
-  keptAsIs: 'Your sheet goes into the download exactly as it came, so nothing in it is changed or removed.',
-  keepCredits: 'Keep the credits file the LPC generator gave you with this sheet, and credit the artists as it says.',
-  readmeFiles: 'In this folder:',
-  readmeUse: 'In Godot 4, copy these files into your project, open the .tscn file, and pick an animation on the AnimatedSprite2D.',
+  files: (name: string) => [
+    `${name}.png: your sheet, byte for byte`,
+    `${name}.tres: SpriteFrames, one animation per action and direction, such as walk_down (hurt and climb have one facing, so no direction in the name)`,
+    `${name}.tscn: an AnimatedSprite2D that plays it. Open it in Godot 4 and press play.`,
+  ],
+  creditsFileLine: 'CREDITS.txt or credits.csv, if you add one below',
+  creditsFileAdded: (file: string) => `${file}: your credits file, unchanged`,
+
+  credit:
+    'SpriteBrew is not part of the LPC project. LPC art comes under its own licenses, which differ from part to part, and you must follow them: they ask you to credit the artists, and some ask you to share changes under the same license. Keep the credits file that came with your sheet; add it here and it goes in the zip.',
+  notLegalAdvice: 'Not legal advice.',
+  creditsDrop: 'Add credits file (optional)',
+  creditsKept: (file: string) => `${file} goes in the zip unchanged.`,
+
+  oneSheet: 'This page reads one sheet at a time. Here is the first.',
+  notPng: 'This page reads PNG sheets only.',
+  wrongSize: (w: number, h: number) => `This sheet is ${w} \u00d7 ${h}. This page reads LPC sheets of 832 \u00d7 1344 or 832 \u00d7 3456.`,
+  rowsBelow: 'This sheet has rows past the full layout, such as large weapon frames. This page reads the first 54 rows; the rest were left out.',
+  nothingDrawn: 'No art was found in this sheet.',
+  unreadable: 'This file could not be read as a PNG.',
+
+  answers: [
+    { q: 'Does it upload my sheet?', a: 'No. Everything happens in your browser, and the sheet never leaves your device.' },
+    { q: 'Which Godot version?', a: 'Godot 4. The .tres and .tscn are Godot 4 files.' },
+    {
+      q: 'What about credits?',
+      a: 'SpriteBrew is not the LPC project. LPC art has its own licenses, different for different parts, and they ask you to credit the artists. Keep the credits file that came with your sheet and ship it with your game; this page puts it in the zip if you add it.',
+    },
+    { q: 'Can I make my own sprites in this layout?', a: 'SpriteBrew makes and edits pixel art sprites, and its Export has the same Godot files.', href: '/' },
+  ] as readonly { q: string; a: string; href?: string }[],
 } as const;

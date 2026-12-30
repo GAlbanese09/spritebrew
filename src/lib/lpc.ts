@@ -11,10 +11,16 @@
  * changed or removed; a SpriteFrames whose frames are cut from it where they
  * are; a starter scene; a README; and a credits file dropped with it,
  * unchanged. LPC art is not our AI's, so nothing here touches the AI mark.
+ * DESIGN's ticket (design/tickets/lpc-to-godot.md 2458bf54, approved in HQ
+ * -410): a classic sheet has no Idle rows, so Idle is made from Walk's
+ * standing frame and Walk plays the other eight; on a full sheet Walk plays
+ * all nine. The page chooses one speed and a loop per action.
+ *
  * Pure, so it is tested offline (scripts/lpc-test.mjs).
  */
 import { godotFloat, godotString } from '@/lib/exportPresets';
 import { godotStarterScene } from '@/lib/godotScene';
+import { fileBase } from '@/lib/exportNames';
 import { LPC_WORDS as W } from '@/lib/lpcWords';
 
 export const LPC_FRAME = 64;
@@ -27,11 +33,14 @@ export const LPC_WIDTH = LPC_FRAME * LPC_COLUMNS;
 
 export interface LpcAction {
   name: string;
+  label: string;
   /** Its first row; an action with four facings has four rows from here. */
   row: number;
   facings: 1 | 4;
   /** The columns it plays, in order, as the generator plays them. */
   frames: readonly number[];
+  /** What it plays on a full sheet, where that differs (Walk: all nine). */
+  fullSheetFrames?: readonly number[];
   loop: boolean;
 }
 
@@ -41,35 +50,33 @@ const span = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) 
  *  exported; the backslash rows play as 1h_backslash). Walk, run, idle,
  *  combat idle and climb loop; the rest play once (HQ -407, call 4). */
 export const LPC_ACTIONS: readonly LpcAction[] = [
-  { name: 'spellcast', row: 0, facings: 4, frames: span(0, 6), loop: false },
-  { name: 'thrust', row: 4, facings: 4, frames: span(0, 7), loop: false },
-  { name: 'walk', row: 8, facings: 4, frames: span(1, 8), loop: true },
-  { name: 'slash', row: 12, facings: 4, frames: span(0, 5), loop: false },
-  { name: 'shoot', row: 16, facings: 4, frames: span(0, 12), loop: false },
-  { name: 'hurt', row: 20, facings: 1, frames: span(0, 5), loop: false },
-  { name: 'climb', row: 21, facings: 1, frames: span(0, 5), loop: true },
-  { name: 'idle', row: 22, facings: 4, frames: [0, 0, 1], loop: true },
-  { name: 'jump', row: 26, facings: 4, frames: [0, 1, 2, 3, 4, 1], loop: false },
-  { name: 'sit', row: 30, facings: 4, frames: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2], loop: false },
-  { name: 'emote', row: 34, facings: 4, frames: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2], loop: false },
-  { name: 'run', row: 38, facings: 4, frames: span(0, 7), loop: true },
-  { name: 'combat_idle', row: 42, facings: 4, frames: [0, 0, 1], loop: true },
-  { name: 'backslash', row: 46, facings: 4, frames: [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12], loop: false },
-  { name: 'halfslash', row: 50, facings: 4, frames: span(0, 5), loop: false },
+  { name: 'spellcast', label: 'Spellcast', row: 0, facings: 4, frames: span(0, 6), loop: false },
+  { name: 'thrust', label: 'Thrust', row: 4, facings: 4, frames: span(0, 7), loop: false },
+  { name: 'walk', label: 'Walk', row: 8, facings: 4, frames: span(1, 8), fullSheetFrames: span(0, 8), loop: true },
+  { name: 'slash', label: 'Slash', row: 12, facings: 4, frames: span(0, 5), loop: false },
+  { name: 'shoot', label: 'Shoot', row: 16, facings: 4, frames: span(0, 12), loop: false },
+  { name: 'hurt', label: 'Hurt', row: 20, facings: 1, frames: span(0, 5), loop: false },
+  { name: 'climb', label: 'Climb', row: 21, facings: 1, frames: span(0, 5), loop: true },
+  { name: 'idle', label: 'Idle', row: 22, facings: 4, frames: [0, 0, 1], loop: true },
+  { name: 'jump', label: 'Jump', row: 26, facings: 4, frames: [0, 1, 2, 3, 4, 1], loop: false },
+  { name: 'sit', label: 'Sit', row: 30, facings: 4, frames: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2], loop: false },
+  { name: 'emote', label: 'Emote', row: 34, facings: 4, frames: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2], loop: false },
+  { name: 'run', label: 'Run', row: 38, facings: 4, frames: span(0, 7), loop: true },
+  { name: 'combat_idle', label: 'Combat idle', row: 42, facings: 4, frames: [0, 0, 1], loop: true },
+  { name: 'backslash', label: 'Backslash', row: 46, facings: 4, frames: [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12], loop: false },
+  { name: 'halfslash', label: 'Halfslash', row: 50, facings: 4, frames: span(0, 5), loop: false },
 ];
 
 export type LpcLayout =
   | { ok: true; kind: 'classic' | 'full'; rows: 21 | 54; rowsBelow: boolean }
   | { ok: false; reason: string };
 
-/** The layout a picture of this size has, or why it has none. A full sheet
- *  with rows below it (the generator's larger weapon frames) is read to row
- *  54, and says the rest is not read. */
+/** The layout a picture of this size has, or why it has none. A sheet 832
+ *  wide and taller than the full one (the generator's larger weapon frames)
+ *  is read to row 54, and says the rest was left out. */
 export function lpcLayoutOf(width: number, height: number): LpcLayout {
   if (width === LPC_WIDTH && height === LPC_CLASSIC_ROWS * LPC_FRAME) return { ok: true, kind: 'classic', rows: 21, rowsBelow: false };
-  if (width === LPC_WIDTH && height >= LPC_FULL_ROWS * LPC_FRAME && height % LPC_FRAME === 0) {
-    return { ok: true, kind: 'full', rows: 54, rowsBelow: height > LPC_FULL_ROWS * LPC_FRAME };
-  }
+  if (width === LPC_WIDTH && height >= LPC_FULL_ROWS * LPC_FRAME) return { ok: true, kind: 'full', rows: 54, rowsBelow: height > LPC_FULL_ROWS * LPC_FRAME };
   return { ok: false, reason: W.wrongSize(width, height) };
 }
 
@@ -115,25 +122,63 @@ function framesOf(columns: readonly number[]): { column: number; duration: numbe
 
 /** The animations of a sheet: each action and facing whose row has a drawn
  *  frame among those the action plays, in the sheet's order, and the names
- *  of the rows left out as empty. */
+ *  of the rows left out as empty. On a classic sheet, Idle comes first,
+ *  from each Walk row's standing frame where it is drawn. */
 export function lpcAnimations(picture: RgbaPicture, layout: Extract<LpcLayout, { ok: true }>): { animations: LpcAnimation[]; empty: string[] } {
   const animations: LpcAnimation[] = [];
   const empty: string[] = [];
+  const walk = LPC_ACTIONS.find((a) => a.name === 'walk')!;
+  if (layout.kind === 'classic') {
+    for (let f = 0; f < walk.facings; f++) {
+      const row = walk.row + f;
+      if (cellDrawn(picture, row, 0)) animations.push({ name: `idle_${LPC_FACINGS[f]}`, action: 'idle', facing: LPC_FACINGS[f], row, frames: [{ column: 0, duration: 1 }], loop: true, fps: LPC_FPS });
+    }
+  }
   for (const action of LPC_ACTIONS) {
+    const plays = layout.kind === 'full' && action.fullSheetFrames ? action.fullSheetFrames : action.frames;
     for (let f = 0; f < action.facings; f++) {
       const row = action.row + f;
       if (row >= layout.rows) continue;
       const facing = action.facings === 1 ? null : LPC_FACINGS[f];
       const name = facing ? `${action.name}_${facing}` : action.name;
-      const columns = [...new Set(action.frames)];
+      const columns = [...new Set(plays)];
       if (!columns.some((c) => cellDrawn(picture, row, c))) {
         empty.push(name);
         continue;
       }
-      animations.push({ name, action: action.name, facing, row, frames: framesOf(action.frames), loop: action.loop, fps: LPC_FPS });
+      animations.push({ name, action: action.name, facing, row, frames: framesOf(plays), loop: action.loop, fps: LPC_FPS });
     }
   }
   return { animations, empty };
+}
+
+/** The loop each action starts with: walk, run, idle, combat idle and
+ *  climb loop; the rest play once. */
+export function defaultLoops(): Record<string, boolean> {
+  return Object.fromEntries(LPC_ACTIONS.map((a) => [a.name, a.loop]));
+}
+
+/** The animations with the page's speed (a whole number from 1 to 30) and
+ *  each action's loop as chosen; an action not chosen keeps its own. */
+export function lpcWithSettings(animations: readonly LpcAnimation[], settings: { fps: number; loops: Record<string, boolean> }): LpcAnimation[] {
+  const fps = Number.isFinite(settings.fps) ? Math.min(30, Math.max(1, Math.round(settings.fps))) : LPC_FPS;
+  return animations.map((a) => ({ ...a, fps, loop: settings.loops[a.action] ?? a.loop }));
+}
+
+/** What was left out, by action: a whole action, or each facing alone. */
+export function lpcLeftOut(empty: readonly string[]): string[] {
+  const out: string[] = [];
+  const gone = new Set(empty);
+  for (const a of LPC_ACTIONS) {
+    if (a.facings === 1) {
+      if (gone.has(a.name)) out.push(W.leftOutRow(a.label));
+      continue;
+    }
+    const facings = LPC_FACINGS.filter((f) => gone.has(`${a.name}_${f}`));
+    if (facings.length === 4) out.push(W.leftOutRows(a.label));
+    else for (const f of facings) out.push(W.leftOutRow(`${a.label} ${f}`));
+  }
+  return out;
 }
 
 /** A Godot 4 SpriteFrames on the sheet as it is: one AtlasTexture per cell
@@ -175,21 +220,17 @@ animations = [${entries.join(', ')}]
 `;
 }
 
-/** The animation the starter scene shows first: idle down, else walk down,
- *  else the first there is. */
+/** The animation the starter scene shows and plays: walk down, else the
+ *  first there is (DESIGN's check 2). */
 export function firstAnimation(animations: readonly LpcAnimation[]): string | null {
-  for (const name of ['idle_down', 'walk_down']) if (animations.some((a) => a.name === name)) return name;
+  if (animations.some((a) => a.name === 'walk_down')) return 'walk_down';
   return animations[0]?.name ?? null;
 }
 
-/** The download's file stem, from the dropped file's name, made safe. */
+/** The download's file stem, from a file's name without its extension,
+ *  made safe as Export's names are; lpc_character when nothing is left. */
 export function lpcFileStem(fileName: string): string {
-  const stem = fileName
-    .replace(/\.[^.]*$/, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return stem || 'lpc_character';
+  return fileBase(fileName.replace(/\.png$/i, ''), 'lpc_character');
 }
 
 export interface LpcZipEntry {
@@ -202,10 +243,12 @@ export interface LpcZipEntry {
 export function lpcZipEntries(input: {
   png: Uint8Array | Blob;
   fileName: string;
+  /** The Name field; the file's name when absent. */
+  stem?: string;
   animations: readonly LpcAnimation[];
   credits?: { name: string; data: Uint8Array | Blob | string };
 }): LpcZipEntry[] {
-  const stem = lpcFileStem(input.fileName);
+  const stem = lpcFileStem(input.stem ?? input.fileName);
   const png = `${stem}.png`, tres = `${stem}.tres`, scene = `${stem}.tscn`;
   const entries: LpcZipEntry[] = [
     { name: png, data: input.png },
@@ -216,18 +259,11 @@ export function lpcZipEntries(input: {
     },
   ];
   const readme = [
-    W.readmeFiles,
-    `- ${png}: your LPC sheet. ${W.keptAsIs}`,
-    `- ${tres}: a SpriteFrames with ${input.animations.length} ${input.animations.length === 1 ? 'animation' : 'animations'} at ${LPC_FPS} frames a second, cut from ${png}.`,
-    `- ${scene}: an AnimatedSprite2D that uses it, crisp, standing on the bottom edge of its frame.`,
+    ...W.files(stem),
+    input.credits ? W.creditsFileAdded(input.credits.name) : W.creditsFileLine,
     '',
-    W.readmeUse,
-    '',
-    W.licenses,
-    W.keepCredits,
-    ...(input.credits ? [W.creditsKept(input.credits.name)] : []),
-    '',
-    W.notTheProject,
+    W.credit,
+    W.notLegalAdvice,
     '',
   ].join('\n');
   entries.push({ name: 'README.txt', data: readme });

@@ -585,16 +585,19 @@ attempt('c3: the panel\'s and the More sheet\'s Clean take the Clean label as th
     && /aria-label=\{CLEAN_LEFTOVER_LABEL\}/.test(sheet[0]) && /<span>\{cleanBusy \? CLEAN_LEFTOVER_BUSY : CLEAN_LEFTOVER_LABEL\}<\/span>/.test(sheet[0])
     && /aria-busy=\{cleanBusy \|\| undefined\}/.test(panel[0]) && /aria-busy=\{cleanBusy \|\| undefined\}/.test(sheet[0]);
 });
-attempt('c4: after a clean the toast says the count (recolored pixels counting, DESIGN 2026-12-30-044) and the colors, what it left as art, any pink it marked, or that nothing was found; it stays 6 s when it names a color left or pink marked (DESIGN -061; HQ 2026-12-30-046)', () => {
+// Since the one Clean on every frame (DESIGN's ticket leftover-on-open, draft 6, sections 3, 8 and 8.2; HQ 2026-12-30-086) what Clean did is said in the line above the canvas, not a toast; the busy line stays a toast.
+attempt('c4: after a clean the line says what it did (from the store\'s last Clean), that nothing was found, or that the picture changed while it read; while it works, "Cleaning…" after a blink (HQ 2026-12-30-069)', () => {
   const h = body.match(/const handleCleanResidue = useCallback\(\(\) => \{[\s\S]*?\}, \[/);
-  return !!h && /void cleanResidueInSlices\(\)\.then\(\(r\) => \{/.test(h[0]) && /const \{ cleared, despilled, filled, asked, colors, left \} = r;/.test(h[0]) && /const n = cleared \+ despilled \+ filled;/.test(h[0]) && /setBrushToast\(cleanToast\(n, colors, left, asked\)\)/.test(h[0])
-    && /if \(cleaningRef\.current\) return;/.test(h[0]) && /setTimeout\(\(\) => \{\s*setCleanBusy\(true\);[\s\S]*?setBrushToast\(CLEAN_LEFTOVER_BUSY\);/.test(h[0]) && /CLEAN_BUSY_MS\)/.test(h[0])
-    && /setTimeout\(\(\) => setBrushToast\(null\), left\.length > 0 \|\| asked > 0 \? LEFT_TOAST_MS : 2000\)/.test(h[0]);
+  return !!h && /void cleanResidueInSlices\(\)\.then\(\(r\) => \{/.test(h[0]) && /if \(!r\) \{\s*setCleanNote\(CHANGED_WHILE_LINE\);\s*return;\s*\}/.test(h[0]) && /if \(r\.frames === 0 && r\.marked === 0\) setCleanNote\(cleanLine\(\{ \.\.\.r, took: false \}\)\.text\);/.test(h[0])
+    && /if \(cleaningRef\.current\) return;/.test(h[0]) && /setTimeout\(\(\) => \{\s*setCleanBusy\(true\);[\s\S]*?setBrushToast\(CLEAN_LEFTOVER_BUSY\);/.test(h[0]) && /CLEAN_BUSY_MS\)/.test(h[0]) && /if \(saidBusy\) setBrushToast\(null\);/.test(h[0])
+    && !/cleanToast\(/.test(h[0]);
 });
-attempt('c5: Show\'s layer is drawn from the store\'s scanLeftover and leftoverOverlay, so it marks what Clean changes', () => {
+// Since draft 6, section 7: Show reads what the one Clean takes (white too) and marks, solid and dashed.
+attempt('c5: Show\'s layer is drawn from the store\'s scanCleanInSlices and cleanOverlay, so it marks what Clean changes, white included; what Clean would mark goes to the dashed marks', () => {
   const d = body.match(/const drawResidueOverlay = useCallback\(\(\) => \{[\s\S]*?\}, \[/);
   // HQ 2026-12-30-069: in slices; a newer scan or Show turned off stops an older one.
-  return d && /useEditorStore\.getState\(\)\.scanLeftoverInSlices\(\(\) => run !== overlayRunRef\.current \|\| !showResidueRef\.current\)/.test(d[0]) && /if \(!rc \|\| run !== overlayRunRef\.current\) return;/.test(d[0]) && /leftoverOverlay\(scan\)/.test(d[0]) && !/scanResidue\(/.test(d[0]);
+  return d && /useEditorStore\.getState\(\)\.scanCleanInSlices\(\(\) => run !== overlayRunRef\.current \|\| !showResidueRef\.current\)/.test(d[0]) && /if \(!rc \|\| run !== overlayRunRef\.current\) return;/.test(d[0]) && /const solid = cleanOverlay\(width, height, v\.scan, v\.white\);/.test(d[0])
+    && /setPreviewMarks\(at \? \{ pixels: at, idx: v\.marked, any \} : null\);/.test(d[0]) && !/scanResidue\(/.test(d[0]);
 });
 attempt('c6: the store\'s Clean and scanLeftover read one scan: the art pixel and the other frames\' key scans and pocket signs (HQ 2026-12-30-046), and never a protected palette', () => {
   const store = src('src/components/sprites/editorStore.ts');

@@ -138,6 +138,14 @@ attempt('1i in steps: a frame a piece, and the same answer as in one go; frames 
   const odd = L.whitePatches([frames[0], { width: 10, height: 10, data: new Uint8ClampedArray(400) }], 1);
   return { ok: n >= 24 && same && odd.every((m) => m.every((v) => v === 0)), detail: { n, same } };
 });
+// HQ -086, the round's timing: a frame's first read was one long piece before the page's code warmed up.
+attempt('1i2 smaller steps: the first frame\'s own white, then for each reading and frame the closing\'s two halves and the pieces, each a step of its own', () => {
+  const frames = sheet((i) => frame(i, { patch: i >= 3 }));
+  const it = L.whitePatchSteps(frames, 1);
+  let n = 0;
+  for (let r = it.next(); !r.done; r = it.next()) n++;
+  return { ok: n === 1 + 2 * 3 * frames.length, detail: { n, want: 1 + 2 * 3 * frames.length } };
+});
 attempt('1j whitePatches stays pure: it imports nothing', () => {
   const s = src('src/lib/whitePatches.ts');
   return s.length > 0 && !/^import /m.test(s);

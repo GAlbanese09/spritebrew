@@ -26,7 +26,8 @@ const open = (state, layers) => P.PANEL_SECTIONS.map((s) => (P.sectionOpen(s.id,
 
 // ── 1. The sections, their order and their words.
 check('1a: six sections in DESIGN\'s order', JSON.stringify(P.PANEL_SECTIONS.map((s) => s.title)) === JSON.stringify(['Draw', 'Layers', 'Fix and check', 'Colors and palettes', 'Recolor', 'Image']));
-check('1b: the line under Fix and check', P.PANEL_WORDS.fixLine === 'For a patch these miss, use Erase area or Magic fix.');
+// One Clean now, so "it" (DESIGN's ticket leftover-on-open, draft 6, section 7).
+check('1b: the line under Fix and check', P.PANEL_WORDS.fixLine === 'For a patch it misses, use Erase area or Magic fix.');
 check('1c: sectionTitle by id', P.sectionTitle('fix') === 'Fix and check' && P.sectionTitle('colors') === 'Colors and palettes');
 
 // ── 2. Open to start: Draw, Fix and check; Layers only with more than one layer.
@@ -68,13 +69,14 @@ check('2c: Draw does not fold, whatever is kept', P.sectionOpen('draw', { draw: 
 
 // ── 5. Show marks: one set at a time.
 check('5a: the button\'s name', P.SHOW_MARKS_LABEL === 'Show marks');
-check('5b: without a project palette: white edge and leftover background', JSON.stringify(P.marksOffered(false)) === '["whiteedge","leftover"]');
-check('5c: with one, colors outside the project palette too', JSON.stringify(P.marksOffered(true)) === '["whiteedge","leftover","offpalette"]');
-check('5d: the items\' words', P.markLabel('whiteedge') === 'White edge' && P.markLabel('leftover') === 'Leftover background' && P.markLabel('offpalette') === 'Colors outside the project palette');
-check('5e: the line under the canvas', P.showingLine('whiteedge') === 'Showing: white edge' && P.showingLine('leftover') === 'Showing: leftover background' && P.showingLine('offpalette') === 'Showing: colors outside the project palette');
-check('5f: choosing another replaces the one showing', P.chooseMark('whiteedge', 'leftover') === 'leftover' && P.chooseMark(null, 'whiteedge') === 'whiteedge');
+// White edge is one mark with leftover background since DESIGN's ticket leftover-on-open, draft 6, section 7 (HQ 2026-12-30-086).
+check('5b: without a project palette: leftover background', JSON.stringify(P.marksOffered(false)) === '["leftover"]');
+check('5c: with one, colors outside the project palette too', JSON.stringify(P.marksOffered(true)) === '["leftover","offpalette"]');
+check('5d: the items\' words', P.markLabel('leftover') === 'Leftover background' && P.markLabel('offpalette') === 'Colors outside the project palette' && !P.MARKS.some((m) => /white edge/i.test(m.label)));
+check('5e: the line under the canvas', P.showingLine('leftover') === 'Showing: leftover background' && P.showingLine('offpalette') === 'Showing: colors outside the project palette');
+check('5f: choosing another replaces the one showing', P.chooseMark('offpalette', 'leftover') === 'leftover' && P.chooseMark(null, 'offpalette') === 'offpalette');
 check('5g: choosing the one showing hides it', P.chooseMark('leftover', 'leftover') === null);
-check('5h: the project palette stops: its marks go, the others stay', P.markStillOffered('offpalette', false) === null && P.markStillOffered('whiteedge', false) === 'whiteedge' && P.markStillOffered('offpalette', true) === 'offpalette' && P.markStillOffered(null, true) === null);
+check('5h: the project palette stops: its marks go, the others stay', P.markStillOffered('offpalette', false) === null && P.markStillOffered('leftover', false) === 'leftover' && P.markStillOffered('offpalette', true) === 'offpalette' && P.markStillOffered(null, true) === null);
 
 // ── 5b. Pick 3: Layers in the phone's bar.
 check('5i: "Layers (2)"', P.PANEL_WORDS.layersBar(2) === 'Layers (2)' && P.PANEL_WORDS.layersBar(12) === 'Layers (12)');

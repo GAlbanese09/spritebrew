@@ -216,5 +216,49 @@ await attempt('s9 Show marks\' preview reads what Clean would take and mark in t
   return { ok: !!v && v.width === W && v.height === H && white === PATCH && fringe === FRINGE && v.marked.length === RIMS && untouched && stopped === null, detail: { white, fringe, marked: v && v.marked.length, untouched } };
 });
 
+// ---- e. The editor, pinned in the source (sections 3, 7, 8, 8.2, 8.3) ----
+const src = (rel) => {
+  try {
+    return fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+  } catch {
+    return '';
+  }
+};
+const body = src('src/components/sprites/PixelEditorBody.tsx');
+const strip = src('src/components/sprites/EditorFrameStrip.tsx');
+await attempt('e1 the line after Clean sits under the header, after the opened notice, in the quiet style (a thin amber rule), its words a live status; its words come from cleanLine on the store\'s last Clean, or a note', () => {
+  const at = body.indexOf('data-opened-notice=""'), line = body.indexOf('data-clean-line=""'), end = body.indexOf('aria-label="Tools"');
+  const row = line < 0 ? '' : body.slice(line, body.indexOf('</div>\n      )}', line));
+  return { ok: at > 0 && line > at && line < end && /border-l-2 border-accent-amber/.test(row) && /role="status" aria-live="polite"/.test(row) && /\{cleanRow\.text\}/.test(row) && /\{cleanRow\.after && <p className="text-\[11px\] text-text-muted">\{cleanRow\.after\}<\/p>\}/.test(body)
+    && body.includes('? cleanLine({ ...cleanShown.done, took: cleanShown.took }, cleanStage === 2 ? cleanShown.more : null)') && body.includes(": cleanNote ? { text: cleanNote, after: '', marked: null, undo: false } : null;")
+    && body.includes("const cleanStage = useEditorStore((s) => { const l = s.liveClean(); return l ? (l.second ? 2 : 1) : 0; });"), detail: { at, line, end } };
+});
+await attempt('e2 its buttons: "Clean the marked pixels too", the main one in the lead form, then "Undo cleaning"; 44 px on a touch screen; the second press is cleanMarked, Undo cleaning the toolbar\'s Undo', () => {
+  return body.includes("className={cleanRow.marked === 'main' ? LINE_MAIN : LINE_BUTTON}") && body.includes('{CLEAN_MARKED_TOO}') && body.includes('{UNDO_CLEAN}')
+    && body.indexOf('{CLEAN_MARKED_TOO}') < body.indexOf('{UNDO_CLEAN}') && /const LINE_TAP = 'min-h-11 md:min-h-8 pointer-coarse:min-h-11';/.test(body) && /const LINE_MAIN = `\$\{LINE_TAP\}[^`]*bg-accent-amber text-bg-primary/.test(body)
+    && /const handleCleanMarked = useCallback\(\(\) => \{\s*const m = cleanMarked\(\);/.test(body) && /const handleUndoCleaning = useCallback\(\(\) => \{[\s\S]*?undo\(\);/.test(body);
+});
+await attempt('e3 a line with nothing marked to press goes after 10 s; one with marks stays while they do; a note goes at the next edit; the picture changing mid-read is said (section 8.2)', () => {
+  return /const CLEAN_LINE_MS = 10_000;/.test(body) && body.includes('const lineWaits = cleanShown ? cleanStage === 2 || cleanShown.done.marked === 0 : !!cleanNote;')
+    && body.includes('useEffect(() => useEditorStore.subscribe((st) => st.revision, () => setCleanNote(null)), []);') && body.includes('setCleanNote(CHANGED_WHILE_LINE);');
+});
+await attempt('e4 the marks: a dashed amber outline, 2 on and 2 off, over a 3 px dark stroke, in screen px; from the last Clean at once, else Show marks\' preview; only pixels still holding their color', () => {
+  const svg = body.slice(body.indexOf('data-clean-marks=""'), body.indexOf('</svg>', body.indexOf('data-clean-marks=""')));
+  return svg.length > 0 && /stroke=\{MARK_EDGE\} strokeWidth=\{3\}/.test(svg) && /stroke=\{MARK_AMBER\} strokeWidth=\{1\} strokeDasharray=\{MARK_DASH\}/.test(svg) && svg.indexOf('MARK_EDGE') < svg.indexOf('MARK_AMBER')
+    && body.includes('const dashedIdx = cleanMarksNow ?? previewNow?.idx ?? null;') && body.includes('marksDrawing(dashedIdx, editorWidth, editorHeight, zoom)')
+    && body.includes('return m && px ? marksStillHeld(px, m.idx, m.rgba) : null;') && body.includes('if (cleanStage !== 1 || !lastClean || marksHiddenFor === lastClean) return null;');
+});
+await attempt('e5 Show marks turned off puts the marks away; the frame strip dots the frames with marks (4 px, amber, in the corner); the badge says nothing is marked when nothing is', () => {
+  return /else \{\s*[^\n]*\n\s*setPreviewMarks\(null\);\s*setMarksHiddenFor\(useEditorStore\.getState\(\)\.lastClean\);\s*\}/.test(body)
+    && body.includes('marked={markedFrameIds}') && /\{marked\?\.has\(f\.id\) && <span aria-hidden="true" data-marked-dot="" className="absolute top-0\.5 right-0\.5 w-1 h-1 rounded-full bg-accent-amber" \/>\}/.test(strip)
+    && body.includes("shownMark === 'leftover' && previewNow && !previewNow.any && !(cleanMarksNow && cleanMarksNow.length > 0) ? NOTHING_MARKED : showingLine(shownMark)");
+});
+await attempt('e6 no em dash in the new files', () => {
+  const dash = String.fromCharCode(0x2014);
+  const files = ['src/lib/cleanMarks.ts', 'src/lib/sheetCleanWords.ts', 'src/lib/sheetClean.ts', 'scripts/editor-sheet-clean-test.mjs'];
+  const bad = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes(dash));
+  return { ok: bad.length === 0, detail: bad };
+});
+
 console.log(failed === 0 ? '\nall passed' : `\n${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

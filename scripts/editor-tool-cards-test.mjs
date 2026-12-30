@@ -63,8 +63,7 @@ const APPROVED = {
   magicfix: ['Draw a loop around specks to fix them.'],
   mirror: ['Mirrors what you draw, erase or fill onto the other side.'],
   showleftover: ['Marks leftover background pixels so you can see them.', 'Available once the image has pixels.'],
-  // "White edge" (DESIGN pick 2, HQ 2026-12-29-083).
-  showoutline: ['Marks any white edge left around the art when a background was removed.', 'Available once the image has pixels.'],
+  // "White edge" (DESIGN pick 2) is one with leftover background since DESIGN's ticket leftover-on-open, draft 6, section 7 (HQ 2026-12-30-086).
   onion: ['Shows the frames before and after this one, faintly, to line up a motion.'],
   undo: ['Takes back your last change.'],
   redo: ['Puts back a change you took back.'],
@@ -72,16 +71,17 @@ const APPROVED = {
   flip: ['Flips the image left to right, or the frame shown when frames are open.', 'Available once the image has pixels.'],
   replace: ['Swaps one color for another, in the frames or selection you choose.', 'Available once the image has pixels.'],
   remap: ["Matches the image's colors to a palette you choose.", 'Available once the image has pixels.'],
-  cleanleftover: ['Removes stray background pixels left around the sprite.', 'Available once the image has pixels.'],
-  cleanoutline: ['Removes the white edge left around the art when a background was removed.', 'No white edge found, so there is nothing to clean.'],
+  // One Clean for pink, the key colors and white: its card (DESIGN's ticket leftover-on-open, draft 6, section 7).
+  cleanleftover: ['Removes bits of the old background left around the sprite: pink, green, blue, cyan or white.', 'Available once the image has pixels.'],
   // Project palette P4 (DESIGN's spec, section 3).
   showoffpalette: ['Marks pixels whose colors are not in your project palette.'],
   // "Show marks" (DESIGN design/editor-panel.md, pick 7; BUILD-2's draft line).
-  showmarks: ['Marks one thing on the canvas at a time: the white edge, leftover background, or colors outside the project palette.', 'Available once the image has pixels.'],
+  // Without the white edge since draft 6, section 7; still BUILD-2's draft line.
+  showmarks: ['Marks one thing on the canvas at a time: leftover background, or colors outside the project palette.', 'Available once the image has pixels.'],
 };
-attempt('1a: 23 buttons have words, and only those', () => {
+attempt('1a: 21 buttons have words, and only those', () => {
   const ids = Object.keys(lib.CARD_WORDS ?? {}).sort();
-  return { ok: ids.length === 23 && JSON.stringify(ids) === JSON.stringify(Object.keys(APPROVED).sort()), detail: ids };
+  return { ok: ids.length === 21 && JSON.stringify(ids) === JSON.stringify(Object.keys(APPROVED).sort()), detail: ids };
 });
 for (const [id, [line, greyed]] of Object.entries(APPROVED)) {
   attempt(`1b ${id}: the line${greyed ? ' and its greyed sentence' : ''} as approved`, () => {
@@ -108,7 +108,7 @@ attempt('1e: the off switch, the footer and the IMAGE control, word for word', (
   && lib.CARD_FOOTER === 'Turn cards off under Tool.'
   && lib.IMAGE_LINES_LABEL === 'What do these do?');
 attempt('1f: Undo and Redo get the tip only: no card, no demo', () =>
-  lib.hasCard('undo') === false && lib.hasCard('redo') === false && lib.hasCard('fill') === true && lib.hasCard('cleanoutline') === true
+  lib.hasCard('undo') === false && lib.hasCard('redo') === false && lib.hasCard('fill') === true && lib.hasCard('cleanleftover') === true
   && lib.demoSrc('undo') === null && lib.demoSrc('redo') === null);
 attempt('1g: no em dash in the words or the new files', () => {
   const dash = String.fromCharCode(0x2014);
@@ -292,7 +292,8 @@ attempt('5c: IMAGE lines: closed on a fine pointer; open the first time on touch
 //    2 to 3 s at 12 frames a second, 40 KB each and 600 KB for the set; and
 //    the script that makes them is in the repo.
 const DEMO_IDS = ['pencil', 'eraser', 'eyedropper', 'fill', 'select', 'line', 'rect', 'erasearea', 'magicfix',
-  'mirror', 'showleftover', 'showoutline', 'onion', 'revert', 'flip', 'replace', 'remap', 'cleanleftover', 'cleanoutline'];
+  'mirror', 'showleftover', 'onion', 'revert', 'flip', 'replace', 'remap', 'cleanleftover'];
+// White edge's two demos went with its buttons (DESIGN's ticket leftover-on-open, draft 6, section 7).
 // A demo's address carries the first 8 hex digits of its file's sha256
 // (HQ 2026-12-20-082), so a remade strip reaches browsers at once instead of
 // after the 4 hours they may keep the old one.
@@ -300,7 +301,7 @@ const sha8 = (id) => {
   const f = path.join(ROOT, 'public', 'editor-demos', `${id}.webp`);
   return fs.existsSync(f) ? createHash('sha256').update(fs.readFileSync(f)).digest('hex').slice(0, 8) : null;
 };
-attempt('6a: the 19 demos named in the lib, Undo and Redo none, each address versioned by its file', () => {
+attempt('6a: the 17 demos named in the lib, Undo and Redo none, each address versioned by its file', () => {
   const wrong = DEMO_IDS.filter((id) => lib.demoSrc?.(id) !== `/editor-demos/${id}.webp?v=${sha8(id)}`);
   return {
     ok: JSON.stringify([...(lib.DEMO_IDS ?? [])].sort()) === JSON.stringify([...DEMO_IDS].sort()) && wrong.length === 0,

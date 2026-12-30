@@ -28,6 +28,7 @@ async function load(rel) {
 }
 const C = await load('src/lib/sheetClean.ts');
 const Wd = await load('src/lib/sheetCleanWords.ts');
+const M = await load('src/lib/cleanMarks.ts');
 
 let failed = 0;
 function check(name, ok, detail) {
@@ -139,6 +140,66 @@ attempt('2a the lines, word for word (draft 6, sections 3, 7, 8, 8.2, 8.3)', () 
   ];
   const bad = want.filter(([a, b]) => a !== b);
   return { ok: bad.length === 0 && Wd.leadsWithMarked(691, 74) && !Wd.leadsWithMarked(74, 74), detail: bad };
+});
+
+
+// ---- The line after Clean (sections 3, 7, 8, 8.3), put together ----
+const base = { pixels: 0, frames: 0, whiteFrames: [], marked: 0, markedFrames: [], whiteOnly: false, left: [], took: false };
+attempt('2b the line after Clean, case by case: the lead form with its smaller sentence and the main second press; taken more than marked; nothing marked; nothing found; green left as art; after the second press', () => {
+  const L = Wd.cleanLine;
+  if (typeof L !== 'function') return false;
+  const want = [
+    [L({ ...base, pixels: 74, frames: 1, marked: 753, markedFrames: [5, 6, 7, 8, 9, 10, 11, 12], whiteOnly: true, took: true }),
+      { text: "Some white near your character in frames 5 to 12 was left and marked, because it may be part of your art. If it isn't, clean it too.", after: '74 pixels were cleaned.', marked: 'main', undo: true }],
+    [L({ ...base, marked: 40, markedFrames: [2, 3], whiteOnly: false }),
+      { text: "Some pixels near your character in frames 2 and 3 were left and marked, because they may be part of your art. If they aren't, clean them too.", after: '', marked: 'main', undo: false }],
+    [L({ ...base, pixels: 1284, frames: 12, whiteFrames: [5, 9], marked: 61, markedFrames: [3, 4, 5, 6, 7, 8, 9, 10], took: true }),
+      { text: 'Cleaned 1,284 pixels in 12 frames. White was taken in frames 5 and 9. Some pixels near your character in frames 3 to 10 may be part of your art, so they were left and marked.', after: '', marked: 'plain', undo: true }],
+    [L({ ...base, pixels: 412, frames: 8, marked: 30, markedFrames: [3, 4, 5], whiteOnly: true, took: true }),
+      { text: 'Cleaned 412 pixels in 8 frames. White near the edge in frames 3 to 5 may be part of your art, so it was left and marked.', after: '', marked: 'plain', undo: true }],
+    [L({ ...base, pixels: 1284, frames: 12, took: true }), { text: 'Cleaned 1,284 pixels in 12 frames.', after: '', marked: null, undo: true }],
+    [L({ ...base, pixels: 14, frames: 1, left: ['cyan'], took: true }),
+      { text: "Cleaned 14 pixels in 1 frame. The cyan here looks like part of your art, so it was left. If it isn't, Erase area takes each speck in one click.", after: '', marked: null, undo: true }],
+    [L({ ...base }), { text: 'Nothing cleaned. It looks for pink, green, blue or cyan specks and white patches at the outside of your sprite. For a patch it missed, use Erase area.', after: '', marked: null, undo: false }],
+    [L({ ...base, left: ['green', 'cyan'] }), { text: "Nothing cleaned. The green and cyan here look like part of your art, so they were left. If they aren't, Erase area takes each speck in one click.", after: '', marked: null, undo: false }],
+    [L({ ...base, pixels: 74, frames: 1, marked: 753, markedFrames: [5], took: true }, { pixels: 61, frames: 8 }), { text: 'Cleaned 61 more pixels in 8 frames.', after: '', marked: null, undo: true }],
+  ];
+  const bad = want.filter(([got, w]) => JSON.stringify(got) !== JSON.stringify(w));
+  return { ok: bad.length === 0, detail: bad.slice(0, 2) };
+});
+
+// ---- The marks, drawn (section 8) ----
+attempt('3a the marks: only pixels still holding their color and not see-through; a run outlined along its edge when its box is 6 screen px or more both ways, else a box of at least 6 px round it; corner to corner is one run', () => {
+  if (typeof M.marksDrawing !== 'function') return false;
+  const px = new Uint8ClampedArray(10 * 10 * 4);
+  for (const p of [11, 12, 22]) px.set([250, 250, 250, 255], p * 4);
+  const rgba = (p) => ((px[p * 4] << 24) | (px[p * 4 + 1] << 16) | (px[p * 4 + 2] << 8) | px[p * 4 + 3]) >>> 0;
+  const idx = Int32Array.from([11, 12, 22, 55]);
+  const cols = Uint32Array.from([rgba(11), 0x11223344, rgba(22), rgba(55)]);
+  const held = M.marksStillHeld(px, idx, cols);
+  // One 3x3 block and one lone pixel; a diagonal pair.
+  const block = [0, 1, 2, 10, 11, 12, 20, 21, 22], lone = [88];
+  const at8 = M.marksDrawing(Int32Array.from([...block, ...lone]), 10, 10, 8);
+  const at1 = M.marksDrawing(Int32Array.from([...block, ...lone]), 10, 10, 1);
+  const diag = M.marksDrawing(Int32Array.from([44, 55]), 10, 10, 1);
+  const at2 = M.marksDrawing(Int32Array.from([...block, 77, 78, 87, 88]), 10, 10, 2);
+  return { ok: Array.from(held).join() === '11,22' && at8.runs === 2 && at8.boxes.length === 0 && at8.path.length > 0
+    && at1.runs === 2 && at1.boxes.length === 2 && at1.path === '' && at1.boxes.some((b) => b.w === 6 && b.h === 6 && b.x === 8.5 - 3 && b.y === 8.5 - 3)
+    && diag.runs === 1 && at2.runs === 2 && at2.boxes.length === 1 && at2.boxes[0].w === 6 && at2.path.length > 0
+    && M.MARK_AMBER === '#d4871c' && M.MARK_DASH === '2 2' && M.MARK_MIN_BOX === 6,
+    detail: { held: Array.from(held), at8: [at8.runs, at8.boxes.length], at1: at1.boxes, diag: diag.runs, at2: [at2.runs, at2.boxes] } };
+});
+attempt('3b Show marks\' solid layer: what Clean takes as before, white it takes in the cleared color, and nothing where it would mark (that is dashed)', async () => {
+  if (typeof M.cleanOverlay !== 'function') return false;
+  const frames = sheet((i) => frame(i, { patch: i >= 3, fringe: i % 2 === 0, rim: i >= 3, pocket: true }));
+  const r = await C.cleanSheetInSlices(frames, W, H, noTurn, () => false, { only: 4 });
+  const f = r.frames[4];
+  const o = M.cleanOverlay(W, H, f.scan, f.whiteTaken);
+  const on = (p) => o[p * 4 + 3] === 255;
+  const fringe = Array.from({ length: 25 }, (_, k) => (12 + k) * W + 13).every(on);
+  const patch = on(20 * W + 31) && o[(20 * W + 31) * 4] === 0 && o[(20 * W + 31) * 4 + 1] === 229 && o[(20 * W + 31) * 4 + 2] === 255;
+  const marks = Array.from(f.marked).every((p) => !on(p));
+  return { ok: fringe && patch && marks && f.marked.length > 0, detail: { fringe, patch, marks, n: f.marked.length } };
 });
 
 await Promise.all(pending);

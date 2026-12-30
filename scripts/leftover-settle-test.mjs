@@ -664,9 +664,11 @@ attempt('9a2 the store\'s sliced scan and Clean (HQ 2026-12-30-069): the art pix
     // HQ 2026-12-30-069: the change itself in steps too, then a turn, then the one history entry.
     && /if \(!\(await stepsInSlices\(applyLeftoverSteps\(cleaned, scan\), turnIfDue, changed\)\)\) return null;\s*await turnIfDue\(\);\s*if \(changed\(\) \|\| refusal\(get, set\)\) return null;\s*commitCleaned\(get, set, cleaned, base\.onDrawing\);/.test(s), detail: { f: !!f, c: !!c } };
 });
-attempt('9b the editor counts a fill as cleaned and passes what was marked to the toast, which stays as long as a color-left toast', () => {
-  const s = src('src/components/sprites/PixelEditorBody.tsx');
-  return s.includes('const n = cleared + despilled + filled;') && s.includes('cleanToast(n, colors, left, asked)') && s.includes('left.length > 0 || asked > 0 ? LEFT_TOAST_MS : 2000');
+// Since the one Clean on every frame (DESIGN's ticket leftover-on-open, draft 6; HQ 2026-12-30-086) the count and the marks go to the line above the canvas, not a toast.
+attempt('9b the editor counts a fill as cleaned and says what was marked in the line after Clean', () => {
+  const s = src('src/components/sprites/PixelEditorBody.tsx'), c = src('src/lib/sheetClean.ts'), st = src('src/components/sprites/editorStore.ts');
+  return c.includes('taken: (scan ? scan.clear + scan.despill + scan.fill : 0) + whiteTaken,') && st.includes('pixels += f.taken;') && st.includes('marked += f.marked.length;')
+    && s.includes('? cleanLine({ ...cleanShown.done, took: cleanShown.took }, cleanStage === 2 ? cleanShown.more : null)') && !s.includes('cleanToast(');
 });
 attempt('9c the card\'s picture side gives the clean the frames\' art pixel, keeps a clean that only filled, and works in slices that a replaced result stops (HQ 2026-12-30-069)', () => {
   const s = src('src/lib/resultCheckImage.ts');

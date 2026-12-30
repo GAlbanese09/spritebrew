@@ -5,11 +5,14 @@
  * white the person drew (highlights, a white cat, snow, a beard, a drawn
  * slash). Rule R8: what it is sure of is taken, what it cannot tell is
  * marked and left for the person's second press, nothing else is touched.
+ * Small white is marked, never taken (HQ 2026-12-30-103, REV-S7-M1): a drawn
+ * sparkle is four to nine art pixels and lives for a frame or three, just as
+ * leftover does, so size decides.
  *
  * Per frame, a piece is a 4-connected run of white that touches the
  * outside (a see-through pixel or the picture's edge, 4-way).
  * - **Taken** (sure): pure white (each channel 240 or more, within 12);
- *   3 art pixels or more and under 15% of the figure; at least 60% of the
+ *   10 art pixels or more and under 15% of the figure; at least 60% of the
  *   visible pixels it meets are not near-white (white art sits against its
  *   own pale shades); the first frame holds no such white (the picture
  *   opened on the character as given, so later white is not the character);
@@ -24,7 +27,11 @@
  *   any white while the first frame holds some, unless the first frame had
  *   its own white inside the art at or next to it (a beard). White that
  *   reached the outside in the first frame too stays marked: from the first
- *   frame on, the frames cannot say.
+ *   frame on, the frames cannot say. Pure white under 10 art pixels is
+ *   marked where the sure reading would take or mark it, and, from 3 art
+ *   pixels up, wherever the first frame holds no such white and was
+ *   see-through at or next to most of it, even alone in its frame. Bits of
+ *   one or two art pixels are left (marking them lit up good sheets).
  * - A frame "holds" white when its counted pieces add up to 4 pixels and
  *   0.5% of its figure or more; a lone pixel is never a patch.
  *
@@ -56,6 +63,10 @@ export const WHITE = {
   bigShare: 0.15,
   /** A piece under this many art pixels is never a patch. */
   minArt: 3,
+  /** A pure piece is taken only from this many art pixels up; under it, it is marked (a drawn sparkle is four to nine). */
+  takeMin: 10,
+  /** Under takeMin, a pure piece of this many art pixels or more is marked where the clean first frame was see-through there. */
+  markMin: 3,
   /** At least this share of what a pure piece meets must not be near-white. */
   againstMin: 0.6,
   /** A frame holds white at this many pixels... */
@@ -243,12 +254,21 @@ function* readingSteps(frames: readonly WhiteFrame[], size: number, band: boolea
     yield;
   }
   const sure = per.length > 0 && !per[0].holds;
+  const area1 = s * s;
+  const r8 = (pc: Piece, holds: boolean): Verdict => {
+    if (pc.big || pc.small || (!band && pc.shaded) || !holds) return 'leave';
+    if (!pc.inHollow || pc.overArt) return 'ask';
+    return sure ? 'take' : 'ask';
+  };
   return per.map((f) => ({
     pieces: f.pieces,
     verdict: f.pieces.map((pc): Verdict => {
-      if (pc.big || pc.small || (!band && pc.shaded) || !f.holds) return 'leave';
-      if (!pc.inHollow || pc.overArt) return 'ask';
-      return sure ? 'take' : 'ask';
+      const v = r8(pc, f.holds);
+      if (band || pc.big || pc.px.length >= WHITE.takeMin * area1) return v;
+      // Small pure white is marked, never taken (HQ -103). Down to markMin it
+      // is marked wherever the clean first frame was see-through there,
+      // whatever else its frame holds; smaller bits are left.
+      return v !== 'leave' || (sure && !pc.overArt && pc.px.length >= WHITE.markMin * area1) ? 'ask' : 'leave';
     }),
   }));
 }

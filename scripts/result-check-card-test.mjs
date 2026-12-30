@@ -324,7 +324,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /found !== null && found\.key === resultKey && found\.src === pictureUrl \? found\.flags : null/.test(hook)
     && /found !== null && found\.key === resultKey && found\.src === pictureUrl \? found\.looks : null/.test(hook)
     && /\[enabled, resultKey, pictureUrl, deliveredUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover, looks\]/.test(hook)
-    && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: b\.clean\.frames, checkLeftover \}\)/.test(hook) && /const src = pictureUrl;/.test(hook)
+    && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: b\.clean\.frames, checkLeftover, stopped \}\)/.test(hook) && /const src = pictureUrl;/.test(hook)
     && !/sheetUrl|cleanSourceUrl/.test(hook.replace(/sheetUrl: (pictureUrl|src)/g, '')));
   check('5w: a Clean that changes nothing is not passed over in silence: the block says so under its line, naming the frames as at the press (REV 2026-12-27-042 H1; DESIGN -046)',
     c.CLEAN_MISSED === undefined && c.cleanMissedLine([5, 6, 7, 8, 9, 10, 11, 12]) === 'Cleaning changed nothing in frames 5 to 12.'
@@ -334,7 +334,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /const cleanNote = missed !== null && missed\.key === resultKey && missed\.src === pictureUrl && \(view\.block\.kind === 'lines' \|\| view\.block\.kind === 'most'\) \? missed\.text : null;/.test(hook)
     && /note=\{resultCheck\.cleanNote\}/.test(cardRaw) && /\{note && <p className=\{LINE\} data-check-note>\{note\}<\/p>\}/.test(block));
   check('5z: a clean that changes no pixel hands back nothing, so the card never says "Cleaned" for it (REV 2026-12-27-047 L2, break c9); a pixel given the color around it is a change (HQ 2026-12-30-046)',
-    /const done = cleanLeftover\(input, opts\.frames\);\s*if \(done\.cleared \+ done\.despilled \+ done\.filled === 0\) return null;/.test(image));
+    /const done = await cleanLeftoverInSlices\(input, opts\.frames, turnIfDue, stopped\);\s*if \(!done \|\| done\.cleared \+ done\.despilled \+ done\.filled === 0\) return null;/.test(image));
   check('5y: the line goes on the next press of any button: Not a problem (a look line\'s too), Take out, Put them back, Clean and Undo cleaning each clear it (DESIGN -046)',
     (hook.match(/setMissed\(null\);/g) ?? []).length === 6);
   check('5x: Clean moves focus to Undo cleaning from both blocks, works on the "Most frames" block, and a double press runs one clean (REV 2026-12-27-042 L2: c14, c21, c24)',
@@ -356,10 +356,10 @@ check('1m: the card has one reason only: "a different character" and "something 
     /const button = b\.kind === 'lines' \? b\.button : b\.kind === 'cleaned' \? b\.left\?\.button \?\? null : null;/.test(hook)
     && /const undoCleanNow = useCallback\(\(\) => \{\s*setMissed\(null\);\s*setAnswered\(null\);\s*onCleaned\(null\);\s*\}, \[onCleaned\]\);/.test(hook));
   check('5p: the clean runs the library\'s cleanLeftover on the frames named, against the keyed start, at the frames\' art pixel (HQ 2026-12-30-046), and makes a PNG',
-    /cleanLeftover\(input, opts\.frames\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover, delivered, artPixel \};/.test(image)
+    /cleanLeftoverInSlices\(input, opts\.frames, turnIfDue, stopped\)/.test(image) && /const input = \{ frames, start, background: sheetBackground\(sheet\.data, sheet\.width, sheet\.height\), checkLeftover: opts\.checkLeftover, delivered, artPixel \};/.test(image)
     && /pasteFrames\(/.test(image) && /toDataURL\('image\/png'\)/.test(image));
   check('5q: after the clean it checks the cleaned frames again, and hands back the ones still marked (AUDIT 2026-12-27-028 L2)',
-    /const left = checkResult\(input\)\.leftover\.filter\(\(f\) => opts\.frames\.includes\(f\)\);/.test(image) && /left,/.test(image)
+    /const after = await checkResultInSlices\(input, turnIfDue, stopped\);\s*if \(!after\) return null;\s*const left = after\.leftover\.filter\(\(f\) => opts\.frames\.includes\(f\)\);/.test(image) && /left,/.test(image)
     && /if \(r\) onCleaned\(\{ src, key, root: rootUrl, frames: \[\.\.\.b\.clean\.frames\], url: r\.url, words, left: r\.left, heldBack: r\.heldBack\.length > 0 \}\);/.test(hook) && /cleaned: leftoverShown \? \{ words: leftoverShown\.words, left: leftoverShown\.left, heldBack: leftoverShown\.heldBack, asDelivered: playedSheetReady \} : null,/.test(card));
   check('5r: after a hand-on with the snap comes back, a Clean starts from the picture it was made from and is the one shown (AUDIT 2026-12-27-028, a lead)',
     /const handedOrigin = snapHanded !== null && snapHanded\.key === resultKey && snapHanded\.url === generatedImageDataUrl \? snapHanded\.origin : null;/.test(card)
@@ -375,7 +375,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /const leftoverShown = leftoverHeld \?\? leftoverCarry;/.test(card) && /const leftoverCleanedUrl = leftoverShown \? leftoverShown\.url : null;/.test(card)
     && /rootUrl: leftoverRoot,/.test(card) && /carry: leftoverCarry,/.test(card)
     && /if \(!carry \|\| !pictureUrl \|\| !geometry \|\| carry\.src === pictureUrl\) return;/.test(hook)
-    && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry\.frames, checkLeftover \}\)/.test(hook)
+    && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry\.frames, checkLeftover, stopped: \(\) => cancelled \}\)/.test(hook)
     && /onCleaned\(r \? \{ \.\.\.carry, src, url: r\.url, left: r\.left, heldBack: r\.heldBack\.length > 0 \} : null\);/.test(hook));
   check('5m: the card asks the library for leftover background and the look checks (scripts/result-check-looks-test.mjs), and never shows "the character changed"',
     /flags: \{ leftover: r\.leftover \}, looks: r\.looks/.test(hook) && !/r\.changed|r\.added/.test(hook) && /checkLeftover: opts\.checkLeftover/.test(image));

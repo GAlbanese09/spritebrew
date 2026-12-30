@@ -33,6 +33,7 @@ async function load(rel, opts = {}) {
 const S = await load('src/lib/leftoverSettle.ts');
 const E = await load('src/lib/editorLeftover.ts');
 const RC = await load('src/lib/resultCheck.ts');
+const RCC = await load('src/lib/resultCheckCard.ts');
 const src = (rel) => (fs.existsSync(path.join(ROOT, rel)) ? fs.readFileSync(path.join(ROOT, rel), 'utf8') : '');
 
 let failed = 0;
@@ -40,6 +41,7 @@ function check(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : `  ${JSON.stringify(detail)}`}`);
   if (!ok) failed++;
 }
+const pending = [];
 function attempt(name, fn) {
   let r;
   try {
@@ -48,8 +50,12 @@ function attempt(name, fn) {
     check(name, false, String(e && e.message ? e.message : e).slice(0, 160));
     return;
   }
-  if (r && typeof r === 'object' && 'ok' in r) check(name, r.ok, r.detail);
-  else check(name, !!r);
+  const report = (v) => {
+    if (v && typeof v === 'object' && 'ok' in v) check(name, v.ok, v.detail);
+    else check(name, !!v);
+  };
+  if (r && typeof r.then === 'function') pending.push(r.then(report, (e) => check(name, false, String(e && e.message ? e.message : e).slice(0, 160))));
+  else report(r);
 }
 
 // ---- Made-up pictures ----
@@ -475,19 +481,85 @@ attempt('8d the card: a pocket opens only when its frames show it changing; a se
   return { ok: a.cleared === 16 + 10 + 6 && b.asked === 48 && b.cleared === 0 && again.cleared + again.despilled + again.filled === 0, detail: { a, b, again } };
 });
 
+// ---- 8b. In slices (HQ 2026-12-30-069) ----
+
+const big = () => { const p = up(frame({ gem: true }), 4); return p; };
+const turns = () => { let n = 0; return { turn: async () => { n++; }, count: () => n }; };
+attempt('8e the settle in steps: several pieces on a big picture, and in slices the same answer as in one go', async () => {
+  const p = big();
+  const { cand, figure } = masks(p, isKey);
+  let pieces = 0;
+  const it = S.settleSteps(p.d, p.W, p.H, cand, figure, 4, []);
+  let r = it.next();
+  while (!r.done) { pieces++; r = it.next(); }
+  const one = S.settleLeftover(p.d, p.W, p.H, cand, figure, 4, []);
+  const t = turns();
+  const sliced = await S.stepsInSlices(S.settleSteps(p.d, p.W, p.H, cand, figure, 4, []), t.turn, () => false);
+  return { ok: pieces >= 5 && same(Array.from(sliced.kinds), Array.from(one.kinds)) && same(Array.from(sliced.from), Array.from(one.from)) && t.count() === pieces && same(Array.from(r.value.kinds), Array.from(one.kinds)), detail: { pieces, turns: t.count() } };
+});
+attempt('8f stopped: the sliced settle ends with null at the first piece after it says so', async () => {
+  const p = big();
+  const { cand, figure } = masks(p, isKey);
+  let n = 0;
+  const r = await S.stepsInSlices(S.settleSteps(p.d, p.W, p.H, cand, figure, 4, []), async () => { n++; }, () => n >= 2);
+  return { ok: r === null && n === 2, detail: { r, n } };
+});
+attempt('8g the editor\'s scan in slices gives the scan in one go; pocket signs in slices fill the same store as cachedPocketSigns, and a stopped one keeps nothing', async () => {
+  const p = big(), q = up(slotted(5), 1);
+  const one = E.scanLeftover(p.d, p.W, p.H, 4);
+  const sliced = await E.scanLeftoverInSlices(p.d, p.W, p.H, 4, [], [], async () => {}, () => false);
+  const stopped = await E.scanLeftoverInSlices(p.d, p.W, p.H, 4, [], [], async () => {}, () => true);
+  const fresh = new Uint8ClampedArray(q.d);
+  const none = await E.pocketSignsInSlices(fresh, 24, 24, 1, async () => {}, () => true);
+  const signs = await E.pocketSignsInSlices(fresh, 24, 24, 1, async () => {}, () => false);
+  return { ok: same(Array.from(sliced.kinds), Array.from(one.kinds)) && sliced.fill === one.fill && sliced.ask === one.ask && stopped === null && none === null && signs.length === 1 && E.cachedPocketSigns(fresh, 24, 24, 1) === signs, detail: { stopped, none, signs } };
+});
+attempt('8h the card\'s Clean in slices cleans the same pixels as in one go; stopped, it hands back null', async () => {
+  const start = pic(24, 24); block(start, 6, 6, 17, 17, MID);
+  const mk = () => [0, 1, 2].map(() => ({ width: 24, height: 24, data: new Uint8ClampedArray(frame({ speck: false, gem: true }).d) }));
+  const a = mk(), b = mk(), c = mk();
+  const st = { width: 24, height: 24, data: start.d };
+  const ra = RC.cleanLeftover({ frames: a, start: st, checkLeftover: true, artPixel: 1 }, [0, 1, 2]);
+  const t = turns();
+  const rb = await RC.cleanLeftoverInSlices({ frames: b, start: st, checkLeftover: true, artPixel: 1 }, [0, 1, 2], t.turn, () => false);
+  const rc = await RC.cleanLeftoverInSlices({ frames: c, start: st, checkLeftover: true, artPixel: 1 }, [0, 1, 2], async () => {}, () => true);
+  return { ok: JSON.stringify(ra) === JSON.stringify(rb) && a.every((f, i) => same(f.data, b[i].data)) && rc === null && t.count() > 6, detail: { ra, rb, turns: t.count() } };
+});
+attempt('8i the words while it works: "Cleaning…" on both Clean buttons, after 200 ms (DESIGN sets the final words)', () => {
+  const CARD = RCC;
+  return E.CLEAN_LEFTOVER_BUSY === 'Cleaning…' && E.CLEAN_BUSY_MS === 200 && CARD.CLEANING_LABEL === 'Cleaning…' && CARD.CLEAN_BUSY_MS === 200;
+});
+
 // ---- 9. The wiring, pinned in the source ----
 
 attempt('9a the store reads the other frames\' pocket signs and returns what was filled and marked', () => {
   const s = src('src/components/sprites/editorStore.ts');
-  return s.includes('cachedPocketSigns(f.pixels, width, height, size)') && s.includes('scanLeftover(pixels, width, height, size, others, pockets)') && s.includes('filled: scan.fill, asked: scan.ask') && s.includes('scan.clear + scan.despill + scan.fill === 0') && s.includes('filled: scanD.fill, asked: scanD.ask');
+  return s.includes('cachedPocketSigns(f.pixels, width, height, size)') && s.includes('scanLeftover(pixels, width, height, size, others, pockets)') && s.includes('filled: scan.fill, asked: scan.ask') && s.includes('scan.clear + scan.despill + scan.fill === 0');
+});
+attempt('9a2 the store\'s sliced scan and Clean (HQ 2026-12-30-069): the art pixel, key scans and pocket signs a frame a piece with the page\'s turns, the scan in slices, and a Clean that gives up, changing nothing, when the picture changed while it read', () => {
+  const s = src('src/components/sprites/editorStore.ts');
+  const f = s.match(/\nasync function leftoverScanInSlices\([\s\S]*?\n\}/);
+  const c = s.match(/\n {4}cleanResidueInSlices: async \(\) => \{[\s\S]*?\n {4}\},/);
+  return { ok: !!f && !!c && /import \{ turnIfDue \} from '@\/lib\/normalExport';/.test(s)
+    && (f[0].match(/await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/g) ?? []).length === 2
+    && /pocketSignsInSlices\(f\.pixels, width, height, size, turnIfDue, stopped\)/.test(f[0]) && /return scanLeftoverInSlices\(pixels, width, height, size, others, pockets, turnIfDue, stopped\);/.test(f[0])
+    && /if \(!scan \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0]) && /return applyCleanScan\(get, set, scan, !!e\);/.test(c[0]), detail: { f: !!f, c: !!c } };
 });
 attempt('9b the editor counts a fill as cleaned and passes what was marked to the toast, which stays as long as a color-left toast', () => {
   const s = src('src/components/sprites/PixelEditorBody.tsx');
   return s.includes('const n = cleared + despilled + filled;') && s.includes('cleanToast(n, colors, left, asked)') && s.includes('left.length > 0 || asked > 0 ? LEFT_TOAST_MS : 2000');
 });
-attempt('9c the card\'s picture side gives the clean the frames\' art pixel and keeps a clean that only filled', () => {
+attempt('9c the card\'s picture side gives the clean the frames\' art pixel, keeps a clean that only filled, and works in slices that a replaced result stops (HQ 2026-12-30-069)', () => {
   const s = src('src/lib/resultCheckImage.ts');
-  return s.includes('sheetArtPixel(frames.map((f) => artPixelRead(f.data, f.width, f.height)))') && s.includes('delivered, artPixel };') && s.includes('done.cleared + done.despilled + done.filled === 0');
+  return s.includes('reads.push(artPixelRead(f.data, f.width, f.height));') && s.includes('const artPixel = sheetArtPixel(reads);') && s.includes('delivered, artPixel };')
+    && s.includes('await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped)') && s.includes('!done || done.cleared + done.despilled + done.filled === 0') && s.includes('await checkResultInSlices(input, turnIfDue, stopped)')
+    && !/[^.]cleanLeftover\(/.test(s) && !/checkResult\(input\)/.test(s);
+});
+attempt('9e the card\'s Clean says it is working after a blink, and a result replaced or left stops it (HQ 2026-12-30-069)', () => {
+  const hook = src('src/components/sprites/useResultCheck.ts'), block = src('src/components/sprites/ResultCheckBlock.tsx'), card = src('src/components/sprites/GenerationResult.tsx');
+  return /const slow = setTimeout\(\(\) => setCleanBusy\(true\), CLEAN_BUSY_MS\);/.test(hook) && /const stopped = \(\) => keyNow\.current !== key;/.test(hook) && /clearTimeout\(slow\);\s*cleaning\.current = false;\s*setCleanBusy\(false\);\s*if \(stopped\(\)\) return;/.test(hook)
+    && /cleanNow, cleanBusy, undoCleanNow/.test(hook) && (block.match(/\{cleaning \? CLEANING_LABEL : block\.clean\.label\}/g) ?? []).length === 2 && (block.match(/aria-busy=\{cleaning \|\| undefined\}/g) ?? []).length === 2
+    && /cleaning=\{resultCheck\.cleanBusy\}/.test(card);
 });
 attempt('9d resultCheck stays pure: its one import is leftoverSettle, which imports nothing', () => {
   const r = src('src/lib/resultCheck.ts'), l = src('src/lib/leftoverSettle.ts');
@@ -495,5 +567,6 @@ attempt('9d resultCheck stays pure: its one import is leftoverSettle, which impo
   return imports.length === 1 && imports[0].includes("from './leftoverSettle'") && !/^import /m.test(l);
 });
 
+await Promise.all(pending);
 console.log(failed === 0 ? '\nall passed' : `\n${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

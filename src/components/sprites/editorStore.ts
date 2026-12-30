@@ -12,7 +12,8 @@ import type { SpriteAsepriteFileV2 } from '@/lib/spriteProject';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
-import { applyLeftover, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsLeftoverColour, scanLeftover, type LeftoverScan } from '@/lib/editorLeftover';
+import { applyLeftover, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsLeftoverColour, pocketSignsInSlices, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
+import { turnIfDue } from '@/lib/normalExport';
 import { artPixelRead, sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
 import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
@@ -573,6 +574,18 @@ export interface PixelEditorState {
    */
   cleanResidue: () => { cleared: number; despilled: number; filled: number; asked: number; colors: number; left: KeyName[] };
   /**
+   * scanLeftover in slices, giving the page a turn when one is due, so a
+   * big sheet's first scan never holds it (HQ 2026-12-30-069). Null when
+   * `stopped` says so, or the picture changed meanwhile.
+   */
+  scanLeftoverInSlices: (stopped: () => boolean) => Promise<LeftoverScan | null>;
+  /**
+   * cleanResidue with its scan in slices: the same entry and the same
+   * result; null, with nothing changed, when the picture changed while it
+   * read.
+   */
+  cleanResidueInSlices: () => Promise<{ cleared: number; despilled: number; filled: number; asked: number; colors: number; left: KeyName[] } | null>;
+  /**
    * Magic fix (src/lib/magicFix.ts): what a fix inside the loop's mask would
    * do to the frame showing, without changing anything; gaps filled only
    * with `fillGaps`, closed-in key color Clean would leave as art only with
@@ -1123,6 +1136,61 @@ function leftoverScan(st: PixelEditorState): LeftoverScan | null {
   const others = rest.map((f) => cachedKeyScan(f.pixels, width, height, size));
   const pockets = rest.map((f) => cachedPocketSigns(f.pixels, width, height, size));
   return scanLeftover(pixels, width, height, size, others, pockets);
+}
+
+/** leftoverScan in slices: the art pixel, the other frames' key scans and
+ *  pocket signs (each read once, a frame a piece) and the scan itself, the
+ *  page given a turn when one is due. Null with no pixels, or once
+ *  `stopped` says so. */
+async function leftoverScanInSlices(st: PixelEditorState, stopped: () => boolean): Promise<LeftoverScan | null> {
+  const { pixels, width, height, frames, activeFrame } = st;
+  if (!pixels || width <= 0 || height <= 0) return null;
+  if (!holdsLeftoverColour(pixels)) return scanLeftover(pixels, width, height, 1);
+  const rest = frames.filter((f, i) => i !== activeFrame && f.pixels.length === width * height * 4);
+  const all: (number | null)[] = [artPixelRead(pixels, width, height)];
+  for (const f of rest) {
+    await turnIfDue();
+    if (stopped()) return null;
+    all.push(cachedArtPixelRead(f.pixels, width, height));
+  }
+  const size = sheetArtPixel(all);
+  const others = [];
+  const pockets = [];
+  for (const f of rest) {
+    await turnIfDue();
+    if (stopped()) return null;
+    others.push(cachedKeyScan(f.pixels, width, height, size));
+    const signs = await pocketSignsInSlices(f.pixels, width, height, size, turnIfDue, stopped);
+    if (!signs) return null;
+    pockets.push(signs);
+  }
+  return scanLeftoverInSlices(pixels, width, height, size, others, pockets, turnIfDue, stopped);
+}
+
+/** Clean leftover background's change, from a scan of the frame showing
+ *  (or, on an equipment layer, of its whole drawing): one history entry,
+ *  none when nothing changes, and what it did. */
+function applyCleanScan(get: StoreGet, set: StoreSet, scan: LeftoverScan | null, onEquipment: boolean): { cleared: number; despilled: number; filled: number; asked: number; colors: number; left: KeyName[] } {
+  if (!scan || scan.clear + scan.despill + scan.fill === 0) return { cleared: 0, despilled: 0, filled: 0, asked: scan?.ask ?? 0, colors: 0, left: scan?.left ?? [] };
+  const done = { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, asked: scan.ask, colors: scan.colors.length, left: scan.left };
+  const e = onEquipment ? eqActive(get()) : null;
+  if (e) {
+    const cleanedD = new Uint8ClampedArray(e.eq.drawing);
+    applyLeftover(cleanedD, scan);
+    commitDrawing(get, set, cleanedD);
+    return done;
+  }
+  const { pixels, originalPixels } = get();
+  if (!pixels) return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [] };
+  const cleaned = new Uint8ClampedArray(pixels);
+  applyLeftover(cleaned, scan);
+  // Same shape as flipHorizontal: drop any redo branch, push, cap.
+  pushPixels(get, set, new Uint8ClampedArray(cleaned), {
+    pixels: cleaned,
+    lastDirtyRect: null, // wholesale replacement, full repaint
+    hasAttemptedEdit: !pixelsMatchOriginal(cleaned, originalPixels),
+  });
+  return done;
 }
 
 /** historyDocs as long as historyStack: an entry made without a document
@@ -2554,31 +2622,35 @@ export const useEditorStore = create<PixelEditorState>()(
 
     scanLeftover: () => leftoverScan(get()),
 
+    scanLeftoverInSlices: async (stopped) => {
+      const st = get();
+      const at = st.pixels;
+      return leftoverScanInSlices(st, () => stopped() || get().pixels !== at);
+    },
+
+    cleanResidueInSlices: async () => {
+      get().settleSelection();
+      if (refusal(get, set)) return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [] };
+      const st = get();
+      const e = eqActive(st);
+      const target = e ? e.eq.drawing : st.pixels;
+      const changed = () => {
+        const now = get();
+        const en = eqActive(now);
+        return (e ? en?.eq.drawing : now.pixels) !== target || (!!en !== !!e);
+      };
+      const scan = await leftoverScanInSlices(e ? { ...st, pixels: e.eq.drawing } : st, changed);
+      if (!scan || changed() || refusal(get, set)) return null;
+      return applyCleanScan(get, set, scan, !!e);
+    },
+
     cleanResidue: () => {
       get().settleSelection();
       if (refusal(get, set)) return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [] };
       // Layers L3 (H1): on an equipment layer, the whole drawing.
       const e = eqActive(get());
-      if (e) {
-        const scanD = leftoverScan({ ...get(), pixels: e.eq.drawing });
-        if (!scanD || scanD.clear + scanD.despill + scanD.fill === 0) return { cleared: 0, despilled: 0, filled: 0, asked: scanD?.ask ?? 0, colors: 0, left: scanD?.left ?? [] };
-        const cleanedD = new Uint8ClampedArray(e.eq.drawing);
-        applyLeftover(cleanedD, scanD);
-        commitDrawing(get, set, cleanedD);
-        return { cleared: scanD.clear, despilled: scanD.despill, filled: scanD.fill, asked: scanD.ask, colors: scanD.colors.length, left: scanD.left };
-      }
-      const { pixels, originalPixels } = get();
-      const scan = leftoverScan(get());
-      if (!pixels || !scan || scan.clear + scan.despill + scan.fill === 0) return { cleared: 0, despilled: 0, filled: 0, asked: scan?.ask ?? 0, colors: 0, left: scan?.left ?? [] };
-      const cleaned = new Uint8ClampedArray(pixels);
-      applyLeftover(cleaned, scan);
-      // Same shape as flipHorizontal: drop any redo branch, push, cap.
-      pushPixels(get, set, new Uint8ClampedArray(cleaned), {
-        pixels: cleaned,
-        lastDirtyRect: null, // wholesale replacement, full repaint
-        hasAttemptedEdit: !pixelsMatchOriginal(cleaned, originalPixels),
-      });
-      return { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, asked: scan.ask, colors: scan.colors.length, left: scan.left };
+      const scan = e ? leftoverScan({ ...get(), pixels: e.eq.drawing }) : leftoverScan(get());
+      return applyCleanScan(get, set, scan, !!e);
     },
 
     magicPlan: (mask, opts = {}) => {

@@ -5,7 +5,7 @@
 // The helpers above runResultCheck are pure; runResultCheck needs a DOM.
 // No network: the pictures are the card's own data or object URLs.
 
-import { checkLooksInSlices, checkResult, checkResultInSlices, cleanLeftover, type LeftoverCleaned, type LookFlags, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
+import { checkLooksInSlices, checkResultInSlices, cleanLeftoverInSlices, type LeftoverCleaned, type LookFlags, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
 import { turnIfDue } from '@/lib/normalExport';
 import { artPixelRead, sheetArtPixel } from '@/lib/keyResidue';
 import type { LookGates } from '@/lib/resultCheckCard';
@@ -220,7 +220,9 @@ export async function runResultCheck(opts: {
  * returns the cleaned sheet as a PNG data URL with what changed and the frames
  * named that the check still marks on the cleaned picture (AUDIT 2026-12-27-028
  * L2). Null when a picture does not decode, the sheet cannot hold the
- * geometry, or nothing changed: then the card keeps its picture.
+ * geometry, nothing changed, or `stopped` says so: then the card keeps its
+ * picture. The work runs in slices, the page given a turn when one is due,
+ * as the check does (HQ 2026-12-30-069; CHK-L1).
  */
 export async function runLeftoverClean(opts: {
   sheetUrl: string;
@@ -229,7 +231,9 @@ export async function runLeftoverClean(opts: {
   geometry: CheckGeometry;
   frames: readonly number[];
   checkLeftover: boolean;
+  stopped?: () => boolean;
 }): Promise<({ url: string; left: number[] } & LeftoverCleaned) | null> {
+  const stopped = opts.stopped ?? (() => false);
   try {
     if (!opts.startUrl) return null;
     const el = await decode(opts.sheetUrl);
@@ -243,11 +247,21 @@ export async function runLeftoverClean(opts: {
     const delivered = await deliveredFramesOf(opts.deliveredUrl, opts.sheetUrl, sheet, opts.geometry);
     // The art pixel across the frames, so the clean counts sizes as the
     // editor's Clean does (leftoverSettle).
-    const artPixel = sheetArtPixel(frames.map((f) => artPixelRead(f.data, f.width, f.height)));
+    const reads: (number | null)[] = [];
+    for (const f of frames) {
+      await turnIfDue();
+      if (stopped()) return null;
+      reads.push(artPixelRead(f.data, f.width, f.height));
+    }
+    const artPixel = sheetArtPixel(reads);
     const input = { frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover, delivered, artPixel };
-    const done = cleanLeftover(input, opts.frames);
-    if (done.cleared + done.despilled + done.filled === 0) return null;
-    const left = checkResult(input).leftover.filter((f) => opts.frames.includes(f));
+    const done = await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped);
+    if (!done || done.cleared + done.despilled + done.filled === 0) return null;
+    const after = await checkResultInSlices(input, turnIfDue, stopped);
+    if (!after) return null;
+    const left = after.leftover.filter((f) => opts.frames.includes(f));
+    await turnIfDue();
+    if (stopped()) return null;
     pasteFrames(sheet.data, sheet.width, sheet.height, opts.geometry, frames, opts.frames);
     const canvas = document.createElement('canvas');
     canvas.width = sheet.width;

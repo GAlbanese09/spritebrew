@@ -44,7 +44,7 @@ import {
 import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
 import { residueOverlay } from '@/lib/residueCleanup';
-import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
+import { cleanToast, leftoverOverlay, CLEAN_BUSY_MS, CLEAN_LEFTOVER_BUSY, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
 import { FIX_LABEL, LOOP_MIN, MAGIC_FIX_LABEL, MAGIC_FIX_PHONE_HINT, NOTHING_TO_FIX, NO_SPECKS, artTickLine, fixAnnouncement, fixBarLine, fixedLine, holeTickLine, loopMask, magicOverlay, noSpecksAnnouncement, type LoopPoint, type MagicPlan } from '@/lib/magicFix';
 import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, CLEAN_WHITE_EDGE, SHOW_WHITE_EDGE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
 import { touchErasePress, type EveryFramePlan } from '@/lib/eraseEveryFrame';
@@ -541,6 +541,11 @@ export default function PixelEditorBody({
   const redo = useEditorStore((s) => s.redo);
   const flipHorizontal = useEditorStore((s) => s.flipHorizontal);
   const cleanResidue = useEditorStore((s) => s.cleanResidue);
+  const cleanResidueInSlices = useEditorStore((s) => s.cleanResidueInSlices);
+  // A clean that takes longer than a blink says so on its button, and a
+  // second press waits for it (HQ 2026-12-30-069).
+  const [cleanBusy, setCleanBusy] = useState(false);
+  const cleaningRef = useRef(false);
   const cleanOutline = useEditorStore((s) => s.cleanOutline);
   const eraseArea = useEditorStore((s) => s.eraseArea);
   const hasPixels = useEditorStore((s) => s.pixels != null);
@@ -1346,23 +1351,30 @@ export default function PixelEditorBody({
   }, [zoom]);
 
   // "Show leftover background": scan the pixels as they are now and mark
-  // what a clean would change (the store's scanLeftover, as Clean reads
-  // it). Reads the store at call time, so a scan that runs after more edits
-  // marks the newest pixels, never an older copy.
+  // what a clean would change (the store's scan, as Clean reads it), in
+  // slices so a big sheet's first scan never holds the page (HQ
+  // 2026-12-30-069). Reads the store at call time, and a newer scan, a
+  // change to the pixels or Show turned off stops an older one, so the
+  // marks are always the newest pixels', never an older copy's.
+  const overlayRunRef = useRef(0);
   const drawResidueOverlay = useCallback(() => {
-    const rc = residueCanvasRef.current;
-    if (!rc) return;
-    const scan = useEditorStore.getState().scanLeftover();
-    if (!scan) {
-      rc.getContext('2d')?.clearRect(0, 0, rc.width, rc.height);
-      return;
-    }
-    const { width, height } = scan;
-    if (rc.width !== width || rc.height !== height) {
-      rc.width = width;
-      rc.height = height;
-    }
-    rc.getContext('2d')!.putImageData(new ImageData(leftoverOverlay(scan), width, height), 0, 0);
+    if (!residueCanvasRef.current) return;
+    const run = ++overlayRunRef.current;
+    void useEditorStore.getState().scanLeftoverInSlices(() => run !== overlayRunRef.current || !showResidueRef.current).then((scan) => {
+      const rc = residueCanvasRef.current;
+      if (!rc || run !== overlayRunRef.current) return;
+      if (!scan) {
+        // No picture: no marks. A picture changed meanwhile is scanned again.
+        if (!useEditorStore.getState().pixels) rc.getContext('2d')?.clearRect(0, 0, rc.width, rc.height);
+        return;
+      }
+      const { width, height } = scan;
+      if (rc.width !== width || rc.height !== height) {
+        rc.width = width;
+        rc.height = height;
+      }
+      rc.getContext('2d')!.putImageData(new ImageData(leftoverOverlay(scan), width, height), 0, 0);
+    });
   }, []);
 
   // After any pixel change while the layer is on, scan once the edits pause.
@@ -3883,12 +3895,34 @@ export default function PixelEditorBody({
     // layer's line is said; no result line (AUDIT layers-l1 r1 LOW-1).
     const now = useEditorStore.getState();
     if (blockedReason(now.layers[now.activeLayer])) { cleanResidue(); return; }
-    const { cleared, despilled, filled, asked, colors, left } = cleanResidue();
-    const n = cleared + despilled + filled;
-    if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-    setBrushToast(cleanToast(n, colors, left, asked));
-    brushToastTimerRef.current = setTimeout(() => setBrushToast(null), left.length > 0 || asked > 0 ? LEFT_TOAST_MS : 2000);
-  }, [cleanResidue]);
+    if (cleaningRef.current) return;
+    cleaningRef.current = true;
+    // Read in slices (HQ 2026-12-30-069). After a blink the button says it
+    // is working, and so does the status line, which a phone keeps once
+    // its More sheet closes.
+    let saidBusy = false;
+    const slow = setTimeout(() => {
+      setCleanBusy(true);
+      if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+      setBrushToast(CLEAN_LEFTOVER_BUSY);
+      saidBusy = true;
+    }, CLEAN_BUSY_MS);
+    void cleanResidueInSlices().then((r) => {
+      clearTimeout(slow);
+      cleaningRef.current = false;
+      setCleanBusy(false);
+      // The picture changed while it read: nothing was cleaned, nothing said.
+      if (!r) {
+        if (saidBusy) setBrushToast(null);
+        return;
+      }
+      const { cleared, despilled, filled, asked, colors, left } = r;
+      const n = cleared + despilled + filled;
+      if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+      setBrushToast(cleanToast(n, colors, left, asked));
+      brushToastTimerRef.current = setTimeout(() => setBrushToast(null), left.length > 0 || asked > 0 ? LEFT_TOAST_MS : 2000);
+    });
+  }, [cleanResidue, cleanResidueInSlices]);
 
   // "Clean outline": one undo step, then say how many pixels went. Off
   // (aria-disabled, so it keeps focus and its title) when none is found.
@@ -5843,8 +5877,8 @@ export default function PixelEditorBody({
             on a touch device); one switch opens the lines in all three. */}
         {panelSection('fix', (<>
           <span {...cards.anchorProps('cleanleftover', true)} className={IMAGE_ANCHOR}>
-            <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-describedby={cards.describedBy('cleanleftover')} className={PANEL_BUTTON}>
-              <Sparkles size={14} /> {CLEAN_LEFTOVER_LABEL}
+            <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-busy={cleanBusy || undefined} aria-describedby={cards.describedBy('cleanleftover')} className={PANEL_BUTTON}>
+              <Sparkles size={14} /> {cleanBusy ? CLEAN_LEFTOVER_BUSY : CLEAN_LEFTOVER_LABEL}
             </button>
           </span>
           {imageLine('cleanleftover', !hasPixels)}
@@ -6193,8 +6227,8 @@ export default function PixelEditorBody({
       <div role="group" aria-label={sectionTitle('fix')} className="flex flex-col gap-1 pt-2 border-t border-border-subtle">
         <div className={SHEET_HEADING}>{sectionTitle('fix')}</div>
         <div className="grid grid-cols-4 gap-1">
-          <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} className={SHEET_BUTTON}>
-            <Sparkles size={18} /><span>{CLEAN_LEFTOVER_LABEL}</span>
+          <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-busy={cleanBusy || undefined} className={SHEET_BUTTON}>
+            <Sparkles size={18} /><span>{cleanBusy ? CLEAN_LEFTOVER_BUSY : CLEAN_LEFTOVER_LABEL}</span>
           </button>
           <button
             type="button"

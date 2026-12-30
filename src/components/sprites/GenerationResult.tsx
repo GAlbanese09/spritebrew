@@ -1571,6 +1571,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             onTakeOut={resultCheck.takeOutNow}
             onPutBack={resultCheck.putBackNow}
             onClean={resultCheck.cleanNow}
+            cleaning={resultCheck.cleanBusy}
             onUndoClean={resultCheck.undoCleanNow}
             note={resultCheck.cleanNote}
             lookLines={resultCheck.looks}

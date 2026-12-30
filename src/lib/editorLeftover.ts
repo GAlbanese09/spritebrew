@@ -44,13 +44,18 @@
 
 import { magentaExcess } from './fillCleanup';
 import { isResidueColour, scanResidue, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_KEEP, RESIDUE_REACH, type Rgb } from './residueCleanup';
-import { applySettled, settleLeftover, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
+import { applySettled, drainSteps, settleSteps, stepsInSlices, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
 import { artPixelRead, artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
 
 // ---- The words (DESIGN ticket editor-magic-fix, Part 1) ----
 
 export const SHOW_LEFTOVER_LABEL = 'Show leftover background';
 export const CLEAN_LEFTOVER_LABEL = 'Clean leftover background';
+/** The Clean button's words while a clean takes longer than a blink
+ *  (CLEAN_BUSY_MS): HQ 2026-12-30-069; DESIGN sets the final words. */
+export const CLEAN_LEFTOVER_BUSY = 'Cleaning…';
+/** How long a clean may run before its button says it is working. */
+export const CLEAN_BUSY_MS = 200;
 /** Said when a clean finds nothing. */
 export const NO_LEFTOVER_LINE = 'No leftover background found.';
 /** Said after a clean: "Cleaned 23 pixels", with "(2 colors)" when it took
@@ -214,10 +219,11 @@ function magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: num
 
 /** The magenta settled for a picture at an art pixel (leftoverSettle), with
  *  the specks off the art marked; with `signsOnly`, its pocket signs only. */
-function settleMagenta(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number, otherPockets: readonly (readonly PocketSign[])[], signsOnly = false): Settled | null {
+function* settleMagentaSteps(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number, otherPockets: readonly (readonly PocketSign[])[], signsOnly = false): Generator<void, Settled | null, void> {
   const { cand, specks, figure, count } = magentaCandidates(px, W, H, size);
+  yield;
   if (count === 0) return null;
-  const settled = settleLeftover(px, W, H, cand, figure, size, otherPockets, { signsOnly });
+  const settled = yield* settleSteps(px, W, H, cand, figure, size, otherPockets, { signsOnly });
   if (signsOnly) return settled;
   for (let p = 0; p < specks.length; p++) {
     if (!specks[p]) continue;
@@ -246,6 +252,32 @@ export function scanLeftover(
   others: Iterable<FrameKeyScan> = [],
   otherPockets: Iterable<readonly PocketSign[]> = []
 ): LeftoverScan {
+  return drainSteps(scanLeftoverSteps(px, W, H, artPixel, others, otherPockets));
+}
+
+/** The same in slices (HQ 2026-12-30-069, as CHK-L1): `turn` is awaited
+ *  after each piece of work; null once `stopped` says so. */
+export function scanLeftoverInSlices(
+  px: Uint8ClampedArray | Uint8Array,
+  W: number,
+  H: number,
+  artPixel: number | undefined,
+  others: Iterable<FrameKeyScan>,
+  otherPockets: Iterable<readonly PocketSign[]>,
+  turn: () => Promise<void>,
+  stopped: () => boolean
+): Promise<LeftoverScan | null> {
+  return stepsInSlices(scanLeftoverSteps(px, W, H, artPixel, others, otherPockets), turn, stopped);
+}
+
+function* scanLeftoverSteps(
+  px: Uint8ClampedArray | Uint8Array,
+  W: number,
+  H: number,
+  artPixel: number | undefined,
+  others: Iterable<FrameKeyScan>,
+  otherPockets: Iterable<readonly PocketSign[]>
+): Generator<void, LeftoverScan, void> {
   const N = W * H;
   const kinds = new Uint8Array(N);
   const keys = new Uint8Array(N);
@@ -257,7 +289,7 @@ export function scanLeftover(
   const taken = new Set<number>();
 
   // Magenta, by residueCleanup and leftoverSettle, the reach in art pixels.
-  const m = settleMagenta(px, W, H, size, [...otherPockets]);
+  const m = yield* settleMagentaSteps(px, W, H, size, [...otherPockets]);
   if (m) {
     for (let p = 0; p < N; p++) {
       const k = m.kinds[p];
@@ -273,6 +305,7 @@ export function scanLeftover(
     if (m.clear + m.despill + m.fill > 0) taken.add(0);
   }
 
+  yield;
   // Green, blue and cyan, by keyResidue at the same art pixel. Its magenta
   // rows are left to the scan above. A row is taken in this frame when some
   // of its runs here touch the cut edge (a frame that holds it only inside
@@ -424,9 +457,30 @@ export function cachedPocketSigns(px: Uint8ClampedArray, W: number, H: number, a
   const at = `${W}x${H}@${artPixel}`;
   let signs = bySize.get(at);
   if (!signs) {
-    signs = W * H > 0 && px.length >= W * H * 4 && holdsLeftoverColour(px) ? settleMagenta(px, W, H, artPixel, [], true)?.pockets ?? [] : [];
+    signs = W * H > 0 && px.length >= W * H * 4 && holdsLeftoverColour(px) ? drainSteps(settleMagentaSteps(px, W, H, artPixel, [], true))?.pockets ?? [] : [];
     bySize.set(at, signs);
   }
+  return signs;
+}
+
+/** cachedPocketSigns in slices, into the same store; null once `stopped`
+ *  says so (nothing is kept then). */
+export async function pocketSignsInSlices(px: Uint8ClampedArray, W: number, H: number, artPixel: number, turn: () => Promise<void>, stopped: () => boolean): Promise<PocketSign[] | null> {
+  const at = `${W}x${H}@${artPixel}`;
+  const hit = pocketSigns.get(px)?.get(at);
+  if (hit) return hit;
+  let signs: PocketSign[] = [];
+  if (W * H > 0 && px.length >= W * H * 4 && holdsLeftoverColour(px)) {
+    const settled = await stepsInSlices(settleMagentaSteps(px, W, H, artPixel, [], true), turn, stopped);
+    if (stopped()) return null;
+    signs = settled?.pockets ?? [];
+  }
+  let bySize = pocketSigns.get(px);
+  if (!bySize) {
+    bySize = new Map();
+    pocketSigns.set(px, bySize);
+  }
+  bySize.set(at, signs);
   return signs;
 }
 

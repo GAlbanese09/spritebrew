@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoopSequence } from '@/lib/loopSequence';
 import {
+  CLEAN_BUSY_MS,
   CLEAN_MISSED_MOST,
   checkView,
   cleanMissedLine,
@@ -105,6 +106,8 @@ export interface ResultCheck {
   takeOutNow: () => void;
   putBackNow: () => void;
   cleanNow: () => void;
+  /** A clean is running and has taken longer than a blink. */
+  cleanBusy: boolean;
   undoCleanNow: () => void;
   /** A line under the block when a Clean changed nothing; else null. */
   cleanNote: string | null;
@@ -234,6 +237,16 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   // check read, as one change the card can undo. One press at a time; a
   // press that changes nothing says so.
   const cleaning = useRef(false);
+  // A clean that takes longer than a blink says so on its button (HQ
+  // 2026-12-30-069); a result replaced or left stops it.
+  const [cleanBusy, setCleanBusy] = useState(false);
+  const keyNow = useRef(resultKey);
+  useEffect(() => {
+    keyNow.current = resultKey;
+  }, [resultKey]);
+  useEffect(() => () => {
+    keyNow.current = null;
+  }, []);
   const cleanNow = useCallback(() => {
     const b = view.block;
     if (!resultKey || !pictureUrl || !geometry || cleaning.current || (b.kind !== 'lines' && b.kind !== 'most')) return;
@@ -244,8 +257,13 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     const missedText = b.kind === 'most' ? CLEAN_MISSED_MOST : cleanMissedLine(nums);
     setMissed(null);
     cleaning.current = true;
-    void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: b.clean.frames, checkLeftover }).then((r) => {
+    const slow = setTimeout(() => setCleanBusy(true), CLEAN_BUSY_MS);
+    const stopped = () => keyNow.current !== key;
+    void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: b.clean.frames, checkLeftover, stopped }).then((r) => {
+      clearTimeout(slow);
       cleaning.current = false;
+      setCleanBusy(false);
+      if (stopped()) return;
       if (r) onCleaned({ src, key, root: rootUrl, frames: [...b.clean.frames], url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0 });
       else setMissed({ key, src, text: missedText });
     });
@@ -258,7 +276,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     if (!carry || !pictureUrl || !geometry || carry.src === pictureUrl) return;
     const src = pictureUrl;
     let cancelled = false;
-    void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry.frames, checkLeftover }).then((r) => {
+    void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry.frames, checkLeftover, stopped: () => cancelled }).then((r) => {
       if (cancelled) return;
       onCleaned(r ? { ...carry, src, url: r.url, left: r.left, heldBack: r.heldBack.length > 0 } : null);
     });
@@ -278,5 +296,5 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
 
   const cleanNote = missed !== null && missed.key === resultKey && missed.src === pictureUrl && (view.block.kind === 'lines' || view.block.kind === 'most') ? missed.text : null;
 
-  return { view, flags, dismiss, looks: lookShown.lines, dismissLook, takeOutNow, putBackNow, cleanNow, undoCleanNow, cleanNote };
+  return { view, flags, dismiss, looks: lookShown.lines, dismissLook, takeOutNow, putBackNow, cleanNow, cleanBusy, undoCleanNow, cleanNote };
 }

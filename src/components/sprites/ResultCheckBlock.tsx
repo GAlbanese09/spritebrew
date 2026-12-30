@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
-import { NOT_A_PROBLEM, PUT_BACK, UNDO_CLEAN, type CheckBlock, type FlagReason, type LookLine, type LookReason } from '@/lib/resultCheckCard';
+import { CLEANING_LABEL, NOT_A_PROBLEM, PUT_BACK, UNDO_CLEAN, type CheckBlock, type FlagReason, type LookLine, type LookReason } from '@/lib/resultCheckCard';
 
 // 44 px tap target on touch, compact from md up, and 44 px wherever the
 // pointer is a finger (the frame strip's own rule).
@@ -23,6 +23,9 @@ interface ResultCheckBlockProps {
   onTakeOut: () => void;
   onPutBack: () => void;
   onClean: () => void;
+  /** A clean is running and has taken longer than a blink: its button says
+   *  so (HQ 2026-12-30-069). */
+  cleaning?: boolean;
   onUndoClean: () => void;
   /** A line under the block when a Clean changed nothing. */
   note: string | null;
@@ -42,7 +45,7 @@ interface ResultCheckBlockProps {
  * no fix button (DESIGN 2026-12-29-405; HQ -407). Nothing flagged shows
  * nothing. A polite live region, so its lines are read when they appear.
  */
-export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, onUndoClean, note, lookLines, onDismissLook }: ResultCheckBlockProps) {
+export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, cleaning = false, onUndoClean, note, lookLines, onDismissLook }: ResultCheckBlockProps) {
   const id = useId();
   const takeOutRef = useRef<HTMLButtonElement>(null);
   const putBackRef = useRef<HTMLButtonElement>(null);
@@ -108,8 +111,9 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
                 onClean();
               }}
               className={MAIN_BUTTON}
+              aria-busy={cleaning || undefined}
             >
-              {block.clean.label}
+              {cleaning ? CLEANING_LABEL : block.clean.label}
             </button>
             <button
               ref={takeOutRef}
@@ -150,8 +154,9 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
                 onClean();
               }}
               className={MAIN_BUTTON}
+              aria-busy={cleaning || undefined}
             >
-              {block.clean.label}
+              {cleaning ? CLEANING_LABEL : block.clean.label}
             </button>
             <button type="button" onClick={() => dismiss('all')} aria-describedby={`${id}-most`} className={TEXT_BUTTON}>
               {NOT_A_PROBLEM}

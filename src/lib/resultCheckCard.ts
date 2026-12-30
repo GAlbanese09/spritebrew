@@ -155,6 +155,11 @@ export const TAKE_OUT_FALLBACK = 'Take out these frames';
 export const CLEAN = 'Clean leftover background';
 /** The way back after Clean. */
 export const UNDO_CLEAN = 'Undo cleaning';
+/** The Clean button's words while a clean takes longer than a blink
+ *  (HQ 2026-12-30-069); DESIGN sets the final words. */
+export const CLEANING_LABEL = 'Cleaning…';
+/** How long a clean may run before its button says it is working. */
+export const CLEAN_BUSY_MS = 200;
 /** Under the "Most frames" line when a Clean changed nothing (DESIGN
  *  2026-12-27-046). */
 export const CLEAN_MISSED_MOST = 'Cleaning changed nothing in most frames.';

@@ -159,6 +159,29 @@ function steady(sign: PocketSign, others: readonly (readonly PocketSign[])[]): b
   return hit >= SETTLE.steadyShare * others.length;
 }
 
+/** Runs steps in one go. */
+export function drainSteps<T>(steps: Generator<void, T, void>): T {
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/** Runs steps in slices: `turn` is awaited after each piece of work (it
+ *  gives the page a turn when one is due), and the run ends with null at
+ *  the first piece after `stopped` says so. */
+export async function stepsInSlices<T>(steps: Generator<void, T, void>, turn: () => Promise<void>, stopped: () => boolean): Promise<T | null> {
+  let r = steps.next();
+  while (!r.done) {
+    await turn();
+    if (stopped()) return null;
+    r = steps.next();
+  }
+  return r.value;
+}
+
+/** Key pixels settled between two turns of the page, at most. */
+const PIECE_PIXELS = 2048;
+
 /**
  * Settles the key pixels `cand` of a W x H RGBA picture (see the top of this
  * file) without changing it. `figure` marks the picture's own pixels (cand
@@ -177,6 +200,21 @@ export function settleLeftover(
   others: readonly (readonly PocketSign[])[] = [],
   opts: { signsOnly?: boolean } = {}
 ): Settled {
+  return drainSteps(settleSteps(px, W, H, found, figure, size, others, opts));
+}
+
+/** settleLeftover as steps: it stops after each piece of work, so a caller
+ *  can give the page a turn between them (HQ 2026-12-30-069, as CHK-L1). */
+export function* settleSteps(
+  px: Uint8ClampedArray | Uint8Array,
+  W: number,
+  H: number,
+  found: Uint8Array,
+  figure: Uint8Array,
+  size = 1,
+  others: readonly (readonly PocketSign[])[] = [],
+  opts: { signsOnly?: boolean } = {}
+): Generator<void, Settled, void> {
   const N = W * H;
   const kinds = new Uint8Array(N);
   const from = new Int32Array(N).fill(-1);
@@ -220,6 +258,7 @@ export function settleLeftover(
     return res;
   };
   const foundAreas = areasOf(found);
+  yield;
 
   // How near each pixel is to the outside, in 8-way steps, out to two art
   // pixels: "inside" is farther than that.
@@ -260,6 +299,7 @@ export function settleLeftover(
     if (edge) onEdge.set(c, (onEdge.get(c) ?? 0) + 1);
     if (nearOut[p] === 0 && foundAreas[p] === 3) inside.set(c, (inside.get(c) ?? 0) + 1);
   }
+  yield;
   const own = new Set<number>();
   for (const [c, n] of inside) if (n >= SETTLE.ownShare * figureN) own.add(c);
   for (const [c, n] of onEdge) if (n >= SETTLE.ownEdge * edgeN && luma((c >> 16) & 255, (c >> 8) & 255, c & 255) <= SETTLE.darkLuma) own.add(c);
@@ -278,6 +318,7 @@ export function settleLeftover(
 
   // Once the key at the outside is taken away, the art next to it is at the
   // picture's outside too.
+  yield;
   const outer = areasOf(cand);
   const outsideAt = (q: number) => figure[q] !== 1 || (outer[q] & 1) !== 0;
 
@@ -307,6 +348,7 @@ export function settleLeftover(
     else groups.push({ seed: c, n });
   }
   const outline = groups.filter((x) => x.n >= SETTLE.outlineShare * rim).map((x) => x.seed);
+  yield;
   const isOutline = (q: number) => dark(q) && outline.some((c) => near(c, px[q * 4], px[q * 4 + 1], px[q * 4 + 2]));
   const t = SETTLE.flatTol;
 
@@ -476,10 +518,24 @@ export function settleLeftover(
     else if (k === SETTLE_ASK) out.ask++;
   };
 
+  // The fringe test's two distances, read before the areas when any key
+  // reaches the outside, a piece each.
+  if (!opts.signsOnly && outer.some((f) => (f & 1) !== 0)) {
+    toArt = reachFrom((q) => !isOutline(q));
+    yield;
+    toOutline = reachFrom(isOutline);
+    yield;
+  }
+
   const seen = new Uint8Array(N);
   const stack: number[] = [];
+  let piece = 0;
   for (let first = 0; first < N; first++) {
     if (cand[first] !== 1 || seen[first]) continue;
+    if (piece >= PIECE_PIXELS) {
+      piece = 0;
+      yield;
+    }
     const area: number[] = [];
     let outside = false;
     let art = false;
@@ -510,6 +566,7 @@ export function settleLeftover(
       }
     }
     area.sort((a, b) => a - b);
+    piece += area.length;
 
     if (opts.signsOnly && (!art || outside)) continue;
     if (!art) {

@@ -46,7 +46,7 @@
 //     reads as the figure's edge mixing into it (as a fade does), so it is
 //     not counted; our renders come with a clear background.
 
-import { applySettled, settleLeftover, type PocketSign } from './leftoverSettle';
+import { applySettled, settleSteps, type PocketSign } from './leftoverSettle';
 
 /** An RGBA picture, straight (not premultiplied) alpha, as a canvas gives it. */
 export interface RgbaImage {
@@ -485,6 +485,18 @@ export interface LeftoverCleaned {
  * background color on an opaque sheet. A second clean changes nothing.
  */
 export function cleanLeftover(input: ResultCheckInput, which: readonly number[]): LeftoverCleaned {
+  return drain(cleanLeftoverSteps(input, which));
+}
+
+/** The same in slices (HQ 2026-12-30-069, as CHK-L1); null when stopped,
+ *  with the frames cleaned so far already changed (the caller drops them). */
+export function cleanLeftoverInSlices(input: ResultCheckInput, which: readonly number[], turn: () => Promise<void>, stopped: () => boolean): Promise<LeftoverCleaned | null> {
+  return drainInSlices(cleanLeftoverSteps(input, which), turn, stopped);
+}
+
+/** cleanLeftover as steps: a frame's figure, its pink, its pockets and its
+ *  settle each a piece, and the settle in pieces of its own. */
+function* cleanLeftoverSteps(input: ResultCheckInput, which: readonly number[]): Generator<void, LeftoverCleaned, void> {
   const { frames, background } = input;
   const done: LeftoverCleaned = { cleared: 0, despilled: 0, filled: 0, asked: 0, heldBack: [] };
   const start = input.start ?? null;
@@ -497,15 +509,21 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
   // As many pixels as would mark a frame, against the same size as the
   // check's own (AUDIT 2026-12-27-039 L1), measured before any change.
   const sameSize = start.width === frames[0].width && start.height === frames[0].height;
-  const frameCounts = frames.map((f) => figureOf(f, background).count).filter((c) => c > 0);
+  yield;
+  const figs: Figure[] = [];
+  for (const f of frames) {
+    figs.push(figureOf(f, background));
+    yield;
+  }
+  const frameCounts = figs.map((g) => g.count).filter((c) => c > 0);
   const heldMin = leftoverMin(sizeToCompare(sameSize ? startFig.count : 0, frameCounts));
   const size = Math.max(1, Math.floor(input.artPixel ?? 1));
   // Each frame's pink the start does not have; pink close to the start's own
   // colors, not its exact colors, is left alone and counted. With the
   // delivered sheet given, only pink it had at that pixel.
-  const looked = frames.map((f, i) => {
+  const lookAt = (f: RgbaImage, i: number) => {
     const { width: w, height: h, data: d } = f;
-    const fig = figureOf(f, background);
+    const fig = figs[i];
     const pink = new Uint8Array(w * h);
     let held = 0;
     const had = deliveredPinkAt(input.delivered, i, f);
@@ -516,21 +534,32 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
       else if (!refColors.has(c)) held++;
     }
     return { fig, pink, held };
-  });
+  };
+  const looked: ReturnType<typeof lookAt>[] = [];
+  for (let i = 0; i < frames.length; i++) {
+    looked.push(lookAt(frames[i], i));
+    yield;
+  }
   // Every frame's pockets, so a pocket opens only when the frames show it
   // changing (measured before any change).
-  const pockets: PocketSign[][] = frames.map((f, i) => settleLeftover(f.data, f.width, f.height, looked[i].pink, looked[i].fig.mask, size, [], { signsOnly: true }).pockets);
+  const pockets: PocketSign[][] = [];
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    pockets.push((yield* settleSteps(f.data, f.width, f.height, looked[i].pink, looked[i].fig.mask, size, [], { signsOnly: true })).pockets);
+    yield;
+  }
   for (const i of new Set(which)) {
     const f = frames[i];
     if (!f) continue;
     const { fig, pink, held } = looked[i];
     if (held >= heldMin) done.heldBack.push(i);
-    const settled = settleLeftover(f.data, f.width, f.height, pink, fig.mask, size, pockets.filter((_, j) => j !== i));
+    const settled = yield* settleSteps(f.data, f.width, f.height, pink, fig.mask, size, pockets.filter((_, j) => j !== i));
     applySettled(f.data, settled, background);
     done.cleared += settled.clear;
     done.despilled += settled.despill;
     done.filled += settled.fill;
     done.asked += settled.ask;
+    yield;
   }
   return done;
 }

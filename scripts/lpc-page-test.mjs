@@ -87,6 +87,20 @@ check('2p LPC-L3: a credits file has its own turn, so one given while a sheet is
   /const mine = \+\+sheetTurn\.current;\s*setReading\(true\);\s*try \{/.test(tool) && /\} finally \{\s*if \(mine === sheetTurn\.current\) setReading\(false\);\s*\}/.test(tool) &&
   (tool.match(/setReading\(false\)/g) ?? []).length === 1);
 check('2q DESIGN\'s note: the left-out lines take the facings whose Walk standing frame is clear', /idleClear: found\.idleClear/.test(tool) && /lpcLeftOut\(sheet\.empty, sheet\.idleClear\)/.test(tool));
+// REV-LPC-L1 (build/ship6-lpc-rev.md; HQ room 2026-12-30-035): a credits file goes with one sheet.
+check('2r REV-LPC-L1: a credits file goes with the sheet shown or being read when it is given, or, given before any sheet, with the next one; a new sheet given alone takes off one that went with an earlier sheet and says so; a sheet that fails hands it on to the next',
+  W?.creditsCleared?.('CREDITS.txt') === "CREDITS.txt came with the last sheet, so it is not in this zip. Add this sheet's own credits file." &&
+  /const activeTurn = useRef\(0\);/.test(tool) && /const creditsFor = useRef\(0\);/.test(tool) && /const creditsName = useRef<string \| null>\(null\);/.test(tool) &&
+  /let creditsGoWith = activeTurn\.current;/.test(tool) &&
+  /if \(myCredits === creditsTurn\.current && \(creditsGoWith === 0 \|\| creditsGoWith === activeTurn\.current\)\) keepCredits\(c, creditsGoWith\);/.test(tool) &&
+  /const mine = \+\+sheetTurn\.current;\s*activeTurn\.current = mine;\s*let cleared: string \| null = null;\s*if \(creditFile\) creditsGoWith = mine;\s*else if \(creditsName\.current !== null && creditsFor\.current !== 0\) \{\s*cleared = creditsName\.current;\s*\+\+creditsTurn\.current;\s*keepCredits\(null, 0\);\s*\} else if \(creditsName\.current !== null\) creditsFor\.current = mine;/.test(tool) &&
+  /const notes = \[\.\.\.\(pngs\.length > 1 \? \[W\.oneSheet\] : \[\]\), \.\.\.\(cleared \? \[W\.creditsCleared\(cleared\)\] : \[\]\)\];/.test(tool) &&
+  (tool.match(/dropSheet\(\);/g) ?? []).length === 3 && /const dropSheet = \(\) => \{\s*setSheet\(null\);\s*activeTurn\.current = 0;\s*if \(creditsFor\.current === mine\) creditsFor\.current = 0;\s*\};/.test(tool));
+check('2s REV-LPC-L1: the credits line has a Remove button that takes the file out, says so, and is 44 px tall on touch',
+  W?.creditsRemove === 'Remove' && W?.creditsRemoveLabel?.('CREDITS.txt') === 'Remove CREDITS.txt' && W?.creditsRemoved?.('CREDITS.txt') === 'CREDITS.txt is out of the zip.' &&
+  /<button type="button" data-lpc-credits-remove="" aria-label=\{W\.creditsRemoveLabel\(credits\.name\)\} onClick=\{removeCredits\} className="[^"]*pointer-coarse:min-h-11[^"]*">\{W\.creditsRemove\}<\/button>/.test(tool) &&
+  /const removeCredits = \(\) => \{\s*const gone = creditsName\.current;\s*\+\+creditsTurn\.current;\s*keepCredits\(null, 0\);\s*if \(gone\) setCreditsNote\(W\.creditsRemoved\(gone\)\);\s*\};/.test(tool) &&
+  /\{!reading && creditsNote && <p className="text-text-muted">\{creditsNote\}<\/p>\}/.test(tool));
 check('3a no em dash on the page or in the tool', !page.includes(DASH) && !tool.includes(DASH));
 
 console.log(`\n${failed} failed`);

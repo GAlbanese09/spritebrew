@@ -319,7 +319,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /leftoverCleaned !== null && leftoverCleaned\.src === leftoverSource && leftoverCleaned\.key === resultKey/.test(card)
     && /onCleaned: setLeftoverCleaned/.test(card) && /onUndoClean=\{resultCheck\.undoCleanNow\}/.test(cardRaw) && /onClean=\{resultCheck\.cleanNow\}/.test(cardRaw));
   check('5v: the check reads the picture the card works on, the one Clean starts from, and its flags are kept with that picture, so a picture made from the cleaned one (an editor save, a hand-on) is checked again and an old line never comes back on clean frames (REV 2026-12-27-042 H1)',
-    /runResultCheck\(\{ sheetUrl: pictureUrl, deliveredUrl, startUrl, geometry: \{ frameW, frameH, cols, rows, frames \}, checkLeftover, looks \}\)/.test(hook)
+    /runResultCheck\(\{\s*sheetUrl: pictureUrl,\s*deliveredUrl,\s*startUrl,\s*geometry: \{ frameW, frameH, cols, rows, frames \},\s*checkLeftover,\s*looks,/.test(hook)
     && /setFound\(\{ key: resultKey, src: pictureUrl, flags: \{ leftover: r\.leftover \}, looks: r\.looks \}\);/.test(hook)
     && /found !== null && found\.key === resultKey && found\.src === pictureUrl \? found\.flags : null/.test(hook)
     && /found !== null && found\.key === resultKey && found\.src === pictureUrl \? found\.looks : null/.test(hook)
@@ -368,7 +368,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     /deliveredUrl: deliveredOf\(card\),/.test(card)
     && /export async function deliveredFramesOf\(\s*url: string \| null,\s*sheetUrl: string,\s*sheet: RgbaImage,\s*g: CheckGeometry,\s*load: PixelsLoader = loadPixels,?\s*\): Promise<RgbaImage\[\] \| undefined> \{/.test(image)
     && (image.match(/const delivered = await deliveredFramesOf\(opts\.deliveredUrl, opts\.sheetUrl, sheet, opts\.geometry\);/g) ?? []).length === 2
-    && /checkLeftover: opts\.checkLeftover,\s*delivered,\s*\}\),/.test(image));
+    && /checkLeftover: opts\.checkLeftover,\s*delivered,\s*\}, turnIfDue, stopped\);/.test(image));
   check('5aa: Clean outline after Clean keeps the clean: a clean held for the picture before Clean outline is made again on the new picture, for the same frames, and the card shows it meanwhile (REV 2026-12-27-042 L1)',
     /const leftoverRoot = handedOrigin \?\? bgShownUrl;/.test(card)
     && /const leftoverCarry = leftoverCleaned !== null && leftoverHeld === null && leftoverCleaned\.key === resultKey && leftoverCleaned\.root === leftoverRoot \? leftoverCleaned : null;/.test(card)

@@ -16,6 +16,10 @@
 // 3. Source pins: the hook runs the checks with the card's gates, the block
 //    shows each line with its swatch and its own "Not a problem", and no
 //    fix button.
+// 4. CHK-L1 (AUDIT ship-6-checks-r1; HQ 2026-12-30-019): the look checks in
+//    slices, with the page given its turns by the Lows' helper, the same
+//    findings as in one go, stopped when the result goes; the leftover
+//    lines first.
 //
 // Writes only its esbuild bundles, to local/.result-check-looks-test
 // (gitignored), and prints only case names and pass or fail.
@@ -317,7 +321,7 @@ const seqOf = (order) => ({ order: [...order], fps: 8, pingPong: false });
     && /lookLines=\{resultCheck\.looks\}/.test(card) && /onDismissLook=\{resultCheck\.dismissLook\}/.test(card));
   check('3b: the picture side runs the look checks on the same frames and background as the leftover check',
     /const background = sheetBackground\(sheet\.data, sheet\.width, sheet\.height\);/.test(image)
-    && /looks: checkLooks\(\{ frames, background, \.\.\.opts\.looks \}\),/.test(image));
+    && /const looks = await checkLooksInSlices\(\{ frames, background, \.\.\.opts\.looks \}, turnIfDue, stopped\);/.test(image));
   check('3c: the hook keeps the findings with the picture they were made on, and its answers with the result',
     /setFound\(\{ key: resultKey, src: pictureUrl, flags: \{ leftover: r\.leftover \}, looks: r\.looks \}\);/.test(hook)
     && /lookAnswered !== null && lookAnswered\.key === resultKey \? lookAnswered\.dismissed : NO_LOOKS_DISMISSED/.test(hook)
@@ -340,6 +344,83 @@ const seqOf = (order) => ({ order: [...order], fps: 8, pingPong: false });
     ![hook, lib, image, block].some((t) => /\bfetch\(|localStorage|sessionStorage/.test(t))
     && !/error|wrong|score/i.test(Object.values(c).filter((x) => typeof x === 'string').join(' '))
     && [hook, lib, image, block, read('src/lib/resultCheck.ts')].every((t) => !t.includes('\u2014')));
+}
+
+// ── 4. CHK-L1: in slices ──
+
+{
+  const heroBig = (() => {
+    const hero = cut(readPng('public/hero-wizard-walk.png'), 4);
+    const up = (f, k) => { const S2 = f.width * k, d = new Uint8ClampedArray(S2 * S2 * 4); for (let y = 0; y < S2; y++) for (let x = 0; x < S2; x++) { const q = (((y / k) | 0) * f.width + ((x / k) | 0)) * 4; d.set(f.data.subarray(q, q + 4), (y * S2 + x) * 4); } return { width: S2, height: S2, data: d }; };
+    return hero.map((f) => up(f, 4));
+  })();
+  const sets = [
+    ['the made-up walk', walk()],
+    ['the glove gone', withFrame(walk(), 4, recolor(walker(4), GLOVE, SKIN))],
+    ['a frame swapped', withFrame(walk(), 4, paint(paint(flipX(walker(4)), [200, 40, 40], 14, 12, 26, 30), [240, 220, 60], 18, 4, 26, 11))],
+    ['our walk at 256 px by 16', heroBig],
+  ];
+  const can = typeof rc.lookMeasuresInSlices === 'function' && typeof rc.checkLooksInSlices === 'function' && typeof rc.checkResultInSlices === 'function';
+  let same = can, turns = 0, frames = 0;
+  if (can) for (const [, fr] of sets) {
+    let k = 0;
+    const m = await rc.lookMeasuresInSlices({ frames: fr }, async () => { k++; }, () => false);
+    const withStart = { frames: fr, start: fr[0], checkLeftover: true };
+    same = same && eq(m, rc.lookMeasures({ frames: fr })) && eq(await rc.checkLooksInSlices({ frames: fr, ...ALL }, async () => {}, () => false), looks(fr))
+      && eq(await rc.checkResultInSlices(withStart, async () => {}, () => false), rc.checkResult(withStart));
+    turns += k; frames += fr.length;
+  }
+  check('4a: in slices, the leftover check, the look measures and the findings are the same as in one go, and the work stops for a turn more than once a frame', same && turns > 2 * frames, { turns, frames });
+  let gap = Infinity;
+  if (can) {
+    gap = 0;
+    let at = performance.now();
+    const t = async () => { const now = performance.now(); gap = Math.max(gap, now - at); await new Promise((r) => setImmediate(r)); at = performance.now(); };
+    await rc.checkResultInSlices({ frames: heroBig, start: heroBig[0], checkLeftover: true }, t, () => false);
+    await rc.checkLooksInSlices({ frames: heroBig, ...ALL }, t, () => false);
+  }
+  check('4b: at 256 px by 16 frames no stretch of work between two turns, leftover check or look checks, comes near 50 ms (under 15 here)', gap < 15, Math.round(gap));
+  let after = -1, n = 0;
+  if (can) {
+    after = 0;
+    let stop = false;
+    const r = await rc.lookMeasuresInSlices({ frames: heroBig }, async () => { n++; if (stop) after++; if (n === 5) stop = true; }, () => stop);
+    let n2 = 0, after2 = 0, stop2 = false;
+  const r2 = await rc.checkResultInSlices({ frames: heroBig, start: heroBig[0], checkLeftover: true }, async () => { n2++; if (stop2) after2++; if (n2 === 3) stop2 = true; }, () => stop2);
+  check('4c: stopped (the result replaced or left), the run ends at its next turn with nothing, the leftover check as the look checks', r === null && after <= 1 && r2 === null && after2 <= 1, { after, n, after2, n2 });
+  } else check('4c: stopped (the result replaced or left), the run ends at its next turn with nothing', false);
+
+  // Where the work stops for a turn, counted on the made-up walk (8 frames, under 256 colors): the look measures
+  // after each frame's figure, colors, color map and box, and after each row of shifts of each of the 16
+  // overlaps (7 rows); the leftover check after each frame's figure, colors, shades and measures. A batch of
+  // 256 colors is a piece too: 600 colors add 2.
+  const count = async (fn) => { let k = 0; await fn(async () => { k++; }); return k; };
+  const w8 = walk();
+  const colorful = walk().map((f, i) => { const g = clone(f); let q = 0; for (let p = 0; p < W * H; p++) if (g.data[p * 4 + 3] && p % 3 === 0) { const c = (q++ * 7 + i * 75) % 600; g.data.set([(c * 37) % 256, (c * 59) % 256, (c * 11) % 256], p * 4); } return g; });
+  const colorCount = can ? rc.lookMeasures({ frames: colorful }).colors.length : 0;
+  const counts = can ? [
+    await count((t) => rc.lookMeasuresInSlices({ frames: w8 }, t, () => false)),
+    await count((t) => rc.checkResultInSlices({ frames: w8, start: w8[0], checkLeftover: true }, t, () => false)),
+    await count((t) => rc.lookMeasuresInSlices({ frames: colorful }, t, () => false)),
+  ] : [];
+  let exact = 0;
+  if (can) { const tot = new Map(); for (const f of colorful) for (let p = 0; p < W * H; p++) if (f.data[p * 4 + 3]) { const v = (f.data[p * 4] << 16) | (f.data[p * 4 + 1] << 8) | f.data[p * 4 + 2]; tot.set(v, 1); } exact = tot.size; }
+  check('4g: the pieces: 144 stops for the look measures and 32 for the leftover check on 8 frames; a batch of 256 colors is a piece of its own',
+    eq(counts.slice(0, 2), [144, 32]) && counts[2] === 144 + Math.floor(exact / 256), { counts, exact, colorCount });
+
+  const image = read('src/lib/resultCheckImage.ts');
+  const hook = read('src/components/sprites/useResultCheck.ts');
+  const lows = read('src/lib/normalExport.ts');
+  check('4d: one helper: the Lows\' turnIfDue (8 ms of work, then a turn by a message) is the one the checks use; no second channel or timer in the check\'s files',
+    /export async function turnIfDue\(\): Promise<void> \{/.test(lows) && /import \{ turnIfDue \} from '@\/lib\/normalExport';/.test(image)
+    && ![image, hook, read('src/lib/resultCheck.ts')].some((t) => /MessageChannel|setInterval|requestIdleCallback/.test(t)));
+  check('4e: a turn before the leftover check, which runs in slices too, its lines handed over first, then the look checks in slices; each step stops if the result went',
+    /await turnIfDue\(\);\s*if \(stopped\(\)\) return null;\s*const result = await checkResultInSlices\(/.test(image)
+    && /\}, turnIfDue, stopped\);\s*if \(!result\) return null;\s*opts\.onLeftover\?\.\(result\);/.test(image)
+    && image.indexOf('opts.onLeftover?.(result);') < image.indexOf('checkLooksInSlices(') && /if \(!looks\) return null;/.test(image));
+  check('4f: the hook shows the leftover lines as soon as they are known, the look lines when they come, and stops the old run when the result or the picture changes',
+    /onLeftover: \(r\) => \{\s*if \(!cancelled\) setFound\(\{ key: resultKey, src: pictureUrl, flags: \{ leftover: r\.leftover \}, looks: null \}\);\s*\},/.test(hook)
+    && /stopped: \(\) => cancelled,/.test(hook) && /found\.src === pictureUrl \? found\.looks : null/.test(hook));
 }
 
 if (failed) {

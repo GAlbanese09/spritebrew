@@ -705,6 +705,19 @@ attempt('8n5 the art pixel read sets near-white aside too (S7-M2): a 2x frame wi
   let n = 0; const it = AP.leftoverArtPixelReadSteps(big.d, 384, 384); for (let r = it.next(); !r.done; r = it.next()) n++;
   return { ok: plain === 1 && aside === 2 && n >= 50, detail: { plain, aside, pieces: n } };
 });
+attempt('8n6 opening a big pocket of the key itself gives way too: a hole 30 art px wide at art pixel 8, filled with the key, is cleared whole in at least 500 pieces (503 here; 496 without the turn inside the opening)', () => {
+  const p = pic(512, 512);
+  for (let y = 10; y < 54; y++) for (let x = 10; x < 54; x++) {
+    const inner = x >= 17 && x < 47 && y >= 17 && y < 47, edge = x === 10 || y === 10 || x === 53 || y === 53 || ((x === 16 || x === 47) && y >= 16 && y <= 47) || ((y === 16 || y === 47) && x >= 16 && x <= 47);
+    p.rect(x * 8, y * 8, x * 8 + 7, y * 8 + 7, inner ? [255, 0, 255] : edge ? [30, 22, 30] : [130, 135, 150]);
+  }
+  const { cand, figure } = masks(p, isKey);
+  let n = 0;
+  const it = S.settleSteps(p.d, p.W, p.H, cand, figure, 8, []);
+  let r = it.next();
+  while (!r.done) { n++; r = it.next(); }
+  return { ok: n >= 500 && r.value.clear === 57600 && r.value.ask === 0, detail: { pieces: n, clear: r.value.clear } };
+});
 attempt('8m the change in steps: applyLeftoverSteps and applySettledSteps give the same pixels as in one go, in several pieces on a 256 px frame; the card changes its frames in steps too', () => {
   const p = up(frame({ gem: true }), 11);
   const scan = E.scanLeftover(p.d, p.W, p.H, 11);

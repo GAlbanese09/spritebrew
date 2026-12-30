@@ -85,6 +85,8 @@ const ITEMS = {
   shine: { fill: knight, outline: DARK, details: (set, t) => { const dy = bob(t); set(29, 28 + dy, WHITE); set(38, 32 + dy, WHITE); set(34, 10 + dy, WHITE); for (let y = 30; y <= 36; y++) set(30, y + dy, [244, 244, 242]); } },
   'wide magenta cape': { fill: wideCape, outline: DARK },
   'narrow magenta cape': { fill: narrowCape, outline: DARK },
+  'flat narrow magenta cape (one color)': { fill: (x, y, t) => { const c = narrowCape(x, y, t); return c && c[0] === 138 ? [192, 48, 159] : c; }, outline: DARK },
+  'flat wide magenta cape (one color)': { fill: (x, y, t) => { const c = wideCape(x, y, t); return c && c[0] === 138 ? [192, 48, 159] : c; }, outline: DARK },
   'violet outline #6E1E82': { fill: knight, outline: [110, 30, 130] },
   'violet outline (90,0,90)': { fill: knight, outline: [90, 0, 90] },
   'white cat': { fill: blobAt([246, 246, 244], [218, 218, 226]), outline: [42, 42, 48] },

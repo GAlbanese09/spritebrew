@@ -599,14 +599,14 @@ attempt('c5: Show\'s layer is drawn from the store\'s scanCleanInSlices and clea
   return d && /useEditorStore\.getState\(\)\.scanCleanInSlices\(\(\) => run !== overlayRunRef\.current \|\| !showResidueRef\.current\)/.test(d[0]) && /if \(!rc \|\| run !== overlayRunRef\.current\) return;/.test(d[0]) && /const solid = cleanOverlay\(width, height, v\.scan, v\.white\);/.test(d[0])
     && /setPreviewMarks\(at \? \{ pixels: at, idx: v\.marked, any \} : null\);/.test(d[0]) && !/scanResidue\(/.test(d[0]);
 });
-attempt('c6: the store\'s Clean and scanLeftover read one scan: the art pixel and the other frames\' key scans and pocket signs (HQ 2026-12-30-046), and never a protected palette', () => {
+attempt('c6: the store\'s Clean and scanLeftover read one scan: the art pixel and the other frames\' key scans (HQ 2026-12-30-046; no pocket signs since HQ -1xx), and never a protected palette', () => {
   const store = src('src/components/sprites/editorStore.ts');
   const clean = store.match(/\n {4}cleanResidue: \(\) => \{\n[\s\S]*?\n {4}\},/);
   const scan = store.match(/\n {4}scanLeftover: \(\) => [^\n]*/);
   const helper = store.match(/\nfunction leftoverScan\(st: PixelEditorState\)[\s\S]*?\n\}/);
   const apply = store.match(/\nfunction applyCleanScan\([\s\S]*?\n\}/);
   return { ok: !!clean && !!scan && !!helper && !!apply && /leftoverScan\(get\(\)\)/.test(clean[0]) && /leftoverScan\(get\(\)\)/.test(scan[0]) && /applyCleanScan\(get, set, scan, !!e\)/.test(clean[0]) && /applyLeftover\(cleaned, scan\)/.test(apply[0])
-    && /leftoverArtPixel\(st\)/.test(helper[0]) && /cachedKeyScan\(f\.pixels, width, height, size\)/.test(helper[0]) && /cachedPocketSigns\(f\.pixels, width, height, size\)/.test(helper[0]) && /scanLeftover\(pixels, width, height, size, others, pockets\)/.test(helper[0])
+    && /leftoverArtPixel\(st\)/.test(helper[0]) && /cachedKeyScan\(f\.pixels, width, height, size\)/.test(helper[0]) && !/PocketSigns/.test(helper[0]) && /scanLeftover\(pixels, width, height, size, others\)/.test(helper[0])
     && !/protect/.test(clean[0] + scan[0] + helper[0]), detail: { clean: !!clean, scan: !!scan, helper: !!helper } };
 });
 attempt('c7: the toast takes the width of its words, up to the canvas less 8 px a side, so "Cleaned 56 pixels (3 colors)" is one line on a phone', () => {

@@ -95,7 +95,9 @@ const masks = (p, keyTest) => {
   return { cand, figure };
 };
 const isKey = (r, g, b) => Math.min(r, b) - g >= 60;
-const settle = (p, size = 1, others = []) => { const { cand, figure } = masks(p, isKey); return S.settleLeftover(p.d, p.W, p.H, cand, figure, size, others); };
+const settle = (p, size = 1, others = [], opts = {}) => { const { cand, figure } = masks(p, isKey); return S.settleLeftover(p.d, p.W, p.H, cand, figure, size, others, opts); };
+// The card's settle (resultCheck): a pocket that changes across the frames opens; the editor's never (HQ -1xx).
+const CARD = { openChanging: true };
 const kindAt = (s, p, x, y) => s.kinds[y * p.W + x];
 const up = (p, k) => { const q = pic(p.W * k, p.H * k); for (let y = 0; y < q.H; y++) for (let x = 0; x < q.W; x++) q.d.set(p.d.subarray(((y / k | 0) * p.W + (x / k | 0)) * 4, ((y / k | 0) * p.W + (x / k | 0)) * 4 + 4), (y * q.W + x) * 4); return q; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -215,14 +217,14 @@ attempt('2e a flat pocket with the outline round it, in a picture with no other 
   const s = settle(p);
   return { ok: s.ask === 16 && s.clear === 0 && s.pockets.length === 1 && s.pockets[0].art === 16 && s.pockets[0].w === 2 && s.pockets[0].h === 8, detail: { ask: s.ask, pockets: s.pockets } };
 });
-attempt('2f the same pocket opens when the other frames show it changing (a gap the arm makes)', () => {
+attempt('2f the same pocket opens on the card when the other frames show it changing (a gap the arm makes); the editor marks it, as it does a swaying flat cape (the bar grid, HQ -128 L4)', () => {
   const others = [signOf(5), signOf(3), signOf(8), signOf(5), signOf(3)];
-  const s = settle(slotted(8), 1, others);
-  return { ok: s.clear === 16 && s.ask === 0, detail: { clear: s.clear, ask: s.ask } };
+  const s = settle(slotted(8), 1, others, CARD), e = settle(slotted(8), 1, others);
+  return { ok: s.clear === 16 && s.ask === 0 && e.ask === 16 && e.clear === 0, detail: { card: [s.clear, s.ask], editor: [e.clear, e.ask] } };
 });
 attempt('2g the same pocket is marked when it holds its color and shape in two thirds of the other frames', () => {
-  const s = settle(slotted(8), 1, [signOf(8), signOf(8), signOf(5)]);
-  const t = settle(slotted(8), 1, [signOf(8), signOf(5), signOf(3)]);
+  const s = settle(slotted(8), 1, [signOf(8), signOf(8), signOf(5)], CARD);
+  const t = settle(slotted(8), 1, [signOf(8), signOf(5), signOf(3)], CARD);
   return { ok: s.ask === 16 && s.clear === 0 && t.clear === 16, detail: { s: [s.ask, s.clear], t: [t.ask, t.clear] } };
 });
 attempt('2g2 a flat pocket of the key itself (within 24 of #FF00FF in every channel) opens even when it holds still in every frame or stands alone: nobody shades art in pure key (HQ 2026-12-30-069); off-color fill held still stays marked', () => {
@@ -239,7 +241,7 @@ attempt('2g2 a flat pocket of the key itself (within 24 of #FF00FF in every chan
 attempt('2h an opened pocket keeps its dark rim pixels, despilled', () => {
   const p = slotted(8);
   p.set(10, 7, DM);
-  const s = settle(p, 1, [signOf(5), signOf(3)]);
+  const s = settle(p, 1, [signOf(5), signOf(3)], CARD);
   return { ok: kindAt(s, p, 10, 7) === S.SETTLE_DESPILL && kindAt(s, p, 11, 9) === S.SETTLE_CLEAR, detail: [kindAt(s, p, 10, 7), kindAt(s, p, 11, 9)] };
 });
 attempt('2i a drawn 2 x 2 gem and a drawn 1 px trim inside the armor are marked, never changed', () => {
@@ -261,7 +263,7 @@ attempt('2j a 3 x 3 gem with a dark rim and a band with dark lines on both sides
   return { ok: s.ask === 9 + 32 && s.clear + s.despill + s.fill === 0, detail: { ask: s.ask, clear: s.clear, own } };
 });
 
-attempt('2k flat key between parts of different colors (no outline, not one shade) is a pocket: three pixels open when the frames show it changing, marked alone; two pixels are a speck, marked either way (AUDIT S7-L4)', () => {
+attempt('2k flat key between parts of different colors (no outline, not one shade) is a pocket: on the card three pixels open when the frames show it changing, marked alone; the editor marks them; two pixels are a speck, marked either way (AUDIT S7-L4)', () => {
   const at = (n) => {
     const p = pic(16, 16);
     block(p, 3, 3, 12, 12, [155, 76, 38]);
@@ -271,9 +273,9 @@ attempt('2k flat key between parts of different colors (no outline, not one shad
     return p;
   };
   const p3 = at(3), p2 = at(2);
-  const alone = settle(p3), changing = settle(p3, 1, [[], [], []]);
-  const speck = settle(p2), speckChanging = settle(p2, 1, [[], [], []]);
-  return { ok: kindAt(alone, p3, 8, 7) === S.SETTLE_ASK && kindAt(changing, p3, 8, 7) === S.SETTLE_CLEAR && changing.clear === 3 && speck.ask === 2 && speckChanging.ask === 2 && speckChanging.clear === 0, detail: { alone: kindAt(alone, p3, 8, 7), changing: [kindAt(changing, p3, 8, 7), changing.clear], speck: speck.ask, speckChanging: [speckChanging.ask, speckChanging.clear] } };
+  const alone = settle(p3, 1, [], CARD), changing = settle(p3, 1, [[], [], []], CARD), editor = settle(p3, 1, [[], [], []]);
+  const speck = settle(p2, 1, [], CARD), speckChanging = settle(p2, 1, [[], [], []], CARD);
+  return { ok: kindAt(alone, p3, 8, 7) === S.SETTLE_ASK && kindAt(changing, p3, 8, 7) === S.SETTLE_CLEAR && changing.clear === 3 && editor.ask === 3 && editor.clear === 0 && speck.ask === 2 && speckChanging.ask === 2 && speckChanging.clear === 0, detail: { alone: kindAt(alone, p3, 8, 7), changing: [kindAt(changing, p3, 8, 7), changing.clear], speck: speck.ask, speckChanging: [speckChanging.ask, speckChanging.clear] } };
 });
 attempt('2l a one-pixel speck inside one color\'s lighter and darker shades takes the color around it, dark shading being no outline, whatever the other frames hold', () => {
   const p = pic(16, 16);
@@ -478,13 +480,10 @@ attempt('5d a drawn gem is marked, and cleanLeftover takes the rest, counting th
   const r2 = E.cleanLeftover(b, 24, 24, 1);
   return { ok: s.kinds[14 * 24 + 8] === S.SETTLE_ASK && r.filled === 12 && r.despilled === 8 && r.cleared === 5 && r2.cleared + r2.despilled + r2.filled === 0 && same(a, b), detail: { r, r2 } };
 });
-attempt('5e the pocket signs of the other frames decide a pocket in the editor too (cachedPocketSigns)', () => {
-  const p = slotted(8), q5 = slotted(5), q3 = slotted(3);
-  const alone = E.scanLeftover(p.d, 24, 24, 1);
-  const changing = E.scanLeftover(p.d, 24, 24, 1, [], [E.cachedPocketSigns(q5.d, 24, 24, 1), E.cachedPocketSigns(q3.d, 24, 24, 1)]);
-  const holding = E.scanLeftover(p.d, 24, 24, 1, [], [E.cachedPocketSigns(slotted(8).d, 24, 24, 1), E.cachedPocketSigns(slotted(8).d, 24, 24, 1)]);
-  const cached = E.cachedPocketSigns(q5.d, 24, 24, 1) === E.cachedPocketSigns(q5.d, 24, 24, 1);
-  return { ok: alone.ask === 16 && alone.clear === 0 && changing.clear === 16 && holding.ask === 16 && cached, detail: { alone: [alone.ask, alone.clear], changing: changing.clear, holding: holding.ask } };
+attempt('5e the editor marks a flat off-key pocket, whatever its other frames show, and reads no pocket signs: a swaying flat cape looks the same (HQ -128 L4, the bar grid); a pocket of the key itself opens', () => {
+  const p = slotted(8), pure = slotted(8, [251, 6, 249]);
+  const s = E.scanLeftover(p.d, 24, 24, 1), sp = E.scanLeftover(pure.d, 24, 24, 1);
+  return { ok: s.ask === 16 && s.clear === 0 && sp.clear === 16 && E.scanLeftover.length <= 5 && typeof E.cachedPocketSigns === 'undefined' && typeof E.pocketSignsInSlices === 'undefined', detail: { off: [s.ask, s.clear], pure: sp.clear, params: E.scanLeftover.length } };
 });
 attempt('5f a thick purple run (a cape) is still left whole and unmarked', () => {
   const p = pic(24, 24);
@@ -591,15 +590,12 @@ attempt('8f stopped: the sliced settle ends with null at the first piece after i
   const r = await S.stepsInSlices(S.settleSteps(p.d, p.W, p.H, cand, figure, 4, []), async () => { n++; }, () => n >= 2);
   return { ok: r === null && n === 2, detail: { r, n } };
 });
-attempt('8g the editor\'s scan in slices gives the scan in one go; pocket signs in slices fill the same store as cachedPocketSigns, and a stopped one keeps nothing', async () => {
-  const p = big(), q = up(slotted(5), 1);
+attempt('8g the editor\'s scan in slices gives the scan in one go, and a stopped one gives nothing', async () => {
+  const p = big();
   const one = E.scanLeftover(p.d, p.W, p.H, 4);
-  const sliced = await E.scanLeftoverInSlices(p.d, p.W, p.H, 4, [], [], async () => {}, () => false);
-  const stopped = await E.scanLeftoverInSlices(p.d, p.W, p.H, 4, [], [], async () => {}, () => true);
-  const fresh = new Uint8ClampedArray(q.d);
-  const none = await E.pocketSignsInSlices(fresh, 24, 24, 1, async () => {}, () => true);
-  const signs = await E.pocketSignsInSlices(fresh, 24, 24, 1, async () => {}, () => false);
-  return { ok: same(Array.from(sliced.kinds), Array.from(one.kinds)) && sliced.fill === one.fill && sliced.ask === one.ask && stopped === null && none === null && signs.length === 1 && E.cachedPocketSigns(fresh, 24, 24, 1) === signs, detail: { stopped, none, signs } };
+  const sliced = await E.scanLeftoverInSlices(p.d, p.W, p.H, 4, [], async () => {}, () => false);
+  const stopped = await E.scanLeftoverInSlices(p.d, p.W, p.H, 4, [], async () => {}, () => true);
+  return { ok: !!sliced && same(Array.from(sliced.kinds), Array.from(one.kinds)) && sliced.fill === one.fill && sliced.ask === one.ask && stopped === null, detail: { stopped } };
 });
 attempt('8h the card\'s Clean in slices cleans the same pixels as in one go; stopped, it hands back null', async () => {
   const start = pic(24, 24); block(start, 6, 6, 17, 17, MID);
@@ -736,18 +732,18 @@ attempt('8i the words while it works: "Cleaning…" on both Clean buttons, after
 
 // ---- 9. The wiring, pinned in the source ----
 
-attempt('9a the store reads the other frames\' pocket signs and returns what was filled and marked', () => {
+attempt('9a the store reads the other frames\' key scans, no pocket signs, and returns what was filled and marked', () => {
   const s = src('src/components/sprites/editorStore.ts');
-  return s.includes('cachedPocketSigns(f.pixels, width, height, size)') && s.includes('scanLeftover(pixels, width, height, size, others, pockets)') && s.includes('filled: scan.fill, asked: scan.ask') && s.includes('scan.clear + scan.despill + scan.fill === 0');
+  return !s.includes('PocketSigns') && s.includes('return scanLeftover(pixels, width, height, size, others);') && s.includes('filled: scan.fill, asked: scan.ask') && s.includes('scan.clear + scan.despill + scan.fill === 0');
 });
-attempt('9a2 the store\'s sliced scan and Clean (HQ 2026-12-30-069): the art pixel, key scans and pocket signs a frame a piece with the page\'s turns, the scan in slices, and a Clean that gives up, changing nothing, when the picture changed while it read', () => {
+attempt('9a2 the store\'s sliced scan and Clean (HQ 2026-12-30-069): the art pixel and key scans a frame a piece with the page\'s turns, the scan in slices, and a Clean that gives up, changing nothing, when the picture changed while it read', () => {
   const s = src('src/components/sprites/editorStore.ts');
   const f = s.match(/\nasync function leftoverScanInSlices\([\s\S]*?\n\}/);
   const c = s.match(/\n {4}cleanResidueInSlices: async \(\) => \{[\s\S]*?\n {4}\},/);
   return { ok: !!f && !!c && /import \{ turnIfDue \} from '@\/lib\/normalExport';/.test(s)
     && (f[0].match(/await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/g) ?? []).length === 3
     && /const keys = holdsGreenBlueCyan\(pixels\);\s*await turnIfDue\(\);/.test(f[0]) && /if \(keys\) others\.push\(cachedKeyScan\(f\.pixels, width, height, size\)\);/.test(f[0])
-    && /pocketSignsInSlices\(f\.pixels, width, height, size, turnIfDue, stopped\)/.test(f[0]) && /return scanLeftoverInSlices\(pixels, width, height, size, others, pockets, turnIfDue, stopped\);/.test(f[0])
+    && !/pocketSigns/i.test(f[0]) && /return scanLeftoverInSlices\(pixels, width, height, size, others, turnIfDue, stopped\);/.test(f[0])
     && /if \(scan\) await turnIfDue\(\);\s*if \(!scan \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0])
     // HQ 2026-12-30-086: on an equipment layer the drawing's Clean as before; every other layer, the one Clean on every frame (editor-sheet-clean-test).
     && /const done = await applyCleanScanInSlices\(get, set, scan, true, changed\);/.test(c[0]) && /const r = await cleanSheetInSlices\(pics, st\.width, st\.height, turnIfDue, changed\);\s*\/\/[^\n]*\n\s*if \(r\) await turnIfDue\(\);\s*if \(!r \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0])

@@ -36,6 +36,9 @@ export const LPC_WORDS = {
   loop: 'Loop',
   leftOutRows: (label: string) => `Left out ${label}: its rows are empty.`,
   leftOutRow: (label: string) => `Left out ${label}: its row is empty.`,
+  // A classic sheet's Idle where Walk's standing frame is clear (DESIGN's note, HQ 2026-12-30-014).
+  idleClear: (facing: string) => `Left out Idle ${facing}: Walk's standing frame there is clear.`,
+  idleClearAll: "Left out Idle: Walk's standing frames are clear.",
   name: 'Name',
 
   download: 'Download for Godot 4 (.zip)',
@@ -46,6 +49,10 @@ export const LPC_WORDS = {
     `${name}.tscn: an AnimatedSprite2D that plays it. Open it in Godot 4 and press play.`,
   ],
   creditsFileLine: 'CREDITS.txt or credits.csv, if you add one below',
+  // The README's own lines: read in the zip, "below" and "here" point at nothing (AUDIT LPC-L4).
+  readmeNoCredits: "Your sheet's credits file (CREDITS.txt or credits.csv) is not in this zip: keep it with these files and ship it with your game.",
+  readmeCredit:
+    'SpriteBrew is not part of the LPC project. LPC art comes under its own licenses, which differ from part to part, and you must follow them: they ask you to credit the artists, and some ask you to share changes under the same license. Keep the credits file that came with your sheet and ship it with your game.',
   creditsFileAdded: (file: string) => `${file}: your credits file, unchanged`,
 
   credit:

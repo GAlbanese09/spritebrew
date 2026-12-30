@@ -26,6 +26,7 @@ import {
   lpcLeftOut,
   lpcWithSettings,
   lpcZipEntries,
+  isPngBytes,
   type LpcAction,
   type LpcAnimation,
 } from '@/lib/lpc';
@@ -40,6 +41,8 @@ interface Sheet {
   rowsBelow: boolean;
   animations: LpcAnimation[];
   empty: string[];
+  /** A classic sheet's facings whose Walk standing frame is clear: no Idle there. */
+  idleClear: string[];
 }
 
 const PREVIEW_SCALE = 4;
@@ -108,53 +111,64 @@ export default function LpcToGodot() {
   const [loops, setLoops] = useState<Record<string, boolean>>(defaultLoops);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const turn = useRef(0);
+  const sheetTurn = useRef(0);
+  const creditsTurn = useRef(0);
 
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
   }, []);
 
   const takeFiles = useCallback(async (files: File[]) => {
-    const mine = ++turn.current;
-    const readCredits = async (f: File) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
     const pngs = files.filter(isPng);
     const creditFile = files.find(isCredits) ?? null;
+    // A credits file has its own turn, so one given while a sheet is read
+    // never drops the sheet (AUDIT LPC-L3); the latest credits file wins.
+    const myCredits = creditFile ? ++creditsTurn.current : 0;
+    const takeCredits = async () => {
+      if (!creditFile) return;
+      const c = { name: creditFile.name, data: new Uint8Array(await creditFile.arrayBuffer()) };
+      if (myCredits === creditsTurn.current) setCredits(c);
+    };
     if (pngs.length === 0) {
-      if (creditFile) {
-        const c = await readCredits(creditFile);
-        if (mine !== turn.current) return;
-        setCredits(c);
+      if (creditFile) await takeCredits();
+      else if (files.length > 0) setLines([W.notPng]);
+      return;
+    }
+    const mine = ++sheetTurn.current;
+    setReading(true);
+    try {
+      const file = pngs[0];
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // A PNG by its signature, whatever it is called (AUDIT LPC-L1).
+      const canvas = isPngBytes(bytes) ? await decode(bytes) : null;
+      await takeCredits();
+      if (mine !== sheetTurn.current) return;
+      const notes = pngs.length > 1 ? [W.oneSheet] : [];
+      if (!isPngBytes(bytes)) {
+        setSheet(null);
+        setLines([...notes, W.notPng]);
         return;
       }
-      if (files.length > 0) setLines([W.notPng]);
-      return;
+      if (!canvas) {
+        setSheet(null);
+        setLines([...notes, W.unreadable]);
+        return;
+      }
+      const layout = lpcLayoutOf(canvas.width, canvas.height);
+      if (!layout.ok) {
+        setSheet(null);
+        setLines([...notes, layout.reason]);
+        return;
+      }
+      const picture = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      const found = lpcAnimations({ width: picture.width, height: picture.height, data: picture.data }, layout);
+      setSheet({ name: file.name, bytes, canvas, kind: layout.kind, rowsBelow: layout.rowsBelow, animations: found.animations, empty: found.empty, idleClear: found.idleClear });
+      setName(lpcFileStem(file.name));
+      setChosen(firstAnimation(found.animations));
+      setLines(notes);
+    } finally {
+      if (mine === sheetTurn.current) setReading(false);
     }
-    setReading(true);
-    const file = pngs[0];
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const canvas = await decode(bytes);
-    const c = creditFile ? await readCredits(creditFile) : null;
-    if (mine !== turn.current) return;
-    setReading(false);
-    if (c) setCredits(c);
-    const notes = pngs.length > 1 ? [W.oneSheet] : [];
-    if (!canvas) {
-      setSheet(null);
-      setLines([...notes, W.unreadable]);
-      return;
-    }
-    const layout = lpcLayoutOf(canvas.width, canvas.height);
-    if (!layout.ok) {
-      setSheet(null);
-      setLines([...notes, layout.reason]);
-      return;
-    }
-    const picture = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-    const found = lpcAnimations({ width: picture.width, height: picture.height, data: picture.data }, layout);
-    setSheet({ name: file.name, bytes, canvas, kind: layout.kind, rowsBelow: layout.rowsBelow, animations: found.animations, empty: found.empty });
-    setName(lpcFileStem(file.name));
-    setChosen(firstAnimation(found.animations));
-    setLines(notes);
   }, []);
 
   const onDrop = (e: React.DragEvent) => {
@@ -214,7 +228,7 @@ export default function LpcToGodot() {
     setBusy(true);
     try {
       const animations = lpcWithSettings(sheet.animations, { fps, loops });
-      const entries = lpcZipEntries({ png: sheet.bytes, fileName: sheet.name, stem: name, animations, credits: credits ?? undefined });
+      const entries = lpcZipEntries({ png: sheet.bytes, fileName: sheet.name, stem: name || sheet.name, animations, credits: credits ?? undefined });
       const zipName = `${lpcFileStem(name || sheet.name)}_godot.zip`;
       await downloadAsZip(entries.map((e) => ({ name: e.name, data: e.data instanceof Uint8Array ? new Blob([e.data as BlobPart]) : e.data })), zipName);
       setLines([W.downloaded(zipName)]);
@@ -275,7 +289,7 @@ export default function LpcToGodot() {
           <>
             {sheet.rowsBelow && <p>{W.rowsBelow}</p>}
             {sheet.animations.length === 0 && <p>{W.nothingDrawn}</p>}
-            {sheet.animations.length > 0 && lpcLeftOut(sheet.empty).map((l) => <p key={l} className="text-text-muted">{l}</p>)}
+            {sheet.animations.length > 0 && lpcLeftOut(sheet.empty, sheet.idleClear).map((l) => <p key={l} className="text-text-muted">{l}</p>)}
           </>
         )}
         {!reading && credits && <p className="text-text-muted" data-lpc-credits={credits.name}>{W.creditsKept(credits.name)}</p>}

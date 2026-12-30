@@ -101,6 +101,15 @@ export interface LpcAnimation {
   fps: number;
 }
 
+/** The eight bytes every PNG starts with. */
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10] as const;
+
+/** Whether these bytes are a PNG by their signature, whatever the file is
+ *  called: a JPEG named .png is not (AUDIT LPC-L1). */
+export function isPngBytes(bytes: Uint8Array): boolean {
+  return bytes.length >= PNG_SIGNATURE.length && PNG_SIGNATURE.every((b, i) => bytes[i] === b);
+}
+
 /** Whether any pixel of this cell is drawn (not fully transparent). */
 function cellDrawn(p: RgbaPicture, row: number, column: number): boolean {
   const x0 = column * LPC_FRAME, y0 = row * LPC_FRAME;
@@ -125,15 +134,18 @@ function framesOf(columns: readonly number[]): { column: number; duration: numbe
 /** The animations of a sheet: each action and facing whose row has a drawn
  *  frame among those the action plays, in the sheet's order, and the names
  *  of the rows left out as empty. On a classic sheet, Idle comes first,
- *  from each Walk row's standing frame where it is drawn. */
-export function lpcAnimations(picture: RgbaPicture, layout: Extract<LpcLayout, { ok: true }>): { animations: LpcAnimation[]; empty: string[] } {
+ *  from each Walk row's standing frame where it is drawn; the facings where
+ *  it is clear are named (DESIGN's note, HQ 2026-12-30-014). */
+export function lpcAnimations(picture: RgbaPicture, layout: Extract<LpcLayout, { ok: true }>): { animations: LpcAnimation[]; empty: string[]; idleClear: string[] } {
   const animations: LpcAnimation[] = [];
   const empty: string[] = [];
+  const idleClear: string[] = [];
   const walk = LPC_ACTIONS.find((a) => a.name === 'walk')!;
   if (layout.kind === 'classic') {
     for (let f = 0; f < walk.facings; f++) {
       const row = walk.row + f;
       if (cellDrawn(picture, row, 0)) animations.push({ name: `idle_${LPC_FACINGS[f]}`, action: 'idle', facing: LPC_FACINGS[f], row, frames: [{ column: 0, duration: 1 }], loop: true, fps: LPC_FPS });
+      else idleClear.push(LPC_FACINGS[f]);
     }
   }
   for (const action of LPC_ACTIONS) {
@@ -151,7 +163,7 @@ export function lpcAnimations(picture: RgbaPicture, layout: Extract<LpcLayout, {
       animations.push({ name, action: action.name, facing, row, frames: framesOf(plays), loop: action.loop, fps: LPC_FPS });
     }
   }
-  return { animations, empty };
+  return { animations, empty, idleClear };
 }
 
 /** The loop each action starts with: walk, run, idle, combat idle and
@@ -167,9 +179,12 @@ export function lpcWithSettings(animations: readonly LpcAnimation[], settings: {
   return animations.map((a) => ({ ...a, fps, loop: settings.loops[a.action] ?? a.loop }));
 }
 
-/** What was left out, by action: a whole action, or each facing alone. */
-export function lpcLeftOut(empty: readonly string[]): string[] {
+/** What was left out, by action: a whole action, or each facing alone. A
+ *  classic sheet's Idle, made from Walk's standing frames, comes first. */
+export function lpcLeftOut(empty: readonly string[], idleClear: readonly string[] = []): string[] {
   const out: string[] = [];
+  if (idleClear.length === LPC_FACINGS.length) out.push(W.idleClearAll);
+  else for (const f of LPC_FACINGS.filter((x) => idleClear.includes(x))) out.push(W.idleClear(f));
   const gone = new Set(empty);
   for (const a of LPC_ACTIONS) {
     if (a.facings === 1) {
@@ -262,9 +277,9 @@ export function lpcZipEntries(input: {
   ];
   const readme = [
     ...W.files(stem),
-    input.credits ? W.creditsFileAdded(input.credits.name) : W.creditsFileLine,
+    input.credits ? W.creditsFileAdded(input.credits.name) : W.readmeNoCredits,
     '',
-    W.credit,
+    W.readmeCredit,
     W.notLegalAdvice,
     '',
   ].join('\n');

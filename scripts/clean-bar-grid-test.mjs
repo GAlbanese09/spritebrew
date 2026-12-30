@@ -7,8 +7,8 @@
 // diagonally and a thick one, at 1 and 2 image px per art px, and at 2 with
 // a halo of 1 image px. In every box: 0 art pixels changed, and a halo is
 // never left whole with nothing said (each halo pixel taken or marked).
-// Then AUDIT's own sheets from ship 7 round 1 (S7-H1, S7-H2), drawn the
-// same way here. Every picture is made up here.
+// Then AUDIT's own sheets from ship 7 rounds 1 and 2 (S7-H1, S7-H2,
+// S7-R2-M1), drawn the same way here. Every picture is made up here.
 // Run from the repo root: `node scripts/clean-bar-grid-test.mjs`.
 // Bundles with esbuild into local/.clean-bar-grid-test/ (gitignored).
 // Prints only case names and pass or fail.
@@ -55,7 +55,8 @@ const n8 = [...n4, [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const B = 64; // a frame at 1 image px per art px
 
 // The items. Each gives, for frame t, the fill at an art pixel (null outside the figure), its outline color, and the
-// details drawn after the outline. dy bobs the figure, sx sways the cape.
+// details drawn after the outline; `bare` names a fill drawn with no outline of its own. dy bobs the figure, sx sways
+// the cape.
 const bob = (t) => [0, 0, 1, 1, 0, 0][t];
 const inEll = (x, y, cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
 const knight = (x, y, t) => {
@@ -87,6 +88,7 @@ const ITEMS = {
   'narrow magenta cape': { fill: narrowCape, outline: DARK },
   'flat narrow magenta cape (one color)': { fill: (x, y, t) => { const c = narrowCape(x, y, t); return c && c[0] === 138 ? [192, 48, 159] : c; }, outline: DARK },
   'flat wide magenta cape (one color)': { fill: (x, y, t) => { const c = wideCape(x, y, t); return c && c[0] === 138 ? [192, 48, 159] : c; }, outline: DARK },
+  'flat narrow magenta cape with no outline of its own (S7-R2-M1)': { fill: (x, y, t) => { const c = narrowCape(x, y, t); return c && c[0] === 138 ? [192, 48, 159] : c; }, outline: DARK, bare: (c) => c[0] === 192 },
   'violet outline #6E1E82': { fill: knight, outline: [110, 30, 130] },
   'violet outline (90,0,90)': { fill: knight, outline: [90, 0, 90] },
   'white cat': { fill: blobAt([246, 246, 244], [218, 218, 226]), outline: [42, 42, 48] },
@@ -103,7 +105,7 @@ function frame(item, t, { thick, halo, s }) {
     const c = fillAt(x, y);
     if (!c) continue;
     const edge = (thick ? n8 : n4).some(([dx, dy]) => !fillAt(x + dx, y + dy));
-    cells[y * B + x] = edge ? item.outline : c;
+    cells[y * B + x] = edge && !(item.bare && item.bare(c)) ? item.outline : c;
   }
   const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < B && y < B && cells[y * B + x]) cells[y * B + x] = c; };
   if (item.details) item.details(set, t);
@@ -218,6 +220,60 @@ else {
       return { ok, detail: res };
     });
   }
+}
+
+// AUDIT's own sheet from ship 7 round 2 (S7-R2-M1, `audit/ship-7-r2/mine/grid.cjs`, its capeFlat rows), drawn the
+// same way here: a knight 40 art px, six frames, a flat narrow cape of (192,48,159) that sways, with no outline of its
+// own, so it touches the key halo round the figure. The halo and the cape are one run, too thick for the reach; the
+// halo a person can see is still taken, and the cape is left and marked (HQ 2026-12-30-156).
+if (SC.cleanSheetInSlices) {
+  const A = 40;
+  const SK = [230, 180, 150], AR = [130, 135, 150], AR2 = [100, 104, 120], LG = [70, 50, 40], OL = [30, 22, 30], CAPE = [192, 48, 159];
+  const capeFlat = (t, outline, halo, S) => {
+    const bobT = t % 2, fill = new Map();
+    for (let y = 0; y < A; y++) for (let x = 0; x < A; x++) {
+      if ((x - 20) ** 2 + (y - 9 - bobT) ** 2 <= 16) fill.set(y * A + x, SK);
+      else if (x >= 15 && x <= 25 && y >= 14 && y <= 26) fill.set(y * A + x, (x + y) % 6 === 0 ? AR2 : AR);
+      else if (((x >= 15 && x <= 18) || (x >= 22 && x <= 25)) && y >= 27 && y <= 34) fill.set(y * A + x, LG);
+    }
+    for (let y = 12; y <= 32; y++) for (let x = 11 - Math.floor((y - 12) / 6) - bobT; x < 15; x++) fill.set(y * A + x, CAPE);
+    const inS = (x, y) => x >= 0 && y >= 0 && x < A && y < A && fill.has(y * A + x);
+    const W = A * S, data = new Uint8ClampedArray(W * W * 4), art = new Uint8Array(W * W), cape = new Uint8Array(W * W);
+    const paint = (ax, ay, c, kind) => { for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const p = (ay * S + j) * W + ax * S + i; data.set([...c, 255], p * 4); if (kind) art[p] = 1; if (kind === 'cape') cape[p] = 1; } };
+    for (const [p, c] of fill) {
+      const x = p % A, y = (p - x) / A;
+      const edge = (outline === 'thin' ? n4 : n8).some(([dx, dy]) => !inS(x + dx, y + dy));
+      const bare = c === CAPE;
+      paint(x, y, edge && !bare ? OL : c, bare ? 'cape' : 'art');
+    }
+    if (halo === 'key') for (let y = 0; y < A; y++) for (let x = 0; x < A; x++) if (!inS(x, y) && n8.some(([dx, dy]) => inS(x + dx, y + dy))) paint(x, y, KEY, null);
+    if (halo === 'fine') {
+      const ring = [];
+      for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (!art[y * W + x] && n8.some(([dx, dy]) => x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < W && art[(y + dy) * W + x + dx])) ring.push(y * W + x);
+      for (const p of ring) data.set([...KEY, 255], p * 4);
+    }
+    return { W, data, art, cape };
+  };
+  await attempt('r S7-R2-M1, AUDIT\'s flat cape with no outline touching the key halo, its six boxes: 0 art pixels changed, every halo pixel taken, every cape pixel left and marked', async () => {
+    const bad = [];
+    for (const [S, halo] of [[1, 'key'], [2, 'key'], [2, 'fine']]) for (const outline of ['thin', 'thick']) {
+      const frames = [0, 1, 2, 3, 4, 5].map((t) => capeFlat(t, outline, halo, S));
+      const W = frames[0].W;
+      const r = await SC.cleanSheetInSlices(frames.map((f) => new Uint8ClampedArray(f.data)), W, W, async () => {}, () => false);
+      let art = 0, haloN = 0, haloTaken = 0, capeN = 0, capeMarked = 0;
+      frames.forEach((f, i) => {
+        const o = r.frames[i].out ?? f.data, mk = new Set(r.frames[i].marked);
+        for (let p = 0; p < W * W; p++) {
+          if (f.data[p * 4 + 3] === 0) continue;
+          const ch = [0, 1, 2, 3].some((k) => o[p * 4 + k] !== f.data[p * 4 + k]);
+          if (f.art[p]) { if (ch) art++; if (f.cape[p]) { capeN++; if (mk.has(p)) capeMarked++; } }
+          else { haloN++; if (ch && !mk.has(p)) haloTaken++; }
+        }
+      });
+      if (art || haloTaken !== haloN || capeMarked !== capeN) bad.push({ box: `${S}x ${halo} ${outline}`, art, haloN, haloTaken, capeN, capeMarked });
+    }
+    return { ok: bad.length === 0, detail: bad };
+  });
 }
 
 // AUDIT's helper's sheets (`audit/ship-7-r1/helper/fixtures.mjs`), drawn the same way here: 48 px, eight frames

@@ -340,6 +340,67 @@ attempt('a17: magenta as today, by its whole run: a violet cape thicker than the
   const scan = L.scanLeftover(px, 24, 20, 1);
   return { ok: scan.clear + scan.despill === 0, detail: [scan.clear, scan.despill] };
 });
+/** AUDIT S7-R2-M1: a body 6 art px wide (x 10 to 15) with a flat cape of
+ *  (192,48,159) on its left (x 5 to 9) and no outline of its own, a dark
+ *  outline round the body, in a 24 x 22 art pixel frame at `s` image pixels
+ *  per art pixel. `halo`: 1 for a key ring one art pixel thick round all of
+ *  it (it touches the cape), 'band' for one 5 art pixels thick, 0 for none.
+ *  `pocket`: a 1 art pixel hole of the key inside the cape. */
+const CAPE = [192, 48, 159];
+function capeFig({ halo = 1, pocket = false } = {}, s = 1) {
+  const A = 24, H = 22;
+  const body = (x, y) => x >= 10 && x <= 15 && y >= 5 && y <= 16;
+  const cape = (x, y) => x >= 5 && x <= 9 && y >= 7 && y <= 14;
+  const inF = (x, y) => body(x, y) || cape(x, y);
+  const t = halo === 'band' ? 5 : halo ? 1 : 0;
+  const near = (x, y) => { for (let dy = -t; dy <= t; dy++) for (let dx = -t; dx <= t; dx++) if (inF(x + dx, y + dy)) return true; return false; };
+  return image(A * s, H * s, (px, py) => {
+    const x = Math.floor(px / s), y = Math.floor(py / s);
+    if (pocket && x === 7 && y === 10) return MAGENTA;
+    if (cape(x, y)) return CAPE;
+    if (body(x, y)) return x === 10 || x === 15 || y === 5 || y === 16 ? DARK : (x + y) % 3 === 0 ? SHIRT : SKIN;
+    if (t && near(x, y)) return MAGENTA;
+    return null;
+  });
+}
+attempt('a28: AUDIT S7-R2-M1, a flat cape with no outline of its own touching a key halo, at 1x and 2x: residueCleanup keeps the joined run whole, but the scan takes the key that reaches the outside, every pixel of the halo, and leaves the cape, every pixel marked; nothing else changes (HQ 2026-12-30-156)', () => {
+  if (!fn(L, 'scanLeftover')) return false;
+  const rows = [];
+  for (const s of [1, 2]) {
+    const px = capeFig({ halo: 1 }, s), W = 24 * s, H = 22 * s;
+    const whole = R.scanResidue(px, W, H, [], { reach: 3 * s });
+    const scan = L.scanLeftover(px, W, H, s);
+    let halo = 0, haloCleared = 0, cape = 0, capeAsked = 0, other = 0;
+    for (let p = 0; p < W * H; p++) {
+      const c = [px[p * 4], px[p * 4 + 1], px[p * 4 + 2]];
+      if (px[p * 4 + 3] === 0) continue;
+      if (c.join() === MAGENTA.join()) { halo++; if (scan.kinds[p] === 1) haloCleared++; }
+      else if (c.join() === CAPE.join()) { cape++; if (scan.kinds[p] === 5) capeAsked++; }
+      else if (scan.kinds[p] !== 0) other++;
+    }
+    const before = px.slice();
+    L.cleanLeftover(px, W, H, s);
+    let capeSame = true, haloGone = true;
+    for (let p = 0; p < W * H; p++) {
+      const c = [before[p * 4], before[p * 4 + 1], before[p * 4 + 2]].join();
+      if (c === CAPE.join() && [0, 1, 2, 3].some((k) => px[p * 4 + k] !== before[p * 4 + k])) capeSame = false;
+      if (before[p * 4 + 3] && c === MAGENTA.join() && px[p * 4 + 3] !== 0) haloGone = false;
+    }
+    rows.push({ s, keptWhole: whole.clear === 0 && whole.keep === halo + cape, halo, haloCleared, cape, capeAsked, other, capeSame, haloGone, colors: scan.colors.join() });
+  }
+  return { ok: rows.every((r) => r.keptWhole && r.halo > 0 && r.haloCleared === r.halo && r.capeAsked === r.cape && r.other === 0 && r.capeSame && r.haloGone && r.colors === 'magenta'), detail: rows };
+});
+attempt('a29: the key at the outside is taken only where it hugs the art, as residueCleanup judges a run: a band of the key 5 art pixels thick joined to the cape is kept whole and unmarked, as before; a hole of the key inside the cape, which the outside reaches only through the cape, is left and marked beside the cape (HQ 2026-12-30-156)', () => {
+  if (!fn(L, 'scanLeftover')) return false;
+  const band = capeFig({ halo: 'band' }, 1);
+  const b = L.scanLeftover(band, 24, 22, 1);
+  const holed = capeFig({ halo: 1, pocket: true }, 1);
+  const h = L.scanLeftover(holed, 24, 22, 1);
+  const hole = 10 * 24 + 7;
+  let haloCleared = 0, halo = 0;
+  for (let p = 0; p < 24 * 22; p++) if (p !== hole && holed[p * 4 + 3] && holed[p * 4] === 255 && holed[p * 4 + 1] === 0 && holed[p * 4 + 2] === 255) { halo++; if (h.kinds[p] === 1) haloCleared++; }
+  return { ok: b.clear + b.despill + b.fill + b.ask === 0 && h.kinds[hole] === 5 && haloCleared === halo && halo > 0, detail: { band: [b.clear, b.despill, b.fill, b.ask], hole: h.kinds[hole], halo, haloCleared } };
+});
 attempt('a18: at 4 image pixels per art pixel, magenta two art pixels thick (8 px) is cleaned', () => {
   if (!fn(L, 'cleanLeftover')) return false;
   const band = (key) => image(96, 96, (x, y) => (x >= 16 && x <= 79 && y >= 16 && y <= 79 ? ((Math.floor(x / 4) + Math.floor(y / 4)) % 3 === 0 ? SHIRT : SKIN) : x >= 8 && x <= 87 && y >= 8 && y <= 87 ? key : null));

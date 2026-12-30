@@ -1,0 +1,220 @@
+// scripts/editor-sheet-clean-test.mjs
+//
+// Offline tests for the editor store's one Clean on every frame and its
+// marks (DESIGN's ticket leftover-on-open, draft 6, sections 3, 7, 8 and
+// 8.3; HQ 2026-12-30-086): cleanResidueInSlices, cleanMarked, liveClean
+// and scanCleanInSlices in src/components/sprites/editorStore.ts.
+// Run from the repo root: `node scripts/editor-sheet-clean-test.mjs`.
+// Bundles the store with esbuild into local/.editor-sheet-clean-test/
+// (gitignored); every picture is made up here. Prints only case names and
+// pass or fail.
+
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const ROOT = process.cwd();
+const OUT = path.join(ROOT, 'local', '.editor-sheet-clean-test');
+async function load(rel, opts = {}) {
+  const outfile = path.join(OUT, path.basename(rel).replace(/\.tsx?$/, '.mjs'));
+  if (!fs.existsSync(path.join(ROOT, rel))) return {};
+  try {
+    await build({ entryPoints: [path.join(ROOT, rel)], bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'silent', tsconfig: path.join(ROOT, 'tsconfig.json'), ...opts });
+    return await import(pathToFileURL(outfile).href);
+  } catch {
+    return {};
+  }
+}
+const S = await load('src/components/sprites/editorStore.ts', { external: ['zustand', 'zustand/*'] });
+
+let failed = 0;
+function check(name, ok, detail) {
+  console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : `  ${JSON.stringify(detail)}`}`);
+  if (!ok) failed++;
+}
+// One case at a time: they share the store.
+async function attempt(name, fn) {
+  let r;
+  try {
+    r = await fn();
+  } catch (e) {
+    check(name, false, String(e && e.message ? e.message : e).slice(0, 160));
+    return;
+  }
+  if (r && typeof r === 'object' && 'ok' in r) check(name, r.ok, r.detail);
+  else check(name, !!r);
+}
+
+// ---- A made-up sheet: a body and an arm with a hollow between them ----
+const W = 48, H = 48, N = W * H;
+const OUTL = [28, 28, 36], ARMOR = [120, 126, 138], SHADE = [92, 98, 112], WHITE = [255, 255, 255], RIM = [232, 239, 246], KEY = [255, 0, 255];
+function frame({ patch = false, rim = false, fringe = false } = {}) {
+  const d = new Uint8ClampedArray(N * 4);
+  const set = (x, y, c) => { if (x < 0 || y < 0 || x >= W || y >= H) return; d.set([...c, 255], (y * W + x) * 4); };
+  const rect = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, c); };
+  rect(14, 8, 29, 40, OUTL); rect(15, 9, 28, 39, ARMOR); rect(15, 30, 28, 39, SHADE);
+  rect(33, 14, 37, 40, OUTL); rect(34, 15, 36, 39, ARMOR);
+  rect(29, 14, 33, 15, OUTL);
+  if (patch) rect(30, 16, 32, 40, WHITE);
+  if (rim) for (let x = 14; x <= 29; x++) { set(x, 7, RIM); set(x, 6, WHITE); set(x, 5, WHITE); }
+  if (fringe) for (let y = 12; y <= 36; y++) set(13, y, KEY);
+  return d;
+}
+const PATCH = 3 * 25, FRINGE = 25, RIMS = 48;
+const s = () => S.useEditorStore.getState();
+const hasStore = () => S.useEditorStore && typeof s().cleanResidueInSlices === 'function' && typeof s().cleanMarked === 'function' && typeof s().liveClean === 'function';
+function open(fn, n = 12, active = 0) {
+  s().reset();
+  const frames = Array.from({ length: n }, (_, i) => ({ id: `f${i + 1}`, pixels: fn(i), durationMs: 100 }));
+  s().loadFrames(frames, W, H, { active });
+  return frames.map((f) => new Uint8ClampedArray(f.pixels));
+}
+const framesNow = () => s().getFrames().map((f) => f.pixels);
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const alpha0 = (d, p) => d[p * 4 + 3] === 0;
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+await attempt('s1 Clean takes the fringe and the white patches in every frame as one step, says how many, in which frames and where white went; one Undo brings every frame back, Redo cleans again', async () => {
+  if (!hasStore()) return false;
+  const before = open((i) => frame({ fringe: i % 2 === 0, patch: i >= 3 }));
+  const h0 = s().historyIndex;
+  const r = await s().cleanResidueInSlices();
+  const after = framesNow().map((f) => new Uint8ClampedArray(f));
+  const want = before.reduce((n, _, i) => n + (i % 2 === 0 ? FRINGE : 0) + (i >= 3 ? PATCH : 0), 0);
+  const cleaned = after.every((f, i) => (i % 2 !== 0 || alpha0(f, 20 * W + 13)) && (i < 3 || alpha0(f, 20 * W + 31)));
+  const step = s().historyIndex === h0 + 1;
+  s().undo();
+  const back = framesNow().every((f, i) => same(f, before[i]));
+  const one = s().historyIndex === h0;
+  s().redo();
+  const again = framesNow().every((f, i) => same(f, after[i]));
+  return { ok: !!r && r.pixels === want && r.frames === 11 && r.whiteFrames.join() === range(4, 12).join() && r.marked === 0 && r.markedFrames.length === 0 && r.colors === 1 && cleaned && step && back && one && again && s().activeFrame === 0,
+    detail: { r, cleaned, step, back, one, again } };
+});
+
+await attempt('s2 white it cannot tell from art is left and marked, by frame, with the color each pixel has after the Clean; the result says so, white only', async () => {
+  if (!hasStore()) return false;
+  open((i) => frame({ fringe: true, rim: i >= 3 }));
+  const r = await s().cleanResidueInSlices();
+  const live = s().liveClean();
+  const c = live && live.clean;
+  const nowPx = framesNow();
+  const rgba = (px, p) => ((px[p * 4] << 24) | (px[p * 4 + 1] << 16) | (px[p * 4 + 2] << 8) | px[p * 4 + 3]) >>> 0;
+  const recorded = !!c && [...c.byFrame.entries()].every(([id, m]) => {
+    const i = Number(id.slice(1)) - 1;
+    return m.idx.length === RIMS && m.white === RIMS && m.idx.every((p, k) => m.rgba[k] === rgba(nowPx[i], p) && !alpha0(nowPx[i], p));
+  });
+  return { ok: !!r && r.marked === RIMS * 9 && r.markedFrames.join() === range(4, 12).join() && r.whiteOnly === true && r.pixels === FRINGE * 12 && !!live && live.second === false && c.took === true && c.byFrame.size === 9 && recorded,
+    detail: { r, live: !!live, size: c && c.byFrame.size, recorded } };
+});
+
+await attempt('s3 the second press takes every marked pixel in every frame as a step of its own; one Undo brings back only it, with the marks; a second Undo the Clean; Redo walks forward again', async () => {
+  if (!hasStore()) return false;
+  open((i) => frame({ fringe: true, rim: i >= 3 }));
+  await s().cleanResidueInSlices();
+  const h1 = s().historyIndex;
+  const afterClean = framesNow().map((f) => new Uint8ClampedArray(f));
+  const m = s().cleanMarked();
+  const taken = framesNow().every((f, i) => i < 3 || [5, 6, 7].every((y) => alpha0(f, y * W + 20)));
+  const step = s().historyIndex === h1 + 1;
+  const l2 = s().liveClean();
+  s().undo();
+  const l1 = s().liveClean();
+  const backToClean = framesNow().every((f, i) => same(f, afterClean[i]));
+  s().undo();
+  const l0 = s().liveClean();
+  s().redo();
+  const r1 = s().liveClean();
+  s().redo();
+  const r2 = s().liveClean();
+  const again = s().cleanMarked();
+  return { ok: m.pixels === RIMS * 9 && m.frames === 9 && taken && step && !!l2 && l2.second === true && l2.clean.more.pixels === RIMS * 9 && !!l1 && l1.second === false && backToClean && l0 === null && !!r1 && r1.second === false && !!r2 && r2.second === true && again.pixels === 0,
+    detail: { m, taken, step, l2: !!l2, l1: !!l1, backToClean, l0: !!l0, r1: !!r1, r2: !!r2, again } };
+});
+
+await attempt('s4 an edit puts the marks away: the second press then does nothing and adds no step; undoing the edit brings them back', async () => {
+  if (!hasStore()) return false;
+  open((i) => frame({ fringe: true, rim: i >= 3 }), 12, 5);
+  await s().cleanResidueInSlices();
+  s().beginStroke();
+  s().paintPixel(2, 2, '#00ff00');
+  s().endStroke();
+  const h = s().historyIndex;
+  const gone = s().liveClean() === null;
+  const m = s().cleanMarked();
+  const noStep = s().historyIndex === h;
+  s().undo();
+  const back = s().liveClean();
+  return { ok: gone && m.pixels === 0 && noStep && !!back && back.second === false, detail: { gone, m, noStep, back: !!back } };
+});
+
+await attempt('s5 a Clean that takes nothing but marks some adds no step and cannot be undone from its line; the marks stand and the second press is one step', async () => {
+  if (!hasStore()) return false;
+  open((i) => frame({ rim: i >= 3 }));
+  const h0 = s().historyIndex;
+  const r = await s().cleanResidueInSlices();
+  const live = s().liveClean();
+  const noStep = s().historyIndex === h0;
+  const m = s().cleanMarked();
+  const step = s().historyIndex === h0 + 1;
+  s().undo();
+  const back = s().liveClean();
+  return { ok: !!r && r.pixels === 0 && r.frames === 0 && r.marked === RIMS * 9 && noStep && !!live && live.clean.took === false && m.pixels === RIMS * 9 && step && !!back && back.second === false,
+    detail: { r, noStep, took: live && live.clean.took, m, step, back: !!back } };
+});
+
+await attempt('s6 nothing to clean and nothing marked: no step, nothing kept, zeros', async () => {
+  if (!hasStore()) return false;
+  open(() => frame());
+  const h0 = s().historyIndex;
+  const r = await s().cleanResidueInSlices();
+  return { ok: !!r && r.pixels === 0 && r.frames === 0 && r.marked === 0 && s().historyIndex === h0 && s().lastClean === null && s().liveClean() === null, detail: r };
+});
+
+await attempt('s7 the picture changes while Clean reads it: null, nothing cleaned, no step but the stroke', async () => {
+  if (!hasStore()) return false;
+  const before = open((i) => frame({ fringe: true, patch: i >= 3 }));
+  const p = s().cleanResidueInSlices();
+  s().beginStroke();
+  s().paintPixel(2, 2, '#00ff00');
+  s().endStroke();
+  const h = s().historyIndex;
+  const r = await p;
+  const untouched = framesNow().every((f, i) => i === 0 || same(f, before[i]));
+  return { ok: r === null && s().historyIndex === h && untouched && s().liveClean() === null, detail: { r: r && r.pixels, untouched } };
+});
+
+await attempt('s8 with the history full, the Clean and its second press are still found by their steps: one Undo still brings the marks back', async () => {
+  if (!hasStore()) return false;
+  open((i) => frame({ fringe: true, rim: i >= 3 }), 4, 3);
+  for (let k = 0; k < 60; k++) {
+    s().beginStroke();
+    s().paintPixel(1 + (k % 10), 44, Math.floor(k / 10) % 2 ? '#102030' : '#203040');
+    s().endStroke();
+  }
+  const full = s().historyIndex;
+  await s().cleanResidueInSlices();
+  const m = s().cleanMarked();
+  const atCap = s().historyIndex === full;
+  const l2 = s().liveClean();
+  s().undo();
+  const l1 = s().liveClean();
+  return { ok: atCap && m.pixels === RIMS && !!l2 && l2.second === true && !!l1 && l1.second === false, detail: { full, now: s().historyIndex, m, l2: !!l2, l1: !!l1 } };
+});
+
+await attempt('s9 Show marks\' preview reads what Clean would take and mark in the frame showing, and changes nothing', async () => {
+  if (!hasStore() || typeof s().scanCleanInSlices !== 'function') return false;
+  open((i) => frame({ fringe: true, patch: i >= 3, rim: i >= 3 }), 12, 6);
+  const h0 = s().historyIndex;
+  const before = framesNow().map((f) => new Uint8ClampedArray(f));
+  const v = await s().scanCleanInSlices(() => false);
+  const white = v ? v.white.reduce((n, x) => n + x, 0) : -1;
+  const fringe = v && v.scan ? range(12, 36).filter((y) => v.scan.kinds[y * W + 13] !== 0).length : -1;
+  const untouched = s().historyIndex === h0 && framesNow().every((f, i) => same(f, before[i]));
+  const stopped = await s().scanCleanInSlices(() => true);
+  return { ok: !!v && v.width === W && v.height === H && white === PATCH && fringe === FRINGE && v.marked.length === RIMS && untouched && stopped === null, detail: { white, fringe, marked: v && v.marked.length, untouched } };
+});
+
+console.log(failed === 0 ? '\nall passed' : `\n${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

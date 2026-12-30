@@ -658,7 +658,9 @@ attempt('9a2 the store\'s sliced scan and Clean (HQ 2026-12-30-069): the art pix
     && (f[0].match(/await turnIfDue\(\);\s*if \(stopped\(\)\) return null;/g) ?? []).length === 3
     && /const keys = holdsGreenBlueCyan\(pixels\);\s*await turnIfDue\(\);/.test(f[0]) && /if \(keys\) others\.push\(cachedKeyScan\(f\.pixels, width, height, size\)\);/.test(f[0])
     && /pocketSignsInSlices\(f\.pixels, width, height, size, turnIfDue, stopped\)/.test(f[0]) && /return scanLeftoverInSlices\(pixels, width, height, size, others, pockets, turnIfDue, stopped\);/.test(f[0])
-    && /if \(scan\) await turnIfDue\(\);\s*if \(!scan \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0]) && /return applyCleanScanInSlices\(get, set, scan, !!e, changed\);/.test(c[0])
+    && /if \(scan\) await turnIfDue\(\);\s*if \(!scan \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0])
+    // HQ 2026-12-30-086: on an equipment layer the drawing's Clean as before; every other layer, the one Clean on every frame (editor-sheet-clean-test).
+    && /const done = await applyCleanScanInSlices\(get, set, scan, true, changed\);/.test(c[0]) && /const r = await cleanSheetInSlices\(pics, st\.width, st\.height, turnIfDue, changed\);\s*\/\/[^\n]*\n\s*if \(r\) await turnIfDue\(\);\s*if \(!r \|\| changed\(\) \|\| refusal\(get, set\)\) return null;/.test(c[0])
     // HQ 2026-12-30-069: the change itself in steps too, then a turn, then the one history entry.
     && /if \(!\(await stepsInSlices\(applyLeftoverSteps\(cleaned, scan\), turnIfDue, changed\)\)\) return null;\s*await turnIfDue\(\);\s*if \(changed\(\) \|\| refusal\(get, set\)\) return null;\s*commitCleaned\(get, set, cleaned, base\.onDrawing\);/.test(s), detail: { f: !!f, c: !!c } };
 });

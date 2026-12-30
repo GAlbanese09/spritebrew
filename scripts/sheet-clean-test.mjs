@@ -105,6 +105,16 @@ attempt('1e the second press clears a marked pixel only while it holds the color
   const none = C.cleanMarkedPixels(px, new Int32Array(0), new Uint32Array(0));
   return { ok: r.n === 2 && alpha0(r.out, 6 * W + 20) && alpha0(r.out, 7 * W + 20) && !alpha0(r.out, 6 * W + 21) && !alpha0(px, 6 * W + 20) && none.out === null && none.n === 0, detail: r.n };
 });
+attempt('1f Show marks reads one frame: with only, that frame carries its leftover scan and the white it takes, and white counts once; the other frames are left empty', async () => {
+  const frames = sheet((i) => frame(i, { patch: i >= 3, fringe: i % 2 === 0, rim: i >= 3 }));
+  const all = await C.cleanSheetInSlices(frames, W, H, noTurn, () => false);
+  const r = await C.cleanSheetInSlices(frames, W, H, noTurn, () => false, { only: 6 });
+  const f = r.frames[6], g = all.frames[6];
+  const whiteN = f.whiteTaken ? f.whiteTaken.reduce((n, x) => n + x, 0) : -1;
+  const others = r.frames.every((x, i) => i === 6 || (x.out === null && x.taken === 0 && x.marked.length === 0 && x.scan === undefined));
+  return { ok: f.taken === g.taken && f.white === g.white && whiteN === g.white && !!f.scan && f.marked.length === g.marked.length && f.out && g.out && f.out.every((v, k) => v === g.out[k]) && g.scan === undefined && others,
+    detail: { taken: [f.taken, g.taken], white: [f.white, whiteN], others } };
+});
 
 // ---- The words ----
 attempt('2a the lines, word for word (draft 6, sections 3, 7, 8, 8.2, 8.3)', () => {

@@ -75,6 +75,18 @@ check('2k the credit line above the download, always shown, with "Not legal advi
 check('2l a Name field, filled from the file\'s name', /data-lpc-name/.test(tool) && /lpcFileStem\(file\.name\)/.test(tool));
 
 // ── 3. Words ──
+// AUDIT's Lows on 322094ef (audit/ship-6-lpc-r1.md) and DESIGN's note (HQ room 2026-12-30-014).
+check('2n LPC-L1: the sheet\'s bytes must start with the PNG signature before they are read; otherwise "This page reads PNG sheets only." and no sheet',
+  /const canvas = isPngBytes\(bytes\) \? await decode\(bytes\) : null;/.test(tool) && /if \(!isPngBytes\(bytes\)\) \{\s*setSheet\(null\);\s*setLines\(\[\.\.\.notes, W\.notPng\]\);\s*return;\s*\}/.test(tool));
+check('2o LPC-L2: the files listed and the files in the zip have one stem: the Name field, else the sheet\'s name',
+  /lpcZipEntries\(\{ png: sheet\.bytes, fileName: sheet\.name, stem: name \|\| sheet\.name, animations, credits: credits \?\? undefined \}\)/.test(tool) &&
+  /const zipName = `\$\{lpcFileStem\(name \|\| sheet\.name\)\}_godot\.zip`;/.test(tool) && /const stem = lpcFileStem\(name \|\| sheet\?\.name \|\| ''\);/.test(tool));
+check('2p LPC-L3: a credits file has its own turn, so one given while a sheet is read never drops the sheet; reading ends on every way out of the sheet\'s turn',
+  /const sheetTurn = useRef\(0\);/.test(tool) && /const creditsTurn = useRef\(0\);/.test(tool) && !/\bturn\.current\b/.test(tool) &&
+  /const myCredits = creditFile \? \+\+creditsTurn\.current : 0;/.test(tool) && /if \(myCredits === creditsTurn\.current\) setCredits\(c\);/.test(tool) &&
+  /const mine = \+\+sheetTurn\.current;\s*setReading\(true\);\s*try \{/.test(tool) && /\} finally \{\s*if \(mine === sheetTurn\.current\) setReading\(false\);\s*\}/.test(tool) &&
+  (tool.match(/setReading\(false\)/g) ?? []).length === 1);
+check('2q DESIGN\'s note: the left-out lines take the facings whose Walk standing frame is clear', /idleClear: found\.idleClear/.test(tool) && /lpcLeftOut\(sheet\.empty, sheet\.idleClear\)/.test(tool));
 check('3a no em dash on the page or in the tool', !page.includes(DASH) && !tool.includes(DASH));
 
 console.log(`\n${failed} failed`);

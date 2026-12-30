@@ -168,7 +168,7 @@ check('7b the sheet and the credits file go in as they came: the same bytes, unt
 check('7c the scene loads hero.tres and plays walk down, crisp and standing on the frame\'s bottom edge',
   /path="res:\/\/hero\.tres"/.test(entry('hero.tscn').data) && /animation = &"walk_down"/.test(entry('hero.tscn').data) && /autoplay = "walk_down"/.test(entry('hero.tscn').data) && /texture_filter = 1/.test(entry('hero.tscn').data) && /offset = Vector2\(-32, -64\)/.test(entry('hero.tscn').data), entry('hero.tscn').data.slice(0, 300));
 const noCredits = L.lpcZipEntries({ png, fileName: 'Hero.png', animations: all });
-check('7d without a credits file, no credits entry; the README still asks to keep the one that came with the sheet', !noCredits.some((e) => /credit/i.test(e.name)) && noCredits.at(-1).data.includes('Keep the credits file that came with your sheet') && noCredits.at(-1).data.includes(W.LPC_WORDS.creditsFileLine));
+check('7d without a credits file, no credits entry; the README still asks to keep the one that came with the sheet, in its own words (AUDIT LPC-L4)', !noCredits.some((e) => /credit/i.test(e.name)) && noCredits.at(-1).data.includes('Keep the credits file that came with your sheet') && noCredits.at(-1).data.includes(W.LPC_WORDS.readmeNoCredits) && !noCredits.at(-1).data.includes(W.LPC_WORDS.creditsFileLine));
 const twin = L.lpcZipEntries({ png, fileName: 'credits.png', animations: all, credits: { name: 'credits.png', data: credits.data } });
 check('7e a credits file that shares a name with the sheet keeps both, the credits one renamed', JSON.stringify(twin.map((e) => e.name)) === JSON.stringify(['credits.png', 'credits.tres', 'credits.tscn', 'README.txt', 'credits_credits.png']), twin.map((e) => e.name));
 check('7f the library never touches the AI mark: the art is not our AI\'s', !/aiMark|markFiles|deliver\(/.test(read('src/lib/lpc.ts')));
@@ -180,8 +180,8 @@ const words = W.LPC_WORDS;
 const readme = entry('README.txt').data;
 check('8a the credit line, the ticket\'s: not part of the LPC project, its own licenses which differ by part, and you must follow them',
   words.credit === 'SpriteBrew is not part of the LPC project. LPC art comes under its own licenses, which differ from part to part, and you must follow them: they ask you to credit the artists, and some ask you to share changes under the same license. Keep the credits file that came with your sheet; add it here and it goes in the zip.');
-check('8b the README carries the credit line and what each file is, in the ticket\'s words',
-  readme.includes(words.credit) && readme.includes('hero.png: your sheet, byte for byte') && readme.includes('hero.tres: SpriteFrames, one animation per action and direction, such as walk_down') && readme.includes('hero.tscn: an AnimatedSprite2D that plays it. Open it in Godot 4 and press play.') && readme.includes('CREDITS.csv'), readme.slice(0, 300));
+check('8b the README carries the credit line in its own words (AUDIT LPC-L4) and what each file is, in the ticket\'s words',
+  readme.includes(words.readmeCredit) && !readme.includes(words.credit) && readme.includes('hero.png: your sheet, byte for byte') && readme.includes('hero.tres: SpriteFrames, one animation per action and direction, such as walk_down') && readme.includes('hero.tscn: an AnimatedSprite2D that plays it. Open it in Godot 4 and press play.') && readme.includes('CREDITS.csv'), readme.slice(0, 300));
 const LICENSE_NAMES = /\bCC[- ]?BY|\bCC0\b|Creative Commons|\bGPL\b|\bOGA\b|Attribution-ShareAlike/i;
 const sample = (v) => { try { return v(1, 2); } catch { return v(['walk_up', 'hurt'], 2); } };
 const allWords = JSON.stringify(words, (k, v) => (typeof v === 'function' ? sample(v) : v));
@@ -189,6 +189,37 @@ check('8c no license is named as the one: they differ by part', !LICENSE_NAMES.t
 check('8d no em dash in the words or the README', !allWords.includes(DASH) && !readme.includes(DASH));
 check('8e what was left out, by action in the sheet\'s order: whole actions as the ticket says, one-row actions and single facings too',
   JSON.stringify(L.lpcLeftOut(['shoot_up', 'shoot_left', 'shoot_down', 'shoot_right', 'hurt', 'walk_up'])) === JSON.stringify(['Left out Walk up: its row is empty.', 'Left out Shoot: its rows are empty.', 'Left out Hurt: its row is empty.']), L.lpcLeftOut(['shoot_up', 'shoot_left', 'shoot_down', 'shoot_right', 'hurt', 'walk_up']));
+
+// ── 9. AUDIT's Lows on 322094ef (audit/ship-6-lpc-r1.md) and DESIGN's note (HQ room 2026-12-30-014) ──
+const SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+check('9a LPC-L1: only bytes that start with the PNG signature are read as a PNG; a JPEG named .png is not',
+  L.isPngBytes(new Uint8Array([...SIG, 0, 0, 0, 13])) && L.isPngBytes(new Uint8Array(SIG)) &&
+  !L.isPngBytes(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70])) && !L.isPngBytes(new Uint8Array(SIG.slice(0, 7))) &&
+  !L.isPngBytes(new Uint8Array(0)) && !L.isPngBytes(new Uint8Array([...SIG.slice(0, 7), 0, 1, 2])) && !L.isPngBytes(new Uint8Array([71, 73, 70, 56, 57, 97, 1, 0])));
+const readmeBare = noCredits.find((e) => e.name === 'README.txt').data;
+check('9b LPC-L4: the README has its own lines, so nothing in it points "below" or "here"; without a credits file it says keep the sheet\'s and ship it with the game; the credit line keeps the licenses',
+  !/\bbelow\b|\bhere\b/i.test(readme) && !/\bbelow\b|\bhere\b/i.test(readmeBare) &&
+  words.readmeNoCredits === "Your sheet's credits file (CREDITS.txt or credits.csv) is not in this zip: keep it with these files and ship it with your game." &&
+  words.readmeCredit === 'SpriteBrew is not part of the LPC project. LPC art comes under its own licenses, which differ from part to part, and you must follow them: they ask you to credit the artists, and some ask you to share changes under the same license. Keep the credits file that came with your sheet and ship it with your game.' &&
+  readmeBare.includes(words.readmeCredit) && readme.includes(words.creditsFileAdded('CREDITS.csv')) && !readme.includes(words.readmeNoCredits), [readme, readmeBare]);
+const pIdle = picture(832, 1344);
+for (const r of [8, 9, 10]) dot(pIdle, 30, 64 * r + 40); // Walk's standing frame up, left, down; right is clear
+for (const r of [8, 9, 10, 11]) dot(pIdle, 64 * 2 + 30, 64 * r + 40); // Walk, frame 2, every facing
+const fIdle = L.lpcAnimations(pIdle, classic);
+const idleLines = L.lpcLeftOut(fIdle.empty, fIdle.idleClear);
+check('9c DESIGN\'s note: on a classic sheet a facing whose Walk standing frame is clear has no Idle and says so, first; all four clear say it once; a full sheet has Idle rows of its own',
+  JSON.stringify(fIdle.idleClear) === '["right"]' && fIdle.animations.filter((a) => a.action === 'idle').map((a) => a.facing).join() === 'up,left,down' &&
+  idleLines[0] === "Left out Idle right: Walk's standing frame there is clear." && idleLines.filter((l) => /Idle/.test(l)).length === 1 &&
+  JSON.stringify(L.lpcLeftOut([], ['up', 'left', 'down', 'right'])) === JSON.stringify(["Left out Idle: Walk's standing frames are clear."]) &&
+  JSON.stringify(L.lpcLeftOut(['hurt'])) === JSON.stringify(['Left out Hurt: its row is empty.']) &&
+  JSON.stringify(L.lpcAnimations(pFull, full).idleClear) === '[]', { idleClear: fIdle.idleClear, idleLines });
+const pFaint = picture(832, 1344);
+const faint = (p, x, y, a) => { p.data[(y * p.width + x) * 4 + 3] = a; };
+faint(pFaint, 64 * 3 + 5, 64 * 12 + 5, 1); // slash up, frame 3: one pixel at alpha 1, no color
+faint(pFaint, 64 * 3 + 5, 64 * 13 + 5, 128); // slash left, frame 3: alpha 128
+const fFaint = L.lpcAnimations(pFaint, classic).animations.map((a) => a.name);
+check('9d a cell drawn only with faint pixels (alpha 1 to 128) counts as drawn; a clear one does not (AUDIT\'s test gap)',
+  fFaint.includes('slash_up') && fFaint.includes('slash_left') && !fFaint.includes('slash_down') && !fFaint.includes('slash_right'), fFaint);
 
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

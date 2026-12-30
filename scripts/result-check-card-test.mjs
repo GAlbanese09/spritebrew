@@ -319,10 +319,11 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /leftoverCleaned !== null && leftoverCleaned\.src === leftoverSource && leftoverCleaned\.key === resultKey/.test(card)
     && /onCleaned: setLeftoverCleaned/.test(card) && /onUndoClean=\{resultCheck\.undoCleanNow\}/.test(cardRaw) && /onClean=\{resultCheck\.cleanNow\}/.test(cardRaw));
   check('5v: the check reads the picture the card works on, the one Clean starts from, and its flags are kept with that picture, so a picture made from the cleaned one (an editor save, a hand-on) is checked again and an old line never comes back on clean frames (REV 2026-12-27-042 H1)',
-    /runResultCheck\(\{ sheetUrl: pictureUrl, deliveredUrl, startUrl, geometry: \{ frameW, frameH, cols, rows, frames \}, checkLeftover \}\)/.test(hook)
-    && /setFound\(\{ key: resultKey, src: pictureUrl, flags: \{ leftover: r\.leftover \} \}\);/.test(hook)
+    /runResultCheck\(\{ sheetUrl: pictureUrl, deliveredUrl, startUrl, geometry: \{ frameW, frameH, cols, rows, frames \}, checkLeftover, looks \}\)/.test(hook)
+    && /setFound\(\{ key: resultKey, src: pictureUrl, flags: \{ leftover: r\.leftover \}, looks: r\.looks \}\);/.test(hook)
     && /found !== null && found\.key === resultKey && found\.src === pictureUrl \? found\.flags : null/.test(hook)
-    && /\[enabled, resultKey, pictureUrl, deliveredUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover\]/.test(hook)
+    && /found !== null && found\.key === resultKey && found\.src === pictureUrl \? found\.looks : null/.test(hook)
+    && /\[enabled, resultKey, pictureUrl, deliveredUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover, looks\]/.test(hook)
     && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: b\.clean\.frames, checkLeftover \}\)/.test(hook) && /const src = pictureUrl;/.test(hook)
     && !/sheetUrl|cleanSourceUrl/.test(hook.replace(/sheetUrl: (pictureUrl|src)/g, '')));
   check('5w: a Clean that changes nothing is not passed over in silence: the block says so under its line, naming the frames as at the press (REV 2026-12-27-042 H1; DESIGN -046)',
@@ -334,8 +335,8 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /note=\{resultCheck\.cleanNote\}/.test(cardRaw) && /\{note && <p className=\{LINE\} data-check-note>\{note\}<\/p>\}/.test(block));
   check('5z: a clean that changes no pixel hands back nothing, so the card never says "Cleaned" for it (REV 2026-12-27-047 L2, break c9)',
     /const done = cleanLeftover\(input, opts\.frames\);\s*if \(done\.cleared \+ done\.despilled === 0\) return null;/.test(image));
-  check('5y: the line goes on the next press of any button: Not a problem, Take out, Put them back, Clean and Undo cleaning each clear it (DESIGN -046)',
-    (hook.match(/setMissed\(null\);/g) ?? []).length === 5);
+  check('5y: the line goes on the next press of any button: Not a problem (a look line\'s too), Take out, Put them back, Clean and Undo cleaning each clear it (DESIGN -046)',
+    (hook.match(/setMissed\(null\);/g) ?? []).length === 6);
   check('5x: Clean moves focus to Undo cleaning from both blocks, works on the "Most frames" block, and a double press runs one clean (REV 2026-12-27-042 L2: c14, c21, c24)',
     (block.match(/pendingFocus\.current = 'undoClean';\s*onClean\(\);/g) ?? []).length === 2
     && /if \(pendingFocus\.current === 'undoClean' && undoCleanRef\.current\) \{\s*undoCleanRef\.current\?\.focus\(\);/.test(block)
@@ -367,7 +368,7 @@ check('1m: the card has one reason only: "a different character" and "something 
     /deliveredUrl: deliveredOf\(card\),/.test(card)
     && /export async function deliveredFramesOf\(\s*url: string \| null,\s*sheetUrl: string,\s*sheet: RgbaImage,\s*g: CheckGeometry,\s*load: PixelsLoader = loadPixels,?\s*\): Promise<RgbaImage\[\] \| undefined> \{/.test(image)
     && (image.match(/const delivered = await deliveredFramesOf\(opts\.deliveredUrl, opts\.sheetUrl, sheet, opts\.geometry\);/g) ?? []).length === 2
-    && /checkLeftover: opts\.checkLeftover,\s*delivered,\s*\}\);/.test(image));
+    && /checkLeftover: opts\.checkLeftover,\s*delivered,\s*\}\),/.test(image));
   check('5aa: Clean outline after Clean keeps the clean: a clean held for the picture before Clean outline is made again on the new picture, for the same frames, and the card shows it meanwhile (REV 2026-12-27-042 L1)',
     /const leftoverRoot = handedOrigin \?\? bgShownUrl;/.test(card)
     && /const leftoverCarry = leftoverCleaned !== null && leftoverHeld === null && leftoverCleaned\.key === resultKey && leftoverCleaned\.root === leftoverRoot \? leftoverCleaned : null;/.test(card)
@@ -376,8 +377,8 @@ check('1m: the card has one reason only: "a different character" and "something 
     && /if \(!carry \|\| !pictureUrl \|\| !geometry \|\| carry\.src === pictureUrl\) return;/.test(hook)
     && /runLeftoverClean\(\{ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry\.frames, checkLeftover \}\)/.test(hook)
     && /onCleaned\(r \? \{ \.\.\.carry, src, url: r\.url, left: r\.left, heldBack: r\.heldBack\.length > 0 \} : null\);/.test(hook));
-  check('5m: the card asks the library for leftover background only, and never shows "the character changed"',
-    /flags: \{ leftover: r\.leftover \}/.test(hook) && !/r\.changed|r\.added/.test(hook) && /checkLeftover: opts\.checkLeftover/.test(image));
+  check('5m: the card asks the library for leftover background and the look checks (scripts/result-check-looks-test.mjs), and never shows "the character changed"',
+    /flags: \{ leftover: r\.leftover \}, looks: r\.looks/.test(hook) && !/r\.changed|r\.added/.test(hook) && /checkLeftover: opts\.checkLeftover/.test(image));
   check('5c: the block sits right under the frame strip, inside its wrapper (so Sheet view hides it with the strip), above Zoom and Download',
     /<LoopFrameStrip[\s\S]*?\/>\s*<ResultCheckBlock[\s\S]*?\/>\s*<\/div>\s*\)\}\s*\{\/\* Zoom controls \*\/\}/.test(read('src/components/sprites/GenerationResult.tsx')));
   check('5d: the strip gets the marks from the card and draws them without a new import',

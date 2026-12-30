@@ -103,9 +103,10 @@ function dilate(m: Uint8Array, W: number, H: number, r: number): Uint8Array {
   return b;
 }
 
-/** The closing of a mask (dilate, then erode), radius r; outside the picture counts as empty. */
-function closing(m: Uint8Array, W: number, H: number, r: number): Uint8Array {
-  const d = dilate(m, W, H, r);
+/** The closing of a mask is dilate, then erode, radius r; outside the
+ *  picture counts as empty. This is its second half: a dilated mask eroded
+ *  by the same radius (piecesSteps runs the two halves as steps of their own). */
+function erodeGrown(d: Uint8Array, W: number, H: number, r: number): Uint8Array {
   const inv = new Uint8Array(W * H);
   for (let p = 0; p < W * H; p++) inv[p] = d[p] ? 0 : 1;
   // Erosion as the complement of the dilated complement, with the outside of the picture empty.
@@ -117,8 +118,10 @@ function closing(m: Uint8Array, W: number, H: number, r: number): Uint8Array {
   return out;
 }
 
-/** One frame's pieces of white (by `isW`) that touch the outside, with their tests. */
-function piecesOf(f: WhiteFrame, f0: WhiteFrame, own0: Uint8Array, isW: (r: number, g: number, b: number) => boolean, size: number): { pieces: Piece[]; fig: number } {
+/** One frame's pieces of white (by `isW`) that touch the outside, with their
+ *  tests; in two steps, the closing a step of its own (HQ -086: a frame's
+ *  first read, before the page's code is warm, was one long piece). */
+function* piecesSteps(f: WhiteFrame, f0: WhiteFrame, own0: Uint8Array, isW: (r: number, g: number, b: number) => boolean, size: number): Generator<void, { pieces: Piece[]; fig: number }, void> {
   const W = f.width, H = f.height, N = W * H, d = f.data, d0 = f0.data;
   const s = Math.max(1, Math.floor(size)), area1 = s * s;
   const white = new Uint8Array(N), rest = new Uint8Array(N);
@@ -129,7 +132,11 @@ function piecesOf(f: WhiteFrame, f0: WhiteFrame, own0: Uint8Array, isW: (r: numb
     if (isW(d[p * 4], d[p * 4 + 1], d[p * 4 + 2])) white[p] = 1;
     else rest[p] = 1;
   }
-  const clo = closing(rest, W, H, WHITE.hollowArt * s);
+  // The closing in two steps of its own, each about a frame's dilation.
+  const grown = dilate(rest, W, H, WHITE.hollowArt * s);
+  yield;
+  const clo = erodeGrown(grown, W, H, WHITE.hollowArt * s);
+  yield;
   const outAt = (p: number) => {
     const x = p % W, y = (p - x) / W;
     if (x === 0 || y === 0 || x === W - 1 || y === H - 1) return true;
@@ -229,7 +236,7 @@ function* readingSteps(frames: readonly WhiteFrame[], size: number, band: boolea
   const per: { pieces: Piece[]; holds: boolean }[] = [];
   const s = Math.max(1, Math.floor(size));
   for (const f of frames) {
-    const { pieces, fig } = piecesOf(f, frames[0], own0, band ? isBand : isPure, s);
+    const { pieces, fig } = yield* piecesSteps(f, frames[0], own0, band ? isBand : isPure, s);
     const counted = pieces.filter((pc) => !pc.big && !pc.small && (band || !pc.shaded));
     const n = counted.reduce((a, pc) => a + pc.px.length, 0);
     per.push({ pieces, holds: n >= Math.max(WHITE.holdMin, WHITE.holdShare * fig) });

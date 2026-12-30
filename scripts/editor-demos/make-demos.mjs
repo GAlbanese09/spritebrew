@@ -361,10 +361,6 @@ const DEMOS = [
     steps: [at(10, press(RAIL('Show leftover background')))],
   },
   {
-    id: 'showoutline', at: [8, 20], frames: 30, picture: 'outline',
-    steps: [at(10, press(RAIL('Show outline')))],
-  },
-  {
     id: 'onion', at: [8, 20], frames: 30, open: 'frames',
     // The ghosts a little stronger than the default, so they read at this size.
     setup: async (c) => { await run(c, set('input[aria-label="Onion skin opacity"]', '60')); },
@@ -400,10 +396,6 @@ const DEMOS = [
   {
     id: 'cleanleftover', at: [8, 24], frames: 30, picture: 'leftover',
     steps: [at(12, press(IMAGE('Clean leftover background')))],
-  },
-  {
-    id: 'cleanoutline', at: [8, 20], frames: 30, picture: 'outline',
-    steps: [at(12, press(IMAGE('Clean outline')))],
   },
 ];
 

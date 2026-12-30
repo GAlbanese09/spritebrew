@@ -4,7 +4,8 @@
  * sections 3, 7, 8, 8.2 and 8.3; HQ 2026-12-30-086). Pure.
  */
 import { frameListWords } from './resultCheckCard';
-import { pixelsWord } from './keyResidue';
+import { pixelsWord, type KeyName } from './keyResidue';
+import { leftKeysLine } from './editorLeftover';
 
 /** The second press, for everything marked, in every frame. */
 export const CLEAN_MARKED_TOO = 'Clean the marked pixels too';
@@ -63,4 +64,49 @@ export function cleanedMoreLine(pixels: number, frames: number): string {
 /** Whether the lead form applies: the marked pixels outnumber the ones Clean took (section 8.3). */
 export function leadsWithMarked(marked: number, taken: number): boolean {
   return marked > taken;
+}
+
+/** What a Clean did, as the line needs it (frames count from 1). */
+export interface CleanLineInput {
+  pixels: number;
+  frames: number;
+  whiteFrames: readonly number[];
+  marked: number;
+  markedFrames: readonly number[];
+  whiteOnly: boolean;
+  /** Green, blue or cyan left as art. */
+  left: readonly KeyName[];
+  /** Whether the Clean made a step of its own. */
+  took: boolean;
+}
+
+/** The line after Clean: its words, a smaller second sentence, which kind of
+ *  "Clean the marked pixels too" it has (none, the main one, a plain one),
+ *  and whether "Undo cleaning" is there. */
+export interface CleanLine {
+  text: string;
+  after: string;
+  marked: 'main' | 'plain' | null;
+  undo: boolean;
+}
+
+/**
+ * The line after Clean (sections 3, 7, 8 and 8.3), or after the second
+ * press when `more` is given ("Cleaned 61 more pixels in 8 frames.").
+ * - Marked more than taken: the lead form, the second press the main button.
+ * - Marked, taken more: what was cleaned, where white went, what was marked.
+ * - Nothing marked: what was cleaned, or that nothing was found.
+ */
+export function cleanLine(d: CleanLineInput, more: { pixels: number; frames: number } | null = null): CleanLine {
+  if (more) return { text: cleanedMoreLine(more.pixels, more.frames), after: '', marked: null, undo: true };
+  const cleaned = d.pixels > 0 ? [cleanedInFramesLine(d.pixels, d.frames), whiteTakenLine(d.whiteFrames)] : [];
+  const left = d.left.length > 0 ? [leftKeysLine(d.left)] : [];
+  if (d.marked > 0 && leadsWithMarked(d.marked, d.pixels)) {
+    return { text: leadLine(d.markedFrames, d.whiteOnly), after: leadAfterLine(d.pixels), marked: 'main', undo: d.took };
+  }
+  if (d.marked > 0) {
+    return { text: [...cleaned, markedLine(d.markedFrames, d.whiteOnly), ...left].filter(Boolean).join(' '), after: '', marked: 'plain', undo: d.took };
+  }
+  if (d.pixels > 0) return { text: [...cleaned, ...left].filter(Boolean).join(' '), after: '', marked: null, undo: d.took };
+  return { text: d.left.length > 0 ? `Nothing cleaned. ${leftKeysLine(d.left)}` : NOTHING_FOUND_LINE, after: '', marked: null, undo: false };
 }

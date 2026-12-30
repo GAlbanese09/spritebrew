@@ -257,6 +257,10 @@ interface StripProps {
   /** ED-16: while Remap colors is open, the remapped frames by id; a frame
    *  listed here shows remapped. */
   previews?: ReadonlyMap<string, Uint8ClampedArray> | null;
+  /** Frames the last Clean left marked pixels in, by id: a 4 px amber dot in
+   *  the corner, so marks in other frames are found without paging (DESIGN's
+   *  ticket leftover-on-open, section 8). */
+  marked?: ReadonlySet<string> | null;
 }
 
 interface Drag {
@@ -269,7 +273,7 @@ interface Drag {
   timer: number;
 }
 
-export default function EditorFrameStrip({ playing, onPlayingChange, mode, onModeChange, onSheetChange, previews }: StripProps) {
+export default function EditorFrameStrip({ playing, onPlayingChange, mode, onModeChange, onSheetChange, previews, marked }: StripProps) {
   const frames = useEditorStore((s) => s.frames);
   const active = useEditorStore((s) => s.activeFrame);
   const selected = useEditorStore((s) => s.selectedFrameIds);
@@ -570,6 +574,7 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
                 style={{ touchAction: 'pan-x' }}
               >
                 {dropAt === i && <span aria-hidden="true" className="absolute -left-1 top-1 bottom-1 w-0.5 rounded bg-accent-amber" />}
+                {marked?.has(f.id) && <span aria-hidden="true" data-marked-dot="" className="absolute top-0.5 right-0.5 w-1 h-1 rounded-full bg-accent-amber" />}
                 <div className="flex items-center justify-center" style={{ width: THUMB, height: THUMB }}>
                   <FrameThumb pixels={framePicture(f, layers, activeLayer, width, height, previews?.get(f.id))} width={width} height={height} />
                 </div>

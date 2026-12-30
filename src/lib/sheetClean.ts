@@ -108,6 +108,8 @@ export async function cleanSheetInSlices(
     await turn();
     if (stopped()) return null;
     const ring = scanOutline(f, W, H);
+    await turn();
+    if (stopped()) return null;
     const wm = white[i];
     const changes = (scan ? scan.clear + scan.despill + scan.fill : 0) > 0;
     // White counts where the scan did not already change the pixel, so no
@@ -125,6 +127,8 @@ export async function cleanSheetInSlices(
       const done = await stepsInSlices(applyLeftoverSteps(next, scan), turn, stopped);
       if (!done) return null;
     }
+    await turn();
+    if (stopped()) return null;
     if (next) for (let p = 0; p < N; p++) if (ring.kinds[p] === OUTLINE_CLEAR || wm[p] === WHITE_TAKE) clearAt(next, p);
     // Marked: the scan's unsure pink, and white the finder could not tell,
     // where nothing above took the pixel.

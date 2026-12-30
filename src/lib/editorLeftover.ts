@@ -85,12 +85,19 @@ export const ASKED_LINE = "Some pink here may be part of your art, so it was lef
  */
 export function cleanToast(pixels: number, colors: number, left: readonly KeyName[], asked = 0): string {
   if (left.length === 0 && asked === 0) return pixels === 0 ? NO_LEFTOVER_LINE : cleanedLeftoverLine(pixels, colors);
-  const many = left.length > 1;
   const start = pixels === 0 ? 'Nothing cleaned.' : `${cleanedLeftoverLine(pixels, colors)}.`;
   const parts = [start];
-  if (left.length > 0) parts.push(`The ${namesOf(left)} here ${many ? 'look' : 'looks'} like part of your art, so ${many ? 'they were' : 'it was'} left. If ${many ? "they aren't" : "it isn't"}, Erase area takes each speck in one click.`);
+  if (left.length > 0) parts.push(leftKeysLine(left));
   if (asked > 0) parts.push(ASKED_LINE);
   return parts.join(' ');
+}
+
+/** The green, blue or cyan a clean left as art (DESIGN 2026-12-02-061):
+ *  "The green here looks like part of your art, so it was left. If it
+ *  isn't, Erase area takes each speck in one click." */
+export function leftKeysLine(left: readonly KeyName[]): string {
+  const many = left.length > 1;
+  return `The ${namesOf(left)} here ${many ? 'look' : 'looks'} like part of your art, so ${many ? 'they were' : 'it was'} left. If ${many ? "they aren't" : "it isn't"}, Erase area takes each speck in one click.`;
 }
 
 /** How long that toast stays when it names a color left or pink marked:

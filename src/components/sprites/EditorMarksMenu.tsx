@@ -3,9 +3,10 @@
 /**
  * "Show marks" (DESIGN design/editor-panel.md, pick 7): one button where
  * the rail had "Show leftover background" and "Show white edge", opening a
- * short menu: "White edge", "Leftover background" and, with a project
- * palette, "Colors outside the project palette". One set of marks at a
- * time; choosing the one showing hides it.
+ * short menu: "Leftover background" (white edge is part of it since DESIGN's
+ * ticket leftover-on-open, draft 6, section 7) and, with a project palette,
+ * "Colors outside the project palette". One set of marks at a time;
+ * choosing the one showing hides it.
  *
  * On the rail the menu opens beside the button, fixed to the window, since
  * the rail scrolls and would clip it. In the phone's More sheet it opens in

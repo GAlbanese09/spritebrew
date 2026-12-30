@@ -48,7 +48,7 @@ export const LPC_WORDS = {
     `${name}.tres: SpriteFrames, one animation per action and direction, such as walk_down (hurt and climb have one facing, so no direction in the name)`,
     `${name}.tscn: an AnimatedSprite2D that plays it. Open it in Godot 4 and press play.`,
   ],
-  creditsFileLine: 'CREDITS.txt or credits.csv, if you add one below',
+  creditsFileLine: 'CREDITS.txt or credits.csv, if you add one above',
   // The README's own lines: read in the zip, "below" and "here" point at nothing (AUDIT LPC-L4).
   readmeNoCredits: "Your sheet's credits file (CREDITS.txt or credits.csv) is not in this zip: keep it with these files and ship it with your game.",
   readmeCredit:

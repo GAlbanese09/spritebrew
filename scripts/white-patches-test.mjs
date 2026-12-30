@@ -47,7 +47,7 @@ function attempt(name, fn) {
 // ---- A made-up figure: a body and an arm with a hollow between them, open below ----
 const W = 48, H = 48;
 const OUTL = [28, 28, 36], ARMOR = [120, 126, 138], SHADE = [92, 98, 112], WHITE = [255, 255, 255], RIM = [232, 239, 246];
-function frame(i, { patch = false, rim = false, slash = '', highlights = true, beard = false, foot = false, pale = false } = {}) {
+function frame(i, { patch = false, rim = false, slash = '', highlights = true, beard = false, foot = false, pale = false, closed = false, cut = [], bits = [] } = {}) {
   const d = new Uint8ClampedArray(W * H * 4), kind = new Uint8Array(W * H);
   const set = (x, y, c, k = 0) => { if (x < 0 || y < 0 || x >= W || y >= H) return; d.set([...c, 255], (y * W + x) * 4); if (k) kind[y * W + x] = k; };
   const bob = [0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0][i % 12];
@@ -63,15 +63,20 @@ function frame(i, { patch = false, rim = false, slash = '', highlights = true, b
   if (rim) { for (let x = 14; x <= 29; x++) { set(x, 7 + bob, RIM, 6); set(x, 6 + bob, WHITE, 6); set(x, 5 + bob, WHITE, 6); } }
   if (slash === 'out') for (let y = 20; y <= 28; y++) { const r = Math.round(4 - Math.abs(y - 24) * 0.8); for (let x = 38; x <= 38 + Math.max(0, r); x++) set(x, y + bob, WHITE, 10); }
   if (slash === 'across') for (let y = 10; y <= 38; y++) { const cx = Math.round(16 + (y - 10) * 0.4); for (let x = cx; x <= cx + 2; x++) set(x, y + bob, WHITE, 10); }
+  if (closed) rect(29, 39, 33, 40, OUTL); // the gap closed below too: a closed hollow
+  for (const [x, y] of cut) d.fill(0, ((y + bob) * W + x) * 4, ((y + bob) * W + x) * 4 + 4);
+  for (const [x, y] of bits) set(x, y + bob, WHITE, 12); // small white the person drew (a sparkle) or left
   return { width: W, height: H, data: d, kind };
 }
 const sheet = (fn) => Array.from({ length: 12 }, (_, i) => fn(i));
 const tally = (frames, marks) => {
   const t = {};
-  frames.forEach((f, i) => { for (let p = 0; p < W * H; p++) { const k = f.kind[p]; const v = marks[i][p]; if (!k && !v) continue; const key = `${k || 'other'}:${v === 1 ? 'take' : v === 2 ? 'ask' : 'left'}`; t[key] = (t[key] || 0) + 1; } });
+  frames.forEach((f, i) => { for (let p = 0; p < f.width * f.height; p++) { const k = f.kind[p]; const v = marks[i][p]; if (!k && !v) continue; const key = `${k || 'other'}:${v === 1 ? 'take' : v === 2 ? 'ask' : 'left'}`; t[key] = (t[key] || 0) + 1; } });
   return t;
 };
 const run = (frames, size = 1) => tally(frames, L.whitePatches(frames, size));
+// The same frame drawn k image pixels per art pixel.
+const scale = (f, k) => { if (k === 1) return f; const S = f.width * k, d = new Uint8ClampedArray(S * S * 4), kind = new Uint8Array(S * S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const q = Math.floor(y / k) * f.width + Math.floor(x / k); d.set(f.data.subarray(q * 4, q * 4 + 4), (y * S + x) * 4); kind[y * S + x] = f.kind[q]; } return { width: S, height: S, data: d, kind }; };
 
 attempt('1a white in the hollow from frame 3 on, after a clean first frame, is taken in every frame that holds it; highlights inside the art are never touched', () => {
   const t = run(sheet((i) => frame(i, { patch: i >= 3 })));
@@ -132,6 +137,61 @@ attempt('1h sizes count in art pixels: the same sheet drawn 4 image pixels per a
   frames.forEach((f, i) => { for (let p = 0; p < f.width * f.height; p++) { if (f.kind[p] === 6 && m[i][p] === 1) take6++; if (f.kind[p] === 10 && m[i][p] === 2) ask10++; if (f.kind[p] === 10 && m[i][p] === 1) take10++; } });
   const base = run(sheet((i) => frame(i, { patch: i >= 3, slash: i >= 3 && i <= 5 ? 'out' : '' })));
   return { ok: take6 === 16 * (base['6:take'] ?? -1) && ask10 === 16 * (base['10:ask'] ?? -1) && take10 === 0, detail: { take6, ask10, base } };
+});
+// HQ 2026-12-30-103 (REV-S7-M1): small white is marked, never taken. Size decides: a drawn sparkle is four to nine art
+// pixels and lives for a frame or three, just as leftover does. The 3 px gap is the one between body and arm.
+const SPARKS = { '2 by 2 (4 px)': [[0, 0], [1, 0], [0, 1], [1, 1]], 'plus (5 px)': [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]], '3 by 3 (9 px)': [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]] };
+const at = (shape, x0, y0) => shape.map(([dx, dy]) => [x0 + dx, y0 + dy]);
+attempt('1m sparkles of 4, 5 and 9 pixels drawn after a clean first frame, in the 3 px gap and in a closed hollow, for one frame and for three, are all marked and none taken', () => {
+  const bad = [];
+  for (const closed of [false, true]) for (const [name, shape] of Object.entries(SPARKS)) for (const span of [1, 3]) {
+    const t = run(sheet((i) => frame(i, { closed, bits: i >= 3 && i < 3 + span ? at(shape, 30, 24) : [] })));
+    if (t['12:take'] || (t['12:ask'] ?? 0) !== shape.length * span || t['other:take'] || t['other:ask']) bad.push({ closed, name, span, t });
+  }
+  return { ok: bad.length === 0, detail: bad.slice(0, 2) };
+});
+attempt('1n the line sits at 10 art pixels: white of 2 by 5 in the gap from frame 3 on, after a clean first frame, is taken, and a 3 by 3 is marked; the same drawn 2 image pixels per art pixel', () => {
+  const ten = [];
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 2; x++) ten.push([x, y]);
+  const res = [];
+  let ok = true;
+  for (const k of [1, 2]) {
+    const a = run(sheet((i) => scale(frame(i, { bits: i >= 3 ? at(ten, 30, 24) : [] }), k)), k);
+    const b = run(sheet((i) => scale(frame(i, { bits: i >= 3 ? at(SPARKS['3 by 3 (9 px)'], 30, 24) : [] }), k)), k);
+    res.push({ k, a, b });
+    ok = ok && a['12:take'] === 9 * 10 * k * k && !a['12:ask'] && !b['12:take'] && b['12:ask'] === 9 * 9 * k * k;
+  }
+  return { ok, detail: res };
+});
+attempt('1o under that, white down to 3 art pixels is marked where the clean first frame was see-through there, even alone in its frame; bits of 2 and 1 are left, since marking them lit up good sheets (HQ -100, -103); in art pixels', () => {
+  const res = [];
+  let ok = true;
+  for (const k of [1, 2]) {
+    const t = [[[0, 0], [1, 0], [0, 1]], [[0, 0], [1, 0]], [[0, 0]]].map((shape) => run(sheet((i) => scale(frame(i, { bits: i === 3 ? at(shape, 30, 24) : [] }), k)), k));
+    res.push({ k, t });
+    ok = ok && t[0]['12:ask'] === 3 * k * k && !t[0]['12:take'] && t.slice(1).every((x) => !x['12:ask'] && !x['12:take']);
+  }
+  return { ok, detail: res };
+});
+attempt('1p no such mark where the first frame held white (no witness), or had the art there: a lone 3 pixel bit is left in both', () => {
+  const three = [[0, 0], [1, 0], [0, 1]];
+  const a = run(sheet((i) => frame(i, { foot: i === 0, bits: i === 3 ? at(three, 30, 24) : [] })));
+  const b = run(sheet((i) => frame(i, { cut: i === 3 ? [[14, 20], [14, 21], [14, 22]] : [], bits: i === 3 ? [[15, 20], [15, 21], [15, 22]] : [] })));
+  return { ok: !a['12:take'] && !a['12:ask'] && !b['12:take'] && !b['12:ask'], detail: { a, b } };
+});
+attempt('1q a sparkle drawn inside the armor in frames 3 to 5, never meeting the outside, is never touched (the lone highlight)', () => {
+  const t = run(sheet((i) => frame(i, { bits: i >= 3 && i <= 5 ? at(SPARKS['2 by 2 (4 px)'], 20, 24) : [] })));
+  return { ok: !t['12:take'] && !t['12:ask'] && t['12:left'] === 12, detail: t };
+});
+attempt('1r on a tiny figure, white over 15% of it is art: a 3 by 3 shine stuck to a 7 by 7 coin from frame 3 on is left, not marked', () => {
+  const coin = (i) => {
+    const d = new Uint8ClampedArray(W * H * 4), kind = new Uint8Array(W * H);
+    for (let y = 20; y <= 26; y++) for (let x = 20; x <= 26; x++) d.set([...(x === 20 || x === 26 || y === 20 || y === 26 ? OUTL : [212, 168, 60]), 255], (y * W + x) * 4);
+    if (i >= 3) for (let y = 21; y <= 23; y++) for (let x = 27; x <= 29; x++) { d.set([...WHITE, 255], (y * W + x) * 4); kind[y * W + x] = 12; }
+    return { width: W, height: H, data: d, kind };
+  };
+  const t = run(sheet(coin));
+  return { ok: !t['12:take'] && !t['12:ask'] && t['12:left'] === 81, detail: t };
 });
 attempt('1i in steps: a frame a piece, and the same answer as in one go; frames of different sizes give nothing', () => {
   const frames = sheet((i) => frame(i, { patch: i >= 3 }));

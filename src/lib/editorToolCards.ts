@@ -57,7 +57,7 @@ export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
   showleftover: { line: 'Marks leftover background pixels so you can see them.', greyed: HAS_PIXELS },
   // "Show marks" on the rail (DESIGN design/editor-panel.md, pick 7); a draft line until DESIGN words it.
   // White edge is one with leftover background (DESIGN's ticket leftover-on-open, draft 6, section 7).
-  showmarks: { line: 'Marks one thing on the canvas at a time: leftover background, or colors outside the project palette.', greyed: HAS_PIXELS },
+  showmarks: { line: 'Marks one thing on the canvas at a time: leftover background, or colors outside your project palette. For leftover background, solid marks are what Clean takes and dashed ones are left for you to check.', greyed: HAS_PIXELS },
   onion: { line: 'Shows the frames before and after this one, faintly, to line up a motion.' },
   undo: { line: 'Takes back your last change.' },
   redo: { line: 'Puts back a change you took back.' },

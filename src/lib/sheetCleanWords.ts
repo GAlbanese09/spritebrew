@@ -22,6 +22,19 @@ export const NOTHING_MARKED = 'Leftover background: nothing marked';
 export const FIX_AND_CHECK_LINE = 'For a patch it misses, use Erase area or Magic fix.';
 
 const framesWord = (n: number) => `${n} ${n === 1 ? 'frame' : 'frames'}`;
+
+/** What a screen reader hears of the marks (section 8.4.1): "48 pixels marked in 3 frames.", "1 pixel", "1 frame". */
+export function markedCountLine(pixels: number, frames: number): string {
+  return `${frameMarkedWords(pixels)} in ${framesWord(frames)}.`;
+}
+/** The marks badge's name with marks (section 8.4.1): "Showing: leftover background, 48 pixels marked in 3 frames". */
+export function showingMarkedName(pixels: number, frames: number): string {
+  return `${SHOWING_LEFTOVER}, ${markedCountLine(pixels, frames).slice(0, -1)}`;
+}
+/** A marked frame's tile adds its count to its name (section 8.4.1): "12 pixels marked". */
+export function frameMarkedWords(pixels: number): string {
+  return `${pixels} ${pixels === 1 ? 'pixel' : 'pixels'} marked`;
+}
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** "Cleaned 1,284 pixels in 12 frames." (section 3). */

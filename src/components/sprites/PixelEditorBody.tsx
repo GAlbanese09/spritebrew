@@ -45,7 +45,7 @@ import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
 import { residueOverlay } from '@/lib/residueCleanup';
 import { CLEAN_BUSY_MS, CLEAN_LEFTOVER_BUSY, CLEAN_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
-import { cleanLine, CHANGED_WHILE_LINE, CLEAN_MARKED_TOO, NOTHING_MARKED } from '@/lib/sheetCleanWords';
+import { cleanLine, markedCountLine, showingMarkedName, CHANGED_WHILE_LINE, CLEAN_MARKED_TOO, NOTHING_MARKED, SHOWING_LEFTOVER } from '@/lib/sheetCleanWords';
 import { cleanOverlay, marksDrawing, marksStillHeld, MARK_AMBER, MARK_DASH, MARK_EDGE } from '@/lib/cleanMarks';
 import { NOT_A_PROBLEM, UNDO_CLEAN } from '@/lib/resultCheckCard';
 import { answerOpening, openingAnswered, openingLineWords, openingWanted, SHOW_WHERE } from '@/lib/openingLine';
@@ -1070,6 +1070,8 @@ export default function PixelEditorBody({
   const cleanRow = cleanNote ? { text: cleanNote, after: '', marked: null, undo: false } : cleanShown
     ? cleanLine({ ...cleanShown.done, took: cleanShown.took }, cleanStage === 2 ? cleanShown.more : null)
     : null;
+  // While marks stand, a screen reader hears how many (section 8.4.1).
+  const cleanCount = !cleanNote && cleanShown && cleanStage === 1 && cleanShown.done.marked > 0 ? markedCountLine(cleanShown.done.marked, cleanShown.done.markedFrames.length) : null;
   // A line with nothing marked to press goes after 10 s; one with marks
   // stays while they do.
   const lineWaits = cleanNote ? true : cleanShown ? cleanStage === 2 || cleanShown.done.marked === 0 : false;
@@ -1104,8 +1106,12 @@ export default function PixelEditorBody({
   const previewNow = showResidue && previewMarks && previewMarks.pixels === useEditorStore.getState().pixels ? previewMarks : null;
   const dashedIdx = cleanMarksNow ?? previewNow?.idx ?? null;
   const dashed = useMemo(() => (dashedIdx && dashedIdx.length > 0 && editorWidth > 0 && editorHeight > 0 ? marksDrawing(dashedIdx, editorWidth, editorHeight, zoom) : null), [dashedIdx, editorWidth, editorHeight, zoom]);
-  // The frame strip's amber dots: frames the last Clean marked.
-  const markedFrameIds = useMemo(() => (cleanStage === 1 && lastClean && marksHiddenFor !== lastClean ? new Set(lastClean.byFrame.keys()) : null), [cleanStage, lastClean, marksHiddenFor]);
+  // The frame strip's amber dots: frames the last Clean marked, with how
+  // many pixels, for each tile's name (section 8.4.1).
+  const markedFrameIds = useMemo(() => (cleanStage === 1 && lastClean && marksHiddenFor !== lastClean ? new Map([...lastClean.byFrame].map(([id, m]) => [id, m.idx.length])) : null), [cleanStage, lastClean, marksHiddenFor]);
+  // The badge's count for a screen reader: the last Clean's, else Show
+  // marks' preview of the frame showing (section 8.4.1).
+  const marksCount = cleanMarksNow && cleanMarksNow.length > 0 && lastClean ? [lastClean.done.marked, lastClean.done.markedFrames.length] : previewNow && previewNow.idx.length > 0 ? [previewNow.idx.length, 1] : null;
 
   // Fit (W2): the zoom at which the whole image fits the canvas area, kept
   // current as the area or the image size changes. It drives the "Fit"
@@ -4947,6 +4953,7 @@ export default function PixelEditorBody({
           <div role="status" aria-live="polite" className="flex-1 min-w-0 md:min-w-[260px] leading-relaxed">
             <p className="text-text-primary">{cleanRow.text}</p>
             {cleanRow.after && <p className="text-[11px] text-text-muted">{cleanRow.after}</p>}
+            {cleanCount && <span className="sr-only"> {cleanCount}</span>}
           </div>
           {(cleanRow.marked || cleanRow.undo) && (
             <div className="flex flex-col md:flex-row md:flex-wrap gap-2">
@@ -5857,7 +5864,7 @@ export default function PixelEditorBody({
             <p data-marks-line="" className="absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)] px-2 py-1 rounded bg-bg-primary/90 backdrop-blur-sm border border-border-subtle text-[11px] font-mono text-text-secondary pointer-events-none">
               {/* With nothing marked, the badge says what the canvas shows
                   and promises nothing (section 7). */}
-              {shownMark === 'leftover' && previewNow && !previewNow.any && !(cleanMarksNow && cleanMarksNow.length > 0) ? NOTHING_MARKED : showingLine(shownMark)}
+              {shownMark === 'leftover' && marksCount ? <><span aria-hidden="true">{SHOWING_LEFTOVER}</span><span className="sr-only">{showingMarkedName(marksCount[0], marksCount[1])}</span></> : shownMark === 'leftover' && previewNow && !previewNow.any && !(cleanMarksNow && cleanMarksNow.length > 0) ? NOTHING_MARKED : showingLine(shownMark)}
             </p>
           )}
           {/* The crop warning, while part of a lifted piece is past the edge:

@@ -120,6 +120,8 @@ export type CheckBlock =
        *  (null when it would leave too little), Not a problem and Undo
        *  cleaning, and no second Clean. Null when none is left. */
       left: { button: CheckButton | null } | null;
+      /** It left pink that may be art: "See it in the editor" under the line. */
+      see?: boolean;
     };
 
 export interface CheckView {
@@ -155,6 +157,13 @@ export const TAKE_OUT_FALLBACK = 'Take out these frames';
 export const CLEAN = 'Clean leftover background';
 /** The way back after Clean. */
 export const UNDO_CLEAN = 'Undo cleaning';
+/** Under the card's line when its Clean left pink that may be art: the
+ *  result, opened in the editor with the marks showing (DESIGN's ticket
+ *  leftover-on-open, section 8.1; HQ 2026-12-30-089). */
+export const SEE_IN_EDITOR = 'See it in the editor';
+/** Said where the after-Clean line would go when the picture changed while
+ *  Clean read it, on the card and in the editor (section 8.2). */
+export const CHANGED_WHILE_LINE = 'The picture changed while Clean was working, so nothing was cleaned. Press it again.';
 /** The Clean button's words while a clean takes longer than a blink
  *  (HQ 2026-12-30-069); DESIGN sets the final words. */
 export const CLEANING_LABEL = 'Cleaning…';
@@ -228,6 +237,26 @@ function cleanedText(words: string, heldBack = false, asDelivered = false): stri
   return [`Cleaned the pink the check found in ${words}. Download saves the cleaned frames.`, ...more].join(' ');
 }
 
+/** The card's line when its Clean left pink that may be part of the
+ *  animation (DESIGN's ticket leftover-on-open, sections 8.1 and 8.3), for
+ *  the places it left it in (from 1): what it cleaned first, or, when it left
+ *  more than it took, what it left first. */
+export function askedCleanedLine(pixels: number, asked: number, nums: readonly number[]): string {
+  const left = `Some pink in ${frameListWords(nums)} was left, because it may be part of the animation.`;
+  if (asked > pixels) return `${left} ${capital(pixelsWords(pixels))} ${pixels === 1 ? 'was' : 'were'} cleaned.`;
+  return `Cleaned ${pixelsWords(pixels)}. ${left}`;
+}
+
+/** When Clean took nothing and left pink that may be art (section 8.1, in
+ *  place of "Cleaning changed nothing" on these sheets only). */
+export function askedNothingLine(nums: readonly number[]): string {
+  return `Nothing cleaned: the pink in ${frameListWords(nums)} may be part of the animation, so it was left.`;
+}
+
+function pixelsWords(n: number): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'pixel' : 'pixels'}`;
+}
+
 /** Under the line when a Clean changed nothing, for the places it named
  *  (from 1): REV 2026-12-27-042 H1, DESIGN 2026-12-27-046. */
 export function cleanMissedLine(nums: readonly number[]): string {
@@ -248,6 +277,11 @@ export interface CleanedView {
   left: readonly number[];
   heldBack?: boolean;
   asDelivered?: boolean;
+  /** What it cleaned and left, for section 8.1's line: pixels changed,
+   *  pixels left, and the sheet frames it left pink in. */
+  pixels?: number;
+  asked?: number;
+  askedFrames?: readonly number[];
 }
 
 /** The line after a press, from the words of the places taken out. */
@@ -397,6 +431,15 @@ export function checkView(
     const marks = seq.order.map((f) => (still.has(f) ? ('leftover' as const) : null));
     if (taken && takenOutHolds(taken, seq)) {
       return { block: { kind: 'tookOut', text: tookOutText(taken.words) }, marks };
+    }
+    // Pink left because it may be art (DESIGN's ticket leftover-on-open,
+    // sections 8.1 and 8.3): said in place of the cleaned line, with the way
+    // into the editor; frames it leaves keep their marks, and no Take out.
+    const askedAt = placesOf(seq.order, cleaned.askedFrames ?? []);
+    if (askedAt.length > 0 && (cleaned.asked ?? 0) > 0) {
+      const more = [cleaned.heldBack === true ? HELD_BACK : '', cleaned.asDelivered === true ? AS_DELIVERED : ''].filter(Boolean);
+      const text = [askedCleanedLine(cleaned.pixels ?? 0, cleaned.asked ?? 0, askedAt.map((p) => p + 1)), ...more].join(' ');
+      return { block: { kind: 'cleaned', text, left: null, see: true }, marks };
     }
     const at = placesOf(seq.order, [...still]);
     if (at.length === 0) {

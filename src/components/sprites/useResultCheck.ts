@@ -14,8 +14,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoopSequence } from '@/lib/loopSequence';
 import {
+  CHANGED_WHILE_LINE,
   CLEAN_BUSY_MS,
   CLEAN_MISSED_MOST,
+  askedNothingLine,
   checkView,
   cleanMissedLine,
   frameListWords,
@@ -55,6 +57,12 @@ export interface LeftoverCleanedPicture {
   left: number[];
   /** Whether the clean left pink close to the character's own colors alone. */
   heldBack: boolean;
+  /** Pixels it changed, pixels of pink it left because they may be art, and
+   *  the sheet frames it left them in (DESIGN's ticket leftover-on-open,
+   *  section 8.1). */
+  pixels: number;
+  asked: number;
+  askedFrames: number[];
 }
 
 const NOTHING: CheckView = { block: { kind: 'none' }, marks: [] };
@@ -111,6 +119,9 @@ export interface ResultCheck {
   undoCleanNow: () => void;
   /** A line under the block when a Clean changed nothing; else null. */
   cleanNote: string | null;
+  /** That line is about pink left because it may be art: "See it in the
+   *  editor" goes with it (section 8.1). */
+  cleanNoteSee: boolean;
 }
 
 export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
@@ -121,7 +132,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   // "Not a problem" on look lines, with the result it was for.
   const [lookAnswered, setLookAnswered] = useState<{ key: string; dismissed: LookDismissed } | null>(null);
   // A Clean that changed nothing, and its line, until the next press.
-  const [missed, setMissed] = useState<{ key: string; src: string; text: string } | null>(null);
+  const [missed, setMissed] = useState<{ key: string; src: string; text: string; see?: boolean } | null>(null);
   const [answered, setAnswered] = useState<{ key: string; dismissed: CheckDismissed } | null>(null);
   const [taken, setTaken] = useState<{ key: string; taken: TakenOut } | null>(null);
 
@@ -244,6 +255,12 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
   useEffect(() => {
     keyNow.current = resultKey;
   }, [resultKey]);
+  // The picture as it is now: one that changes while Clean reads stops it,
+  // and the card says so (DESIGN's ticket leftover-on-open, section 8.2).
+  const pictureNow = useRef(pictureUrl);
+  useEffect(() => {
+    pictureNow.current = pictureUrl;
+  }, [pictureUrl]);
   useEffect(() => () => {
     keyNow.current = null;
   }, []);
@@ -258,13 +275,26 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     setMissed(null);
     cleaning.current = true;
     const slow = setTimeout(() => setCleanBusy(true), CLEAN_BUSY_MS);
-    const stopped = () => keyNow.current !== key;
+    const stopped = () => keyNow.current !== key || pictureNow.current !== src;
     void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: b.clean.frames, checkLeftover, stopped }).then((r) => {
       clearTimeout(slow);
       cleaning.current = false;
       setCleanBusy(false);
-      if (stopped()) return;
-      if (r) onCleaned({ src, key, root: rootUrl, frames: [...b.clean.frames], url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0 });
+      // Another result: nothing to say. The same result with another
+      // picture: nothing was cleaned, and the line says so (section 8.2).
+      if (keyNow.current !== key) return;
+      if (pictureNow.current !== src) {
+        if (pictureNow.current) setMissed({ key, src: pictureNow.current, text: CHANGED_WHILE_LINE });
+        return;
+      }
+      if (r && r.url) {
+        onCleaned({ src, key, root: rootUrl, frames: [...b.clean.frames], url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0, pixels: r.cleared + r.despilled + r.filled, asked: r.asked, askedFrames: r.askedFrames });
+        return;
+      }
+      // Nothing changed: pink left because it may be art says so, with the
+      // way into the editor (section 8.1); else as before.
+      const askedAt = r && r.asked > 0 ? placesOf(sequence.order, r.askedFrames) : [];
+      if (askedAt.length > 0) setMissed({ key, src, text: askedNothingLine(askedAt.map((p) => p + 1)), see: true });
       else setMissed({ key, src, text: missedText });
     });
   }, [view, resultKey, pictureUrl, deliveredUrl, rootUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
@@ -278,7 +308,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     let cancelled = false;
     void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry.frames, checkLeftover, stopped: () => cancelled }).then((r) => {
       if (cancelled) return;
-      onCleaned(r ? { ...carry, src, url: r.url, left: r.left, heldBack: r.heldBack.length > 0 } : null);
+      onCleaned(r && r.url ? { ...carry, src, url: r.url, left: r.left, heldBack: r.heldBack.length > 0, pixels: r.cleared + r.despilled + r.filled, asked: r.asked, askedFrames: r.askedFrames } : null);
     });
     return () => {
       cancelled = true;
@@ -294,7 +324,9 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     onCleaned(null);
   }, [onCleaned]);
 
-  const cleanNote = missed !== null && missed.key === resultKey && missed.src === pictureUrl && (view.block.kind === 'lines' || view.block.kind === 'most') ? missed.text : null;
+  const noteShown = missed !== null && missed.key === resultKey && missed.src === pictureUrl && (view.block.kind === 'lines' || view.block.kind === 'most');
+  const cleanNote = noteShown ? missed.text : null;
+  const cleanNoteSee = noteShown && missed.see === true;
 
-  return { view, flags, dismiss, looks: lookShown.lines, dismissLook, takeOutNow, putBackNow, cleanNow, cleanBusy, undoCleanNow, cleanNote };
+  return { view, flags, dismiss, looks: lookShown.lines, dismissLook, takeOutNow, putBackNow, cleanNow, cleanBusy, undoCleanNow, cleanNote, cleanNoteSee };
 }

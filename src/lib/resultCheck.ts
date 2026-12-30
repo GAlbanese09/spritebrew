@@ -462,6 +462,9 @@ export interface LeftoverCleaned {
   filled: number;
   /** Pixels of the fill's pink it could not tell from art: left, and marked (leftoverSettle). */
   asked: number;
+  /** The frames (sheet order) where it left such pink, for the card's line
+   *  (DESIGN's ticket leftover-on-open, sections 8.1 and 8.3). */
+  askedFrames: number[];
   /** Frames named where pink close to the start's own colors (not its exact
    *  colors) was left alone, as many pixels as would mark a frame: the card
    *  says so (DESIGN 2026-12-27-036). */
@@ -498,7 +501,7 @@ export function cleanLeftoverInSlices(input: ResultCheckInput, which: readonly n
  *  settle each a piece, and the settle in pieces of its own. */
 function* cleanLeftoverSteps(input: ResultCheckInput, which: readonly number[]): Generator<void, LeftoverCleaned, void> {
   const { frames, background } = input;
-  const done: LeftoverCleaned = { cleared: 0, despilled: 0, filled: 0, asked: 0, heldBack: [] };
+  const done: LeftoverCleaned = { cleared: 0, despilled: 0, filled: 0, asked: 0, askedFrames: [], heldBack: [] };
   const start = input.start ?? null;
   if (!frames.length || !start || input.checkLeftover === false) return done;
   const startFig = figureOf(start, background);
@@ -559,6 +562,7 @@ function* cleanLeftoverSteps(input: ResultCheckInput, which: readonly number[]):
     done.despilled += settled.despill;
     done.filled += settled.fill;
     done.asked += settled.ask;
+    if (settled.ask > 0) done.askedFrames.push(i);
     yield;
   }
   return done;

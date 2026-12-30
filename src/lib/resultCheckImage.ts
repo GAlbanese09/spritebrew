@@ -267,9 +267,9 @@ export async function runResultCheck(opts: {
  * (resultCheck's cleanLeftover), against the start kept with the result, and
  * returns the cleaned sheet as a PNG data URL with what changed and the frames
  * named that the check still marks on the cleaned picture (AUDIT 2026-12-27-028
- * L2). Null when a picture does not decode, the sheet cannot hold the
- * geometry, nothing changed, or `stopped` says so: then the card keeps its
- * picture. The work runs in slices, the page given a turn when one is due,
+ * L2). With nothing changed, no URL, and what it left. Null when a picture
+ * does not decode, the sheet cannot hold the geometry, or `stopped` says so:
+ * then the card keeps its picture. The work runs in slices, the page given a turn when one is due,
  * as the check does (HQ 2026-12-30-069; CHK-L1).
  */
 export async function runLeftoverClean(opts: {
@@ -280,7 +280,7 @@ export async function runLeftoverClean(opts: {
   frames: readonly number[];
   checkLeftover: boolean;
   stopped?: () => boolean;
-}): Promise<({ url: string; left: number[] } & LeftoverCleaned) | null> {
+}): Promise<({ url: string | null; left: number[] } & LeftoverCleaned) | null> {
   const stopped = opts.stopped ?? (() => false);
   try {
     if (!opts.startUrl) return null;
@@ -315,7 +315,10 @@ export async function runLeftoverClean(opts: {
     const artPixel = sheetArtPixel(reads);
     const input = { frames, start, background, checkLeftover: opts.checkLeftover, delivered, artPixel };
     const done = await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped);
-    if (!done || done.cleared + done.despilled + done.filled === 0) return null;
+    if (!done) return null;
+    // Nothing changed: no picture, but what it left, for the card's line
+    // (DESIGN's ticket leftover-on-open, section 8.1).
+    if (done.cleared + done.despilled + done.filled === 0) return { url: null, left: [], ...done };
     const after = await checkResultInSlices(input, turnIfDue, stopped);
     if (!after) return null;
     const left = after.leftover.filter((f) => opts.frames.includes(f));

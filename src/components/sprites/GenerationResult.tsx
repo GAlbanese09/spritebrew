@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { editorNameOf, editorTagOf, sendGalleryToEditor } from '@/lib/galleryEditorHandoff';
 import { Download, Scissors, RefreshCw, Archive, Trash2, ArrowRight, Eraser, Pencil, Film, Loader2, Play, FlipHorizontal2, Palette } from 'lucide-react';
 import { useAuth } from '@clerk/react';
 import { facingAsShown, useSpriteStore } from '@/stores/spriteStore';
@@ -699,7 +700,7 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
     looks: lookGates,
     sequence: loopSeq,
     onChange: handleLoopChange,
-    cleaned: leftoverShown ? { words: leftoverShown.words, left: leftoverShown.left, heldBack: leftoverShown.heldBack, asDelivered: playedSheetReady } : null,
+    cleaned: leftoverShown ? { words: leftoverShown.words, left: leftoverShown.left, heldBack: leftoverShown.heldBack, asDelivered: playedSheetReady, pixels: leftoverShown.pixels, asked: leftoverShown.asked, askedFrames: leftoverShown.askedFrames } : null,
     onCleaned: setLeftoverCleaned,
     carry: leftoverCarry,
   });
@@ -853,6 +854,26 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
       setGifEncoding(false);
     }
   }, [actionUrl, generatedImageDataUrl, loopGeometry, loopPlayback, loopSeq.fps, gifScale, gifEncoding, cardAi]);
+
+  // "See it in the editor" (DESIGN's ticket leftover-on-open, section 8.1;
+  // HQ 2026-12-30-089): the picture the card shows, opened the way Gallery's
+  // Edit opens a sheet, on the card's grid, with one switch: Show marks on,
+  // so the editor finds the pink itself. Nothing is carried per pixel.
+  const handleSeeInEditor = useCallback(() => {
+    const url = actionUrl;
+    if (!url || !loopGeometry) return;
+    sendGalleryToEditor({
+      url,
+      grid: { frameW: loopGeometry.frameW, frameH: loopGeometry.frameH, offsetX: 0, offsetY: 0, padding: 0, count: loopGeometry.frames },
+      tag: editorTagOf(currentSheetMetadata?.animationType),
+      fps: loopSeq.fps,
+      name: editorNameOf(resultSubject ?? ''),
+      jobId: null,
+      aiMark: cardAi,
+      marks: true,
+    });
+    router.push('/editor');
+  }, [actionUrl, loopGeometry, currentSheetMetadata, loopSeq.fps, resultSubject, cardAi, router]);
 
   const handleSendToSlicer = useCallback(async () => {
     // The version shown, or its transparent variant when background removal
@@ -1574,6 +1595,8 @@ export default function GenerationResult({ onReset, tab = 'create', textStyleId 
             cleaning={resultCheck.cleanBusy}
             onUndoClean={resultCheck.undoCleanNow}
             note={resultCheck.cleanNote}
+            noteSee={resultCheck.cleanNoteSee}
+            onSeeInEditor={handleSeeInEditor}
             lookLines={resultCheck.looks}
             onDismissLook={resultCheck.dismissLook}
           />

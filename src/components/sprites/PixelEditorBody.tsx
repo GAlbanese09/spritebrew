@@ -406,6 +406,10 @@ interface PixelEditorBodyProps {
    * lines that apply, shown under the header until closed.
    */
   openedNotice?: { title: string; lines: string[] };
+  /** Open with Show marks on leftover background: the result card's "See it
+   *  in the editor" (DESIGN's ticket leftover-on-open, section 8.1; HQ
+   *  2026-12-30-089). */
+  showMarksOnOpen?: boolean;
   /** The sheet check: the group these frames are, from Upload & Slice. Its
    *  type counts when set and not the default Idle (HQ 2026-12-26-064). */
   checkGroup?: EditorGroup | null;
@@ -440,6 +444,7 @@ export default function PixelEditorBody({
   onSaveCopy,
   leaving,
   openedNotice,
+  showMarksOnOpen = false,
   checkGroup = null,
 }: PixelEditorBodyProps) {
   // ED-11: opened on an animation's frames (mount-stable, as the image is).
@@ -1479,6 +1484,15 @@ export default function PixelEditorBody({
     }
     setShowResidue(next);
   }, [drawResidueOverlay]);
+  // Opened from the result card's "See it in the editor": Show marks on
+  // leftover background once the picture is in, so the editor marks what it
+  // finds itself (HQ 2026-12-30-089).
+  const marksOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!showMarksOnOpen || marksOpenedRef.current || !hasPixels) return;
+    marksOpenedRef.current = true;
+    if (!showResidueRef.current) toggleShowResidue();
+  }, [showMarksOnOpen, hasPixels, toggleShowResidue]);
 
   // The off-palette flag counts the picture as Save writes it: the frame
   // drawn on, its visible layers laid down, reference layers never (BUILD-2

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
-import { CLEANING_LABEL, NOT_A_PROBLEM, PUT_BACK, UNDO_CLEAN, type CheckBlock, type FlagReason, type LookLine, type LookReason } from '@/lib/resultCheckCard';
+import { CLEANING_LABEL, NOT_A_PROBLEM, PUT_BACK, SEE_IN_EDITOR, UNDO_CLEAN, type CheckBlock, type FlagReason, type LookLine, type LookReason } from '@/lib/resultCheckCard';
 
 // 44 px tap target on touch, compact from md up, and 44 px wherever the
 // pointer is a finger (the frame strip's own rule).
@@ -29,6 +29,11 @@ interface ResultCheckBlockProps {
   onUndoClean: () => void;
   /** A line under the block when a Clean changed nothing. */
   note: string | null;
+  /** That line says pink was left because it may be art: "See it in the
+   *  editor" goes under it (DESIGN's ticket leftover-on-open, section 8.1). */
+  noteSee?: boolean;
+  /** Opens this result in the editor with the marks showing (HQ 2026-12-30-089). */
+  onSeeInEditor?: () => void;
   /** The look checks' lines, after the leftover block (DESIGN 2026-12-29-405). */
   lookLines: readonly LookLine[];
   onDismissLook: (which: LookReason) => void;
@@ -45,7 +50,7 @@ interface ResultCheckBlockProps {
  * no fix button (DESIGN 2026-12-29-405; HQ -407). Nothing flagged shows
  * nothing. A polite live region, so its lines are read when they appear.
  */
-export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, cleaning = false, onUndoClean, note, lookLines, onDismissLook }: ResultCheckBlockProps) {
+export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBack, onClean, cleaning = false, onUndoClean, note, noteSee = false, onSeeInEditor, lookLines, onDismissLook }: ResultCheckBlockProps) {
   const id = useId();
   const takeOutRef = useRef<HTMLButtonElement>(null);
   const putBackRef = useRef<HTMLButtonElement>(null);
@@ -188,6 +193,11 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
                 {NOT_A_PROBLEM}
               </button>
             )}
+            {block.see && onSeeInEditor && (
+              <button type="button" onClick={onSeeInEditor} className={BUTTON} data-see-in-editor="">
+                {SEE_IN_EDITOR}
+              </button>
+            )}
             <button
               ref={undoCleanRef}
               type="button"
@@ -203,6 +213,13 @@ export default function ResultCheckBlock({ block, onDismiss, onTakeOut, onPutBac
         </>
       )}
       {note && <p className={LINE} data-check-note>{note}</p>}
+      {note && noteSee && onSeeInEditor && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={onSeeInEditor} className={BUTTON} data-see-in-editor="">
+            {SEE_IN_EDITOR}
+          </button>
+        </div>
+      )}
       {block.kind === 'tookOut' && (
         <>
           <p className={LINE}>{block.text}</p>

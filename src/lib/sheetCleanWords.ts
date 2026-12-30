@@ -13,8 +13,8 @@ export const CLEAN_MARKED_TOO = 'Clean the marked pixels too';
 export const CLEAN_ALL_CARD = 'Removes bits of the old background left around the sprite: pink, green, blue, cyan or white.';
 /** Pressed with nothing found (section 7). */
 export const NOTHING_FOUND_LINE = 'Nothing cleaned. It looks for pink, green, blue or cyan specks and white patches at the outside of your sprite. For a patch it missed, use Erase area.';
-/** Said in place of the after-Clean line when the picture changed while Clean read it (section 8.2). */
-export const CHANGED_WHILE_LINE = 'The picture changed while Clean was working, so nothing was cleaned. Press it again.';
+/** Said in place of the after-Clean line when the picture changed while Clean read it (section 8.2), the card's words too. */
+export { CHANGED_WHILE_LINE } from './resultCheckCard';
 /** The marks badge (section 7). */
 export const SHOWING_LEFTOVER = 'Showing: leftover background';
 export const NOTHING_MARKED = 'Leftover background: nothing marked';

@@ -33,6 +33,9 @@ export interface FrameClean {
   cleared: number;
   despilled: number;
   filled: number;
+  /** With `only`, that frame's leftover scan and the white taken (1). */
+  scan?: LeftoverScan | null;
+  whiteTaken?: Uint8Array;
 }
 
 export interface SheetClean {
@@ -56,7 +59,8 @@ export async function cleanSheetInSlices(
   W: number,
   H: number,
   turn: () => Promise<void>,
-  stopped: () => boolean
+  stopped: () => boolean,
+  opts: { only?: number } = {}
 ): Promise<SheetClean | null> {
   const N = W * H;
   if (frames.length === 0 || W <= 0 || H <= 0 || frames.some((f) => f.length !== N * 4)) return { frames: [], colors: [], left: [] };
@@ -85,6 +89,11 @@ export async function cleanSheetInSlices(
   const colors = new Set<KeyName>(), left = new Set<KeyName>();
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i];
+    // Show marks reads one frame; the white finder and the signs still read all.
+    if (opts.only !== undefined && i !== opts.only) {
+      out.push({ out: null, taken: 0, white: 0, marked: new Int32Array(0), whiteMarked: 0, cleared: 0, despilled: 0, filled: 0 });
+      continue;
+    }
     await turn();
     if (stopped()) return null;
     let scan: LeftoverScan | null = null;
@@ -101,8 +110,16 @@ export async function cleanSheetInSlices(
     const ring = scanOutline(f, W, H);
     const wm = white[i];
     const changes = (scan ? scan.clear + scan.despill + scan.fill : 0) > 0;
+    // White counts where the scan did not already change the pixel, so no
+    // pixel is counted twice.
+    const byScan = (p: number) => !!scan && scan.kinds[p] !== 0 && scan.kinds[p] !== SETTLE_ASK;
+    const whiteMask = opts.only === i ? new Uint8Array(N) : null;
     let whiteTaken = 0;
-    for (let p = 0; p < N; p++) if (ring.kinds[p] === OUTLINE_CLEAR || wm[p] === WHITE_TAKE) whiteTaken++;
+    for (let p = 0; p < N; p++) {
+      if (ring.kinds[p] !== OUTLINE_CLEAR && wm[p] !== WHITE_TAKE) continue;
+      if (whiteMask) whiteMask[p] = 1;
+      if (!byScan(p)) whiteTaken++;
+    }
     const next = changes || whiteTaken > 0 ? new Uint8ClampedArray(f) : null;
     if (next && scan && changes) {
       const done = await stepsInSlices(applyLeftoverSteps(next, scan), turn, stopped);
@@ -127,6 +144,7 @@ export async function cleanSheetInSlices(
       cleared: scan ? scan.clear : 0,
       despilled: scan ? scan.despill : 0,
       filled: scan ? scan.fill : 0,
+      ...(whiteMask ? { scan, whiteTaken: whiteMask } : {}),
     });
   }
   return { frames: out, colors: KEY_NAMES.filter((c) => colors.has(c)), left: KEY_NAMES.filter((c) => left.has(c)) };

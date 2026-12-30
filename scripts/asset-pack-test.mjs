@@ -28,9 +28,10 @@ check('3e: the zip\'s name from the pack name', A.packSlug('My Pixel Pack') === 
 for (const c of ['any', 'credit', 'own']) {
   check(`2b ${c}: LICENSE.txt holds the fixed line word for word`, A.licenseText(c, 'Pack', 'Ana').includes(FIXED) && A.NO_TRAINING_LINE === FIXED);
 }
-check('1b: "Free for any project" word for word', A.licenseText('any', 'My pixel pack', 'Ana') === `My pixel pack by Ana\n\nYou may use, change and share these sprites for any project, free,\nincluding in commercial games. Credit is welcome but not required.\n\n${FIXED}\n\nThe sprites are provided as they are, with no warranty.\n`);
+check('1b: "Free for any project" word for word (HQ 2026-12-30-028 item 3: keep this file with them)', A.licenseText('any', 'My pixel pack', 'Ana') === `My pixel pack by Ana\n\nYou may use, change and share these sprites for any project, free,\nincluding in commercial games. Credit is welcome but not required.\n\nIf you share them, keep this file with them.\n\n${FIXED}\n\nThe sprites are provided as they are, with no warranty.\n`);
+check('2c2: HQ -028 item 3: "Free with credit" asks the same, just before the training line; "I\'ll write my own" does not', A.licenseText('credit', 'P', 'Pixel Pals').includes(`project lists its credits.\n\nIf you share them, keep this file with them.\n\n${FIXED}`) && !A.licenseText('own', 'P').includes('keep this file'));
 check('2c: "Free with credit" names who to credit', A.licenseText('credit', 'P', 'Pixel Pals').includes('if you credit Pixel Pals wherever your\nproject lists its credits.'));
-check('2d: "I\'ll write my own" leaves the place for the terms and says why the line stays', /\[Write your terms for these sprites here before you publish\.\]/.test(A.licenseText('own', 'P')) && A.licenseText('own', 'P').endsWith('models, do not allow AI training on them.\n') && A.licenseText('own', 'P').startsWith('P\n'));
+check('2d: "I\'ll write my own" leaves the place for the terms and says why the line stays', /\[Write your terms for these sprites here before you publish\.\]/.test(A.licenseText('own', 'P')) && A.licenseText('own', 'P').endsWith(`${FIXED}\n\nThis last line stays whatever your terms say: these sprites were made\nwith SpriteBrew, whose terms do not allow AI training on them.\n`) && A.licenseText('own', 'P').startsWith('P\n'));
 check('2e: no Creative Commons anywhere, and no term of art', ['any', 'credit', 'own'].every((c) => !/creative commons|CC0|CC BY|royalty-free|perpetual/i.test(A.licenseText(c, 'P', 'N'))));
 check('2f: Download is held with no license or the rights box unticked', !A.canDownload(null, true, 3) && !A.canDownload('any', false, 3) && A.canDownload('any', true, 3) && A.canDownload('own', true, 1));
 check('2g: "Free with credit" with no name is held, and has its line', !A.canDownload('credit', true, 3, '') && !A.canDownload('credit', true, 3, '  ') && A.canDownload('credit', true, 3, 'Ana') && A.CREDIT_NEEDS_NAME === 'Add your name or studio above for the credit line.');
@@ -51,7 +52,7 @@ const note = A.aiNoteText([...Array(4)].map(() => ({ fromPicture: true })).conca
 // DESIGN 2026-12-29-259, item 1 (REV-AP-L2): what we know, and what we do not.
 check('1e: the AI note, DESIGN\'s words with the pack\'s counts (DESIGN -341)', note.replace(/\n(?!\n)/g, ' ').split('\n').map((x) => x.trim()).filter(Boolean).join('|') === [
   'About the AI in this pack',
-  "All 12 sprites in this pack were made with AI in SpriteBrew, using Retro Diffusion's image models.",
+  'All 12 sprites in this pack were made with AI in SpriteBrew.',
   '4 were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.',
   '8 were made from written descriptions, and may also have used reference pictures supplied by the person who made this pack.',
   'The files are as SpriteBrew made them. If anyone changed them after this pack was downloaded, this note does not show it.',
@@ -64,9 +65,9 @@ check('1e: the AI note, DESIGN\'s words with the pack\'s counts (DESIGN -341)', 
   const paras = (t) => t.split('\n\n').map((x) => x.replace(/\n/g, ' ').trim()).filter(Boolean);
   const kinds = (a, c) => [...Array(a)].map(() => ({ fromPicture: true })).concat([...Array(c)].map(() => ({ fromPicture: false })));
   const rows = [
-    [1, 0, "The sprite in this pack was made with AI in SpriteBrew, using Retro Diffusion's image models.", 'It was animated from a picture supplied by the person who made this pack. SpriteBrew does not know how that picture was made.', null],
-    [2, 0, "Both sprites in this pack were made with AI in SpriteBrew, using Retro Diffusion's image models.", 'Both were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.', null],
-    [3, 0, "All 3 sprites in this pack were made with AI in SpriteBrew, using Retro Diffusion's image models.", 'All of them were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.', null],
+    [1, 0, 'The sprite in this pack was made with AI in SpriteBrew.', 'It was animated from a picture supplied by the person who made this pack. SpriteBrew does not know how that picture was made.', null],
+    [2, 0, 'Both sprites in this pack were made with AI in SpriteBrew.', 'Both were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.', null],
+    [3, 0, 'All 3 sprites in this pack were made with AI in SpriteBrew.', 'All of them were animated from pictures supplied by the person who made this pack. SpriteBrew does not know how those pictures were made.', null],
     [0, 1, null, null, 'It was made from a written description, and may also have used a reference picture supplied by the person who made this pack.'],
     [0, 2, null, null, 'Both were made from written descriptions, and may also have used reference pictures supplied by the person who made this pack.'],
     [0, 5, null, null, 'All of them were made from written descriptions, and may also have used reference pictures supplied by the person who made this pack.'],
@@ -82,7 +83,7 @@ check('1e: the AI note, DESIGN\'s words with the pack\'s counts (DESIGN -341)', 
   check('13a: the note by count: every row of DESIGN\'s table, a zero count dropped, "the person who made this pack" in full in every line', badRows.length === 0, badRows);
   const pt = (a, n) => A.pageText({ packName: 'P', sprites: kinds(a, n - a).map((k, i) => ({ name: `s${i}`, columns: 1, rows: 1, animated: false, ...k })), choice: 'any' });
   const sent = [[1, 1, "The sprite in this pack is AI-generated. It was animated from the maker's own picture."], [0, 1, 'The sprite in this pack is AI-generated.'], [2, 2, "Both sprites in this pack are AI-generated. They were animated from the maker's own pictures."], [1, 2, "Both sprites in this pack are AI-generated. One was animated from the maker's own picture."], [5, 5, "Every sprite in this pack is AI-generated. They were animated from the maker's own pictures."], [2, 5, "Every sprite in this pack is AI-generated. Some were animated from the maker's own pictures."], [0, 5, 'Every sprite in this pack is AI-generated.']];
-  const badSent = sent.filter(([a, n, w]) => !pt(a, n).includes(`image models. ${w}\n`) && !pt(a, n).endsWith(`image models. ${w}`));
+  const badSent = sent.filter(([a, n, w]) => !pt(a, n).includes(`(spritebrew.com). ${w}\n`) && !pt(a, n).endsWith(`(spritebrew.com). ${w}`));
   check('13b: the page text\'s AI sentences by count: "Some" only when it is some (AUDIT S4AP-L5)', badSent.length === 0, badSent.map(([a, n]) => pt(a, n)));
   const sixty = A.aiNoteText([...Array(60)].map((_, k) => ({ fromPicture: k % 2 === 0 })));
   const one = A.aiNoteText([{ fromPicture: true }]);
@@ -91,7 +92,7 @@ check('1e: the AI note, DESIGN\'s words with the pack\'s counts (DESIGN -341)', 
   check('13c: never "drawn by hand" in any form, and every line under 76 characters, at every mix up to 60', [note, none, all, one, sixty, ...allCounts].every((x) => !/by hand|hand-drawn|hand drawn/i.test(x) && x.split('\n').every((l) => l.length < 76)));
   const sweep = [];
   for (let n = 1; n <= 60; n++) for (const a of new Set([0, 1, Math.floor(n / 2), n - 1, n])) if (a >= 0 && a <= n) sweep.push([a, n]);
-  const badSweep = sweep.filter(([a, n]) => { const t = pt(a, n); return !t.includes(`image models. ${A.aiSentences(n, a)}`) || /by hand|hand-drawn|hand drawn/i.test(t) || ((a === 0 || a === n) && /\bSome\b/.test(t)); });
+  const badSweep = sweep.filter(([a, n]) => { const t = pt(a, n); return !t.includes(`(spritebrew.com). ${A.aiSentences(n, a)}`) || /by hand|hand-drawn|hand drawn/i.test(t) || ((a === 0 || a === n) && /\bSome\b/.test(t)); });
   check('13d: the page text at every mix up to 60: its AI sentences are aiSentences(n, a), never "by hand", and never "Some" when none or all came from pictures', badSweep.length === 0, badSweep.slice(0, 3).map(([a, n]) => [a, n, A.aiSentences(n, a)]));
 }
 check('1f: the note never uses the spec\'s barred words (6.4)', A.NEVER_WORDS.every((w) => !new RegExp(`\\b${w}\\b`, 'i').test(note.replace('not legal advice', ''))) && !/\blegal\b/i.test(note.replace(/not legal advice/i, '')));
@@ -100,6 +101,14 @@ check('1f: the note never uses the spec\'s barred words (6.4)', A.NEVER_WORDS.ev
 const t = A.pageText({ packName: 'My pixel pack', sprites, choice: 'credit', name: 'Ana' });
 check('7a: counts, kinds, GIFs and the sizes the Gallery knows', t.includes('3 pixel art sprites: 2 animations and 1 still. Sheets are PNG, with a GIF preview for each animation. Frame sizes: 64 × 64 and 128 × 128.'), t);
 check('7b: the license line matches the choice; "Every sprite in this pack is AI-generated."', t.endsWith('License: free with credit to Ana. Not for training AI.') && t.includes('Every sprite in this pack is AI-generated.') && A.pageText({ packName: 'P', sprites, choice: 'any' }).endsWith('License: free for any project. Not for training AI.') && A.pageText({ packName: 'P', sprites, choice: 'own' }).endsWith('License: see LICENSE.txt. Not for training AI.'));
+check('7b2: HQ -028 item 2: the page text says "Made with AI in SpriteBrew (spritebrew.com)." and the AI sentences, in one paragraph', t.includes('\n\nMade with AI in SpriteBrew (spritebrew.com). Every sprite in this pack is AI-generated.\n\n'), t);
+{
+  // HQ -028 items 1 and 2 (rule 2026-11-18-012): nothing a pack carries names the AI provider.
+  const every = ['any', 'credit', 'own'].map((c) => A.licenseText(c, 'P', 'N'))
+    .concat(['any', 'credit', 'own', null].map((c) => A.pageText({ packName: 'P', sprites, choice: c, name: 'N' })))
+    .concat([A.readmeText({ packName: 'P', sprites, aiNote: true }), A.aiNoteText([{ fromPicture: true }, { fromPicture: false }]), A.aiNoteText([{ fromPicture: false }])]);
+  check('7b3: no pack text names Retro Diffusion or "the company behind its AI"', every.every((x) => !/retro diffusion|company behind/i.test(x)));
+}
 const unknown = A.pageText({ packName: 'P', sprites: [{ name: 'x', columns: 4, rows: 1, animated: true }, sprites[2]], choice: 'any' });
 check('7c: no frame-size sentence when any size is unknown, never a guess', !/Frame size/.test(unknown), unknown);
 check('7d: stills only: no GIF sentence and no kinds', A.pageText({ packName: 'P', sprites: [sprites[2]], choice: 'any' }).includes('1 pixel art sprite. Sheets are PNG. Frame size: 128 × 128.'));

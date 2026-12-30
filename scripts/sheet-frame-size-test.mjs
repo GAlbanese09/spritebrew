@@ -438,5 +438,135 @@ check('6h American spelling in the library', !/colour/i.test(src('src/lib/sheetF
     F.animateSheetFrameSize(one) === null && two(one, 128) === false, { got: F.animateSheetFrameSize(one), half: two(one, 128) });
 }
 
+// ── 10. Every action we sell, and a sheet that falls to crumbs (HQ 2026-12-29-330) ──
+// George's Destroy sheet stood still: the half size of its true size is cut
+// through the figure down and across, and one half line that only debris
+// crosses, with crumbs below it and dust above it, read as clear. When most of
+// the half size's lines each way are cut over a real length of art, it cannot
+// be the true size, and one clear line does not outvote that. A Jump keeps its
+// half lines clear at least one way; a sword or a beam that crosses a line in a
+// few rows is no such cut. Drawn from the repository's own art.
+{
+  const putF = (sh, f, ox, oy, left, top) => {
+    for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
+      const k = (y * f.width + x) * 4, X = ox + left + x, Y = oy + top + y;
+      if (f.data[k + 3] >= 128 && X >= 0 && Y >= 0 && X < sh.width && Y < sh.height) sh.data.set(f.data.subarray(k, k + 4), (Y * sh.width + X) * 4);
+    }
+  };
+  const crop = (f) => {
+    let x0 = f.width, y0 = f.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) if (f.data[(y * f.width + x) * 4 + 3] >= 128) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const g = blank(x1 - x0 + 1, y1 - y0 + 1);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g.data.set(f.data.subarray((y * f.width + x) * 4, (y * f.width + x) * 4 + 4), ((y - y0) * g.width + x - x0) * 4);
+    return g;
+  };
+  const scaleTo = (f, w, h) => {
+    const g = blank(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = (Math.floor((y * f.height) / h) * f.width + Math.floor((x * f.width) / w)) * 4; g.data.set(f.data.subarray(k, k + 4), (y * w + x) * 4); }
+    return g;
+  };
+  const knight = cut(readPng('showcase/knight-sword-swing.png'), 64);
+  const W0 = crop(SOURCES.wizard[0]);
+  const stand = (n, hf) => { const h = Math.round(hf * n); return scaleTo(W0, Math.max(1, Math.round((W0.width * h) / W0.height)), h); };
+  const sheetOf = (n, count, draw) => { const sh = blank(4 * n, Math.ceil(count / 4) * n); for (let i = 0; i < count; i++) draw(sh, (i % 4) * n, Math.floor(i / 4) * n, i, count); return sh; };
+  // Destroy: whole for the first third, then blocks that fall and spread to a
+  // heap of crumbs on the floor; with dust above the middle, or a speck that
+  // crosses the middle line of the last cell by a few pixels (George's sheet).
+  const destroy = (n, dust, tOf) => (sh, ox, oy, i, count) => {
+    const f = stand(n, 0.75), left = Math.round((n - f.width) / 2), top = n - 2 - f.height, b = Math.max(2, Math.round(n / 16));
+    const t = tOf ? tOf(i) : Math.max(0, (i - count / 3) / (count - 1 - count / 3));
+    for (let by = 0; by < f.height; by += b) for (let bx = 0; bx < f.width; bx += b) {
+      const blk = blank(Math.min(b, f.width - bx), Math.min(b, f.height - by));
+      let any = false;
+      for (let y = 0; y < blk.height; y++) for (let x = 0; x < blk.width; x++) { const k = ((by + y) * f.width + bx + x) * 4; if (f.data[k + 3] >= 128) { blk.data.set(f.data.subarray(k, k + 4), (y * blk.width + x) * 4); any = true; } }
+      if (!any) continue;
+      const fall = Math.round((t >= 1 ? 1 : t * (0.6 + (0.4 * ((bx + by) % 3)) / 2)) * (f.height - by - blk.height)), spread = Math.round(t * (bx - f.width / 2) * 0.6);
+      putF(sh, blk, ox, oy, Math.max(0, Math.min(n - blk.width, left + bx + spread)), Math.min(n - 1 - blk.height, top + by + fall));
+    }
+    const speck = (w, h) => { const g = blank(w, h); for (let k = 0; k < g.data.length; k += 4) g.data.set([200, 190, 170, 255], k); return g; };
+    const s = Math.max(1, Math.round(n / 64));
+    if (t > 0.5 && dust !== 'none') for (const [k, y] of [Math.round(n * 0.2), Math.round(n * 0.35)].entries()) putF(sh, speck(s, s), ox, oy, Math.round(n * (0.3 + 0.35 * k)) + (i % 2), y);
+    if (dust === 'crossing' && i === count - 1) putF(sh, speck(4, 2), ox, oy, Math.round(n * 0.7), n / 2 - 1);
+  };
+  const ACTIONS = {
+    Walk: (n) => (sh, ox, oy, i) => putF(sh, resize(SOURCES.wizard[i % SOURCES.wizard.length], n), ox, oy, 0, 0),
+    Idle: (n) => (sh, ox, oy, i) => { const f = stand(n, 0.8); putF(sh, f, ox, oy, Math.round((n - f.width) / 2), n - 2 - f.height - [0, 1, 2, 1][i % 4] * Math.max(1, Math.round(n / 64))); },
+    Attack: (n) => (sh, ox, oy, i) => putF(sh, resize(knight[i % knight.length], n), ox, oy, 0, 0),
+    Jump: (n) => (sh, ox, oy, i, count) => { const f = stand(n, 0.7); putF(sh, f, ox, oy, Math.round((n - f.width) / 2), n - 2 - f.height - Math.round(Math.sin((Math.PI * i) / (count - 1)) * 0.28 * n)); },
+    Crouch: (n) => (sh, ox, oy, i, count) => { const f0 = stand(n, 0.8), f = scaleTo(W0, f0.width, Math.round((0.8 - 0.3 * Math.sin((Math.PI * i) / (count - 1))) * n)); putF(sh, f, ox, oy, Math.round((n - f.width) / 2), n - 2 - f.height); },
+    Destroy: (n) => destroy(n, 'none'),
+    'Destroy with dust': (n) => destroy(n, 'dust'),
+  };
+  const wrongA = [], playsA = {}, ofA = {};
+  for (const [name, mk] of Object.entries(ACTIONS)) for (const n of [64, 96, 128, 160, 256]) for (const count of [8, 12, 16]) {
+    const got = F.animateSheetFrameSize(sheetOf(n, count, mk(n)));
+    ofA[name] = (ofA[name] ?? 0) + 1;
+    if (got !== null && (got.frameSize !== n || got.frames !== count)) wrongA.push(`${name} ${n}px x${count}: ${got.frameSize}px x${got.frames}`);
+    else if (got !== null) playsA[name] = (playsA[name] ?? 0) + 1;
+  }
+  check(`10a every action we sell (Walk, Idle, Attack, Jump, Crouch, Destroy), from our own art, at 64 to 256 px and 8, 12 and 16 frames: none at a wrong size (plays: ${JSON.stringify(playsA)})`, wrongA.length === 0, wrongA.slice(0, 8));
+  check('10b Walk, Idle and Crouch play at every size and count; a Jump at most sizes (a short sheet of small frames stands still)', playsA.Walk === 15 && playsA.Idle === 15 && playsA.Crouch === 15 && (playsA.Jump ?? 0) >= 13, playsA);
+  check('10c Destroy, falling to crumbs, plays at every size and count; with dust above the middle, at all but one', playsA.Destroy === 15 && (playsA['Destroy with dust'] ?? 0) >= 14, playsA);
+  // Whole in the first row, falling in the second, crumbs on the floor in the third.
+  const crossing = F.animateSheetFrameSize(sheetOf(256, 12, destroy(256, 'crossing', (i) => [0, 0.5, 1][Math.floor(i / 4)])));
+  check('10d George\'s case: 12 frames of 256 px falling to crumbs, a speck crossing the middle line of the last cell by four pixels, dust above it: 256 px, 12 frames', crossing?.frameSize === 256 && crossing?.frames === 12, crossing);
+  // The other side: a few rows of art across a half line are no cut. A Jump
+  // with a sword reaching into the next frame, in one row or in every row,
+  // keeps the still sheet; it is never read at twice its size.
+  const put1 = (sh, x, y, rgba) => { if (x >= 0 && y >= 0 && x < sh.width && y < sh.height) sh.data.set(rgba, (y * sh.width + x) * 4); };
+  const swordJump = (n, rows) => {
+    const sh = blank(4 * n, 4 * n), lift = [0, 0, 0, 0, 0.2, 0.2, 0.2, 0.2, 0.1, 0.1, 0.05, 0.05, 0, 0, 0, 0];
+    for (let i = 0; i < 16; i++) {
+      const ox = (i % 4) * n, oy = Math.floor(i / 4) * n, t = Math.round((0.2 - lift[i]) * n), bt = Math.round((1 - lift[i]) * n) - 1, hw = Math.round(0.2 * n), cx = Math.round(n / 2);
+      for (let y = t; y <= bt; y++) for (let x = cx - hw; x <= cx + hw; x++) put1(sh, ox + x, oy + y, [120, 140, 160, 255]);
+    }
+    for (const r of rows) for (let y = Math.round(n * 0.45); y < Math.round(n * 0.45) + Math.max(2, Math.round(n / 16)); y++) for (let x = Math.round(n * 0.6); x < Math.round(n * 1.4); x++) put1(sh, x, r * n + y, [220, 220, 230, 255]);
+    return sh;
+  };
+  const sw = [];
+  for (const n of [32, 64, 128]) for (const rows of [[0], [0, 1, 2, 3]]) { const g = F.animateSheetFrameSize(swordJump(n, rows)); if (g !== null && g.frameSize !== n) sw.push(`${n}px rows ${rows.join(',')}: ${g.frameSize}px x${g.frames}`); }
+  check('10e a Jump with a sword reaching into the next frame, in one row or in every row: never read at twice its size', sw.length === 0, sw);
+  // The rule's three parts, each with a sheet of its own.
+  const rect = (sh, x0, y0, x1, y1) => { for (let y = Math.round(y0); y < Math.round(y1); y++) for (let x = Math.round(x0); x < Math.round(x1); x++) put1(sh, x, y, [90, 120, 200, 255]); };
+  const capes = [], halves = [], thin = [];
+  for (const n of [32, 64, 128]) {
+    // Half the lines each way, not one: a Jump in eight columns (heads in the
+    // second row touch the first row's floor) with a cape from one frame into
+    // the next in one column pair. One of four column half lines is cut.
+    const a = blank(8 * n, 2 * n);
+    for (let i = 0; i < 16; i++) { const ox = (i % 8) * n, oy = Math.floor(i / 8) * n, r = Math.floor(i / 8); rect(a, ox + 0.35 * n, oy + (r === 0 ? 0.25 : 0) * n, ox + 0.65 * n, oy + (r === 0 ? 1 : 0.75) * n); }
+    for (const r of [0, 1]) rect(a, 0.6 * n, r * n + 0.1 * n, 1.4 * n, r * n + 0.9 * n);
+    const ga = F.animateSheetFrameSize(a);
+    if (ga !== null && ga.frameSize !== n) capes.push(`${n}px: ${ga.frameSize}px x${ga.frames}`);
+    // Only cuts count: of four column half lines one is cut, two are neither
+    // cut nor clear (neighbours touch in some rows), one is clear.
+    const b = blank(8 * n, 4 * n);
+    for (let i = 0; i < 32; i++) { const ox = (i % 8) * n, oy = Math.floor(i / 8) * n; rect(b, ox + 0.4 * n, oy + 0.3 * n, ox + 0.6 * n, oy + 0.7 * n); }
+    for (let r = 0; r < 4; r++) {
+      rect(b, 0.6 * n, r * n + 0.2 * n, 1.4 * n, r * n + 0.8 * n);
+      for (const c of [2, 4]) { rect(b, c * n + 0.6 * n, r * n + 0.2 * n, (c + 1) * n, r * n + 0.8 * n); rect(b, (c + 1) * n, r * n + 0.5 * n, (c + 1) * n + 0.4 * n, r * n + 0.8 * n); }
+    }
+    for (let c = 0; c < 8; c++) { const ox = c * n; rect(b, ox + 0.45 * n, 0.6 * n, ox + 0.55 * n, 1.4 * n); rect(b, ox + 0.2 * n, 2.6 * n, ox + 0.8 * n, 3 * n); if (c % 2 === 0) rect(b, ox + 0.2 * n, 3 * n, ox + 0.8 * n, 3.4 * n); }
+    const gb = F.animateSheetFrameSize(b);
+    if (gb !== null && gb.frameSize !== n) halves.push(`${n}px: ${gb.frameSize}px x${gb.frames}`);
+  }
+  for (const n of [64, 128, 256]) {
+    // A cut with art along a quarter of the size counts: a thin figure across
+    // the middle of its cells, then crumbs on the floor with dust above them.
+    const c = blank(4 * n, 2 * n);
+    for (let k = 0; k < 4; k++) {
+      const ox = k * n;
+      rect(c, ox + 0.45 * n, 0.3 * n, ox + 0.55 * n, 0.7 * n);
+      rect(c, ox + 0.3 * n, 1.95 * n, ox + 0.7 * n, 1.95 * n + 2);
+      rect(c, ox + 0.25 * n, 1.2 * n, ox + 0.25 * n + 2, 1.2 * n + 2); rect(c, ox + 0.7 * n, 1.3 * n, ox + 0.7 * n + 2, 1.3 * n + 2);
+    }
+    const gc = F.animateSheetFrameSize(c);
+    if (!(gc?.frameSize === n && gc?.frames === 8)) thin.push(`${n}px: ${gc ? `${gc.frameSize}px x${gc.frames}` : 'still'}`);
+  }
+  check('10f half the half lines each way must be cut, not one: a Jump in eight columns with a cape into the next frame in one column pair is never read at twice its size', capes.length === 0, capes);
+  check('10g only cuts count: half lines where neighbours touch in some rows are no cuts, so such a sheet is never read at twice its size', halves.length === 0, halves);
+  check('10h a cut with art along a quarter of the size counts: a thin figure across the middle of its cells, then crumbs with dust above, plays at its own size', thin.length === 0, thin);
+}
+
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -22,8 +22,10 @@
  *      may hold two frames side by side or stacked: a Jump crosses only
  *      every other line of the true grid, AUDIT 2026-12-29-285; a small
  *      figure on its cell's floor leaves a clear half line too, but with art
- *      on one side only, AUDIT 2026-12-29-307), and no cell before the last
- *      one with art is empty.
+ *      on one side only, AUDIT 2026-12-29-307), unless most half lines each
+ *      way are cut through the figure itself (a sheet that falls to crumbs,
+ *      HQ 2026-12-29-330), and no cell before the last one with art is
+ *      empty.
  *      Anything less sure gives null: the caller shows the still sheet,
  *      which is better than a loop that jumps.
  */
@@ -101,8 +103,9 @@ export function artMask(sheet: SheetPixels): Uint8Array {
 
 type LineVerdict = 'cut' | 'clear' | 'unsure';
 
-/** The verdict of the grid line just before column (or row) `p`. */
-function lineVerdict(mask: Uint8Array, w: number, h: number, p: number, vertical: boolean): LineVerdict {
+/** At the grid line just before column (or row) `p`: how many rows (or
+ *  columns) meet art, and in how many of them art lies on both sides. */
+function lineArt(mask: Uint8Array, w: number, h: number, p: number, vertical: boolean): { both: number; either: number } {
   let both = 0;
   let either = 0;
   const n = vertical ? h : w;
@@ -112,6 +115,12 @@ function lineVerdict(mask: Uint8Array, w: number, h: number, p: number, vertical
     if (a || b) either++;
     if (a && b) both++;
   }
+  return { both, either };
+}
+
+/** The verdict of the grid line just before column (or row) `p`. */
+function lineVerdict(mask: Uint8Array, w: number, h: number, p: number, vertical: boolean): LineVerdict {
+  const { both, either } = lineArt(mask, w, h, p, vertical);
   if (either < MIN_EVIDENCE) return 'clear';
   const share = both / either;
   if (share >= CUT_AT) return 'cut';
@@ -188,9 +197,28 @@ function artOnBothSides(mask: Uint8Array, w: number, h: number, size: number, p:
 function halfLineClear(mask: Uint8Array, verdictAt: (p: number, vertical: boolean) => LineVerdict, w: number, h: number, size: number, candidates: readonly number[]): boolean {
   const half = size / 2;
   if (!candidates.includes(half)) return false;
+  // Half the true size is cut through the figure down and across; twice the
+  // true size keeps its half lines clear at least one way. So when most half
+  // lines each way are such cuts, one clear line (debris with crumbs below it
+  // and dust above it) does not outvote them (HQ 2026-12-29-330, George's
+  // Destroy sheet).
+  if (mostlyCut(mask, verdictAt, w, h, size, true) && mostlyCut(mask, verdictAt, w, h, size, false)) return false;
   for (let x = half; x < w; x += size) if (verdictAt(x, true) === 'clear' && artOnBothSides(mask, w, h, size, x, true)) return true;
   for (let y = half; y < h; y += size) if (verdictAt(y, false) === 'clear' && artOnBothSides(mask, w, h, size, y, false)) return true;
   return false;
+}
+
+/** Whether at least half of the half lines of `size` one way (down when
+ *  `vertical`) are cuts with art along a quarter of `size` or more: the
+ *  figure itself runs across them, not a sword or a beam in a few rows. */
+function mostlyCut(mask: Uint8Array, verdictAt: (p: number, vertical: boolean) => LineVerdict, w: number, h: number, size: number, vertical: boolean): boolean {
+  let lines = 0;
+  let cuts = 0;
+  for (let p = size / 2; p < (vertical ? w : h); p += size) {
+    lines++;
+    if (verdictAt(p, vertical) === 'cut' && lineArt(mask, w, h, p, vertical).either >= size / 4) cuts++;
+  }
+  return lines > 0 && 2 * cuts >= lines;
 }
 
 /** The same question for a size found some other way, as the Slicer's general

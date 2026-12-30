@@ -4,7 +4,8 @@
 // the frame strip, so every row of the picture stays clear of it, at opening
 // and with Every frame on; a picture shown whole stays whole when bars take
 // room at the top; and the view from before comes back when they go, if the
-// person left it as the editor set it. The pure steps are in
+// person left it as the editor set it; Replace color's sheet counts only
+// past the strip (XF-R1). The pure steps are in
 // editor-zoom-test 9; these are the wiring pins. Run from the repo root:
 // `node scripts/editor-strip-room-test.mjs`.
 
@@ -42,6 +43,12 @@ check('s6: the view before the bars, and the one the editor left (as commitZoomP
   && src.includes('left = { zoom: clamp(nz, minZoomRef.current, MAX_ZOOM), pan: { ...panRef.current } };')
   && src.includes('barsRestoreRef.current = saved && left && sameZoomView({ zoom: zoomRef.current, pan: panRef.current }, left) ? saved : null;')
   && src.includes('const barsBack = barsRestoreRef.current;'));
+
+check('s7: XF-R1 (AUDIT ship-6-repairs-r1): Replace color\'s sheet is measured against the frame strip, so a sheet that reaches no higher than the strip changes no view and leaves no view waiting for a later resize',
+  src.includes('const reach = sheetReach(v, stripInsetRef.current);')
+  && src.includes('const r = sheetInset(sheetViewStateRef.current, reach, { zoom: zoomRef.current, pan: panRef.current });')
+  && src.includes('setReplaceInset(reach);') && !src.includes('setReplaceInset(v);')
+  && src.includes('stripInsetRef.current = stripInset;'));
 
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

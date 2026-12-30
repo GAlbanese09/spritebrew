@@ -340,26 +340,28 @@ attempt('a17: magenta as today, by its whole run: a violet cape thicker than the
   const scan = L.scanLeftover(px, 24, 20, 1);
   return { ok: scan.clear + scan.despill === 0, detail: [scan.clear, scan.despill] };
 });
-/** AUDIT S7-R2-M1: a body 6 art px wide (x 10 to 15) with a flat cape of
- *  (192,48,159) on its left (x 5 to 9) and no outline of its own, a dark
- *  outline round the body, in a 24 x 22 art pixel frame at `s` image pixels
- *  per art pixel. `halo`: 1 for a key ring one art pixel thick round all of
- *  it (it touches the cape), 'band' for one 5 art pixels thick, 0 for none.
- *  `pocket`: a 1 art pixel hole of the key inside the cape. */
+/** AUDIT S7-R2-M1: a body 6 art px wide (x 13 to 18) with a flat cape of
+ *  (192,48,159) on its left (x 8 to 12) and no outline of its own, a dark
+ *  outline round the body, in a 30 x 28 art pixel frame at `s` image pixels
+ *  per art pixel. `halo`: the thickness, in art pixels, of a ring of `key`
+ *  round all of it (it touches the cape), 'band' for 5, 0 for none.
+ *  `pocket`: a 1 art pixel hole of the key inside the cape. `step`: the
+ *  cape's top row one shorter, with a pixel of the key in the step's inner
+ *  corner, which touches the halo only at a corner. */
 const CAPE = [192, 48, 159];
-function capeFig({ halo = 1, pocket = false } = {}, s = 1) {
-  const A = 24, H = 22;
-  const body = (x, y) => x >= 10 && x <= 15 && y >= 5 && y <= 16;
-  const cape = (x, y) => x >= 5 && x <= 9 && y >= 7 && y <= 14;
+function capeFig({ halo = 1, pocket = false, key = MAGENTA, step = false } = {}, s = 1) {
+  const A = 30, H = 28;
+  const body = (x, y) => x >= 13 && x <= 18 && y >= 8 && y <= 19;
+  const cape = (x, y) => x >= (step && y === 10 ? 9 : 8) && x <= 12 && y >= 10 && y <= 17;
   const inF = (x, y) => body(x, y) || cape(x, y);
-  const t = halo === 'band' ? 5 : halo ? 1 : 0;
+  const t = halo === 'band' ? 5 : halo;
   const near = (x, y) => { for (let dy = -t; dy <= t; dy++) for (let dx = -t; dx <= t; dx++) if (inF(x + dx, y + dy)) return true; return false; };
   return image(A * s, H * s, (px, py) => {
     const x = Math.floor(px / s), y = Math.floor(py / s);
-    if (pocket && x === 7 && y === 10) return MAGENTA;
+    if ((pocket && x === 10 && y === 13) || (step && x === 9 && y === 11)) return key;
     if (cape(x, y)) return CAPE;
-    if (body(x, y)) return x === 10 || x === 15 || y === 5 || y === 16 ? DARK : (x + y) % 3 === 0 ? SHIRT : SKIN;
-    if (t && near(x, y)) return MAGENTA;
+    if (body(x, y)) return x === 13 || x === 18 || y === 8 || y === 19 ? DARK : (x + y) % 3 === 0 ? SHIRT : SKIN;
+    if (t && near(x, y)) return key;
     return null;
   });
 }
@@ -367,7 +369,7 @@ attempt('a28: AUDIT S7-R2-M1, a flat cape with no outline of its own touching a 
   if (!fn(L, 'scanLeftover')) return false;
   const rows = [];
   for (const s of [1, 2]) {
-    const px = capeFig({ halo: 1 }, s), W = 24 * s, H = 22 * s;
+    const px = capeFig({ halo: 1 }, s), W = 30 * s, H = 28 * s;
     const whole = R.scanResidue(px, W, H, [], { reach: 3 * s });
     const scan = L.scanLeftover(px, W, H, s);
     let halo = 0, haloCleared = 0, cape = 0, capeAsked = 0, other = 0;
@@ -393,13 +395,54 @@ attempt('a28: AUDIT S7-R2-M1, a flat cape with no outline of its own touching a 
 attempt('a29: the key at the outside is taken only where it hugs the art, as residueCleanup judges a run: a band of the key 5 art pixels thick joined to the cape is kept whole and unmarked, as before; a hole of the key inside the cape, which the outside reaches only through the cape, is left and marked beside the cape (HQ 2026-12-30-156)', () => {
   if (!fn(L, 'scanLeftover')) return false;
   const band = capeFig({ halo: 'band' }, 1);
-  const b = L.scanLeftover(band, 24, 22, 1);
+  const b = L.scanLeftover(band, 30, 28, 1);
   const holed = capeFig({ halo: 1, pocket: true }, 1);
-  const h = L.scanLeftover(holed, 24, 22, 1);
-  const hole = 10 * 24 + 7;
+  const h = L.scanLeftover(holed, 30, 28, 1);
+  const hole = 13 * 30 + 10;
   let haloCleared = 0, halo = 0;
-  for (let p = 0; p < 24 * 22; p++) if (p !== hole && holed[p * 4 + 3] && holed[p * 4] === 255 && holed[p * 4 + 1] === 0 && holed[p * 4 + 2] === 255) { halo++; if (h.kinds[p] === 1) haloCleared++; }
+  for (let p = 0; p < 30 * 28; p++) if (p !== hole && holed[p * 4 + 3] && holed[p * 4] === 255 && holed[p * 4 + 1] === 0 && holed[p * 4 + 2] === 255) { halo++; if (h.kinds[p] === 1) haloCleared++; }
   return { ok: b.clear + b.despill + b.fill + b.ask === 0 && h.kinds[hole] === 5 && haloCleared === halo && halo > 0, detail: { band: [b.clear, b.despill, b.fill, b.ask], hole: h.kinds[hole], halo, haloCleared } };
+});
+attempt('a30: the key at the outside is the key within SETTLE.pureTol of it, as everywhere else: a halo of (240,12,236) touching the cape is taken and the cape marked; a ring exactly the reach thick (3 art pixels) is taken, one of 4 kept whole (HQ 2026-12-30-156)', () => {
+  if (!fn(L, 'scanLeftover')) return false;
+  const KEYISH = [240, 12, 236];
+  const rows = [];
+  for (const [name, o, taken] of [['near key, 1 thick', { halo: 1, key: KEYISH }, true], ['key, 3 thick', { halo: 3 }, true], ['key, 4 thick', { halo: 4 }, false]]) {
+    const px = capeFig(o, 1);
+    const scan = L.scanLeftover(px, 30, 28, 1);
+    const k = o.key ?? MAGENTA;
+    let ring = 0, ringCleared = 0, cape = 0, capeAsked = 0;
+    for (let p = 0; p < 30 * 28; p++) {
+      if (!px[p * 4 + 3]) continue;
+      const c = [px[p * 4], px[p * 4 + 1], px[p * 4 + 2]].join();
+      if (c === k.join()) { ring++; if (scan.kinds[p] === 1) ringCleared++; }
+      else if (c === CAPE.join()) { cape++; if (scan.kinds[p] === 5) capeAsked++; }
+    }
+    const ok = taken ? ringCleared === ring && capeAsked === cape : scan.clear + scan.despill + scan.fill + scan.ask === 0;
+    rows.push({ name, ok, ring, ringCleared, cape, capeAsked, all: [scan.clear, scan.ask] });
+  }
+  return { ok: rows.every((r) => r.ok), detail: rows };
+});
+attempt('a31: a corner joins only through a side neighbour, as in residueCleanup and leftoverSettle: a pixel of the key in the inner corner of a step in the cape, which touches the halo only at a corner, is marked, not taken; a thick patch that touches the cape only at a corner is its own run, left unmarked, while the halo beside the cape is taken (HQ 2026-12-30-156)', () => {
+  if (!fn(L, 'scanLeftover')) return false;
+  const stepped = capeFig({ halo: 1, step: true }, 1);
+  const st = L.scanLeftover(stepped, 30, 28, 1);
+  const inner = 11 * 30 + 9, outerCorner = 10 * 30 + 8;
+  // A key strip on the cape's left only (x 7, y 10 to 16), and a 5 x 5 patch of the cape's color (x 2 to 6, y 18 to
+  // 22) whose corner meets the cape's corner (8, 17) at (7, 18), with (7, 17) and (8, 18) see-through.
+  const strip = image(30, 28, (x, y) => {
+    if (x >= 13 && x <= 18 && y >= 8 && y <= 19) return x === 13 || x === 18 || y === 8 || y === 19 ? DARK : (x + y) % 3 === 0 ? SHIRT : SKIN;
+    if (x >= 8 && x <= 12 && y >= 10 && y <= 17) return CAPE;
+    if (x === 7 && y >= 10 && y <= 16) return MAGENTA;
+    if (x >= 3 && x <= 7 && y >= 18 && y <= 22) return CAPE;
+    return null;
+  });
+  const sp = L.scanLeftover(strip, 30, 28, 1);
+  let stripCleared = 0, patchKinds = 0, capeAsked = 0;
+  for (let y = 10; y <= 16; y++) if (sp.kinds[y * 30 + 7] === 1) stripCleared++;
+  for (let y = 18; y <= 22; y++) for (let x = 3; x <= 7; x++) patchKinds += sp.kinds[y * 30 + x];
+  for (let y = 10; y <= 17; y++) for (let x = 8; x <= 12; x++) if (sp.kinds[y * 30 + x] === 5) capeAsked++;
+  return { ok: st.kinds[inner] === 5 && st.kinds[outerCorner] === 1 && stripCleared === 7 && patchKinds === 0 && capeAsked === 40, detail: { inner: st.kinds[inner], outerCorner: st.kinds[outerCorner], stripCleared, patchKinds, capeAsked } };
 });
 attempt('a18: at 4 image pixels per art pixel, magenta two art pixels thick (8 px) is cleaned', () => {
   if (!fn(L, 'cleanLeftover')) return false;

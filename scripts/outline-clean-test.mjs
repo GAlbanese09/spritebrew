@@ -591,7 +591,7 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Removed 12 pixels
     && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }") && has(ed, 'title={cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE}'));
   check('W5: the editor\'s status lines come from the module', has(ed, 'editorOutlineCleaned(n)') && has(ed, 'erasedLine(n)'));
   check('W6: on a touch screen, a first tap with Erase area marks the run and says how many; a tap inside the mark erases it',
-    has(ed, "pendingEraseRef.current = { ...coords, touch: e.pointerType !== 'mouse' };") && has(ed, 'if (mark && inMark) {')
+    has(ed, "pendingEraseRef.current = { ...coords, touch: e.pointerType !== 'mouse' };") && has(ed, "if (step === 'erase' && mark) {") /* the press's rule is touchErasePress since AUDIT EFL-L1 */
     // With Every frame on and a plan showing, the line has no number (DESIGN 2026-12-27-100, REV-EF4-L1); This frame keeps tapAgainLine.
     && has(ed, 'setBrushToast(run > 0 ? (everyOn ? EVERY_FRAME_WORDS.tapAgain : tapAgainLine(run)) : null);') && has(ed, "if (tool !== 'erasearea') areaHoverRef.current = null;"));
   check('W8: the Tolerance slider is 44 px tall wherever the pointer is coarse (a tablet too)', has(ed, 'className="w-28 pointer-coarse:min-h-11 accent-[var(--accent-amber)] cursor-pointer"'));

@@ -44,6 +44,10 @@ export interface EveryFramePlan {
   /** On every frame that changes, the run is everything drawn there on the
    *  layer: the count line says so (DESIGN 2026-12-27-100). */
   everything: boolean;
+  /** How many of the frames that change lose everything drawn there on the
+   *  layer: the count line names it when it is some of them (DESIGN
+   *  2026-12-29-015, AUDIT ER2-L1). */
+  whole: number;
 }
 
 const none = (skip: EveryFrameSkip | null, leftOut = false): EveryFrameEntry => ({ mask: null, count: 0, skip, leftOut });
@@ -70,7 +74,7 @@ export function planEveryFrame(
   leftOut: ReadonlySet<number> = new Set()
 ): EveryFramePlan {
   const size = width * height * 4;
-  const empty = (): EveryFramePlan => ({ picked: { count: 0 }, frames: frames.map(() => none(null)), total: { frames: 0, pixels: 0 }, everything: false });
+  const empty = (): EveryFramePlan => ({ picked: { count: 0 }, frames: frames.map(() => none(null)), total: { frames: 0, pixels: 0 }, everything: false, whole: 0 });
   const shown = frames[active];
   if (!shown || shown.length !== size) return empty();
   const picked = floodRegion(shown, width, height, x, y, tolerance);
@@ -82,10 +86,12 @@ export function planEveryFrame(
   // Whether each frame's run is everything drawn there; only a plan whose
   // picked run is everything can mark such a frame.
   let everything = true;
+  let whole = 0;
   const out = frames.map((px, i): EveryFrameEntry => {
     if (leftOut.has(i)) return none(null, true);
     if (i === active) {
       everything &&= alone;
+      if (alone) whole++;
       return { mask: picked.mask, count: picked.count, skip: null, leftOut: false };
     }
     if (!px || px.length !== size || px[s + 3] === 0) return none('empty');
@@ -93,11 +99,13 @@ export function planEveryFrame(
     const run = floodRegion(px, width, height, x, y, tolerance);
     if (run.count === 0) return none('empty');
     if (run.count > 2 * picked.count || (!alone && run.count >= opaqueCount(px))) return none('bigger');
-    everything &&= alone && run.count >= opaqueCount(px);
+    const all = alone && run.count >= opaqueCount(px);
+    everything &&= all;
+    if (all) whole++;
     return { mask: run.mask, count: run.count, skip: null, leftOut: false };
   });
   const changed = out.filter((f) => f.count > 0);
-  return { picked: { count: picked.count }, frames: out, total: { frames: changed.length, pixels: changed.reduce((n, f) => n + f.count, 0) }, everything: everything && changed.length > 0 };
+  return { picked: { count: picked.count }, frames: out, total: { frames: changed.length, pixels: changed.reduce((n, f) => n + f.count, 0) }, everything: everything && changed.length > 0, whole };
 }
 
 /** The frames after the plan: copies, with each marked run see-through. A
@@ -110,4 +118,14 @@ export function applyEveryFrame<T extends Uint8ClampedArray | Uint8Array>(frames
     eraseRegion(next, f.mask);
     return next;
   });
+}
+
+/** Erase area's touch press (AUDIT 2026-12-28-002; EFL-L1): a press inside
+ *  the mark is the confirm and erases; on a locked, hidden or reference
+ *  layer (`blocked` is its line) the first press says why at once, with no
+ *  mark and no "Tap again"; anything else marks the run. */
+export function touchErasePress(o: { inMark: boolean; blocked: string | null }): 'erase' | 'blocked' | 'mark' {
+  if (o.inMark) return 'erase';
+  if (o.blocked) return 'blocked';
+  return 'mark';
 }

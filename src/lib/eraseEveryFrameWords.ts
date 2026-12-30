@@ -18,9 +18,13 @@ export const EVERY_FRAME_WORDS = {
   strip: 'Frames',
   /** Under the choice while a run is marked; left out frames are in
    *  neither number. */
-  count: (erases: number, skips: number, everything = false) => {
-    const head = everything ? `Erases everything on this layer in ${framesWord(erases)}` : `Erases on ${framesWord(erases)}`;
-    return skips > 0 ? `${head}, skips ${skips}.` : `${head}.`;
+  /** `whole`: how many of the frames that change lose everything drawn
+   *  there on the layer (DESIGN -100 when all of them, -015 when some). */
+  count: (erases: number, skips: number, whole = 0) => {
+    const all = erases > 0 && whole >= erases;
+    const head = all ? `Erases everything on this layer in ${framesWord(erases)}` : `Erases on ${framesWord(erases)}`;
+    const line = skips > 0 ? `${head}, skips ${skips}.` : `${head}.`;
+    return !all && whole > 0 ? `${line} Everything on this layer goes in ${whole} of them.` : line;
   },
   /** The first tap on a phone with Every frame on: the count line above it
    *  already says where (DESIGN 2026-12-27-100). This frame keeps

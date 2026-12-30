@@ -133,6 +133,10 @@ check('4h: "everything": a patch alone on its layer, and a one-color blob and fi
   p4e.everything === true && p4d.everything === true && p1.everything === false && p2.everything === false && p4.everything === false
   && E.planEveryFrame(soloPlus, W, H, 1, 2, 2, T).everything === false && E.planEveryFrame(run02like, W, H, 0, 2, 2, T).everything === false
   && E.planEveryFrame(solo([248, 250, 250]).map((d, i) => (i === 1 ? d : new Uint8ClampedArray(W * H * 4))), W, H, 1, 2, 2, T, new Set([1])).everything === false, [p4e.everything, p4d.everything, p1.everything, p2.everything]);
+// AUDIT ER2-L1: a patch alone on frames 2 to 5, with other art on frame 4: everything goes in 3 of the 4.
+const someWhole = E.planEveryFrame(soloPlus, W, H, 1, 2, 2, T);
+check('4i: ER2-L1: the plan counts the marked frames that lose everything (3 of 4), and 4 of 4 when all do; 0 when the picked run is not all',
+  someWhole.total.frames === 4 && someWhole.whole === 3 && p4e.whole === 4 && p1.whole === 0 && p2.whole === 0, [someWhole.total.frames, someWhole.whole, p4e.whole, p1.whole]);
 
 // ── 5. Left out, nothing picked, tolerance ──
 const p5 = E.planEveryFrame(run02like, W, H, 4, 2, 2, T, new Set([5, 7]));
@@ -260,8 +264,21 @@ check('8e: the strip\'s tile names', Wd.tile.marked(5) === 'Frame 5, will be era
 check('8f: what the strip and the count read from a plan: the frames that go, the frames skipped (another color or bigger, from 1), left out and empty not counted',
   same(Wd.tally(p1), { erases: 4, skips: [] }) && Wd.tally(p2).erases === 3 && same(Wd.tally(p2).skips, p2.frames.flatMap((f, i) => (f.skip === 'color' || f.skip === 'bigger' ? [i + 1] : []))) && Wd.tally(p2).skips.includes(7) && same(Wd.tally(p3), { erases: 3, skips: [7] }) && same(Wd.tally(p5), { erases: 2, skips: [] }), [Wd.tally(p1), Wd.tally(p2), Wd.tally(p3), Wd.tally(p5)]);
 check('8h: DESIGN -100: the count when the plan takes everything on the layer, and the first tap with Every frame on',
-  Wd.count(7, 0, true) === 'Erases everything on this layer in 7 frames.' && Wd.count(7, 2, true) === 'Erases everything on this layer in 7 frames, skips 2.' && Wd.count(1, 0, true) === 'Erases everything on this layer in 1 frame.' && Wd.count(7, 0, false) === 'Erases on 7 frames.' && Wd.tapAgain === 'Tap again to erase.');
+  Wd.count(7, 0, 7) === 'Erases everything on this layer in 7 frames.' && Wd.count(7, 2, 7) === 'Erases everything on this layer in 7 frames, skips 2.' && Wd.count(1, 0, 1) === 'Erases everything on this layer in 1 frame.' && Wd.count(7, 0, 0) === 'Erases on 7 frames.' && Wd.tapAgain === 'Tap again to erase.');
+check('8i: DESIGN 2026-12-29-015 (AUDIT ER2-L1): some of the marked frames lose everything: the count says how many',
+  Wd.count(4, 0, 3) === 'Erases on 4 frames. Everything on this layer goes in 3 of them.' && Wd.count(4, 2, 3) === 'Erases on 4 frames, skips 2. Everything on this layer goes in 3 of them.' && Wd.count(4, 0, 1) === 'Erases on 4 frames. Everything on this layer goes in 1 of them.' && Wd.count(4, 0) === 'Erases on 4 frames.');
 check('8g: a tile\'s state from a plan', Wd.tileState(p2, 6) === 'skipped' && Wd.tileState(p2, 4) === 'marked' && Wd.tileState(p1, 0) === 'empty' && Wd.tileState(p5, 5) === 'left-out' && Wd.tileState(null, 2) === 'plain' && Wd.tileState(p5c, 1) === 'plain');
+
+// ── 10. AUDIT EFL-L1: a touch press on a locked, hidden or reference layer ──
+// The first press gives the layer's own line at once, with no mark and no
+// "Tap again"; a press inside a mark is the confirm; anything else marks.
+check('10a: a first press on a blocked layer: its line, no mark, no confirm step', E.touchErasePress({ inMark: false, blocked: 'This layer is locked. Unlock it to draw.' }) === 'blocked');
+check('10b: a press inside the mark erases; a first press on a drawable layer marks', E.touchErasePress({ inMark: true, blocked: null }) === 'erase' && E.touchErasePress({ inMark: false, blocked: null }) === 'mark');
+{
+  const body = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
+  check('10c: the editor asks touchErasePress with the active layer\'s blockedReason, and on "blocked" says the line, with no mark and no seed',
+    /const step = touchErasePress\(\{ inMark: !!mark && inMark, blocked: why \}\);/.test(body) && /\} else if \(step === 'blocked'\) \{\s*areaHoverRef\.current = null;\s*seed = null;\s*if \(why\) say\(why, 3000\);/.test(body));
+}
 
 // ── 6. Hygiene ──
 const dash = String.fromCharCode(0x2014);

@@ -125,6 +125,50 @@ function pixelsOf(el: HTMLImageElement): RgbaImage | null {
   return { width: W, height: H, data: ctx.getImageData(0, 0, W, H).data };
 }
 
+/** Pixels pixelsInSlices reads between two turns of the page, at most: a
+ *  band of rows of a 1024 px sheet a quarter of it high. */
+const BAND_PIXELS = 262144;
+
+/** pixelsOf in bands of rows, the page given a turn before each (HQ
+ *  2026-12-30-069): the same pixels. The picture is decoded once, as an
+ *  ImageBitmap, before it is drawn (the picture itself where the browser
+ *  makes none), so the first band does not decode it all. Null when it
+ *  cannot be read, or once `stopped` says so. */
+async function pixelsInSlices(el: HTMLImageElement, stopped: () => boolean): Promise<RgbaImage | null> {
+  const W = el.naturalWidth;
+  const H = el.naturalHeight;
+  if (W < 1 || H < 1) return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(el) : null;
+  } catch {
+    bitmap = null;
+  }
+  await turnIfDue();
+  if (stopped()) {
+    bitmap?.close();
+    return null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    bitmap?.close();
+    return null;
+  }
+  ctx.drawImage(bitmap ?? el, 0, 0);
+  bitmap?.close();
+  const data = new Uint8ClampedArray(W * H * 4);
+  const band = Math.max(1, Math.floor(BAND_PIXELS / W));
+  for (let y = 0; y < H; y += band) {
+    await turnIfDue();
+    if (stopped()) return null;
+    data.set(ctx.getImageData(0, y, W, Math.min(band, H - y)).data, y * W * 4);
+  }
+  return { width: W, height: H, data };
+}
+
 /** Reads a picture's pixels, or null when it does not decode. */
 export type PixelsLoader = (url: string) => Promise<RgbaImage | null>;
 
@@ -236,15 +280,26 @@ export async function runLeftoverClean(opts: {
   const stopped = opts.stopped ?? (() => false);
   try {
     if (!opts.startUrl) return null;
+    // Each read of a picture is a piece of its own, the sheet's in bands of
+    // rows (HQ 2026-12-30-069).
     const el = await decode(opts.sheetUrl);
-    const sheet = pixelsOf(el);
+    const sheet = await pixelsInSlices(el, stopped);
     if (!sheet) return null;
+    await turnIfDue();
+    if (stopped()) return null;
     const frames = cutFrames(sheet.data, sheet.width, sheet.height, opts.geometry);
     if (frames.length === 0) return null;
+    await turnIfDue();
+    if (stopped()) return null;
     const decoded = pixelsOf(await decode(opts.startUrl));
     if (!decoded) return null;
+    await turnIfDue();
+    if (stopped()) return null;
     const start = keyedStart(decoded);
     const delivered = await deliveredFramesOf(opts.deliveredUrl, opts.sheetUrl, sheet, opts.geometry);
+    await turnIfDue();
+    if (stopped()) return null;
+    const background = sheetBackground(sheet.data, sheet.width, sheet.height);
     // The art pixel across the frames, so the clean counts sizes as the
     // editor's Clean does (leftoverSettle).
     const reads: (number | null)[] = [];
@@ -254,7 +309,7 @@ export async function runLeftoverClean(opts: {
       reads.push(artPixelRead(f.data, f.width, f.height));
     }
     const artPixel = sheetArtPixel(reads);
-    const input = { frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover, delivered, artPixel };
+    const input = { frames, start, background, checkLeftover: opts.checkLeftover, delivered, artPixel };
     const done = await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped);
     if (!done || done.cleared + done.despilled + done.filled === 0) return null;
     const after = await checkResultInSlices(input, turnIfDue, stopped);
@@ -263,12 +318,16 @@ export async function runLeftoverClean(opts: {
     await turnIfDue();
     if (stopped()) return null;
     pasteFrames(sheet.data, sheet.width, sheet.height, opts.geometry, frames, opts.frames);
+    await turnIfDue();
+    if (stopped()) return null;
     const canvas = document.createElement('canvas');
     canvas.width = sheet.width;
     canvas.height = sheet.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.putImageData(new ImageData(new Uint8ClampedArray(sheet.data), sheet.width, sheet.height), 0, 0);
+    await turnIfDue();
+    if (stopped()) return null;
     return { url: canvas.toDataURL('image/png'), left, ...done };
   } catch {
     return null;

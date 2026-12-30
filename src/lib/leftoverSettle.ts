@@ -179,8 +179,13 @@ export async function stepsInSlices<T>(steps: Generator<void, T, void>, turn: ()
   return r.value;
 }
 
-/** Key pixels settled between two turns of the page, at most. */
-const PIECE_PIXELS = 2048;
+/** Key pixels settled between two turns of the page, at most (one area
+ *  bigger than this is a piece of its own). */
+const PIECE_PIXELS = 512;
+
+/** Pixels a whole-picture pass reads between two turns of the page, at
+ *  most (a 256 px frame is four). */
+const PASS_PIXELS = 16384;
 
 /**
  * Settles the key pixels `cand` of a W x H RGBA picture (see the top of this
@@ -229,16 +234,19 @@ export function* settleSteps(
   // touches the outside (side by side: a pixel-art outline drawn with
   // diagonal steps still closes it in), 2 when it touches art (other
   // picture pixels, a corner counting).
-  const areasOf = (mask: Uint8Array): Uint8Array => {
+  let work = 0;
+  function* areasOf(mask: Uint8Array): Generator<void, Uint8Array, void> {
     const res = new Uint8Array(N);
     const seen0 = new Uint8Array(N);
     for (let first = 0; first < N; first++) {
+      if (++work >= PASS_PIXELS) { work = 0; yield; }
       if (mask[first] !== 1 || seen0[first]) continue;
       const area: number[] = [];
       const st0 = [first];
       seen0[first] = 1;
       let flags = 0;
       while (st0.length) {
+        if (++work >= PASS_PIXELS) { work = 0; yield; }
         const p = st0.pop() as number;
         area.push(p);
         const x = p % W, y = (p - x) / W;
@@ -256,39 +264,37 @@ export function* settleSteps(
       for (const p of area) res[p] = flags;
     }
     return res;
-  };
-  const foundAreas = areasOf(found);
+  }
+  const foundAreas = yield* areasOf(found);
   yield;
 
-  // How near each pixel is to the outside, in 8-way steps, out to two art
-  // pixels: "inside" is farther than that.
-  const nearOut = new Uint8Array(N);
-  {
-    let front: number[] = [];
-    for (let p = 0; p < N; p++) {
-      const x = p % W, y = (p - x) / W;
-      if (figure[p] === 1 && (x === 0 || y === 0 || x === W - 1 || y === H - 1)) { nearOut[p] = 1; front.push(p); continue; }
-      if (figure[p] !== 1) continue;
-      let o = false;
-      for (let ny = y - 1; ny <= y + 1 && !o; ny++) for (let nx = x - 1; nx <= x + 1; nx++) if (figure[ny * W + nx] !== 1) { o = true; break; }
-      if (o) { nearOut[p] = 1; front.push(p); }
+  // How far each pixel is from the outside, in 8-way steps (the image's
+  // own edge is the outside too): two passes. "Inside" is farther than two
+  // art pixels.
+  const outDist = new Uint16Array(N);
+  for (let p = 0; p < N; p++) outDist[p] = figure[p] === 1 ? 65535 : 0;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : outDist[y * W + x]);
+  for (let y = 0; y < H; y++) {
+    if ((work += W) >= PASS_PIXELS) { work = 0; yield; }
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      if (outDist[p] === 0) continue;
+      outDist[p] = Math.min(outDist[p], at(x - 1, y) + 1, at(x - 1, y - 1) + 1, at(x, y - 1) + 1, at(x + 1, y - 1) + 1);
     }
-    for (let d = 2; d <= 2 * s && front.length; d++) {
-      const next: number[] = [];
-      for (const p of front) {
-        const x = p % W, y = (p - x) / W;
-        for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
-          const q = ny * W + nx;
-          if (figure[q] === 1 && nearOut[q] === 0) { nearOut[q] = d; next.push(q); }
-        }
-      }
-      front = next;
+  }
+  for (let y = H - 1; y >= 0; y--) {
+    if ((work += W) >= PASS_PIXELS) { work = 0; yield; }
+    for (let x = W - 1; x >= 0; x--) {
+      const p = y * W + x;
+      if (outDist[p] === 0) continue;
+      outDist[p] = Math.min(outDist[p], at(x + 1, y) + 1, at(x + 1, y + 1) + 1, at(x, y + 1) + 1, at(x - 1, y + 1) + 1);
     }
   }
   const inside = new Map<number, number>();
   const onEdge = new Map<number, number>();
   let figureN = 0, edgeN = 0;
   for (let p = 0; p < N; p++) {
+    if (++work >= PASS_PIXELS) { work = 0; yield; }
     if (figure[p] !== 1) continue;
     figureN++;
     const x = p % W, y = (p - x) / W;
@@ -297,7 +303,7 @@ export function* settleSteps(
     if (found[p] !== 1) continue;
     const c = colorOf(p);
     if (edge) onEdge.set(c, (onEdge.get(c) ?? 0) + 1);
-    if (nearOut[p] === 0 && foundAreas[p] === 3) inside.set(c, (inside.get(c) ?? 0) + 1);
+    if (outDist[p] > 2 * s && foundAreas[p] === 3) inside.set(c, (inside.get(c) ?? 0) + 1);
   }
   yield;
   const own = new Set<number>();
@@ -308,6 +314,7 @@ export function* settleSteps(
   // judged below.
   const cand = new Uint8Array(N);
   for (let p = 0; p < N; p++) {
+    if (++work >= PASS_PIXELS) { work = 0; yield; }
     if (found[p] !== 1) continue;
     if ((foundAreas[p] & 1) !== 0 && own.has(colorOf(p))) out.own++;
     else cand[p] = 1;
@@ -319,7 +326,7 @@ export function* settleSteps(
   // Once the key at the outside is taken away, the art next to it is at the
   // picture's outside too.
   yield;
-  const outer = areasOf(cand);
+  const outer = yield* areasOf(cand);
   const outsideAt = (q: number) => figure[q] !== 1 || (outer[q] & 1) !== 0;
 
   // The picture's outline: the dark colors that make up enough of the art
@@ -327,6 +334,7 @@ export function* settleSteps(
   const rimCounts = new Map<number, number>();
   let rim = 0;
   for (let p = 0; p < N; p++) {
+    if (++work >= PASS_PIXELS) { work = 0; yield; }
     if (!isArt(p)) continue;
     const x = p % W, y = (p - x) / W;
     if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || outsideAt(p - 1) || outsideAt(p + 1) || outsideAt(p - W) || outsideAt(p + W)) {
@@ -355,11 +363,12 @@ export function* settleSteps(
   // How far each key pixel is, in 8-way steps through key pixels, from art
   // that passes `test` (1 next to it, a corner counting), out to the art
   // pixel; 65535 beyond.
-  const reachFrom = (test: (q: number) => boolean): Uint16Array => {
+  function* reachFrom(test: (q: number) => boolean): Generator<void, Uint16Array, void> {
     const dist = new Uint16Array(N).fill(65535);
     if (outline.length === 0 && test === isOutline) return dist;
     let front: number[] = [];
     for (let p = 0; p < N; p++) {
+      if (++work >= PASS_PIXELS) { work = 0; yield; }
       if (cand[p] !== 1) continue;
       const x = p % W, y = (p - x) / W;
       let hit = false;
@@ -377,6 +386,7 @@ export function* settleSteps(
     for (let d = 2; d <= s && front.length; d++) {
       const next: number[] = [];
       for (const p of front) {
+        if (++work >= PASS_PIXELS) { work = 0; yield; }
         const x = p % W, y = (p - x) / W;
         for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
           for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
@@ -391,11 +401,11 @@ export function* settleSteps(
       front = next;
     }
     return dist;
-  };
+  }
   let toArt: Uint16Array | null = null, toOutline: Uint16Array | null = null;
   /** An extra fringe outside the outline, not the outline itself. */
   const fringe = (p: number) => {
-    if (!toArt || !toOutline) { toArt = reachFrom((q) => !isOutline(q)); toOutline = reachFrom(isOutline); }
+    if (!toArt || !toOutline) { toArt = drainSteps(reachFrom((q) => !isOutline(q))); toOutline = drainSteps(reachFrom(isOutline)); }
     return toArt[p] > s && toOutline[p] <= s;
   };
   const nearArt = (p: number) => { fringe(p); return (toArt as Uint16Array)[p] <= s; };
@@ -521,9 +531,9 @@ export function* settleSteps(
   // The fringe test's two distances, read before the areas when any key
   // reaches the outside, a piece each.
   if (!opts.signsOnly && outer.some((f) => (f & 1) !== 0)) {
-    toArt = reachFrom((q) => !isOutline(q));
+    toArt = yield* reachFrom((q) => !isOutline(q));
     yield;
-    toOutline = reachFrom(isOutline);
+    toOutline = yield* reachFrom(isOutline);
     yield;
   }
 
@@ -531,6 +541,7 @@ export function* settleSteps(
   const stack: number[] = [];
   let piece = 0;
   for (let first = 0; first < N; first++) {
+    if (++work >= PASS_PIXELS) { work = 0; yield; }
     if (cand[first] !== 1 || seen[first]) continue;
     if (piece >= PIECE_PIXELS) {
       piece = 0;

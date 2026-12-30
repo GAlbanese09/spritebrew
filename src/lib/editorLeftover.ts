@@ -45,7 +45,7 @@
 import { magentaExcess } from './fillCleanup';
 import { isResidueColour, scanResidue, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_KEEP, RESIDUE_REACH, type Rgb } from './residueCleanup';
 import { applySettled, drainSteps, settleSteps, stepsInSlices, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
-import { artPixelRead, artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
+import { artPixelRead, artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_HIGH, KEY_LOW, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
 
 // ---- The words (DESIGN ticket editor-magic-fix, Part 1) ----
 
@@ -142,6 +142,19 @@ export function holdsLeftoverColour(px: Uint8ClampedArray | Uint8Array): boolean
   return false;
 }
 
+/** Whether any visible pixel is green, blue or cyan key: without one, the
+ *  key rows find nothing, and their scans are skipped. */
+export function holdsGreenBlueCyan(px: Uint8ClampedArray | Uint8Array): boolean {
+  // keyIndexOf(r, g, b) > 0, written out (no call per pixel): weak red, and
+  // strong green with weak or strong blue, or weak green with strong blue.
+  for (let i = 0; i + 3 < px.length; i += 4) {
+    if (px[i + 3] === 0 || px[i] > KEY_LOW) continue;
+    const g = px[i + 1], b = px[i + 2];
+    if ((g >= KEY_HIGH && (b <= KEY_LOW || b >= KEY_HIGH)) || (g <= KEY_LOW && b >= KEY_HIGH)) return true;
+  }
+  return false;
+}
+
 /** An art pixel as given, kept to what keyResidue reads (1 to ART_PIXEL_MAX);
  *  the picture's own read when none is given. */
 function artPixelOf(px: Uint8ClampedArray | Uint8Array, W: number, H: number, artPixel?: number): number {
@@ -163,13 +176,14 @@ export const SPECK_NEAR = 3;
  * specks took 13 of 24 drawn spark pixels too). A frame with no other
  * leftover marks none.
  */
-function magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number): { cand: Uint8Array; specks: Uint8Array; figure: Uint8Array; count: number } {
+function* magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number): Generator<void, { cand: Uint8Array; specks: Uint8Array; figure: Uint8Array; count: number }, void> {
   const N = W * H;
   const cand = new Uint8Array(N);
   const specks = new Uint8Array(N);
   const figure = new Uint8Array(N);
   for (let p = 0; p < N; p++) if (px[p * 4 + 3] !== 0) figure[p] = 1;
   const m = scanResidue(px, W, H, [], { reach: RESIDUE_REACH * size });
+  yield;
   let count = 0;
   for (let p = 0; p < N; p++) {
     if (m.kinds[p] === RESIDUE_CLEAR || m.kinds[p] === RESIDUE_DESPILL) {
@@ -220,7 +234,7 @@ function magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: num
 /** The magenta settled for a picture at an art pixel (leftoverSettle), with
  *  the specks off the art marked; with `signsOnly`, its pocket signs only. */
 function* settleMagentaSteps(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number, otherPockets: readonly (readonly PocketSign[])[], signsOnly = false): Generator<void, Settled | null, void> {
-  const { cand, specks, figure, count } = magentaCandidates(px, W, H, size);
+  const { cand, specks, figure, count } = yield* magentaCandidates(px, W, H, size);
   yield;
   if (count === 0) return null;
   const settled = yield* settleSteps(px, W, H, cand, figure, size, otherPockets, { signsOnly });
@@ -306,6 +320,8 @@ function* scanLeftoverSteps(
   }
 
   yield;
+  scan.colors = KEY_NAMES.filter((_, i) => taken.has(i));
+  if (!holdsGreenBlueCyan(px)) return scan;
   // Green, blue and cyan, by keyResidue at the same art pixel. Its magenta
   // rows are left to the scan above. A row is taken in this frame when some
   // of its runs here touch the cut edge (a frame that holds it only inside

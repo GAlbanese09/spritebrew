@@ -12,7 +12,7 @@ import type { SpriteAsepriteFileV2 } from '@/lib/spriteProject';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
-import { applyLeftover, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsLeftoverColour, pocketSignsInSlices, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
+import { applyLeftover, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsGreenBlueCyan, holdsLeftoverColour, pocketSignsInSlices, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
 import { turnIfDue } from '@/lib/normalExport';
 import { artPixelRead, sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
 import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
@@ -1147,6 +1147,11 @@ async function leftoverScanInSlices(st: PixelEditorState, stopped: () => boolean
   if (!pixels || width <= 0 || height <= 0) return null;
   if (!holdsLeftoverColour(pixels)) return scanLeftover(pixels, width, height, 1);
   const rest = frames.filter((f, i) => i !== activeFrame && f.pixels.length === width * height * 4);
+  // The other frames' key scans matter only when this frame holds green,
+  // blue or cyan.
+  const keys = holdsGreenBlueCyan(pixels);
+  await turnIfDue();
+  if (stopped()) return null;
   const all: (number | null)[] = [artPixelRead(pixels, width, height)];
   for (const f of rest) {
     await turnIfDue();
@@ -1159,7 +1164,7 @@ async function leftoverScanInSlices(st: PixelEditorState, stopped: () => boolean
   for (const f of rest) {
     await turnIfDue();
     if (stopped()) return null;
-    others.push(cachedKeyScan(f.pixels, width, height, size));
+    if (keys) others.push(cachedKeyScan(f.pixels, width, height, size));
     const signs = await pocketSignsInSlices(f.pixels, width, height, size, turnIfDue, stopped);
     if (!signs) return null;
     pockets.push(signs);
@@ -2640,6 +2645,8 @@ export const useEditorStore = create<PixelEditorState>()(
         return (e ? en?.eq.drawing : now.pixels) !== target || (!!en !== !!e);
       };
       const scan = await leftoverScanInSlices(e ? { ...st, pixels: e.eq.drawing } : st, changed);
+      // The change is a piece of its own.
+      if (scan) await turnIfDue();
       if (!scan || changed() || refusal(get, set)) return null;
       return applyCleanScan(get, set, scan, !!e);
     },

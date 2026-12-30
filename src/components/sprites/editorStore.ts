@@ -12,7 +12,7 @@ import type { SpriteAsepriteFileV2 } from '@/lib/spriteProject';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
-import { applyLeftover, cachedArtPixelRead, cachedKeyScan, holdsLeftoverColour, scanLeftover, type LeftoverScan } from '@/lib/editorLeftover';
+import { applyLeftover, cachedArtPixelRead, cachedKeyScan, cachedPocketSigns, holdsLeftoverColour, scanLeftover, type LeftoverScan } from '@/lib/editorLeftover';
 import { artPixelRead, sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
 import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
@@ -571,7 +571,7 @@ export interface PixelEditorState {
    * scan) as one undoable history entry and return what changed and how
    * many key colors it took. No entry when nothing did.
    */
-  cleanResidue: () => { cleared: number; despilled: number; colors: number; left: KeyName[] };
+  cleanResidue: () => { cleared: number; despilled: number; filled: number; asked: number; colors: number; left: KeyName[] };
   /**
    * Magic fix (src/lib/magicFix.ts): what a fix inside the loop's mask would
    * do to the frame showing, without changing anything; gaps filled only
@@ -1111,15 +1111,18 @@ function leftoverArtPixel(st: PixelEditorState): number {
 
 /** What Show leftover background marks and Clean changes in the frame
  *  showing: its scan at the frames' art pixel, each key color judged with
- *  the other frames' key scans (each read once). Null with no pixels. */
+ *  the other frames' key scans and a magenta pocket with their pocket signs
+ *  (each read once). Null with no pixels. */
 function leftoverScan(st: PixelEditorState): LeftoverScan | null {
   const { pixels, width, height, frames, activeFrame } = st;
   if (!pixels || width <= 0 || height <= 0) return null;
   // Most pictures hold no key color: nothing more to read.
   if (!holdsLeftoverColour(pixels)) return scanLeftover(pixels, width, height, 1);
   const size = leftoverArtPixel(st);
-  const others = frames.flatMap((f, i) => (i !== activeFrame && f.pixels.length === width * height * 4 ? [cachedKeyScan(f.pixels, width, height, size)] : []));
-  return scanLeftover(pixels, width, height, size, others);
+  const rest = frames.filter((f, i) => i !== activeFrame && f.pixels.length === width * height * 4);
+  const others = rest.map((f) => cachedKeyScan(f.pixels, width, height, size));
+  const pockets = rest.map((f) => cachedPocketSigns(f.pixels, width, height, size));
+  return scanLeftover(pixels, width, height, size, others, pockets);
 }
 
 /** historyDocs as long as historyStack: an entry made without a document
@@ -2553,20 +2556,20 @@ export const useEditorStore = create<PixelEditorState>()(
 
     cleanResidue: () => {
       get().settleSelection();
-      if (refusal(get, set)) return { cleared: 0, despilled: 0, colors: 0, left: [] };
+      if (refusal(get, set)) return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [] };
       // Layers L3 (H1): on an equipment layer, the whole drawing.
       const e = eqActive(get());
       if (e) {
         const scanD = leftoverScan({ ...get(), pixels: e.eq.drawing });
-        if (!scanD || scanD.clear + scanD.despill === 0) return { cleared: 0, despilled: 0, colors: 0, left: scanD?.left ?? [] };
+        if (!scanD || scanD.clear + scanD.despill + scanD.fill === 0) return { cleared: 0, despilled: 0, filled: 0, asked: scanD?.ask ?? 0, colors: 0, left: scanD?.left ?? [] };
         const cleanedD = new Uint8ClampedArray(e.eq.drawing);
         applyLeftover(cleanedD, scanD);
         commitDrawing(get, set, cleanedD);
-        return { cleared: scanD.clear, despilled: scanD.despill, colors: scanD.colors.length, left: scanD.left };
+        return { cleared: scanD.clear, despilled: scanD.despill, filled: scanD.fill, asked: scanD.ask, colors: scanD.colors.length, left: scanD.left };
       }
       const { pixels, originalPixels } = get();
       const scan = leftoverScan(get());
-      if (!pixels || !scan || scan.clear + scan.despill === 0) return { cleared: 0, despilled: 0, colors: 0, left: scan?.left ?? [] };
+      if (!pixels || !scan || scan.clear + scan.despill + scan.fill === 0) return { cleared: 0, despilled: 0, filled: 0, asked: scan?.ask ?? 0, colors: 0, left: scan?.left ?? [] };
       const cleaned = new Uint8ClampedArray(pixels);
       applyLeftover(cleaned, scan);
       // Same shape as flipHorizontal: drop any redo branch, push, cap.
@@ -2575,7 +2578,7 @@ export const useEditorStore = create<PixelEditorState>()(
         lastDirtyRect: null, // wholesale replacement, full repaint
         hasAttemptedEdit: !pixelsMatchOriginal(cleaned, originalPixels),
       });
-      return { cleared: scan.clear, despilled: scan.despill, colors: scan.colors.length, left: scan.left };
+      return { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, asked: scan.ask, colors: scan.colors.length, left: scan.left };
     },
 
     magicPlan: (mask, opts = {}) => {

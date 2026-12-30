@@ -3874,19 +3874,20 @@ export default function PixelEditorBody({
   );
 
   // "Clean leftover background": one undo step, then say how many pixels
-  // changed and in how many key colors, any green, blue or cyan it left as
-  // art, or that none was found. The
+  // changed (cleared or recolored) and in how many key colors, any green,
+  // blue or cyan it left as art, any pink it left marked, or that none was
+  // found. The
   // overlay, when on, rescans through the pixel subscription.
   const handleCleanResidue = useCallback(() => {
     // Layers L1: on a hidden or locked layer the store refuses, and the
     // layer's line is said; no result line (AUDIT layers-l1 r1 LOW-1).
     const now = useEditorStore.getState();
     if (blockedReason(now.layers[now.activeLayer])) { cleanResidue(); return; }
-    const { cleared, despilled, colors, left } = cleanResidue();
-    const n = cleared + despilled;
+    const { cleared, despilled, filled, asked, colors, left } = cleanResidue();
+    const n = cleared + despilled + filled;
     if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-    setBrushToast(cleanToast(n, colors, left));
-    brushToastTimerRef.current = setTimeout(() => setBrushToast(null), left.length > 0 ? LEFT_TOAST_MS : 2000);
+    setBrushToast(cleanToast(n, colors, left, asked));
+    brushToastTimerRef.current = setTimeout(() => setBrushToast(null), left.length > 0 || asked > 0 ? LEFT_TOAST_MS : 2000);
   }, [cleanResidue]);
 
   // "Clean outline": one undo step, then say how many pixels went. Off

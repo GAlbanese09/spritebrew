@@ -26,15 +26,25 @@
  *   4 image pixels per art pixel is judged as art drawn at 1. A thicker run,
  *   or one that strays from the art, is left whole.
  *
- * Show marks exactly what Clean changes: both read one scan. Clean is the
- * person's ask, one undo step; nothing here runs on its own.
+ * What Clean does to the magenta it finds is leftoverSettle's, the same
+ * answer the result card's Clean gives (BUILD-2's knight test, room
+ * 2026-12-30-043; HQ 2026-12-30-046): the outline mixed with the key keeps
+ * its shape, a speck closed in by the art takes the color around it, a flat
+ * pocket with an outline opens when the frames show it changing, small
+ * specks just off the art go when the frame has other leftover, and what it
+ * cannot tell from art (a trim, a gem) is marked and left.
+ *
+ * Show marks what Clean changes, and with a dotted outline what it leaves as
+ * unsure: both read one scan. Clean is the person's ask, one undo step;
+ * nothing here runs on its own.
  *
  * Pure, on RGBA data, so it is tested offline
  * (scripts/editor-leftover-test.mjs).
  */
 
 import { magentaExcess } from './fillCleanup';
-import { isResidueColour, scanResidue, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_REACH, type Rgb } from './residueCleanup';
+import { isResidueColour, scanResidue, OVERLAY_CLEAR, OVERLAY_DESPILL, RESIDUE_CLEAR, RESIDUE_DESPILL, RESIDUE_KEEP, RESIDUE_REACH, type Rgb } from './residueCleanup';
+import { applySettled, settleLeftover, SETTLE, SETTLE_ASK, SETTLE_FILL, type PocketSign, type Settled } from './leftoverSettle';
 import { artPixelRead, artPixelSize, keyFindings, keyIndexOf, pixelsWord, scanKeyFrame, ART_PIXEL_MAX, KEY_NAMES, ROW_IDS, ROW_KEY, type FrameKeyScan, type KeyName } from './keyResidue';
 
 // ---- The words (DESIGN ticket editor-magic-fix, Part 1) ----
@@ -55,20 +65,31 @@ function namesOf(keys: readonly KeyName[]): string {
   return `${keys.slice(0, -1).join(', ')} and ${keys[keys.length - 1]}`;
 }
 
+/** Said after a clean that left pink it could not tell from art, marked
+ *  with a dotted outline in Show (HQ 2026-12-30-046 pick 4). Modeled on
+ *  DESIGN's ticket leftover-on-open, draft 2, section 7; DESIGN sets the
+ *  final words. */
+export const ASKED_LINE = "Some pink here may be part of your art, so it was left and marked. If it isn't, Erase area takes each patch in one click.";
+
 /**
  * What the toast says after a clean (DESIGN 2026-12-02-061): as before when
- * it left no green, blue or cyan as art; otherwise "Nothing cleaned." or the
- * count, then the colors left and the way out.
+ * it left no green, blue or cyan as art and marked no pink; otherwise
+ * "Nothing cleaned." or the count, then the colors left, the pink marked,
+ * and the way out. A pixel recolored (despilled, or given the color around
+ * it) counts as cleaned (DESIGN 2026-12-30-044).
  */
-export function cleanToast(pixels: number, colors: number, left: readonly KeyName[]): string {
-  if (left.length === 0) return pixels === 0 ? NO_LEFTOVER_LINE : cleanedLeftoverLine(pixels, colors);
+export function cleanToast(pixels: number, colors: number, left: readonly KeyName[], asked = 0): string {
+  if (left.length === 0 && asked === 0) return pixels === 0 ? NO_LEFTOVER_LINE : cleanedLeftoverLine(pixels, colors);
   const many = left.length > 1;
   const start = pixels === 0 ? 'Nothing cleaned.' : `${cleanedLeftoverLine(pixels, colors)}.`;
-  return `${start} The ${namesOf(left)} here ${many ? 'look' : 'looks'} like part of your art, so ${many ? 'they were' : 'it was'} left. If ${many ? "they aren't" : "it isn't"}, Erase area takes each speck in one click.`;
+  const parts = [start];
+  if (left.length > 0) parts.push(`The ${namesOf(left)} here ${many ? 'look' : 'looks'} like part of your art, so ${many ? 'they were' : 'it was'} left. If ${many ? "they aren't" : "it isn't"}, Erase area takes each speck in one click.`);
+  if (asked > 0) parts.push(ASKED_LINE);
+  return parts.join(' ');
 }
 
-/** How long that toast stays when it names a color left: three sentences
- *  (DESIGN 2026-12-02-061). */
+/** How long that toast stays when it names a color left or pink marked:
+ *  three sentences or more (DESIGN 2026-12-02-061). */
 export const LEFT_TOAST_MS = 6000;
 
 // ---- The scan ----
@@ -81,14 +102,22 @@ const ALL_KEYS: ReadonlySet<KeyName> = new Set(KEY_NAMES);
 export interface LeftoverScan {
   width: number;
   height: number;
-  /** One entry per pixel: 0, RESIDUE_CLEAR (made transparent) or
-   *  RESIDUE_DESPILL (dark magenta that loses its magenta). */
+  /** One entry per pixel: 0, RESIDUE_CLEAR (made transparent),
+   *  RESIDUE_DESPILL (dark magenta that loses its magenta), SETTLE_FILL
+   *  (takes the color of the art pixel in `from`) or SETTLE_ASK (marked,
+   *  left by Clean). */
   kinds: Uint8Array;
-  /** One entry per pixel a clean changes: 1 + its key's index in KEY_NAMES;
-   *  0 elsewhere. */
+  /** For SETTLE_FILL, the art pixel whose color it takes; -1 elsewhere. */
+  from: Int32Array;
+  /** One entry per pixel a clean changes or marks: 1 + its key's index in
+   *  KEY_NAMES; 0 elsewhere. */
   keys: Uint8Array;
   clear: number;
   despill: number;
+  /** Pixels that take the color around them. */
+  fill: number;
+  /** Pink marked as unsure, which Clean leaves. */
+  ask: number;
   /** The key colors a clean takes, in KEY_NAMES order. */
   colors: KeyName[];
   /** The green, blue or cyan seen in leftover-shaped runs but left as part
@@ -115,6 +144,88 @@ function artPixelOf(px: Uint8ClampedArray | Uint8Array, W: number, H: number, ar
   return Math.min(ART_PIXEL_MAX, Math.max(1, Math.floor(artPixel)));
 }
 
+/** How far off the art a small speck of magenta may sit and be marked, in
+ *  art pixels (Chebyshev): the knight's specks off the cape sit 2 and 3 away. */
+export const SPECK_NEAR = 3;
+
+/**
+ * The magenta a clean considers in a picture, and the picture's own pixels:
+ * residueCleanup's runs within reach of the art, its reach in art pixels;
+ * and, when there are any, small specks that touch no art but sit within
+ * SPECK_NEAR art pixels of it. Those are marked, never taken: a drawn spark
+ * of the same color looks the same, and without the character's start the
+ * editor cannot tell them apart (BUILD-2's knight test: a rule that took the
+ * specks took 13 of 24 drawn spark pixels too). A frame with no other
+ * leftover marks none.
+ */
+function magentaCandidates(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number): { cand: Uint8Array; specks: Uint8Array; figure: Uint8Array; count: number } {
+  const N = W * H;
+  const cand = new Uint8Array(N);
+  const specks = new Uint8Array(N);
+  const figure = new Uint8Array(N);
+  for (let p = 0; p < N; p++) if (px[p * 4 + 3] !== 0) figure[p] = 1;
+  const m = scanResidue(px, W, H, [], { reach: RESIDUE_REACH * size });
+  let count = 0;
+  for (let p = 0; p < N; p++) {
+    if (m.kinds[p] === RESIDUE_CLEAR || m.kinds[p] === RESIDUE_DESPILL) {
+      cand[p] = 1;
+      count++;
+    }
+  }
+  if (count === 0 || m.keep === 0) return { cand, specks, figure, count };
+  // Kept runs that touch no art: a speck off the figure.
+  const seen = new Uint8Array(N);
+  const reach = SPECK_NEAR * size;
+  const most = SETTLE.speckArt * size * size;
+  for (let first = 0; first < N; first++) {
+    if (m.kinds[first] !== RESIDUE_KEEP || seen[first]) continue;
+    const run: number[] = [];
+    const stack = [first];
+    seen[first] = 1;
+    let art = false;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    while (stack.length) {
+      const p = stack.pop() as number;
+      run.push(p);
+      const x = p % W, y = (p - x) / W;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(H - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(W - 1, x + 1); nx++) {
+          const q = ny * W + nx;
+          if (m.kinds[q] === RESIDUE_KEEP) {
+            if (!seen[q]) { seen[q] = 1; stack.push(q); }
+          } else if (figure[q] === 1) art = true;
+        }
+      }
+    }
+    if (art || run.length > most) continue;
+    let near = false;
+    for (let y = Math.max(0, y0 - reach); y <= Math.min(H - 1, y1 + reach) && !near; y++) {
+      for (let x = Math.max(0, x0 - reach); x <= Math.min(W - 1, x1 + reach); x++) {
+        const q = y * W + x;
+        if (figure[q] === 1 && m.kinds[q] !== RESIDUE_KEEP && cand[q] !== 1) { near = true; break; }
+      }
+    }
+    if (!near) continue;
+    for (const p of run) specks[p] = 1;
+  }
+  return { cand, specks, figure, count };
+}
+
+/** The magenta settled for a picture at an art pixel (leftoverSettle), with
+ *  the specks off the art marked. */
+function settleMagenta(px: Uint8ClampedArray | Uint8Array, W: number, H: number, size: number, otherPockets: readonly (readonly PocketSign[])[]): Settled | null {
+  const { cand, specks, figure, count } = magentaCandidates(px, W, H, size);
+  if (count === 0) return null;
+  const settled = settleLeftover(px, W, H, cand, figure, size, otherPockets);
+  for (let p = 0; p < specks.length; p++) {
+    if (!specks[p]) continue;
+    settled.kinds[p] = SETTLE_ASK;
+    settled.ask++;
+  }
+  return settled;
+}
+
 /**
  * Finds the leftover background in a W x H RGBA picture without changing it:
  * what Show marks and Clean changes. `artPixel` is the picture's (the editor
@@ -122,35 +233,43 @@ function artPixelOf(px: Uint8ClampedArray | Uint8Array, W: number, H: number, ar
  * `others` are the key scans of the animation's other frames at the same art
  * pixel (cachedKeyScan): with the picture's own, the evidence that a green,
  * blue or cyan is a background left behind and not part of the art.
+ * `otherPockets` are the other frames' pocket signs (cachedPocketSigns): a
+ * flat magenta pocket inside an outline opens only when they show it
+ * changing.
  */
 export function scanLeftover(
   px: Uint8ClampedArray | Uint8Array,
   W: number,
   H: number,
   artPixel?: number,
-  others: Iterable<FrameKeyScan> = []
+  others: Iterable<FrameKeyScan> = [],
+  otherPockets: Iterable<readonly PocketSign[]> = []
 ): LeftoverScan {
   const N = W * H;
   const kinds = new Uint8Array(N);
   const keys = new Uint8Array(N);
-  const scan: LeftoverScan = { width: W, height: H, kinds, keys, clear: 0, despill: 0, colors: [], left: [], artPixel: 1 };
+  const from = new Int32Array(N).fill(-1);
+  const scan: LeftoverScan = { width: W, height: H, kinds, from, keys, clear: 0, despill: 0, fill: 0, ask: 0, colors: [], left: [], artPixel: 1 };
   if (N === 0 || px.length < N * 4 || !holdsLeftoverColour(px)) return scan;
   const size = artPixelOf(px, W, H, artPixel);
   scan.artPixel = size;
   const taken = new Set<number>();
 
-  // Magenta, by residueCleanup, its reach in art pixels.
-  const m = scanResidue(px, W, H, [], { reach: RESIDUE_REACH * size });
-  if (m.clear + m.despill > 0) {
+  // Magenta, by residueCleanup and leftoverSettle, the reach in art pixels.
+  const m = settleMagenta(px, W, H, size, [...otherPockets]);
+  if (m) {
     for (let p = 0; p < N; p++) {
       const k = m.kinds[p];
-      if (k !== RESIDUE_CLEAR && k !== RESIDUE_DESPILL) continue;
+      if (k === 0) continue;
       kinds[p] = k;
       keys[p] = 1;
-      if (k === RESIDUE_CLEAR) scan.clear++;
-      else scan.despill++;
+      from[p] = m.from[p];
     }
-    taken.add(0);
+    scan.clear = m.clear;
+    scan.despill = m.despill;
+    scan.fill = m.fill;
+    scan.ask = m.ask;
+    if (m.clear + m.despill + m.fill > 0) taken.add(0);
   }
 
   // Green, blue and cyan, by keyResidue at the same art pixel. Its magenta
@@ -188,8 +307,11 @@ export function scanLeftover(
   return scan;
 }
 
-/** Makes the changes a scan of this picture found, in place. */
+/** Makes the changes a scan of this picture found, in place (marked pixels
+ *  are left). */
 export function applyLeftover(px: Uint8ClampedArray | Uint8Array, scan: LeftoverScan): void {
+  // Fills first, each from an art pixel as it was.
+  if (scan.fill > 0) applySettled(px, { kinds: scan.kinds.map((k) => (k === SETTLE_FILL ? k : 0)), from: scan.from, clear: 0, despill: 0, fill: scan.fill, ask: 0, pockets: [] });
   for (let p = 0, i = 0; p < scan.kinds.length; p++, i += 4) {
     const k = scan.kinds[p];
     if (k === RESIDUE_CLEAR) {
@@ -216,11 +338,11 @@ export function cleanLeftover(
   W: number,
   H: number,
   artPixel?: number
-): { cleared: number; despilled: number; colors: number } {
+): { cleared: number; despilled: number; filled: number; colors: number } {
   const scan = scanLeftover(px, W, H, artPixel);
-  if (scan.clear + scan.despill === 0) return { cleared: 0, despilled: 0, colors: 0 };
+  if (scan.clear + scan.despill + scan.fill === 0) return { cleared: 0, despilled: 0, filled: 0, colors: 0 };
   applyLeftover(px, scan);
-  return { cleared: scan.clear, despilled: scan.despill, colors: scan.colors.length };
+  return { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, colors: scan.colors.length };
 }
 
 /** Show's mark for a cyan key that Clean removes: red, cyan's opposite, which
@@ -228,18 +350,35 @@ export function cleanLeftover(
  *  filled in the editor (AUDIT four-hue clean r1 L1; DESIGN 2026-12-02-057). */
 export const OVERLAY_CYAN_KEY: Rgb = [0xe8, 0x34, 0x1c];
 
+/** Show's dotted outline round pink a clean leaves as unsure: white and
+ *  black in turn, so it reads on a light or a dark picture; a lone pixel
+ *  (a speck off the art, on the dark canvas) is white. */
+export const OVERLAY_ASK_LIGHT: Rgb = [255, 255, 255];
+export const OVERLAY_ASK_DARK: Rgb = [0, 0, 0];
+
 /**
  * Show's layer for a scan, as W x H RGBA: cyan on every pixel a clean makes
  * transparent, red on a cyan key it makes transparent, yellow on every pixel
- * it despills; transparent elsewhere.
+ * it recolors (despilled, or given the color around it), and a dotted
+ * outline (white and black in turn) round pink it leaves as unsure;
+ * transparent elsewhere.
  */
 export function leftoverOverlay(scan: LeftoverScan): Uint8ClampedArray<ArrayBuffer> {
+  const W = scan.width;
   const out = new Uint8ClampedArray(scan.width * scan.height * 4);
   const n = Math.min(scan.kinds.length, scan.width * scan.height);
+  const ask = (q: number) => q >= 0 && q < n && scan.kinds[q] === SETTLE_ASK;
   for (let p = 0, i = 0; p < n; p++, i += 4) {
     const k = scan.kinds[p];
     if (k === 0) continue;
-    const c = k === RESIDUE_DESPILL ? OVERLAY_DESPILL : scan.keys[p] === CYAN + 1 ? OVERLAY_CYAN_KEY : OVERLAY_CLEAR;
+    let c: Rgb;
+    if (k === SETTLE_ASK) {
+      const x = p % W, y = (p - x) / W;
+      const edge = x === 0 || y === 0 || x === W - 1 || y === scan.height - 1 || !ask(p - 1) || !ask(p + 1) || !ask(p - W) || !ask(p + W);
+      if (!edge) continue;
+      const lone = !ask(p - W) && !ask(p + W) && (x === 0 || !ask(p - 1)) && (x === W - 1 || !ask(p + 1));
+      c = lone || (x + y) % 2 === 0 ? OVERLAY_ASK_LIGHT : OVERLAY_ASK_DARK;
+    } else c = k === RESIDUE_DESPILL || k === SETTLE_FILL ? OVERLAY_DESPILL : scan.keys[p] === CYAN + 1 ? OVERLAY_CYAN_KEY : OVERLAY_CLEAR;
     out[i] = c[0];
     out[i + 1] = c[1];
     out[i + 2] = c[2];
@@ -263,6 +402,28 @@ export function cachedArtPixelRead(px: Uint8ClampedArray, W: number, H: number):
   const read = artPixelRead(px, W, H);
   reads.set(px, { w: W, h: H, read });
   return read;
+}
+
+const pocketSigns = new WeakMap<object, Map<string, PocketSign[]>>();
+
+/**
+ * A picture's own pocket signs at an art pixel (leftoverSettle), kept per
+ * buffer and size, for the same never-changing buffers: what an animation's
+ * other frames tell the frame showing about a flat pocket.
+ */
+export function cachedPocketSigns(px: Uint8ClampedArray, W: number, H: number, artPixel: number): PocketSign[] {
+  let bySize = pocketSigns.get(px);
+  if (!bySize) {
+    bySize = new Map();
+    pocketSigns.set(px, bySize);
+  }
+  const at = `${W}x${H}@${artPixel}`;
+  let signs = bySize.get(at);
+  if (!signs) {
+    signs = W * H > 0 && px.length >= W * H * 4 && holdsLeftoverColour(px) ? settleMagenta(px, W, H, artPixel, [])?.pockets ?? [] : [];
+    bySize.set(at, signs);
+  }
+  return signs;
 }
 
 const keyScans = new WeakMap<object, Map<string, FrameKeyScan>>();

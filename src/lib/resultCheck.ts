@@ -13,7 +13,8 @@
 //   Check 2, the character changed: a frame that no longer looks like the
 //   start. Kept for the full sheet check; the card does not show it (HQ
 //   2026-12-27-018 item 2: it never fired on the ten runs).
-// Pure: no import, no DOM, no network, and none of the card's types, so the
+// Pure: no import but leftoverSettle (pure too, and the editor's Clean's
+// answer as well), no DOM, no network, and none of the card's types, so the
 // full sheet check (BUILD-2, after L4) can reuse it. It works on sheet frames,
 // in sheet order; the card turns them into places in its strip.
 //
@@ -45,6 +46,8 @@
 //     reads as the figure's edge mixing into it (as a fade does), so it is
 //     not counted; our renders come with a clear background.
 
+import { applySettled, settleLeftover, type PocketSign } from './leftoverSettle';
+
 /** An RGBA picture, straight (not premultiplied) alpha, as a canvas gives it. */
 export interface RgbaImage {
   width: number;
@@ -69,6 +72,9 @@ export interface ResultCheckInput {
    *  pink a person draws is never leftover (REV 2026-12-27-047 LO6-L1). A
    *  delivered frame of another size is not used. */
   delivered?: readonly RgbaImage[];
+  /** Image pixels per art pixel (keyResidue's sheetArtPixel), for the
+   *  clean's sizes, as the editor counts them; 1 when not given. */
+  artPixel?: number;
 }
 
 export interface ResultCheckResult {
@@ -450,26 +456,28 @@ function leftoverMin(area: number): number {
 export interface LeftoverCleaned {
   /** Pixels made see-through (or the background color, on an opaque sheet). */
   cleared: number;
-  /** Dark or closed-in pixels of the fill's pink that lost their magenta and kept their alpha. */
+  /** Dark pixels of the fill's pink (the outline mixed with it) that lost their magenta and kept their alpha. */
   despilled: number;
+  /** Pixels of the fill's pink closed in by the art that took the color around them. */
+  filled: number;
+  /** Pixels of the fill's pink it could not tell from art: left, and marked (leftoverSettle). */
+  asked: number;
   /** Frames named where pink close to the start's own colors (not its exact
    *  colors) was left alone, as many pixels as would mark a frame: the card
    *  says so (DESIGN 2026-12-27-036). */
   heldBack: number[];
 }
 
-/** Luminance at or under this: outline blended with the fill (as the residue cleaner reads it). */
-const DARK_LUMA = 90;
-
 /**
  * Cleans the leftover background the check counts, in place, on the frames
  * named (sheet order, 0-based), against the same start (HQ 2026-12-27-023):
- * - the fill's pink-magenta in colors the start does not have, by area
- *   (8-connected): its bright pixels are cleared (a fringe, a halo, a spark,
- *   fill left in a gap, as the residue cleaner clears it), and so is an area
- *   that touches no other figure pixel; in an area that touches the art, the
- *   dark pixels (outline blended with the fill) lose their magenta and keep
- *   their alpha, so the outline keeps its shape;
+ * the fill's pink-magenta in colors the start does not have, settled as the
+ * editor's Clean settles its magenta (leftoverSettle; HQ 2026-12-30-046):
+ * cleared at the outside, the outline mixed with it despilled so it keeps
+ * its shape, a speck closed in by the art given the color around it, a flat
+ * pocket with an outline opened when the frames show it changing, an area
+ * that touches no other figure pixel cleared, and what it cannot tell from
+ * art left and counted as asked.
  * Nothing is cleaned without a start, as nothing was looked for, and nothing
  * in a color within 48 of the start's (so some pink near a character's own
  * may stay: the card checks again after it, and the frames where enough of
@@ -478,7 +486,7 @@ const DARK_LUMA = 90;
  */
 export function cleanLeftover(input: ResultCheckInput, which: readonly number[]): LeftoverCleaned {
   const { frames, background } = input;
-  const done: LeftoverCleaned = { cleared: 0, despilled: 0, heldBack: [] };
+  const done: LeftoverCleaned = { cleared: 0, despilled: 0, filled: 0, asked: 0, heldBack: [] };
   const start = input.start ?? null;
   if (!frames.length || !start || input.checkLeftover === false) return done;
   const startFig = figureOf(start, background);
@@ -491,27 +499,15 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
   const sameSize = start.width === frames[0].width && start.height === frames[0].height;
   const frameCounts = frames.map((f) => figureOf(f, background).count).filter((c) => c > 0);
   const heldMin = leftoverMin(sizeToCompare(sameSize ? startFig.count : 0, frameCounts));
-  for (const i of new Set(which)) {
-    const f = frames[i];
-    if (!f) continue;
+  const size = Math.max(1, Math.floor(input.artPixel ?? 1));
+  // Each frame's pink the start does not have; pink close to the start's own
+  // colors, not its exact colors, is left alone and counted. With the
+  // delivered sheet given, only pink it had at that pixel.
+  const looked = frames.map((f, i) => {
     const { width: w, height: h, data: d } = f;
     const fig = figureOf(f, background);
-    const clear = (p: number) => {
-      if (background) { d[p * 4] = background[0]; d[p * 4 + 1] = background[1]; d[p * 4 + 2] = background[2]; d[p * 4 + 3] = 255; }
-      else { d[p * 4] = 0; d[p * 4 + 1] = 0; d[p * 4 + 2] = 0; d[p * 4 + 3] = 0; }
-      done.cleared++;
-    };
-    const despill = (p: number) => {
-      const over = Math.min(d[p * 4], d[p * 4 + 2]) - d[p * 4 + 1];
-      if (over <= 0) return;
-      d[p * 4] -= over; d[p * 4 + 2] -= over;
-      done.despilled++;
-    };
-    // The fill's pink the start does not have; pink close to the start's own
-    // colors, not its exact colors, is left alone and counted.
     const pink = new Uint8Array(w * h);
     let held = 0;
-    // With the delivered sheet given, only pink it had at that pixel.
     const had = deliveredPinkAt(input.delivered, i, f);
     for (let p = 0; p < w * h; p++) {
       if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2]) || (had && !had(p))) continue;
@@ -519,34 +515,22 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
       if (groupOf(c) < 0) pink[p] = 1;
       else if (!refColors.has(c)) held++;
     }
+    return { fig, pink, held };
+  });
+  // Every frame's pockets, so a pocket opens only when the frames show it
+  // changing (measured before any change).
+  const pockets: PocketSign[][] = frames.map((f, i) => settleLeftover(f.data, f.width, f.height, looked[i].pink, looked[i].fig.mask, size).pockets);
+  for (const i of new Set(which)) {
+    const f = frames[i];
+    if (!f) continue;
+    const { fig, pink, held } = looked[i];
     if (held >= heldMin) done.heldBack.push(i);
-    // The pink, area by area, and whether the area touches other figure pixels (the art).
-    const seen = new Uint8Array(w * h);
-    const stack: number[] = [];
-    for (let first = 0; first < w * h; first++) {
-      if (!pink[first] || seen[first]) continue;
-      const area: number[] = [];
-      let art = false;
-      seen[first] = 1; stack.push(first);
-      while (stack.length) {
-        const p = stack.pop() as number;
-        area.push(p);
-        const x = p % w, y = (p - x) / w;
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const xx = x + dx, yy = y + dy;
-            if ((dx === 0 && dy === 0) || xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-            const q = yy * w + xx;
-            if (pink[q]) { if (!seen[q]) { seen[q] = 1; stack.push(q); } } else if (fig.mask[q]) art = true;
-          }
-        }
-      }
-      for (const p of area) {
-        const dark = 0.299 * d[p * 4] + 0.587 * d[p * 4 + 1] + 0.114 * d[p * 4 + 2] <= DARK_LUMA;
-        if (art && dark) despill(p);
-        else clear(p);
-      }
-    }
+    const settled = settleLeftover(f.data, f.width, f.height, pink, fig.mask, size, pockets.filter((_, j) => j !== i));
+    applySettled(f.data, settled, background);
+    done.cleared += settled.clear;
+    done.despilled += settled.despill;
+    done.filled += settled.fill;
+    done.asked += settled.ask;
   }
   return done;
 }

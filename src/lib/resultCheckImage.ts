@@ -7,6 +7,7 @@
 
 import { checkLooksInSlices, checkResult, checkResultInSlices, cleanLeftover, type LeftoverCleaned, type LookFlags, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
 import { turnIfDue } from '@/lib/normalExport';
+import { artPixelRead, sheetArtPixel } from '@/lib/keyResidue';
 import type { LookGates } from '@/lib/resultCheckCard';
 
 export interface CheckGeometry {
@@ -240,9 +241,12 @@ export async function runLeftoverClean(opts: {
     if (!decoded) return null;
     const start = keyedStart(decoded);
     const delivered = await deliveredFramesOf(opts.deliveredUrl, opts.sheetUrl, sheet, opts.geometry);
-    const input = { frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover, delivered };
+    // The art pixel across the frames, so the clean counts sizes as the
+    // editor's Clean does (leftoverSettle).
+    const artPixel = sheetArtPixel(frames.map((f) => artPixelRead(f.data, f.width, f.height)));
+    const input = { frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover, delivered, artPixel };
     const done = cleanLeftover(input, opts.frames);
-    if (done.cleared + done.despilled === 0) return null;
+    if (done.cleared + done.despilled + done.filled === 0) return null;
     const left = checkResult(input).leftover.filter((f) => opts.frames.includes(f));
     pasteFrames(sheet.data, sheet.width, sheet.height, opts.geometry, frames, opts.frames);
     const canvas = document.createElement('canvas');

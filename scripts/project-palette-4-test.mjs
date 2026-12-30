@@ -131,11 +131,11 @@ check('1i (AUDIT L1, DESIGN -094): with several frames, the flag says "in this f
   check('2g2 (DESIGN -094): how many frames the offer counts: the selected, every frame, or one', () => pp.scopeFrames('selected', 3, 8) === 3 && pp.scopeFrames('all', 0, 8) === 8 && pp.scopeFrames('frame', 0, 8) === 1);
   check('2h (AUDIT L2): the offer comes for one color or more, with a project palette, the setting on, not offered yet', () => pp.shouldOffer(1, true, true, false) && pp.shouldOffer(9, true, true, false)
     && !pp.shouldOffer(0, true, true, false) && !pp.shouldOffer(3, false, true, false) && !pp.shouldOffer(3, true, false, false) && !pp.shouldOffer(3, true, true, true));
-  check('2i (AUDIT L2): the flag\'s step: said only between none and some; "Show them" goes when the flag clears', () => {
+  check('2i (AUDIT L2; PILOT 2026-12-27-012): the flag\'s step: said only between none and some, and emptied when the project palette is gone; "Show them" goes when the flag clears', () => {
     const a = { pixels: 5, colors: 2 }, b = { pixels: 6, colors: 3 };
     const s1 = pp.flagStep(null, a, false, true), s2 = pp.flagStep(a, b, true, true), s3 = pp.flagStep(b, null, true, true), s4 = pp.flagStep(b, null, true, false), s5 = pp.flagStep(null, null, false, true);
     return [s1.say === '5 pixels in 2 colors are outside the project palette.' && s1.show === false && s2.say === null && s2.show === true
-      && s3.say === 'All colors are in the project palette.' && s3.show === false && s4.say === null && s4.show === false && s5.say === null, [s1, s2, s3, s4, s5]];
+      && s3.say === 'All colors are in the project palette.' && s3.show === false && s4.say === '' && s4.show === false && s5.say === null, [s1, s2, s3, s4, s5]];
   });
 }
 
@@ -174,7 +174,7 @@ check('1i (AUDIT L1, DESIGN -094): with several frames, the flag says "in this f
   check('4h: the phone Colors sheet scrolls in itself and keeps its top on screen (HQ -060)',
     /data-colors-sheet=""[\s\S]{0,400}max-h-\[90dvh\] overflow-y-auto overscroll-contain/.test(ed) && /data-colors-sheet=""[\s\S]{0,300}touchAction: 'pan-y'/.test(ed));
   check('4j (DESIGN -075): the flag is said only when it comes or clears; a count that changes while it stays up is not',
-    /data-offpalette-status="">\{offPalSay\}/.test(ed) && /if \(step\.say\) setOffPalSay\(step\.say\);/.test(ed)); // the step itself: 2i
+    /data-offpalette-status="">\{offPalSay\}/.test(ed) && /if \(step\.say !== null\) setOffPalSay\(step\.say\);/.test(ed)); // the step itself: 2i
   check('4k (DESIGN -075): a cyan dot on the phone\'s Colors button while the flag is up and the sheet closed, named in its label',
     /aria-label=\{colorsButtonLabel\(colorControlName\('Colors', colorAlpha\), !!offPal && !sheetOpen\)\}/.test(ed) && /\{offPal && !sheetOpen && <span aria-hidden="true" data-offpalette-dot=""/.test(ed));
   // Layers L4 (DESIGN 2026-12-24-028): the layer it counts and names is the
@@ -187,6 +187,7 @@ check('1i (AUDIT L1, DESIGN -094): with several frames, the flag says "in this f
   check('4p (DESIGN -094): the flag and its read-out say "in this frame" with several frames; the offer says "across its frames" when it counts more than one',
     /offPaletteLine\(offPal\.pixels, offPal\.colors, frameCount > 1\)/.test(ed) && /flagStep\(prevOff, next, showOffPaletteRef\.current, !!project, st\.frames\.length > 1\)/.test(ed)
     && /snapOfferLine\(snapOffer\.n, snapOffer\.layer, snapOffer\.many\)/.test(ed) && /many: scopeFrames\(scope, st\.selectedFrameIds\.length, st\.frames\.length\) > 1/.test(ed));
+  check('4q (PILOT 2026-12-27-012): after the project palette is deleted, the read-out is emptied, not left saying the old count', /if \(step\.say !== null\) setOffPalSay\(step\.say\);/.test(ed) && !/if \(step\.say\) setOffPalSay/.test(ed));
   check('4m (AUDIT M1): while it is up, the offer recounts, and goes when nothing is left', /if \(offerUpRef\.current\) recountOffer\(\);/.test(ed) && /if \(!o \|\| o\.n === 0\) \{\s*setSnapOffer\(null\);/.test(ed));
   check('4n (AUDIT M1): opened by "Preview snap", Remap colors names the other layers still holding colors outside',
     /layersWithOutside\(/.test(remap) && /data-remap-other-layers=""/.test(remap) && /otherLayersLine\(opening\.others\)/.test(remap));

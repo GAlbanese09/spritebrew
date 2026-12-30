@@ -60,6 +60,12 @@ export interface ResultCheckInput {
   /** The leftover background check; off on Attack and Destroy results, and
    *  without a start. Default on. */
   checkLeftover?: boolean;
+  /** The delivered sheet's frames, when the frames checked are a later
+   *  picture (an editor save, a hand-on). A pink pixel then counts as
+   *  leftover only where the delivered frame has the fill's pink too, so
+   *  pink a person draws is never leftover (REV 2026-12-27-047 LO6-L1). A
+   *  delivered frame of another size is not used. */
+  delivered?: readonly RgbaImage[];
 }
 
 export interface ResultCheckResult {
@@ -242,6 +248,16 @@ function shadesOf(ref: Map<number, number>, bg: Rgb | null | undefined): { group
   return { groupCounts, groupOf };
 }
 
+/** Whether pixel p of frame i may count as leftover: always without a
+ *  delivered sheet (or its frame is another size), else only where the
+ *  delivered frame has the fill's pink. */
+function deliveredPinkAt(delivered: readonly RgbaImage[] | undefined, i: number, frame: RgbaImage): ((p: number) => boolean) | null {
+  const dv = delivered?.[i];
+  if (!dv || dv.width !== frame.width || dv.height !== frame.height) return null;
+  const d = dv.data;
+  return (p) => isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2]);
+}
+
 /** Whether a pixel's color is the fill's pink-magenta. */
 function isFill(r: number, g: number, b: number): boolean {
   return r - g >= THRESHOLDS.fillOver && b - g >= THRESHOLDS.fillOver && Math.abs(r - b) <= THRESHOLDS.fillRedBlue;
@@ -336,8 +352,9 @@ export function checkResult(input: ResultCheckInput): ResultCheckResult {
     let fill = 0;
     if (leftoverOn) {
       const d = frames[i].data;
+      const had = deliveredPinkAt(input.delivered, i, frames[i]);
       for (let p = 0; p < fig.mask.length; p++) {
-        if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2])) continue;
+        if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2]) || (had && !had(p))) continue;
         if (groupOf((d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2]) < 0) fill++;
       }
     }
@@ -444,8 +461,10 @@ export function cleanLeftover(input: ResultCheckInput, which: readonly number[])
     // colors, not its exact colors, is left alone and counted.
     const pink = new Uint8Array(w * h);
     let held = 0;
+    // With the delivered sheet given, only pink it had at that pixel.
+    const had = deliveredPinkAt(input.delivered, i, f);
     for (let p = 0; p < w * h; p++) {
-      if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2])) continue;
+      if (!fig.mask[p] || !isFill(d[p * 4], d[p * 4 + 1], d[p * 4 + 2]) || (had && !had(p))) continue;
       const c = (d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2];
       if (groupOf(c) < 0) pink[p] = 1;
       else if (!refColors.has(c)) held++;

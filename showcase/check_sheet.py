@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Check a sprite sheet: grid, native pixels, edges and palette.
 
-Usage: python3 check_sheet.py SHEET.png [FRAME_SIZE]
+Usage: python3 check_sheet.py SHEET.png [FRAME_SIZE] [--blue]
 Needs Pillow (pip install pillow). FRAME_SIZE defaults to 64.
+--blue also counts strongly blue pixels in each frame (a rough test:
+blue is at least 60 above red and 30 above green). Use it to see whether
+a blue item, such as a cape, shows in every frame.
 It only reads the file. It prints facts; it does not judge them.
 """
 import math
@@ -29,10 +32,12 @@ def run_gcd(px, w, h, horizontal):
 
 
 def main():
-    if len(sys.argv) < 2:
+    if len([a for a in sys.argv[1:] if a != "--blue"]) < 1:
         sys.exit(__doc__)
-    path = sys.argv[1]
-    fs = int(sys.argv[2]) if len(sys.argv) > 2 else 64
+    args = [a for a in sys.argv[1:] if a != "--blue"]
+    want_blue = "--blue" in sys.argv[1:]
+    path = args[0]
+    fs = int(args[1]) if len(args) > 1 else 64
     im = Image.open(path).convert("RGBA")
     w, h = im.size
     px = im.load()
@@ -55,7 +60,7 @@ def main():
           f"partly transparent pixels: {'yes' if partial else 'none'}")
 
     sheet = set()
-    per_frame, frames = [], []
+    per_frame, frames, edge, blue = [], [], [], []
     for r in range(rows):
         for c in range(cols):
             cell = im.crop((c * fs, r * fs, (c + 1) * fs, (r + 1) * fs))
@@ -64,9 +69,24 @@ def main():
             sheet |= used
             per_frame.append(len(used))
             frames.append(cell.tobytes())
+            on_edge = any(
+                cp[k, e][3] > 0 or cp[e, k][3] > 0
+                for k in range(fs) for e in (0, fs - 1)
+            )
+            if on_edge:
+                edge.append(r * cols + c)
+            blue.append(sum(
+                1 for y in range(fs) for x in range(fs)
+                if cp[x, y][3] > 0 and cp[x, y][2] >= cp[x, y][0] + 60
+                and cp[x, y][2] >= cp[x, y][1] + 30
+            ))
     print(f"colors in the whole sheet: {len(sheet)}")
     print(f"colors used per frame: {min(per_frame)} to {max(per_frame)}")
     print(f"different frames: {len(set(frames))} of {len(frames)}")
+    print(f"frames with a visible pixel on the cell edge: {len(edge)} of {len(frames)}"
+          + (f" (frames {', '.join(map(str, edge))}, counting from 0)" if edge else ""))
+    if want_blue:
+        print(f"strongly blue pixels per frame: {blue}")
 
 
 if __name__ == "__main__":

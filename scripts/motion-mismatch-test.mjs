@@ -56,11 +56,12 @@ attempt('a1 Subtle Motion, "Dodge roll": the phrase is quoted whole, as typed; n
 });
 attempt('a2 Crouch, "Running"', () => {
   const t = line('Running', 'crouch');
-  return { ok: t === 'Crouch only makes a crouch, so it will not make "Running". No set action makes that.', detail: t };
+  // The run family points to Custom Action (design/tickets/custom-action-words.md, 3; HQ 2026-12-27-016).
+  return { ok: t === 'Crouch only makes a crouch, so it will not make "Running". For that, try Custom Action, which costs 50 tokens. Say who it is and what it does.', detail: t };
 });
 attempt('a3 Walk, "running fast": the walk does not run (test 1); "fast" alone is quiet', () => {
   const t = line('running fast', 'walking');
-  return { ok: t === 'Walk only makes a walk, so it will not make "running". No set action makes that.' && line('fast', 'walking') === null && line('walking fast', 'walking') === null, detail: t };
+  return { ok: t === 'Walk only makes a walk, so it will not make "running". For that, try Custom Action, which costs 50 tokens. Say who it is and what it does.' && line('fast', 'walking') === null && line('walking fast', 'walking') === null, detail: t };
 });
 attempt('a4 Subtle Motion, "jumping": pick Jump, with its price from the registry since it differs', () => {
   const t = line('jumping', 'subtle_motion');
@@ -95,9 +96,10 @@ attempt('a10 a phrase is found before its own first word: "dies and fades" is qu
 });
 
 // ---- A1: Custom Action never gets the line ----
-attempt('c1 Custom Action: no mismatch line for any words ("Running" included); its example words stay as today', () => {
-  const r = ['Running', 'dodge roll', 'jumping', 'sword swing', 'dies'].map((t) => M.motionCatch(t, 'custom_action'));
-  return { ok: r.every((c) => c === null) && M.motionPlaceholder('custom_action') === 'Required: what it does, e.g. waving hello', detail: r };
+attempt('c1 Custom Action: no mismatch line for any words ("Running" included); one or two words get the short-prompt line instead, and its example words name who it is (custom-action-words.md, 1 and 2)', () => {
+  const r = ['Running', 'dodge roll', 'jumping', 'sword swing', 'dies'].map((t) => M.motionMismatch(t, 'custom_action'));
+  const c = ['Running', 'dodge roll', 'jumping', 'sword swing', 'dies'].map((t) => M.motionCatch(t, 'custom_action'));
+  return { ok: r.every((m) => m === null) && c.every((k) => k === 'short') && M.motionPlaceholder('custom_action') === 'Required: who it is and what it does, e.g. the armored knight runs', detail: { r, c } };
 });
 
 // ---- A4: one quiet case per family on its own action, and the fits ----
@@ -185,7 +187,8 @@ attempt('g5 the 53 third-person forms, and "limps", set the line off with their 
   for (const [fam, words] of Object.entries(FORMS)) for (const w of words) {
     n++;
     const t = line(w, 'subtle_motion');
-    const end = fam === 'none' ? 'No set action makes that.' : `For that, pick ${NAME[fam]}, which costs 25 tokens.`;
+    // Subtle Motion costs what Custom Action costs, so the run family's pointer has no price there.
+    const end = fam === 'none' ? (['sprints', 'jogs'].includes(w) ? 'For that, try Custom Action. Say who it is and what it does.' : 'No set action makes that.') : `For that, pick ${NAME[fam]}, which costs 25 tokens.`;
     if (t === null || !t.endsWith(end) || !t.includes(`"${w}"`)) bad.push([w, t]);
   }
   return { ok: n === 54 && bad.length === 0, detail: { n, bad } };
@@ -225,17 +228,18 @@ attempt('g11 rolls, swings, hops, chops and kicks after a determiner name things
 });
 
 // ---- The four results' words, and the loud families ----
-attempt('l1 the four results: "Dodge roll" on Subtle Motion and "Running" on Crouch warn; "Running" on Custom Action does not', () =>
-  kindOf('Dodge roll', 'subtle_motion') === 'action' && kindOf('Running', 'crouch') === 'action' && M.motionCatch('Running', 'custom_action') === null);
+attempt('l1 the four results: "Dodge roll" on Subtle Motion and "Running" on Crouch warn; "Running" on Custom Action gets no mismatch line, only the short-prompt line', () =>
+  kindOf('Dodge roll', 'subtle_motion') === 'action' && kindOf('Running', 'crouch') === 'action' && M.motionMismatch('Running', 'custom_action') === null && M.motionCatch('Running', 'custom_action') === 'short');
 attempt('l2 each family sets the line off on another action, with its target', () => {
   const want = { walking: 'For that, pick Walk.', attack: 'For that, pick Attack.', jump: 'For that, pick Jump.', crouch: 'For that, pick Crouch.', destroy: 'For that, pick Destroy.', idle: 'For that, pick Idle.' };
   const r = [['striding', 'idle', 'walking'], ['punching', 'jump', 'attack'], ['leap', 'crouch', 'jump'], ['squatting', 'walking', 'crouch'], ['disintegrate', 'attack', 'destroy'], ['waiting', 'walking', 'idle']]
     .map(([t, a, target]) => [line(t, a), want[target]]);
   return { ok: r.every(([t, end]) => t !== null && t.endsWith(end)), detail: r };
 });
-attempt('l3 the run family and the no-preset family have no target', () => {
-  const r = [line('sprinting', 'idle'), line('jogging', 'jump'), line('swimming', 'walking'), line('teleport', 'attack'), line('kick', 'walking')];
-  return { ok: r.every((t) => t !== null && t.endsWith('No set action makes that.')), detail: r };
+attempt('l3 the no-preset family has no target; the run family points to Custom Action, as something to try (custom-action-words.md, 3)', () => {
+  const r = [line('swimming', 'walking'), line('teleport', 'attack'), line('kick', 'walking')];
+  const run = [line('sprinting', 'idle'), line('jogging', 'jump')];
+  return { ok: r.every((t) => t !== null && t.endsWith('No set action makes that.')) && run.every((t) => t !== null && t.endsWith('For that, try Custom Action, which costs 50 tokens. Say who it is and what it does.')), detail: { r, run } };
 });
 
 // ---- A6: one line at a time ----
@@ -269,8 +273,8 @@ attempt('h2 the action names are kept here in step with AnimateForm\'s ACTIONS',
   const ids = [...form.matchAll(/\{ id: '([a-z_]+)', name: '([^']+)'/g)].map((m) => [m[1], m[2]]);
   return { ok: ids.length === 8 && ids.every(([id, name]) => M.ACTION_NAMES[id] === name), detail: ids };
 });
-attempt('h3 the three pieces that wait for ENG\'s test are marked in the code', () =>
-  (src.match(/WAITS FOR ENG'S TEST \(HQ 2026-12-22-214\)/g) ?? []).length === 3);
+attempt('h3 the three pieces that waited for ENG\'s test now name the ticket that settled them', () =>
+  !/WAITS FOR ENG'S TEST/.test(src) && (src.match(/design\/tickets\/custom-action-words\.md; HQ 2026-12-27-013/g) ?? []).length === 3);
 attempt('h4 no em dash in motionWords.ts', () => !src.includes('\u2014'));
 
 console.log(failed ? `${failed} FAILED` : 'all passed');

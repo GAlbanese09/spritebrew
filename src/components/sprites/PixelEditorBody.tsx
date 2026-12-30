@@ -1382,7 +1382,7 @@ export default function PixelEditorBody({
     // while the flag stays up is not said. Nothing outside: the flag goes,
     // and "Show them" with it.
     const step = flagStep(prevOff, next, showOffPaletteRef.current, !!project, st.frames.length > 1);
-    if (step.say) setOffPalSay(step.say);
+    if (step.say !== null) setOffPalSay(step.say);
     if (step.show !== showOffPaletteRef.current) {
       showOffPaletteRef.current = step.show;
       setShowOffPalette(step.show);

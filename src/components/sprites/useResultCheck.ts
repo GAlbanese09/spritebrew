@@ -35,6 +35,12 @@ import { runLeftoverClean, runResultCheck, type CheckGeometry } from '@/lib/resu
 export interface LeftoverCleanedPicture {
   src: string;
   key: string;
+  /** The picture before Clean outline when it was made: while that stays,
+   *  the clean is made again for the same frames on a picture Clean outline
+   *  changed (REV 2026-12-27-042 L1). */
+  root: string | null;
+  /** The sheet frames cleaned. */
+  frames: number[];
   url: string;
   /** The places cleaned, in words, as they were at the press. */
   words: string;
@@ -54,6 +60,11 @@ export interface ResultCheckOptions {
   /** The picture the card works on, before its palette snap: the check reads
    *  it and Clean starts from it, so what the card says is about it. */
   pictureUrl: string | null;
+  /** The sheet as delivered: only pink it had at a pixel is leftover there
+   *  (REV 2026-12-27-047 LO6-L1). */
+  deliveredUrl: string | null;
+  /** The picture before Clean outline (see LeftoverCleanedPicture.root). */
+  rootUrl: string | null;
   /** The character the animation was made from, when the store has it. */
   startUrl: string | null;
   geometry: CheckGeometry | null;
@@ -66,6 +77,9 @@ export interface ResultCheckOptions {
   cleaned: CleanedView | null;
   /** Hands a new clean to the card, or null for Undo. */
   onCleaned: (c: LeftoverCleanedPicture | null) => void;
+  /** A clean held for the same root but made on another picture (Clean
+   *  outline changed it since): made again on this picture; else null. */
+  carry: LeftoverCleanedPicture | null;
 }
 
 export interface ResultCheck {
@@ -83,7 +97,7 @@ export interface ResultCheck {
 }
 
 export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
-  const { enabled, resultKey, pictureUrl, startUrl, geometry, checkLeftover, sequence, onChange, cleaned, onCleaned } = opts;
+  const { enabled, resultKey, pictureUrl, deliveredUrl, rootUrl, startUrl, geometry, checkLeftover, sequence, onChange, cleaned, onCleaned, carry } = opts;
   const [found, setFound] = useState<{ key: string; src: string; flags: CheckFlags } | null>(null);
   // A Clean that changed nothing, and its line, until the next press.
   const [missed, setMissed] = useState<{ key: string; src: string; text: string } | null>(null);
@@ -103,7 +117,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     if (!enabled || !resultKey || !pictureUrl || frames < 1) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void runResultCheck({ sheetUrl: pictureUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkLeftover }).then((r) => {
+      void runResultCheck({ sheetUrl: pictureUrl, deliveredUrl, startUrl, geometry: { frameW, frameH, cols, rows, frames }, checkLeftover }).then((r) => {
         if (cancelled || !r) return;
         setFound({ key: resultKey, src: pictureUrl, flags: { leftover: r.leftover } });
       });
@@ -112,7 +126,7 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, resultKey, pictureUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover]);
+  }, [enabled, resultKey, pictureUrl, deliveredUrl, startUrl, frameW, frameH, cols, rows, frames, checkLeftover]);
 
   const flagsNow = enabled && found !== null && found.key === resultKey && found.src === pictureUrl ? found.flags : null;
   const dismissed = answered !== null && answered.key === resultKey ? answered.dismissed : NONE_DISMISSED;
@@ -174,12 +188,28 @@ export function useResultCheck(opts: ResultCheckOptions): ResultCheck {
     const missedText = b.kind === 'most' ? CLEAN_MISSED_MOST : cleanMissedLine(nums);
     setMissed(null);
     cleaning.current = true;
-    void runLeftoverClean({ sheetUrl: src, startUrl, geometry, frames: b.clean.frames, checkLeftover }).then((r) => {
+    void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: b.clean.frames, checkLeftover }).then((r) => {
       cleaning.current = false;
-      if (r) onCleaned({ src, key, url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0 });
+      if (r) onCleaned({ src, key, root: rootUrl, frames: [...b.clean.frames], url: r.url, words, left: r.left, heldBack: r.heldBack.length > 0 });
       else setMissed({ key, src, text: missedText });
     });
-  }, [view, resultKey, pictureUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
+  }, [view, resultKey, pictureUrl, deliveredUrl, rootUrl, geometry, sequence, startUrl, checkLeftover, onCleaned]);
+
+  // Clean outline after Clean (REV 2026-12-27-042 L1): the clean is made
+  // again, for the same frames, on the picture Clean outline left; the card
+  // shows the clean it holds meanwhile. Nothing left to clean drops it.
+  useEffect(() => {
+    if (!carry || !pictureUrl || !geometry || carry.src === pictureUrl) return;
+    const src = pictureUrl;
+    let cancelled = false;
+    void runLeftoverClean({ sheetUrl: src, deliveredUrl, startUrl, geometry, frames: carry.frames, checkLeftover }).then((r) => {
+      if (cancelled) return;
+      onCleaned(r ? { ...carry, src, url: r.url, left: r.left, heldBack: r.heldBack.length > 0 } : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [carry, pictureUrl, deliveredUrl, startUrl, geometry, checkLeftover, onCleaned]);
 
   // Undo cleaning puts the frames back as delivered and brings the first line
   // and its buttons back, so a Not a problem given after the clean goes too

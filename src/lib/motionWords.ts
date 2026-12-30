@@ -23,8 +23,9 @@ export interface MotionMismatch {
 }
 
 /** What the motion text asks for that an animation cannot do: another
- *  action (it wins), more than one direction, or a direction. */
-export type MotionCatch = MotionMismatch | 'directions' | 'direction' | null;
+ *  action (it wins), more than one direction, or a direction; on Custom
+ *  Action, one or two words ('short'). */
+export type MotionCatch = MotionMismatch | 'directions' | 'direction' | 'short' | null;
 
 /** The actions whose result keeps the way the picture faces, so a direction
  *  word in the motion text is ignored. The others (crouch, destroy, subtle
@@ -201,10 +202,21 @@ const TURN_PATTERN = /\bturn(?:s|ed|ing)?\b/;
  * What to say about a motion text for an action: another action first, when
  * the words name one the picked action will not make (motionMismatch; the
  * ticket design/tickets/motion-mismatch.md, A6), then the direction lines
- * (motionDirectionCatch).
+ * (motionDirectionCatch), then, on Custom Action, one or two words
+ * (shortCatch).
  */
 export function motionCatch(text: string, action: string): MotionCatch {
-  return motionMismatch(text, action) ?? motionDirectionCatch(text, action);
+  return motionMismatch(text, action) ?? motionDirectionCatch(text, action) ?? shortCatch(text, action);
+}
+
+/** One or two words on Custom Action (design/tickets/custom-action-words.md,
+ *  part 1; HQ 2026-12-27-016). Words are counted as the mismatch line counts
+ *  them, so a hyphen or underscore splits them; an empty box is left to the
+ *  form's own required handling. */
+export function shortCatch(text: string, action: string): 'short' | null {
+  if (action !== 'custom_action') return null;
+  const n = wordsOf(text).length;
+  return n >= 1 && n <= 2 ? 'short' : null;
 }
 
 /** The direction lines alone (design/tickets/prompt-help-v1a.md): 'directions'
@@ -258,11 +270,10 @@ export function motionPlaceholder(action: string): string {
     case 'crouch': return 'Leave blank, or: slow crouch, one hand on the ground';
     case 'destroy': return 'Leave blank, or: falls backward, then fades';
     case 'subtle_motion': return 'Leave blank, or: cape and hair in the wind';
-    // WAITS FOR ENG'S TEST (HQ 2026-12-22-214): Custom Action's new example
-    // words (the ticket's A3), "Required: who it is and what it does, e.g. the
-    // armored knight runs, keeping his armor, cape and sword", only if the test
-    // shows that naming the character helps. Until then, today's words.
-    case 'custom_action': return 'Required: what it does, e.g. waving hello';
+    // Settled by PILOT's ten runs (design/tickets/custom-action-words.md; HQ 2026-12-27-013).
+    // DESIGN's short form (2026-12-29-038): the long one takes five lines and the ticket's fallback four
+    // at 390 px, where the box shows three; the short-prompt line keeps the whole sentence.
+    case 'custom_action': return 'Required: who it is and what it does, e.g. the armored knight runs';
     default: return 'Leave blank, or a few words';
   }
 }
@@ -337,6 +348,7 @@ export function motionLine(
   fourAngleLabel: string | null
 ): MotionLine | null {
   if (caught !== null && typeof caught === 'object') return { kind: 'action', text: mismatchLine(caught), button: null };
+  if (caught === 'short') return { kind: 'action', text: SHORT_LINE, button: null };
   if (caught === 'directions') {
     return fourAngleLabel === null ? null : { kind: 'directions', text: directionsLine(fourAngleLabel), button: 'four-angle' };
   }
@@ -355,9 +367,10 @@ export function motionLine(
 // Subtle Motion came back as a character standing in the wind. One line says
 // so, plainly. It never blocks Generate, and Custom Action never gets it.
 
-/** The action that makes a family's motion, or 'none' when no set action
- *  does. */
-export type MotionTarget = 'walking' | 'idle' | 'attack' | 'jump' | 'crouch' | 'destroy' | 'none';
+/** The action that makes a family's motion, 'custom_try' when Custom Action
+ *  may, as something to try (the run family: design/tickets/custom-action-words.md,
+ *  part 3), or 'none' when no set action does. */
+export type MotionTarget = 'walking' | 'idle' | 'attack' | 'jump' | 'crouch' | 'destroy' | 'custom_try' | 'none';
 
 /** The actions' names. Keep in sync with AnimateForm.tsx (ACTIONS), which is
  *  held, as animateConfig.ts keeps its id list. */
@@ -397,7 +410,7 @@ interface Family {
  *  their verb forms and phrases stay. */
 const FAMILIES: readonly Family[] = [
   { target: 'walking', fits: ['walking'], words: ['walk', 'walks', 'walking', 'sneak', 'sneaking', 'tiptoe', 'tiptoeing', 'limping', 'march', 'marching', 'stroll', 'strolling', 'stride', 'striding', 'pacing', 'trudge', 'trudging', 'stagger', 'staggering', 'sneaks', 'tiptoes', 'marches', 'strolls', 'strides', 'trudges', 'staggers', 'limps'] },
-  { target: 'none', fits: [], words: ['run', 'runs', 'running', 'sprint', 'sprinting', 'jog', 'jogging', 'dashes', 'sprints', 'jogs'] },
+  { target: 'custom_try', fits: [], words: ['run', 'runs', 'running', 'sprint', 'sprinting', 'jog', 'jogging', 'dashes', 'sprints', 'jogs'] },
   { target: 'attack', fits: ['attack'], words: ['attack', 'attacking', 'swing', 'swings', 'swinging', 'slash', 'slashing', 'stab', 'stabbing', 'punch', 'punching', 'striking', 'thrust', 'thrusting', 'jab', 'chop', 'chopping', 'smash', 'smashing', 'lunge', 'lunging', 'attacks', 'slashes', 'stabs', 'punches', 'thrusts', 'jabs', 'chops', 'smashes', 'lunges'] },
   { target: 'jump', fits: ['jump'], words: ['jump', 'jumps', 'jumping', 'hop', 'hopping', 'leap', 'leaping', 'hops', 'leaps'] },
   { target: 'crouch', fits: ['crouch'], words: ['crouch', 'crouching', 'ducking', 'duck down', 'ducks down', 'kneel', 'kneeling', 'squat', 'squatting', 'crouches', 'kneels', 'squats'] },
@@ -520,20 +533,26 @@ export function motionMismatch(text: string, action: string): MotionMismatch | n
   return { action, mismatch: FAMILIES[first.family].target, word: text.slice(words[first.from].start, words[first.to - 1].end) };
 }
 
-/** "No set action makes that." Then the slot.
- *  WAITS FOR ENG'S TEST (HQ 2026-12-22-214): if the test shows that Custom
- *  Action with the character named keeps the character and does the action,
- *  the slot reads " Custom Action can, if you name your character and what it
- *  keeps." Until then it is empty and the line ends here. */
+/** "No set action makes that." The run family points to Custom Action
+ *  instead; roll, dodge, kick and the rest keep this end. Settled by PILOT's
+ *  ten runs (design/tickets/custom-action-words.md; HQ 2026-12-27-013). */
 const NO_PRESET = 'No set action makes that.';
-const NO_PRESET_SLOT = '';
+/** After the pointer to Custom Action. */
+const SAY_WHO = 'Say who it is and what it does.';
 
 /** The mismatch line (the ticket's A2). The price comes from the registry,
  *  and is said only when it differs from the picked action's. */
 export function mismatchLine(m: MotionMismatch): string {
   const name = ACTION_NAMES[m.action] ?? m.action;
   const first = `${name} only makes ${ACTION_MOTION[m.action] ?? 'its own motion'}, so it will not make "${quotedWord(m.word)}".`;
-  if (m.mismatch === 'none') return `${first} ${NO_PRESET}${NO_PRESET_SLOT}`;
+  if (m.mismatch === 'none') return `${first} ${NO_PRESET}`;
+  if (m.mismatch === 'custom_try') {
+    // "Try", since one of the two named runs came back as a brisk walk.
+    const price = getTokenCost(actionPromptStyle('custom_action'));
+    return price === getTokenCost(actionPromptStyle(m.action))
+      ? `${first} For that, try Custom Action. ${SAY_WHO}`
+      : `${first} For that, try Custom Action, which costs ${price} tokens. ${SAY_WHO}`;
+  }
   const target = ACTION_NAMES[m.mismatch];
   const cost = getTokenCost(actionPromptStyle(m.mismatch));
   return cost === getTokenCost(actionPromptStyle(m.action))
@@ -541,7 +560,9 @@ export function mismatchLine(m: MotionMismatch): string {
     : `${first} For that, pick ${target}, which costs ${cost} tokens.`;
 }
 
-// WAITS FOR ENG'S TEST (HQ 2026-12-22-214): the short-prompt line on Custom
-// Action (the ticket's A3), "Short prompts can lose your character. Say who
-// it is and what it keeps, such as "the armored knight runs, keeping his
-// armor and cape".", for one or two words. Not shown until the test answers.
+// The short-prompt line on Custom Action, for one or two words. Settled by
+// PILOT's ten runs (design/tickets/custom-action-words.md; HQ 2026-12-27-013),
+// with HQ -016's "an animation". It leads with what was seen; it never blocks
+// Generate.
+export const SHORT_LINE =
+  'One or two words often give an animation that barely moves. Say who it is and what it does, such as "the armored knight runs, keeping his armor, cape and sword".';

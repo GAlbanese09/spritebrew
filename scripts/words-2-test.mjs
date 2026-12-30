@@ -82,9 +82,11 @@ check('w6 What\'s New: an entry\'s link uses the same style and still closes the
 // --- showcase/ (COM -002) ---
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, f))).digest('hex');
 const files = fs.existsSync(path.join(ROOT, 'showcase')) ? fs.readdirSync(path.join(ROOT, 'showcase')).sort() : [];
-check('w7 showcase/ holds the three files and nothing else', JSON.stringify(files) === JSON.stringify(['README.md', 'check_sheet.py', 'wizard-side-walk.png']), files);
-check('w7b each is COM\'s file, byte for byte', files.length === 3 && sha('showcase/wizard-side-walk.png') === '02f662739fe381673e26a31c09e03c3bbe967ec6adbda5850253323585fced2c'
-  && sha('showcase/check_sheet.py') === '98c2131c00332afcc42d2864d97472e5232ca2ca4ba5c5af5d0318cc6e6a1ba0' && sha('showcase/README.md') === '085ad232a5381b51467d255c50a5860504e214e60d1b8d93e31577533bd0223b');
+// The showcase update (COM 2026-12-29-018, HQ -016 item 2): two knight sheets beside the wizard, the README and the check script replaced.
+check('w7 showcase/ holds the five files and nothing else', JSON.stringify(files) === JSON.stringify(['README.md', 'check_sheet.py', 'knight-4direction-walk.png', 'knight-sword-swing.png', 'wizard-side-walk.png']), files);
+check('w7b each is COM\'s file, byte for byte', files.length === 5 && sha('showcase/wizard-side-walk.png') === '02f662739fe381673e26a31c09e03c3bbe967ec6adbda5850253323585fced2c'
+  && sha('showcase/knight-4direction-walk.png') === '0fc188f607a9ab132b6dd08ed92b810b5f4fab2ac714324b8498acd1e7d8400a' && sha('showcase/knight-sword-swing.png') === '26e73a5514b959324caab0be204ab0de247dbb8de6e9985b7a4775ff0a07e46c'
+  && sha('showcase/check_sheet.py') === '2c5302cb9d482461d9a18df51afcb0193e0e1797d8e0e2a652a19f7aac184a2e' && sha('showcase/README.md') === '7166a161db6197778b3fd37fa4448691c14c890585e58ddb78dc931b09145c9b');
 const readme = files.length ? read('showcase/README.md') : '';
 check('w7c the README names no provider and no price, and has no em dash', readme.length > 0 && !/Retro Diffusion|\$|price/i.test(readme) && !readme.includes(String.fromCodePoint(0x2014)));
 

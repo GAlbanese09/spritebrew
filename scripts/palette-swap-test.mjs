@@ -87,7 +87,14 @@ check('1i: a see-through pixel points at place 0', swap.indexed.data[(3 * W + 0)
 // The shader.
 {
   const t = SW.PALETTE_SWAP_SHADER;
-  check('3a: a canvas_item shader with the index sheet, the palette, palette_row and palette_bands', /^shader_type canvas_item;/m.test(t) && /uniform sampler2D index_sheet : filter_nearest;/.test(t) && /uniform sampler2D palette : filter_nearest;/.test(t) && /uniform int palette_row = 0;/.test(t) && /uniform int palette_bands = 1;/.test(t), t);
+  check('3a: a canvas_item shader with the index sheet, the palette, palette_row and palette_bands', /^shader_type canvas_item;/m.test(t) && /uniform sampler2D index_sheet : filter_nearest;/.test(t) && /uniform sampler2D palette : source_color, filter_nearest;/.test(t) && /uniform int palette_row = 0;/.test(t) && /uniform int palette_bands = 1;/.test(t), t);
+  // PILOT 2026-12-30-064 case 6, HQ -065: with HDR 2D on (Forward+, Mobile)
+  // Godot works in linear light, and a palette handed over as it is shows
+  // washed out. The palette is color, so it is read as sRGB; the index sheet
+  // holds places, not color, so it is not.
+  check('3e: the palette is read as color (source_color) and the index sheet is not, and the comment says why in one line (PILOT -064 case 6; HQ -065)',
+    (t.match(/source_color/g) || []).length === 2 && !/index_sheet : source_color/.test(t)
+    && /^\/\/ palette is color, so it is read as sRGB \(source_color\) and HDR 2D shows it as drawn; index_sheet holds places, not color\.$/m.test(t), t);
   check('3b: it reads the index at the sprite\'s own UV, the color by texelFetch, the alpha from the sprite, and clamps the row', /texture\(index_sheet, UV\)/.test(t) && /texelFetch\(palette, at, 0\)/.test(t) && /COLOR = vec4\(p\.rgb, c\.a\) \* v_modulate;/.test(t) && /clamp\(palette_row, 0, rows - 1\)/.test(t) && /round\(i\.r \* 255\.0\)/.test(t) && /round\(i\.g \* 255\.0\)/.test(t), t);
   check('3d: modulate and self_modulate still apply (REV-VG-L1): the vertex color is kept in a varying and multiplied in', /varying vec4 v_modulate;/.test(t) && /void vertex\(\) \{\s*v_modulate = COLOR;\s*\}/.test(t) && (t.match(/COLOR =/g) || []).length === 1, t);
   check('3c: plain ASCII, no em dash', /^[\x09\x0a\x20-\x7e]*$/.test(t));
@@ -152,8 +159,8 @@ check('1i: a see-through pixel points at place 0', swap.indexed.data[(3 * W + 0)
   // The AI mark (specs/ai-mark.md; HQ 2026-12-29-364): the index sheet is the art in another form and carries the
   // art's mark; the palettes texture is the variants' colors, the person's own, and is left as it was, as the
   // palette files are.
-  check('7a: the Godot export marks the index sheet and leaves the palettes texture unmarked', /async function deliver\(files: ExportFile\[\], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set\(\)\): Promise<void> \{\n  const marked = await markFiles\(files\.filter\(\(f\) => !plain\.has\(f\.name\)\), opts\.aiMark\);/.test(eng)
-    && /const art = files\.map\(\(f\) => \(plain\.has\(f\.name\) \? f : marked\[k\+\+\]\)\);/.test(eng)
+  // REV-AIM-L3 (HQ 2026-12-29-370): deliver gives each file its own source, and none to a plain file.
+  check('7a: the Godot export marks the index sheet and leaves the palettes texture unmarked', /async function deliver\(files: ExportFile\[\], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set\(\)\): Promise<void> \{\n  const art = await markFiles\(files, \(f\) => \(plain\.has\(f\.name\) \? null : framesSource\(/.test(eng)
     && /swapPalettes = names\.palettes;/.test(eng)
     && /await deliver\(files, 'spritebrew_export_godot\.zip', opts, false, new Set\(swapPalettes \? \[swapPalettes\] : \[\]\)\);/.test(eng));
 }

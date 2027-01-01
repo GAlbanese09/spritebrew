@@ -95,7 +95,13 @@ export function packSlug(packName: string): string {
 
 const byLine = (packName: string, name?: string) => `${packName.trim() || 'My pixel pack'}${name && name.trim() ? ` by ${name.trim()}` : ''}`;
 
-/** LICENSE.txt for each choice (drafts for George; a lawyer may change them). */
+/** Choices 1 and 2, before the training line, so the next person sees it
+ *  (HQ 2026-12-30-028 item 3). */
+const KEEP_THIS_FILE = 'If you share them, keep this file with them.';
+
+/** LICENSE.txt for each choice (drafts for George; a lawyer may change them).
+ *  No text a pack carries names the AI provider (HQ 2026-12-30-028; rule
+ *  2026-11-18-012: the provider is named in named places only). */
 export function licenseText(choice: LicenseChoice, packName: string, name?: string): string {
   const head = byLine(packName, name);
   const who = name && name.trim() ? name.trim() : 'the author';
@@ -103,6 +109,7 @@ export function licenseText(choice: LicenseChoice, packName: string, name?: stri
     return [head, '',
       'You may use, change and share these sprites for any project, free,',
       'including in commercial games. Credit is welcome but not required.', '',
+      KEEP_THIS_FILE, '',
       NO_TRAINING_LINE, '',
       'The sprites are provided as they are, with no warranty.', ''].join('\n');
   }
@@ -111,6 +118,7 @@ export function licenseText(choice: LicenseChoice, packName: string, name?: stri
       'You may use, change and share these sprites for any project, free,',
       `including in commercial games, if you credit ${who} wherever your`,
       'project lists its credits.', '',
+      KEEP_THIS_FILE, '',
       NO_TRAINING_LINE, '',
       'The sprites are provided as they are, with no warranty.', ''].join('\n');
   }
@@ -118,8 +126,7 @@ export function licenseText(choice: LicenseChoice, packName: string, name?: stri
     '[Write your terms for these sprites here before you publish.]', '',
     NO_TRAINING_LINE, '',
     'This last line stays whatever your terms say: these sprites were made',
-    'with SpriteBrew, whose terms, and those of the company behind its AI',
-    'models, do not allow AI training on them.', ''].join('\n');
+    'with SpriteBrew, whose terms do not allow AI training on them.', ''].join('\n');
 }
 
 /** "Free with credit" needs a name: the line it shows while the box is empty. */
@@ -150,8 +157,7 @@ export function pageText(o: { packName: string; sprites: readonly PackSprite[]; 
   return [
     o.packName.trim() || 'My pixel pack', '',
     `${plural(n, 'pixel art sprite', 'pixel art sprites')}${kinds}. Sheets are PNG${gifs ? `, with a GIF preview for each animation` : ''}.${sizeLine}`, '',
-    'Made with SpriteBrew, which generates pixel art with Retro Diffusion\'s AI',
-    `image models. ${aiSentences(n, fromPictures)}`, '',
+    `Made with AI in SpriteBrew (spritebrew.com). ${aiSentences(n, fromPictures)}`, '',
     // No license line until one is picked (AUDIT S4AP nit).
     ...(o.choice ? [`License: ${license}. Not for training AI.`] : []),
   ].join('\n');
@@ -215,7 +221,7 @@ export function aiNoteText(sprites: readonly Pick<PackSprite, 'fromPicture'>[]):
   const a = sprites.filter((s) => s.fromPicture).length;
   const c = n - a;
   const paras: string[] = [];
-  paras.push(`${n === 1 ? 'The sprite in this pack was' : n === 2 ? 'Both sprites in this pack were' : `All ${n} sprites in this pack were`} made with AI in SpriteBrew, using Retro Diffusion's image models.`);
+  paras.push(`${n === 1 ? 'The sprite in this pack was' : n === 2 ? 'Both sprites in this pack were' : `All ${n} sprites in this pack were`} made with AI in SpriteBrew.`);
   if (a > 0) {
     const w = whoOf(a, n);
     const one = w === 'it' || w === 'one';

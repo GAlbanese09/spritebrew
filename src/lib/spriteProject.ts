@@ -66,8 +66,10 @@ export type SpriteProjectSource =
    *  held a picture we do not know the AI made (no mark). */
   | { kind: 'generation'; generationId?: string; promptPreview?: string; aiMark?: AiSource | null }
   | { kind: 'gallery'; galleryImageId?: string; aiMark?: AiSource | null }
-  /** aiMark: the Slicer's sheet came from our site or carried our mark. */
-  | { kind: 'sheet-import'; aiMark?: AiSource }
+  /** aiMark: the Slicer's sheet came from our site or carried our mark.
+   *  editedFrames: the editor frames a person saved in the Slicer before
+   *  (REV-AIM-L3). */
+  | { kind: 'sheet-import'; aiMark?: AiSource; editedFrames?: string[] }
   /** Layers L4: an .aseprite file opened in the editor (DESIGN
    *  2026-12-24-027 item 5). An older site reads it as "from the editor". */
   | { kind: 'aseprite' };

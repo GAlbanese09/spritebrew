@@ -164,7 +164,7 @@ const RELS = [
 const vOn = typeof F.versionOn === 'function' ? F.versionOn : () => 'missing';
 const on = (y, m, d, h = 12) => vOn(Date.UTC(y, m, d, h, 0, 0), RELS);
 check('2i a picture made between two releases\' days: the older release', on(2026, 11, 20) === '0.6.6' && on(2026, 11, 24) === '0.7.0' && on(2026, 11, 30) === '0.7.1' && on(2026, 5, 15) === '0.5.12' && on(2026, 4, 20) === '0.5.0', [on(2026, 11, 20), on(2026, 11, 24), on(2026, 11, 30), on(2026, 5, 15), on(2026, 4, 20)]);
-check('2j a picture made on a release\'s own day cannot tell before from after: no number', on(2026, 11, 29) === null && on(2026, 11, 23, 0) === null && on(2026, 4, 31) === null);
+check('2j a picture made on a release\'s own day cannot tell before from after: no number', on(2026, 11, 29) === null && on(2026, 11, 23, 5) === null && on(2026, 4, 31) === null);
 check('2k before the releases with a day, or with no date at all: no number', on(2026, 3, 2) === null && on(2026, 4, 5) === null && vOn(undefined, RELS) === null && vOn(NaN, RELS) === null);
 const gap = [{ version: '1.0.0', date: 'DEC 1, 2026' }, { version: '0.9.0', date: 'Nov 2026' }, { version: '0.8.0', date: 'OCT 1, 2026' }];
 check('2k2 a release dated by month alone between them cannot tell, even with an older release dated to the day', vOn(Date.UTC(2026, 10, 10), gap) === null && vOn(Date.UTC(2026, 11, 5), gap) === '1.0.0');
@@ -177,7 +177,8 @@ const pic = png(6, 4, (x, y) => [x * 40, y * 60, 200, x === y ? 0 : 255], [chunk
 const marked = M.markPng(pic, f1);
 const mc = chunksOf(marked);
 const types = mc.map((c) => c.type).join(',');
-check('3a one iTXt before the first IDAT, every other chunk kept in order', types === 'IHDR,tEXt,iTXt,IDAT,IEND', types);
+// AUDIT S4AIM-L9 (ship 5): straight after IHDR, still before the first IDAT, so an APNG's fcTL stays next to its IDAT.
+check('3a one iTXt straight after IHDR, every other chunk kept in order', types === 'IHDR,iTXt,tEXt,IDAT,IEND', types);
 check('3b every chunk\'s CRC is right', mc.every((c) => c.crcOk));
 const it = mc.find((c) => c.type === 'iTXt').data;
 const kwEnd = it.indexOf(0);
@@ -358,7 +359,216 @@ const forms = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://ww
 const ff = M.fieldsOfXmp(forms);
 check('9e the one-pass reader still reads an attribute in single quotes, an element with an entity, and a resource', ff.createDate === '2026-01-02T03:04:05Z' && ff.creatorTool === 'Tool & Co' && ff.digitalSourceType === M.DST_TRAINED, ff);
 const twoPrefixes = M.fieldsOfXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreatorTool="First"/><rdf:Description xmlns:u="http://ns.adobe.com/xap/1.0/" u:ModifyDate="2026-01-01T00:00:00Z"/></rdf:RDF></x:xmpmeta>');
-check('9f a namespace given two prefixes is read by the first, as before', twoPrefixes.creatorTool === 'First' && !('modifyDate' in twoPrefixes), twoPrefixes);
+// AUDIT S4AIM-L10 (ship 5): a namespace given a second prefix is read under either.
+check('9f a namespace given two prefixes is read under each', twoPrefixes.creatorTool === 'First' && twoPrefixes.modifyDate === '2026-01-01T00:00:00Z', twoPrefixes);
+// ─── 8. Ship 5: REV-AIM-L1, L2 and L3 (HQ 2026-12-29-370) ───
+
+// REV-AIM-L1: RELEASES are dated by New York days, so the picture's day is
+// its New York day. A picture made in the New York evening of a release day
+// (after midnight UTC) cannot tell before from after either.
+check('8a REV-AIM-L1 a picture made on a release\'s New York evening, after midnight UTC: no number', on(2026, 11, 24, 0) === null && vOn(Date.UTC(2026, 11, 24, 4, 59), RELS) === null && vOn(Date.UTC(2026, 5, 1, 3, 30), RELS) === null,
+  [on(2026, 11, 24, 0), vOn(Date.UTC(2026, 11, 24, 4, 59), RELS), vOn(Date.UTC(2026, 5, 1, 3, 30), RELS)]);
+check('8b the next New York day takes that release, winter and summer', vOn(Date.UTC(2026, 11, 24, 5, 0), RELS) === '0.7.0' && vOn(Date.UTC(2026, 5, 1, 4, 0), RELS) === '0.5.12',
+  [vOn(Date.UTC(2026, 11, 24, 5, 0), RELS), vOn(Date.UTC(2026, 5, 1, 4, 0), RELS)]);
+check('8c the New York evening before a release day takes the release before', on(2026, 11, 23, 0) === '0.6.6' && vOn(Date.UTC(2026, 11, 29, 4, 30), RELS) === '0.7.0', [on(2026, 11, 23, 0), vOn(Date.UTC(2026, 11, 29, 4, 30), RELS)]);
+
+// REV-AIM-L2: five places the tests did not reach.
+const textChunk = chunk('tEXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0'), Buffer.from(M.xmpPacket(f1))]));
+const rt = await M.readMark(png(2, 2, () => [0, 0, 0, 255], [textChunk]));
+check('8d REV-AIM-L2 a tEXt XMP chunk is read', rt.kind === 'ours' && rt.fields.instanceId === f1.instanceId, rt);
+// A GIF with no global table whose image has a local one, and an XMP
+// extension after the image, as another tool writes it at the end.
+const lct = Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 2, 0, 1, 0, 0x00, 0, 0,
+  0x2c, 0, 0, 0, 0, 2, 0, 1, 0, 0x80, 0, 0, 0, 255, 255, 255,
+  0x02, 0x02, 0x44, 0x01, 0x00, 0x3b]);
+let lctMarked = null;
+try { lctMarked = Buffer.from(M.markGif(new Uint8Array(lct), f1)); } catch { lctMarked = null; }
+check('8e0 a GIF whose image has a local color table is marked', !!lctMarked);
+const ins = lctMarked ? lctMarked.subarray(13, 13 + lctMarked.length - lct.length) : Buffer.alloc(0);
+const atEnd = new Uint8Array(Buffer.concat([lct.subarray(0, lct.length - 1), ins, Buffer.from([0x3b])]));
+const rl = await M.readMark(atEnd, { type: 'image/gif' });
+check('8e a GIF image\'s local color table is stepped over: an XMP extension after it is read', rl.kind === 'ours' && rl.fields.instanceId === f1.instanceId, rl);
+let twiceL = null;
+try { twiceL = M.markGif(atEnd, f2); } catch { twiceL = null; }
+const rl2 = twiceL ? await M.readMark(twiceL) : { kind: 'could not mark' };
+check('8e2 and marked again, the old packet after the image goes, one packet stays', rl2.kind === 'ours' && rl2.fields.instanceId === f2.instanceId && Buffer.from(twiceL).toString('latin1').split('XMP DataXMP').length === 2, rl2);
+const broken = [pic.subarray(0, 40), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48]), g.subarray(0, 30)];
+const throwsInside = broken.map((b) => { try { M.markBytes(b, f1); return false; } catch { return true; } });
+let outs;
+try { outs = broken.map((b) => F.markedBytes(b, SRC)); } catch { outs = 'threw'; }
+check('8f a file the mark cannot be written into goes out as it was, the error kept inside', throwsInside.some(Boolean) && Array.isArray(outs) && outs.every((o, i) => o === broken[i]), { throwsInside, outs: Array.isArray(outs) ? outs.map((o, i) => o === broken[i]) : outs });
+const hasDs = typeof DecompressionStream === 'function';
+const smallZ = new Uint8Array(zlib.deflateSync(Buffer.alloc(1000, 0x20)));
+const bigZ = new Uint8Array(zlib.deflateSync(Buffer.alloc(300 * 1024, 0x20)));
+const small = hasDs ? await M.browserInflate(smallZ, 256 * 1024) : null;
+const over = hasDs ? await M.browserInflate(bigZ, 256 * 1024) : 'no DecompressionStream';
+check('8g the browser inflater stops past its bound and gives nothing', hasDs && small && small.length === 1000 && over === null, { hasDs, small: small && small.length, over: over && over.length });
+const MAXR = M.MAX_READ_BYTES;
+let pulled = false;
+const huge = { size: (MAXR || 0) + 1, type: 'image/png', name: 'huge.png', arrayBuffer: async () => { pulled = true; return marked.buffer.slice(marked.byteOffset, marked.byteOffset + marked.byteLength); } };
+const rh = typeof M.readFileMark === 'function' ? await M.readFileMark(huge) : { kind: 'missing' };
+check('8h the reader does not read a file over 64 MB, and says it cannot be read', MAXR === 64 * 1024 * 1024 && rh.kind === 'unreadable' && !pulled, { MAXR, rh, pulled });
+const okFile = { size: marked.length, type: 'image/png', name: 'a.png', arrayBuffer: async () => marked.buffer.slice(marked.byteOffset, marked.byteOffset + marked.byteLength) };
+const ro = typeof M.readFileMark === 'function' ? await M.readFileMark(okFile) : { kind: 'missing' };
+let rgone;
+try { rgone = typeof M.readFileMark === 'function' ? await M.readFileMark({ size: 10, name: 'gone.png', arrayBuffer: () => Promise.reject(new Error('gone')) }) : { kind: 'missing' }; } catch { rgone = 'threw'; }
+check('8i a file under the limit is read; one that cannot be read any more says so, never throws', ro.kind === 'ours' && rgone && rgone.kind === 'unreadable', { ro: ro.kind, rgone });
+
+// REV-AIM-L3: the per-file rule reaches the Slicer. A file is edited when a
+// person saved any frame it holds; the sheet's own word stays otherwise.
+const fsrc = typeof F.framesSource === 'function' ? F.framesSource : () => 'missing';
+const sheet = { createdAt: 5, action: 'created', editedByPerson: false };
+const e1 = fsrc(sheet, ['f2'], ['f1', 'f2']);
+check('8j REV-AIM-L3 a file holding a frame a person saved: edited, the rest of the source kept', e1 && e1.editedByPerson === true && e1.createdAt === 5 && sheet.editedByPerson === false, e1);
+check('8k a file holding only untouched frames: the sheet\'s own word, the same object', fsrc(sheet, ['f2'], ['f1', 'f3']) === sheet && fsrc(sheet, [], ['f1']) === sheet);
+check('8l a sheet that already said edited stays so; no source stays none; unknown stays unknown when untouched',
+  fsrc({ editedByPerson: true }, [], ['f1']).editedByPerson === true && fsrc(null, ['f1'], ['f1']) === null && !('editedByPerson' in fsrc({ createdAt: 1 }, ['f9'], ['f1'])) && fsrc({ createdAt: 1 }, ['f1'], ['f1']).editedByPerson === true);
+const perFile = await F.markFiles([{ name: 'walk_00.png', data: new Blob([pic]), ids: ['f1'] }, { name: 'walk_01.png', data: new Blob([pic]), ids: ['f2'] }, { name: 'm.json', data: '{}' }], (f) => fsrc(sheet, ['f2'], f.ids ?? []));
+const said = await Promise.all(perFile.map(async (f) => typeof f.data === 'string' ? 'text' : String((await M.readMark(new Uint8Array(await f.data.arrayBuffer()))).fields?.editedByPerson)));
+check('8m markFiles takes a source for each file', said.join() === 'false,true,text' && perFile[0].ids[0] === 'f1', said);
+const none2 = [{ name: 'a.png', data: new Blob([pic]) }];
+const kept = await F.markFiles(none2, () => null);
+check('8n a file whose source is none goes out as it was', kept[0].data === none2[0].data);
+
+// ─── 10. Ship 5: AUDIT's Lows S4AIM-L6 to L10 and REV's two nits (HQ 2026-12-29-375, -384) ───
+
+// L7: a date with no time, or a time with no zone, is not a moment; a file
+// brought in keeps no picture date from it, rather than one invented.
+const srcOf = (createDate) => M.sourceOfReading({ kind: 'ours', fields: { createDate } });
+check('10a S4AIM-L7 a date alone, or a time with no zone, carries no picture date; a full one does',
+  !('createdAt' in srcOf('2026-12-29')) && !('createdAt' in srcOf('2026-12')) && !('createdAt' in srcOf('2026-12-29T14:02:07')) &&
+  srcOf('2026-12-29T14:02:07Z').createdAt === Date.UTC(2026, 11, 29, 14, 2, 7) && srcOf('2026-12-29T09:02:07-05:00').createdAt === Date.UTC(2026, 11, 29, 14, 2, 7) && srcOf('2026-12-29T14:02Z').createdAt === Date.UTC(2026, 11, 29, 14, 2));
+
+// L9: an APNG keeps acTL and fcTL next to the first IDAT.
+const apng = png(2, 2, () => [9, 9, 9, 255], [chunk('acTL', Buffer.from([0, 0, 0, 1, 0, 0, 0, 0])), chunk('fcTL', Buffer.alloc(26))]);
+const apngTypes = chunksOf(M.markPng(apng, f1)).map((c) => c.type).join(',');
+check('10b S4AIM-L9 an animated PNG: the mark after IHDR, before acTL and fcTL', apngTypes === 'IHDR,iTXt,acTL,fcTL,IDAT,IEND', apngTypes);
+
+// L8 (its part with no ruling to wait for): bytes after the end of a file stay.
+const tailPng = new Uint8Array(Buffer.concat([Buffer.from(pic), Buffer.from('tail bytes')]));
+const tailGif = new Uint8Array(Buffer.concat([Buffer.from(g), Buffer.from('tail bytes')]));
+check('10c S4AIM-L8 bytes after a PNG\'s IEND and a GIF\'s trailer are kept when marked',
+  Buffer.from(M.markPng(tailPng, f1)).subarray(-10).toString() === 'tail bytes' && Buffer.from(M.markGif(tailGif, f1)).subarray(-10).toString() === 'tail bytes' &&
+  Buffer.from(M.markPng(pic, f1)).subarray(-12).equals(Buffer.from(pic).subarray(-12)));
+
+// L10: well-formed packets from other tools.
+const NSX = 'xmlns:x="adobe:ns:meta/"';
+const RDF = 'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"';
+const dflt = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description rdf:about=""><CreatorTool xmlns="http://ns.adobe.com/xap/1.0/">Plain Tool</CreatorTool><DigitalSourceType xmlns="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" rdf:resource="${M.DST_TRAINED}"/></rdf:Description></rdf:RDF></x:xmpmeta>`);
+check('10d S4AIM-L10 a default namespace is read', dflt.creatorTool === 'Plain Tool' && dflt.digitalSourceType === M.DST_TRAINED, dflt);
+const inner = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns="http://ns.adobe.com/xap/1.0/"><CreatorTool>Scoped</CreatorTool></rdf:Description><rdf:Description><CreatorTool>Out of scope</CreatorTool></rdf:Description></rdf:RDF></x:xmpmeta>`);
+const after = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns="http://ns.adobe.com/xap/1.0/"></rdf:Description><rdf:Description><CreatorTool>Out of scope</CreatorTool></rdf:Description></rdf:RDF></x:xmpmeta>`);
+const rebound = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns:t="urn:other"><t:Wrap xmlns:t="http://ns.adobe.com/xap/1.0/"><t:CreatorTool>Inner</t:CreatorTool></t:Wrap></rdf:Description></rdf:RDF></x:xmpmeta>`);
+check('10d2 a default namespace holds only inside the element that gives it; the nearest binding of a prefix wins', inner.creatorTool === 'Scoped' && !('creatorTool' in after) && rebound.creatorTool === 'Inner', { inner, after, rebound });
+const cdata = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/"><t:CreatorTool><![CDATA[Tool <b> & Co]]></t:CreatorTool><t:ModifyDate>2026-&#49;2-&#x32;9T00:00:00Z</t:ModifyDate></rdf:Description></rdf:RDF></x:xmpmeta>`);
+check('10e CDATA and character entities are read', cdata.creatorTool === 'Tool <b> & Co' && cdata.modifyDate === '2026-12-29T00:00:00Z', cdata);
+const u16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(M.xmpPacket(f1), 'utf16le')]);
+const r16 = await M.readMark(png(2, 2, () => [0, 0, 0, 255], [chunk('iTXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0'), Buffer.from([0, 0, 0, 0]), u16]))]));
+check('10f a packet in UTF-16 with its byte order mark is read', r16.kind === 'ours' && r16.fields.instanceId === f1.instanceId, r16);
+const hid = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><!-- <rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreatorTool="SpriteBrew"/> --><?pi <rdf:Description xmlns:u="http://ns.adobe.com/xap/1.0/" u:ModifyDate="2026"/> ?></rdf:RDF></x:xmpmeta>`);
+check('10g what sits in a comment or a processing instruction is not read', JSON.stringify(hid) === '{}', hid);
+// REV's two nits on scanXmp (build/ai-mark-r2-rev.md).
+const unclosed = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/"><t:CreatorTool>Mismatched</t:Label></rdf:Description></rdf:RDF></x:xmpmeta>`);
+const twiceProp = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreatorTool="First"/><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreatorTool="Second"/></rdf:RDF></x:xmpmeta>`);
+check('10h a closing tag that does not match its element gives no text; a property written twice keeps the first', !('creatorTool' in unclosed) && twiceProp.creatorTool === 'First', { unclosed, twiceProp });
+
+// L6: a file over the reader's limit that is not a PNG or GIF says so.
+const bigFile = (name, type, head) => ({ size: M.MAX_READ_BYTES + 1, name, type, arrayBuffer: async () => { throw new Error('not read'); }, slice: () => ({ arrayBuffer: async () => new Uint8Array(head).buffer }) });
+const jpgHead = [0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46];
+const pngHead = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const rf = typeof M.readFileMark === 'function' ? M.readFileMark : async () => ({ kind: 'missing' });
+const k1 = (await rf(bigFile('photo.jpg', 'image/jpeg', jpgHead))).kind;
+const k2 = (await rf(bigFile('big.png', 'image/png', pngHead))).kind;
+const k3 = (await rf(bigFile('', '', jpgHead))).kind;
+const k4 = (await rf({ size: M.MAX_READ_BYTES + 1, name: 'x.jpg', type: 'image/jpeg', arrayBuffer: async () => { throw new Error('not read'); } })).kind;
+const k5 = (await rf(bigFile('mislabeled.png', 'image/png', jpgHead))).kind;
+check('10i S4AIM-L6 a file over 64 MB: a JPEG is "PNG and GIF only", a PNG "cannot be read", by its first bytes or else its name', k1 === 'not-png-gif' && k2 === 'unreadable' && k3 === 'not-png-gif' && k4 === 'not-png-gif' && k5 === 'not-png-gif', [k1, k2, k3, k4, k5]);
+
+// ─── 11. Ship 5: REV-S5-M1, a file built to slow the reader (HQ 2026-12-29-394) ───
+// A prefix is looked up at once, however deep it stands, and a whole file
+// has one budget for its packets, so twenty small ones cannot add up. Past
+// the budget a file reads as carrying no mark. Timed: the fastest of three.
+
+const CAP_X = 64 * 1024 - 400;
+const fillTo = (unit, len = CAP_X) => unit.repeat(Math.floor(len / unit.length));
+const DECL = 'xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"';
+const deepShapes = {
+  'nested under a prefix never declared': fillTo('<p:a>'),
+  'nested, then attributes under a prefix never declared': fillTo('<a>', 40000) + '<b ' + 'p:x="1" '.repeat(Math.floor((CAP_X - 40010) / 8)) + '>',
+  'nested, each declaring a prefix': `<x ${DECL}>` + fillTo('<xmp:a xmlns:q="u">'),
+  'nested, a declared name never closed': `<x ${DECL}>` + fillTo('<xmp:CreatorTool>a'),
+  'nested, every level declaring the prefix it uses': fillTo('<q:a xmlns:q="u" q:b="c">'),
+};
+for (const [label, text] of Object.entries(deepShapes)) {
+  const r = await fastest(() => M.fieldsOfXmp(text));
+  check(`11a REV-S5-M1 one 64 KB packet ${label}: read in under 25 ms`, text.length <= M.MAX_PACKET && r.ms < 25 && !r.out.creatorTool, { ms: Math.round(r.ms), len: text.length });
+}
+// A deep packet is still read right where it is well formed: our fields, inside many levels.
+const deepOurs = `<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description rdf:about="" ${DECL}>` + '<p:w xmlns:p="urn:w">'.repeat(2000) + '<xmp:CreatorTool>Deep Tool</xmp:CreatorTool>' + '</p:w>'.repeat(2000) + '<xmp:ModifyDate>2026-12-29T00:00:00Z</xmp:ModifyDate></rdf:Description></rdf:RDF></x:xmpmeta>';
+const dO = M.fieldsOfXmp(deepOurs);
+check('11b and a deep, well-formed packet is read as before: the name inside, and the prefix popped back after', dO.creatorTool === 'Deep Tool' && dO.modifyDate === '2026-12-29T00:00:00Z', dO);
+const scopeIn = (between) => M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns:t="urn:outer">${between}<t:ModifyDate>2026-12-29T00:00:00Z</t:ModifyDate></rdf:Description></rdf:RDF></x:xmpmeta>`);
+const afterClose = scopeIn('<w xmlns:t="http://ns.adobe.com/xap/1.0/"><t:CreatorTool>Inner</t:CreatorTool></w>');
+const afterSelf = scopeIn('<v xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreateDate="2026-01-01T00:00:00Z"/>');
+check('11c a prefix bound again inside an element, or on a self-closed one, is read there and back to its outer binding after it',
+  afterClose.creatorTool === 'Inner' && !('modifyDate' in afterClose) && afterSelf.createDate === '2026-01-01T00:00:00Z' && !('modifyDate' in afterSelf), { afterClose, afterSelf });
+
+// REV's file: one PNG of twenty compressed deep packets, 160 bytes each.
+const deepItxt = (flag) => itxt(flag, fillTo('<p:a>'));
+const twentyZ = png(2, 2, () => [0, 0, 0, 255], Array.from({ length: 20 }, () => deepItxt(1)));
+const tz = await fastest(() => M.readMark(twentyZ, { name: 'x.png' }, nodeInflate));
+check(`11d REV-S5-M1 the ${twentyZ.length}-byte PNG of twenty compressed deep packets: read in under 100 ms, no mark`, twentyZ.length < 4096 && tz.ms < 100 && tz.out.kind === 'none', { ms: Math.round(tz.ms), kind: tz.out.kind, bytes: twentyZ.length });
+const twentyS = png(2, 2, () => [0, 0, 0, 255], Array.from({ length: 20 }, () => deepItxt(0)));
+const ts = await fastest(() => M.readMark(twentyS, { name: 'x.png' }, nodeInflate));
+check('11e the same twenty stored (1.3 MB): under 100 ms, no mark', ts.ms < 100 && ts.out.kind === 'none', { ms: Math.round(ts.ms), kind: ts.out.kind });
+const tf = await fastest(() => F.sourceOfFile(new Blob([twentyZ], { type: 'image/png' })));
+check('11f and through the tools\' own reader (sourceOfFile, /upload, /resize, the editor): under 100 ms, nothing kept', tf.ms < 100 && tf.out === null, { ms: Math.round(tf.ms), out: tf.out });
+
+// The budget: 256 KB of packet text for a whole file, each packet counted as at least 4 KB.
+check('11g one budget for a whole file: 256 KB, each packet at least 4 KB', M.MAX_XMP_FILE === 256 * 1024 && M.XMP_MIN_COST === 4 * 1024);
+const ours = itxt(0, M.xmpPacket(f1));
+const otherBig = itxt(0, M.xmpPacket({ ...f1, creatorTool: 'Other Painter 3' }) + ' '.repeat(60 * 1024));
+const kindOf = async (chunks) => (await M.readMark(png(2, 2, () => [0, 0, 0, 255], chunks), {}, nodeInflate)).kind;
+const kIn = await kindOf([ours, otherBig, otherBig, otherBig]);
+const kPastAfter = await kindOf([otherBig, otherBig, otherBig, otherBig, otherBig, ours]);
+const kPastBefore = await kindOf([ours, otherBig, otherBig, otherBig, otherBig, otherBig]);
+check('11h a file of ours with three other packets of 60 KB is ours; with five, past the budget, it carries no mark, before or after ours', kIn === 'ours' && kPastAfter === 'none' && kPastBefore === 'none', [kIn, kPastAfter, kPastBefore]);
+const tinyZ = itxt(1, '<a/>');
+const kTiny63 = await kindOf([...Array(63).fill(tinyZ), ours]);
+const kTinyAfter = await kindOf([ours, ...Array(64).fill(tinyZ)]);
+let inflates = 0;
+const counting = async (d, max) => { inflates++; return nodeInflate(d, max); };
+const many = png(2, 2, () => [0, 0, 0, 255], [...Array(5000).fill(tinyZ), ours]);
+const km = await fastest(() => { inflates = 0; return M.readMark(many, {}, counting); });
+check('11i sixty-three tiny packets and ours fit (64 times 4 KB); ours and sixty-four do not; five thousand tiny ones stop at the budget: no mark, at most 65 inflated, under 100 ms',
+  kTiny63 === 'ours' && kTinyAfter === 'none' && km.out.kind === 'none' && inflates <= 65 && km.ms < 100, { kTiny63, kTinyAfter, kind: km.out.kind, inflates, ms: Math.round(km.ms) });
+/** A GIF holding these XMP packets, one extension each, after its image. */
+function gifWithPackets(packets) {
+  const base = Buffer.from(gif(2, 2, 1));
+  const exts = packets.map((p) => Buffer.concat([Buffer.from([0x21, 0xff, 11]), Buffer.from('XMP DataXMP', 'latin1'), Buffer.from(p, 'utf8'), Buffer.from(M.xmpGifTrailer())]));
+  return new Uint8Array(Buffer.concat([base.subarray(0, base.length - 1), ...exts, Buffer.from([0x3b])]));
+}
+const big60 = M.xmpPacket({ ...f1, creatorTool: 'Other Painter 3' }) + ' '.repeat(60 * 1024);
+const gIn = (await M.readMark(gifWithPackets([M.xmpPacket(f1), big60, big60, big60]), { type: 'image/gif' })).kind;
+const gPast = (await M.readMark(gifWithPackets([M.xmpPacket(f1), big60, big60, big60, big60, big60]), { type: 'image/gif' })).kind;
+const gDeep = await fastest(() => M.readMark(gifWithPackets(Array(20).fill(fillTo('<p:a>'))), { type: 'image/gif' }));
+const gTiny63 = (await M.readMark(gifWithPackets([...Array(63).fill('<a/>'), M.xmpPacket(f1)]), { type: 'image/gif' })).kind;
+const gTiny64 = (await M.readMark(gifWithPackets([...Array(64).fill('<a/>'), M.xmpPacket(f1)]), { type: 'image/gif' })).kind;
+check('11j a GIF has the same budget: ours with three big packets is ours, with five it carries no mark; sixty-three tiny ones and ours fit, sixty-four do not; twenty deep packets under 100 ms',
+  gIn === 'ours' && gPast === 'none' && gTiny63 === 'ours' && gTiny64 === 'none' && gDeep.ms < 100 && gDeep.out.kind === 'none', { gIn, gPast, gTiny63, gTiny64, ms: Math.round(gDeep.ms) });
+
+// REV-S5-L2: four branches REV found without a test (build/ship5-rev.md).
+const cmt = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/"><!-- a > b <t:CreatorTool>In a comment</t:CreatorTool> --><t:ModifyDate>2026-12-29T00:00:00Z</t:ModifyDate></rdf:Description></rdf:RDF></x:xmpmeta>`);
+check('11k REV-S5-L2 a comment holding ">" is stepped over whole: nothing in it is read, what follows is', !('creatorTool' in cmt) && cmt.modifyDate === '2026-12-29T00:00:00Z', cmt);
+const u16be = Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(M.xmpPacket(f1), 'utf16le').swap16()]);
+const rBe = await M.readMark(png(2, 2, () => [0, 0, 0, 255], [chunk('iTXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0'), Buffer.from([0, 0, 0, 0]), u16be]))]));
+check('11l a packet in UTF-16, big end first, with its byte order mark, is read', rBe.kind === 'ours' && rBe.fields.instanceId === f1.instanceId, rBe);
+const ent = M.fieldsOfXmp(`<x:xmpmeta ${NSX}><rdf:RDF ${RDF}><rdf:Description xmlns:t="http://ns.adobe.com/xap/1.0/" t:CreatorTool="A&#x110000;B&#1114112;C&#xD800;D&#0;E&#65;"/></rdf:RDF></x:xmpmeta>`);
+check('11m a character entity past U+10FFFF, a lone surrogate or zero is left as written, never thrown; a real one is read', ent.creatorTool === 'A&#x110000;B&#1114112;C&#xD800;D&#0;EA', ent);
+const noIhdrFirst = new Uint8Array(Buffer.concat([Buffer.from(pic).subarray(0, 8), chunk('tEXt', Buffer.from('Comment\0x')), Buffer.from(pic).subarray(8)]));
+let refused = false;
+try { M.markPng(noIhdrFirst, f1); } catch { refused = true; }
+check('11n a PNG whose first chunk is not IHDR is not marked: markPng refuses it', refused);
 
 // ─── 7. No em dash ───
 

@@ -69,7 +69,7 @@ import {
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
-import { markFiles } from '@/lib/aiMarkFile';
+import { framesSource, markFiles } from '@/lib/aiMarkFile';
 import type { AiSource } from '@/lib/aiMark';
 import { AI_MARK_PATH, EXPORT_MARK_LINE, EXPORT_MARK_LINK } from '@/lib/aiMarkWords';
 import { TEXT_LINK } from '@/lib/textLink';
@@ -123,8 +123,11 @@ async function exportAnimatedGifs(opts: {
   sheetName: string;
   /** Where the art came from: each GIF carries the AI mark when it does. */
   aiMark: AiSource | null;
+  /** The frames a person saved from the editor: a GIF holding any of them
+   *  says edited (REV-AIM-L3). */
+  aiEdited: readonly string[];
 }): Promise<void> {
-  const files: { name: string; data: Blob }[] = [];
+  const files: { name: string; data: Blob; frameIds: string[] }[] = [];
   const used = new Set<string>();
   for (const anim of opts.animations) {
     const frames = await loadGroupFrames(anim, opts.frameDataUrls, opts.width, opts.height);
@@ -133,10 +136,10 @@ async function exportAnimatedGifs(opts: {
     let name = `${base}.gif`;
     for (let n = 2; used.has(name); n++) name = `${base}_${n}.gif`;
     used.add(name);
-    files.push({ name, data: encodeGif(frames, { scale: opts.scale, fps: anim.fps, durationsMs: exportDurations(anim, opts.frameDataUrls) ?? undefined }) });
+    files.push({ name, data: encodeGif(frames, { scale: opts.scale, fps: anim.fps, durationsMs: exportDurations(anim, opts.frameDataUrls) ?? undefined }), frameIds: anim.frames.map((f) => f.id) });
   }
   if (files.length === 0) throw new Error('No frames to export');
-  const marked = await markFiles(files, opts.aiMark);
+  const marked = await markFiles(files, (f) => framesSource(opts.aiMark, opts.aiEdited, f.frameIds));
   if (marked.length === 1) {
     downloadFile(marked[0].data, marked[0].name);
   } else {
@@ -161,6 +164,7 @@ export default function ExportConfig() {
   // Where the sheet came from: what this page writes carries the AI mark
   // when the sheet does (specs/ai-mark.md).
   const sheetAi = useSpriteStore((s) => s.sheetAi);
+  const sheetEdited = useSpriteStore((s) => s.sheetEdited);
 
   const [selectedEngine, setSelectedEngine] = useState<EngineId>('texturepacker');
   // The engine preset last picked (exportPresets.ts); cleared when another
@@ -458,6 +462,7 @@ export default function ExportConfig() {
         paletteSwap: swapChosen && projectPalette ? { palette: projectPalette, variants } : undefined,
         normalMap: normalMapOffered(selectedEngine) && normalOn ? { strength: normalStrength / 100 } : undefined,
         aiMark: sheetAi,
+        aiEdited: sheetEdited,
       };
 
       if (plan.countFirst && plan.palette) {
@@ -525,6 +530,7 @@ export default function ExportConfig() {
               scale: gifScale,
               sheetName: spriteSheet?.name ?? 'spritesheet',
               aiMark: sheetAi,
+              aiEdited: sheetEdited,
             });
           } catch {
             setGifError('Could not make the GIF. Try a smaller scale.');
@@ -548,7 +554,7 @@ export default function ExportConfig() {
     activeAnimations, frameDataUrls, fw, fh, padding, powerOfTwo,
     resizeEnabled, resizeW, resizeH, includeMetadata, snakeNames, selectedEngine,
     spriteSheet, rpgFrameW, rpgFrameH, rpgMap, includeManifest, gifScale, rpgBlank,
-    projectPalette, indexedChosen, filesChosen, swapChosen, variants, normalOn, normalStrength, sheetAi,
+    projectPalette, indexedChosen, filesChosen, swapChosen, variants, normalOn, normalStrength, sheetAi, sheetEdited,
   ]);
   const handleExport = useCallback(() => runExport('check'), [runExport]);
 

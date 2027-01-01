@@ -51,6 +51,8 @@ check('1c another tool\'s line, with and without its name', W.otherToolLine('Pai
 check('1d no mark, not a PNG or GIF, cannot be read', A.none === 'This file carries no AI mark this page can read. That does not mean it was made without AI: marks are often lost when a file is re-saved, sliced or packed by a game engine.' &&
   A.notPngGif === 'This page reads PNG and GIF files only.' && A.unreadable === 'This file could not be read as a PNG or GIF.');
 check('1e the foot', A.foot === 'The mark is a few lines of text inside the file, in the IPTC format photo tools read. It holds no name, account or prompt. It is not a signature, so it can be removed or copied: it shows what a file says about itself, not proof of where it came from.');
+// HQ room 2026-12-29-391 (S4AIM-L6's last part): two or more files dropped at once.
+check('1g two files dropped at once, HQ\'s words', A.oneAtATime === 'This page reads one file at a time. Here is the first.', A.oneAtATime);
 check('1f the Export line', W.EXPORT_MARK_LINE === 'Files you download carry a hidden AI mark.' && W.EXPORT_MARK_LINK === 'Check a file' && W.AI_MARK_PATH === '/ai-mark');
 
 // ─── 2. The rows ───
@@ -59,6 +61,8 @@ const t = Date.UTC(2026, 11, 29, 14, 2, 7);
 const d = new Date(t);
 const local = `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 check('2a a date in the viewer\'s own time, "29 Dec 2026, 14:02"', W.shownDate('2026-12-29T14:02:07Z') === local && W.shownDate('not a date') === null && W.shownDate(undefined) === null);
+// AUDIT S4AIM-L7 (ship 5): a date with no time shows as the date it is, no time invented.
+check('2a2 S4AIM-L7 a date alone shows no time: "29 Dec 2026", "Dec 2026", "2026"', W.shownDate('2026-12-29') === '29 Dec 2026' && W.shownDate('2026-12') === 'Dec 2026' && W.shownDate('2026') === '2026', [W.shownDate('2026-12-29'), W.shownDate('2026-12'), W.shownDate('2026')]);
 const all = W.markRows({ creatorTool: 'SpriteBrew 0.7.1', createDate: '2026-12-29T14:02:07Z', modifyDate: '2026-12-29T14:02:07Z', aiAction: 'altered', editedByPerson: true, instanceId: 'xmp.iid:x' });
 check('2b five rows in the spec\'s order', all.map((r) => r.label).join('|') === 'Made with|Picture made|File saved|What the AI did|Edited by a person after' &&
   all[3].value === 'changed a picture it was given' && all[4].value === 'Yes' && all[0].value === 'SpriteBrew 0.7.1');
@@ -73,7 +77,7 @@ const group = content.groups.find((g) => g.title === 'Fixing and editing');
 const ans = group?.answers.find((a) => a.id === 'ai-mark');
 check('3a under "Fixing and editing", after the export answer, link #ai-mark', !!ans && group.answers[group.answers.indexOf(ans) - 1]?.id === 'export');
 check('3b DESIGN\'s question and answer, word for word', ans?.question === 'Do the files I download say they were made with AI?' &&
-  H.answerText(ans) === "Yes. Every PNG and GIF with AI-made pixels carries a short hidden mark saying it was made with AI in SpriteBrew, when, and a random file id. It never holds your name, your account or your words. Sprites you start blank or bring in from a file get no mark. Game engines and some editors drop the mark when they re-pack a file. You can check any file on Check a file's AI mark.", ans && H.answerText(ans));
+  H.answerText(ans) === "Yes. Every PNG and GIF with AI-made pixels carries a short hidden mark saying it was made with AI in SpriteBrew, when, and a random file id. It never holds your name, your account or your words. Sprites you start blank or bring in from a file get no mark, unless the file already carries ours: then it keeps it. Game engines and some editors drop the mark when they re-pack a file. You can check any file on Check a file's AI mark.", ans && H.answerText(ans));
 check('3c the last words link to the page', JSON.stringify(ans?.paragraphs.flat().filter((s) => s.href)) === JSON.stringify([{ text: "Check a file's AI mark", href: '/ai-mark' }]));
 
 // ─── 4. Claims nothing ───
@@ -90,9 +94,16 @@ const page = read('src/app/ai-mark/page.tsx');
 check('5a /ai-mark: public, its title and intro, the reader, the foot', page.includes("export const runtime = 'edge'") && /pageMetadata\(`\$\{W\.title\} \| SpriteBrew`, W\.intro\)/.test(page) &&
   page.includes('{W.title}') && page.includes('{W.intro}') && page.includes('<AiMarkReader />') && page.includes('{W.foot}') && !/auth\(|currentUser|useUser|SignedIn/.test(page));
 const reader = read('src/components/aiMark/AiMarkReader.tsx');
-check('5b the reader reads the file here and sends nothing', /readMark\(new Uint8Array\(await file\.arrayBuffer\(\)\)/.test(reader) && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|navigator\.share|action=|method=/.test(reader));
+// AUDIT S4AIM-L6 (ship 5): a long word, another tool's name say, breaks inside the result, not past it.
+check('5b2 S4AIM-L6 the result breaks a long word anywhere', /data-ai-mark-result=\{[^}]*\} className="[^"]*\[overflow-wrap:anywhere\][^"]*"/.test(read('src/components/aiMark/AiMarkReader.tsx')));
+// REV-AIM-L2: the size limit and the read live in readFileMark (aiMark.ts), tested offline in ai-mark-test 8h and 8i.
+check('5b the reader reads the file here, through readFileMark with its 64 MB limit, and sends nothing', /out = await readFileMark\(file\);/.test(reader) && !/arrayBuffer|MAX_BYTES/.test(reader) && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|navigator\.share|action=|method=/.test(reader));
 check('5c PNG and GIF chosen, dropped or picked', reader.includes('accept="image/png,image/gif,.png,.gif"') && reader.includes('onDrop={onDrop}') && reader.includes('e.dataTransfer.files?.[0]'));
 check('5d all five outcomes are shown', ["result.kind === 'ours'", "result?.kind === 'none'", "result?.kind === 'not-png-gif'", "result?.kind === 'unreadable'", 'otherToolLine('].every((w) => reader.includes(w)) && reader.includes('aria-live="polite"'));
+// S4AIM-L6: more than one file dropped reads the first and says so; one file, dropped or chosen, says nothing more.
+check('5f S4AIM-L6 two or more files dropped: the first is read and the line shows with its result, only then', /const many = \(e\.dataTransfer\.files\?\.length \?\? 0\) > 1;/.test(reader) && /void read\(file, many\)/.test(reader) &&
+  /if \(mine !== turn\.current\) return;\s*setMany\(many\);\s*setResult\(out\);/.test(reader) && /\{!reading && many && result && <p[^>]*data-ai-mark-many[^>]*>\{W\.oneAtATime\}<\/p>\}/.test(reader) &&
+  /onChange=\{\(e\) => \{\s*const file = e\.target\.files\?\.\[0\];\s*if \(file\) void read\(file, false\);/.test(reader) && !/\bmultiple\b/.test(reader));
 check('5e the sitemap lists /ai-mark', /SITEMAP_PATHS = \[[^\]]*'\/ai-mark'[^\]]*\]/.test(read('src/lib/seo.ts')));
 
 for (const f of ['scripts/ai-mark-page-test.mjs', ...surfaces]) check(`6 no em dash in ${f}`, !read(f).includes('\u2014'));

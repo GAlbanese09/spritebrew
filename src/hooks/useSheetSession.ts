@@ -75,6 +75,7 @@ function snapshot(): SheetSessionState | null {
     currentSheetMetadata: s.currentSheetMetadata,
     generationStyle: s.generationStyle,
     sheetAi: s.sheetAi,
+    sheetEdited: s.sheetEdited,
   };
 }
 
@@ -140,7 +141,9 @@ function startAutosave(): () => void {
       s.animations !== prev.animations ||
       s.frameDataUrls !== prev.frameDataUrls ||
       s.currentSheetMetadata !== prev.currentSheetMetadata ||
-      s.generationStyle !== prev.generationStyle
+      s.generationStyle !== prev.generationStyle ||
+      s.sheetAi !== prev.sheetAi ||
+      s.sheetEdited !== prev.sheetEdited
     ) {
       scheduleSave();
     }

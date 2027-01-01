@@ -36,6 +36,8 @@ export const AI_MARK_WORDS = {
   none: 'This file carries no AI mark this page can read. That does not mean it was made without AI: marks are often lost when a file is re-saved, sliced or packed by a game engine.',
   notPngGif: 'This page reads PNG and GIF files only.',
   unreadable: 'This file could not be read as a PNG or GIF.',
+  /** Two or more files dropped at once (HQ room 2026-12-29-391); the first is read. */
+  oneAtATime: 'This page reads one file at a time. Here is the first.',
   foot: 'The mark is a few lines of text inside the file, in the IPTC format photo tools read. It holds no name, account or prompt. It is not a signature, so it can be removed or copied: it shows what a file says about itself, not proof of where it came from.',
 } as const;
 
@@ -49,9 +51,18 @@ export function otherToolLine(creatorTool: string | undefined): string {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "29 Dec 2026, 14:02" in the viewer's own time, or null when the file's
- *  date cannot be read. */
+ *  date cannot be read. A date with no time shows as the date it is ("29
+ *  Dec 2026", "Dec 2026", "2026"), no time invented (AUDIT S4AIM-L7). */
 export function shownDate(xmpDate: string | undefined): string | null {
   if (!xmpDate) return null;
+  const only = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(xmpDate.trim());
+  if (only) {
+    const [, y, m, d] = only;
+    const month = m ? Number(m) : 0;
+    if (m && (month < 1 || month > 12)) return null;
+    if (!m) return y;
+    return d ? `${Number(d)} ${MONTHS[month - 1]} ${y}` : `${MONTHS[month - 1]} ${y}`;
+  }
   const t = Date.parse(xmpDate);
   if (!Number.isFinite(t)) return null;
   const d = new Date(t);

@@ -48,8 +48,9 @@ try {
 } catch (err) {
   check('the changelog builds', false, String(err).slice(0, 200));
 }
-const top = log?.RELEASES[0];
-check('2a the newest release is 0.7.1, DEC 29, 2026, and What\'s New follows it', top?.version === '0.7.1' && top?.date === 'DEC 29, 2026' && log?.CURRENT_VERSION === '0.7.1' && log?.RELEASES[1]?.version === '0.7.0', top && { v: top.version, d: top.date });
+// 0.8.0 (ships 3, 4 and 5) came after it: scripts/updates-080-test.mjs.
+const top = log?.RELEASES.find((r) => r.version === '0.7.1');
+check('2a release 0.7.1, DEC 29, 2026, stays as written, between 0.8.0 and 0.7.0', top?.version === '0.7.1' && top?.date === 'DEC 29, 2026' && log?.RELEASES[log.RELEASES.indexOf(top) - 1]?.version === '0.8.0' && log?.RELEASES[log.RELEASES.indexOf(top) + 1]?.version === '0.7.0', top && { v: top.version, d: top.date });
 const PRIV = 'Our Privacy Policy said the service that makes our art does not train AI on your prompts or uploaded images. Its terms, as updated on December 22, 2026, say otherwise: it may train its models on prompts and uploads that are anonymized and cannot identify a person, as well as on the art it makes, and its license to them is lasting. Our Privacy Policy now says so. SpriteBrew itself still does not train AI on anything you make or upload.';
 const GAL = 'Animations in your Gallery no longer jump between pieces of the picture, at any size. If we can\'t tell where the frames are, the card shows the whole sheet, and the Slicer asks you for the size.';
 check('2b first entry: "Privacy Policy corrected", the draft\'s words, "Privacy Policy" linked once to /privacy',

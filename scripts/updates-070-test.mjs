@@ -41,7 +41,7 @@ const WANT = [
 // 0.7.1 (Dec 29: the Privacy Policy corrected, the Gallery's loops) came after
 // it: scripts/privacy-rd-fix-test.mjs.
 const top = log.RELEASES.find((r) => r.version === '0.7.0') ?? log.RELEASES[0];
-check('u1 release 0.7.0, "LAYERS, PALETTES AND ASEPRITE", dated DEC 23, 2026, stays as written, right under the newest', top.version === '0.7.0' && top.title === 'LAYERS, PALETTES AND ASEPRITE' && top.date === 'DEC 23, 2026' && log.RELEASES[1] === top, { v: top.version, t: top.title, d: top.date });
+check('u1 release 0.7.0, "LAYERS, PALETTES AND ASEPRITE", dated DEC 23, 2026, stays as written, right under 0.7.1', top.version === '0.7.0' && top.title === 'LAYERS, PALETTES AND ASEPRITE' && top.date === 'DEC 23, 2026' && log.RELEASES[log.RELEASES.indexOf(top) - 1]?.version === '0.7.1', { v: top.version, t: top.title, d: top.date });
 check('u2 its six entries, in order, word for word (entry 5 with "bottom center"; entry 6 with the held sentences of #145, #146 and #147)',
   top.entries.length === 6 && WANT.every((w, i) => top.entries[i].emoji === w.emoji && top.entries[i].title === w.title && top.entries[i].description === w.description),
   top.entries.map((e) => e.title));

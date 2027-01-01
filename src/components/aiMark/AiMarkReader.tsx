@@ -2,11 +2,8 @@
 
 import { useCallback, useId, useRef, useState } from 'react';
 import { FileSearch } from 'lucide-react';
-import { readMark, type MarkReading } from '@/lib/aiMark';
+import { readFileMark, type MarkReading } from '@/lib/aiMark';
 import { AI_MARK_WORDS as W, fullId, markRows, otherToolLine, shortId } from '@/lib/aiMarkWords';
-
-/** Files larger than this are not read: no sprite is near it. */
-const MAX_BYTES = 64 * 1024 * 1024;
 
 /**
  * The reader on /ai-mark (specs/ai-mark.md section 3): a PNG or GIF dropped
@@ -17,24 +14,24 @@ export default function AiMarkReader() {
   const [dragOver, setDragOver] = useState(false);
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<MarkReading | null>(null);
+  const [many, setMany] = useState(false);
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const turn = useRef(0);
   const inputId = useId();
 
-  const read = useCallback(async (file: File) => {
+  const read = useCallback(async (file: File, many: boolean) => {
     const mine = ++turn.current;
     setReading(true);
     setCopied(false);
     let out: MarkReading;
     try {
-      out = file.size > MAX_BYTES
-        ? { kind: 'unreadable' }
-        : await readMark(new Uint8Array(await file.arrayBuffer()), { type: file.type, name: file.name });
+      out = await readFileMark(file);
     } catch {
       out = { kind: 'unreadable' };
     }
     if (mine !== turn.current) return;
+    setMany(many);
     setResult(out);
     setReading(false);
   }, []);
@@ -43,7 +40,8 @@ export default function AiMarkReader() {
     e.preventDefault();
     setDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) void read(file);
+    const many = (e.dataTransfer.files?.length ?? 0) > 1;
+    if (file) void read(file, many);
   }, [read]);
 
   const id = result && (result.kind === 'ours' || result.kind === 'other') ? fullId(result.fields.instanceId) : null;
@@ -78,13 +76,14 @@ export default function AiMarkReader() {
           className="sr-only"
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) void read(file);
+            if (file) void read(file, false);
             e.target.value = '';
           }}
         />
       </label>
 
-      <div aria-live="polite" data-ai-mark-result={reading ? 'reading' : result?.kind ?? ''} className="text-sm font-mono text-text-secondary leading-relaxed">
+      <div aria-live="polite" data-ai-mark-result={reading ? 'reading' : result?.kind ?? ''} className="text-sm font-mono text-text-secondary leading-relaxed [overflow-wrap:anywhere]">
+        {!reading && many && result && <p className="mb-3" data-ai-mark-many="">{W.oneAtATime}</p>}
         {reading ? (
           <p>{W.reading}</p>
         ) : result?.kind === 'ours' || result?.kind === 'other' ? (

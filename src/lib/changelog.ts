@@ -70,6 +70,73 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    // Ships 3, 4 and 5 together (DESIGN design/updates-0.8.0.md draft 2,
+    // 662b477b; HQ 2026-12-29-384, -388, -391). The date is the day ship 5
+    // goes live, a real day, since the AI mark reads the version from it
+    // (HQ -391): if ship 5 goes on another day, this line changes.
+    version: '0.8.0',
+    date: 'DEC 31, 2026',
+    title: 'VARIANTS, PACKS AND LIGHTING',
+    entries: [
+      {
+        emoji: '\u{1F9ED}',
+        title: 'A tidier editor, and Help',
+        description:
+          'The editor\'s side panel is now in sections: Draw, Layers, Fix and check, Colors and palettes, Recolor and Image. A new Help page answers common questions; find it in the sidebar, the footer and under the editor\'s ? button.',
+        links: [
+          { label: 'editor', href: '/editor' },
+          { label: 'Help page', href: '/help' },
+        ],
+      },
+      {
+        emoji: '\u{1F3A8}',
+        title: 'Make variants',
+        description:
+          'Recolor a sprite into up to three variants, say a slime in green, red and purple, playing side by side. It turns the colors in your project palette\'s ramps and leaves your sheet as it was. Art with many near colors recolors badly until it is snapped to your palette.',
+      },
+      {
+        emoji: '\u{1F308}',
+        title: 'Suggest ramps',
+        description:
+          'In Show as ramps, Suggest ramps sorts the colors not yet in a ramp into new ramps, dark to light. It sorts by color, not by what a color is for, so a skin and a wood of the same hue can land together; move any color after. One Undo puts them all back.',
+      },
+      {
+        emoji: '\u{1F4A5}',
+        title: 'Destroy animations play',
+        description:
+          'Destroy animations, the ones that end in crumbs on the floor, now play in your Gallery instead of standing still.',
+        links: [{ label: 'Gallery', href: '/gallery' }],
+      },
+      {
+        emoji: '\u{1F3F7}\u{FE0F}',
+        title: 'A hidden AI mark in your downloads',
+        description:
+          'PNGs and GIFs with AI-made pixels now carry a short hidden mark: made with AI in SpriteBrew, when, and a random file id, never your name or your words. Sprites you start blank or bring in get none, unless the file already carries ours. Game engines can drop it. Check any file on Check a file\'s AI mark.',
+        links: [{ label: 'Check a file\'s AI mark', href: '/ai-mark' }],
+      },
+      {
+        emoji: '\u{1F4E6}',
+        title: 'Asset packs',
+        description:
+          'Choose sprites in your Gallery and make an asset pack: a zip with the sprites, a cover sized for itch.io, a license and a short note on how they were made, plus page text to copy for your store page. Pick one of three licenses in plain words. Each says the sprites may not be used to train AI.',
+        links: [{ label: 'Gallery', href: '/gallery' }],
+      },
+      {
+        emoji: '\u{1F4A1}',
+        title: 'Normal maps for 2D lighting',
+        description:
+          'On Export, turn on "Add a normal map for 2D lighting" and Godot and Unity can light your sprite from any side. The map is worked out from your sprite\'s shape, not drawn, so every part lights as if it were rounded. A lit preview lets you move the light before you download, and the Godot starter scene comes set up for light.',
+        links: [{ label: 'Export', href: '/export' }],
+      },
+      {
+        emoji: '\u{1F39B}\u{FE0F}',
+        title: 'Variants in Godot',
+        description:
+          'With variants made, Export for Godot 4 can add them as a palette swap: one sheet, a palette with a row per variant, and a shader. Change palette_row on the starter scene to recolor in the game; 0 is the original. Godot 4 only.',
+      },
+    ],
+  },
+  {
     // The Privacy Policy corrected (support/drafts/privacy-rd-training-fix.md,
     // SUP draft 3, 4b21c221; HQ 2026-12-29-089, -094) and the Gallery's loops
     // (HQ 2026-12-29-107: its own entry, with HQ's words; -302: a sheet whose

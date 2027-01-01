@@ -110,6 +110,11 @@ interface SpriteStore {
    *  session put back), so a mark read from a file lands only on that file's
    *  sheet (setSheetAiFor). Slicing does not move it. */
   sheetOrigin: number;
+  /** The ids of the Slicer's frames a person saved from the editor, for the
+   *  AI mark: a file holding any of them says edited (HQ room 2026-12-29-370,
+   *  REV-AIM-L3; aiMarkFile framesSource). Forgotten with a new picture or a
+   *  new slice; kept in the saved session. */
+  sheetEdited: string[];
 
   // Generation state
   generatedImageUrl: string | null;
@@ -418,6 +423,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   sheetVersion: 0,
   sheetAi: null,
   sheetOrigin: 0,
+  sheetEdited: [],
 
   generatedImageUrl: null,
   generatedImageDataUrl: null,
@@ -467,10 +473,10 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
   resultSubject: null,
 
   setSpriteSheet: (sheet) =>
-    set((state) => ({ spriteSheet: sheet, selectedFrames: [], animations: [], sheetVersion: state.sheetVersion + 1 })),
+    set((state) => ({ spriteSheet: sheet, selectedFrames: [], animations: [], sheetEdited: [], sheetVersion: state.sheetVersion + 1 })),
 
   clearSpriteSheet: () =>
-    set((state) => ({ spriteSheet: null, selectedFrames: [], animations: [], frameDataUrls: new Map(), generationStyle: null, currentSheetMetadata: null, sheetAi: null, sheetOrigin: state.sheetOrigin + 1, sheetVersion: state.sheetVersion + 1 })),
+    set((state) => ({ spriteSheet: null, selectedFrames: [], animations: [], frameDataUrls: new Map(), generationStyle: null, currentSheetMetadata: null, sheetAi: null, sheetEdited: [], sheetOrigin: state.sheetOrigin + 1, sheetVersion: state.sheetVersion + 1 })),
 
   replaceSheetSource: (sourceImage, urls, expectedVersion) => {
     const state = get();
@@ -491,6 +497,7 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       currentSheetMetadata: session.currentSheetMetadata,
       generationStyle: session.generationStyle,
       sheetAi: session.sheetAi ?? null,
+      sheetEdited: session.sheetEdited ?? [],
       sheetOrigin: state.sheetOrigin + 1,
       selectedFrames: [],
       sheetVersion: state.sheetVersion + 1,
@@ -570,13 +577,16 @@ export const useSpriteStore = create<SpriteStore>((set, get) => ({
       };
     }),
 
-  // An editor save into a frame: a person's hand is now in the sheet's
-  // pixels, so its AI mark says so (specs/ai-mark.md, EditedByPerson).
+  // An editor save into a frame: a person's hand is now in that frame's
+  // pixels, so the AI mark of a file holding it says so (specs/ai-mark.md,
+  // EditedByPerson; per file, HQ room 2026-12-29-370). The frame's own
+  // picture saved back unchanged is no hand.
   updateFrameData: (frameId, newDataUrl) =>
     set((state) => {
+      const same = state.frameDataUrls.get(frameId) === newDataUrl;
       const urls = new Map(state.frameDataUrls);
       urls.set(frameId, newDataUrl);
-      return { frameDataUrls: urls, ...(state.sheetAi ? { sheetAi: { ...state.sheetAi, editedByPerson: true } } : {}) };
+      return { frameDataUrls: urls, ...(same || state.sheetEdited.includes(frameId) ? {} : { sheetEdited: [...state.sheetEdited, frameId] }) };
     }),
 
   setSheetAiFor: (origin, ai) => set((state) => (state.sheetOrigin === origin ? { sheetAi: ai } : {})),

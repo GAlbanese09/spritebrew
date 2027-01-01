@@ -242,12 +242,16 @@ function concat(parts: Uint8Array[]): Uint8Array {
 export function markPng(bytes: Uint8Array, f: AiMarkFields): Uint8Array {
   const chunks = pngChunks(bytes);
   const idat = chunks ? chunks.findIndex((c) => c.type === 'IDAT') : -1;
-  if (!chunks || idat < 0) throw new Error('Not a PNG this can mark');
+  if (!chunks || idat < 0 || chunks[0].type !== 'IHDR') throw new Error('Not a PNG this can mark');
+  // Straight after IHDR, so still before the first IDAT, and an animated
+  // PNG's fcTL stays next to its IDAT (AUDIT S4AIM-L9).
   const parts: Uint8Array[] = [bytes.subarray(0, 8)];
   chunks.forEach((c, i) => {
-    if (i === idat) parts.push(xmpItxt(xmpPacket(f)));
     if (!isXmpChunk(c)) parts.push(bytes.subarray(c.start, c.end));
+    if (i === 0) parts.push(xmpItxt(xmpPacket(f)));
   });
+  // Bytes after IEND stay as they were (AUDIT S4AIM-L8).
+  parts.push(bytes.subarray(chunks[chunks.length - 1].end));
   return concat(parts);
 }
 
@@ -360,6 +364,8 @@ export function markGif(bytes: Uint8Array, f: AiMarkFields): Uint8Array {
     if (i === firstImage) parts.push(gifAppExt(xmpPacket(f)), gifComment(MARK_DESCRIPTION));
     if (!isXmpAppExt(bytes, blk) && !isOurComment(bytes, blk)) parts.push(bytes.subarray(blk.start, blk.end));
   });
+  // Bytes after the trailer stay as they were (AUDIT S4AIM-L8).
+  parts.push(bytes.subarray(g.blocks[g.blocks.length - 1].end));
   return concat(parts);
 }
 
@@ -403,6 +409,13 @@ export type Inflate = (data: Uint8Array, maxBytes: number) => Promise<Uint8Array
  *  2026-12-29-375, AUDIT S4AIM-M1). */
 export const MAX_PACKET = 64 * 1024;
 
+/** One budget for all the packets in a file, so many small ones cannot add
+ *  up: each costs its length, and at least XMP_MIN_COST, counted before it
+ *  is inflated. A file past it reads as carrying no mark (HQ room
+ *  2026-12-29-394, REV-S5-M1). Ours is one packet under 2 KB. */
+export const MAX_XMP_FILE = 256 * 1024;
+export const XMP_MIN_COST = 4 * 1024;
+
 /** The browser's inflater, bounded: output past maxBytes stops it. */
 export const browserInflate: Inflate = async (data, maxBytes) => {
   if (typeof DecompressionStream !== 'function') return null;
@@ -431,6 +444,14 @@ export const browserInflate: Inflate = async (data, maxBytes) => {
 
 const dec = new TextDecoder('utf-8', { fatal: false });
 
+/** A packet's text: UTF-8, or UTF-16 when it opens with a byte order mark
+ *  (AUDIT S4AIM-L10). */
+function packetText(b: Uint8Array): string {
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le', { fatal: false }).decode(b.subarray(2));
+  if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be', { fatal: false }).decode(b.subarray(2));
+  return dec.decode(b);
+}
+
 /** The XMP text a PNG chunk holds, or null. */
 async function pngChunkXmp(c: PngChunk, inflate: Inflate | null): Promise<string | null> {
   const d = c.data;
@@ -448,7 +469,7 @@ async function pngChunkXmp(c: PngChunk, inflate: Inflate | null): Promise<string
   const tk = lang < 0 ? -1 : d.indexOf(0, lang + 1);
   if (tk < 0) return null;
   const text = d.subarray(tk + 1);
-  if (flag === 0) return dec.decode(text);
+  if (flag === 0) return packetText(text);
   if (!inflate) return null;
   const out = await inflate(text, MAX_PACKET);
   return out ? dec.decode(out) : null;
@@ -464,47 +485,100 @@ function gifExtXmp(b: Uint8Array, blk: GifBlock): string | null {
   return null;
 }
 
-/** What one pass over a packet finds: the first prefix each namespace is
- *  given, and the first of each name written as an attribute, as a simple
- *  element's text and as an rdf:resource. */
+/** What one pass over a packet finds: the first value of each property,
+ *  keyed by its namespace and local name ("uri local"), written as an
+ *  attribute, as a simple element's text and as an rdf:resource. */
 interface XmpScan {
-  ns: Map<string, string>;
   attrs: Map<string, string>;
   elems: Map<string, string>;
   res: Map<string, string>;
 }
 
+const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const isNameCh = (c: number) => (c >= 48 && c <= 58) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 45 || c === 46;
 const isSpaceCh = (c: number) => c === 32 || c === 9 || c === 10 || c === 13;
 
 /** Reads a packet in one pass, always moving forward, so its time grows with
- *  its length and no more (AUDIT S4AIM-M1: the patterns before backtracked
- *  over the rest of the packet at every tag). */
+ *  its length and no more (AUDIT S4AIM-M1). Names are read in the namespace
+ *  in scope where they stand, a default namespace included (S4AIM-L10);
+ *  comments, processing instructions and declarations are stepped over;
+ *  CDATA is text. An element's text counts only when its own closing tag
+ *  ends it. Each prefix keeps its bindings in a list, pushed where an
+ *  element declares it and popped where that element closes, so a lookup
+ *  reads the last one at once, however deep it stands (REV-S5-M1). */
 function scanXmp(xml: string): XmpScan {
-  const out: XmpScan = { ns: new Map(), attrs: new Map(), elems: new Map(), res: new Map() };
+  const out: XmpScan = { attrs: new Map(), elems: new Map(), res: new Map() };
   const n = xml.length;
+  type Scope = { tag: string; declared: string[] | null };
+  const bindings = new Map<string, string[]>([['xml', ['http://www.w3.org/XML/1998/namespace']]]);
+  const stack: Scope[] = [{ tag: '', declared: null }];
+  const uriOf = (prefix: string): string | undefined => {
+    const b = bindings.get(prefix);
+    return b && b.length > 0 ? b[b.length - 1] : undefined;
+  };
+  const popScope = () => {
+    const s = stack.pop();
+    if (s?.declared) for (const p of s.declared) bindings.get(p)?.pop();
+  };
+  const key = (qname: string, isElement: boolean): string | null => {
+    const colon = qname.indexOf(':');
+    const prefix = colon < 0 ? '' : qname.slice(0, colon);
+    if (colon < 0 && !isElement) return null;
+    const uri = uriOf(prefix);
+    return uri ? `${uri} ${qname.slice(colon + 1)}` : null;
+  };
   let open: string | null = null;
-  let textFrom = 0;
+  let text = '';
   let i = 0;
   while (i < n) {
     const lt = xml.indexOf('<', i);
     if (lt < 0) break;
+    if (open !== null) text += xml.slice(i, lt);
+    if (xml.startsWith('<!--', lt)) {
+      const e = xml.indexOf('-->', lt + 4);
+      if (e < 0) break;
+      i = e + 3;
+      continue;
+    }
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const e = xml.indexOf(']]>', lt + 9);
+      if (e < 0) break;
+      if (open !== null) text += xml.slice(lt + 9, e).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      i = e + 3;
+      continue;
+    }
     const c1 = xml.charCodeAt(lt + 1);
+    if (c1 === 63) {
+      const e = xml.indexOf('?>', lt + 2);
+      if (e < 0) break;
+      i = e + 2;
+      continue;
+    }
+    if (c1 === 33) {
+      const e = xml.indexOf('>', lt + 2);
+      if (e < 0) break;
+      i = e + 1;
+      continue;
+    }
     if (c1 === 47) {
-      // A closing tag: the text since its own opening tag is a simple element's.
+      // A closing tag: it ends the element on top only when it names it.
       let j = lt + 2;
       while (j < n && isNameCh(xml.charCodeAt(j))) j++;
       const name = xml.slice(lt + 2, j);
-      if (open !== null && name === open && !out.elems.has(name)) out.elems.set(name, xml.slice(textFrom, lt));
+      if (stack.length > 1 && stack[stack.length - 1].tag === name) {
+        if (open === name) {
+          const k = key(name, true);
+          if (k && !out.elems.has(k)) out.elems.set(k, text);
+        }
+        popScope();
+      }
       open = null;
+      text = '';
       i = j;
       continue;
     }
     open = null;
-    if (c1 === 63 || c1 === 33) {
-      i = lt + 2;
-      continue;
-    }
+    text = '';
     let j = lt + 1;
     while (j < n && isNameCh(xml.charCodeAt(j))) j++;
     const tag = xml.slice(lt + 1, j);
@@ -512,6 +586,7 @@ function scanXmp(xml: string): XmpScan {
       i = lt + 1;
       continue;
     }
+    const attrs: Array<[string, string]> = [];
     let closed = false;
     let selfClosed = false;
     for (;;) {
@@ -532,15 +607,37 @@ function scanXmp(xml: string): XmpScan {
       if (q !== 34 && q !== 39) break;
       const end = xml.indexOf(q === 34 ? '"' : "'", j + 1);
       if (end < 0) { j = n; break; }
-      const value = xml.slice(j + 1, end);
+      attrs.push([name, xml.slice(j + 1, end)]);
       j = end + 1;
-      if (name.startsWith('xmlns:')) { if (!out.ns.has(value)) out.ns.set(value, name.slice(6)); }
-      else if (name === 'rdf:resource') { if (!out.res.has(tag)) out.res.set(tag, value); }
-      else if (!out.attrs.has(name)) out.attrs.set(name, value);
     }
-    if (closed && !selfClosed) {
-      open = tag;
-      textFrom = j;
+    if (closed) {
+      // The element's own namespace declarations hold for it and inside it.
+      const ns = new Map<string, string>();
+      for (const [name, value] of attrs) {
+        if (name === 'xmlns') ns.set('', unesc(value));
+        else if (name.startsWith('xmlns:')) ns.set(name.slice(6), unesc(value));
+      }
+      let declared: string[] | null = null;
+      if (ns.size > 0) {
+        declared = [];
+        for (const [prefix, uri] of ns) {
+          let b = bindings.get(prefix);
+          if (!b) { b = []; bindings.set(prefix, b); }
+          b.push(uri);
+          declared.push(prefix);
+        }
+      }
+      stack.push({ tag, declared });
+      const tk = key(tag, true);
+      for (const [name, value] of attrs) {
+        if (name === 'xmlns' || name.startsWith('xmlns:')) continue;
+        const ak = key(name, false);
+        if (!ak) continue;
+        if (ak === `${RDF_NS} resource`) { if (tk && !out.res.has(tk)) out.res.set(tk, value); }
+        else if (!out.attrs.has(ak)) out.attrs.set(ak, value);
+      }
+      if (selfClosed) popScope();
+      else open = tag;
     }
     i = j > lt ? j : lt + 1;
   }
@@ -548,16 +645,22 @@ function scanXmp(xml: string): XmpScan {
 }
 
 function unesc(s: string): string {
-  return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  return s.replace(/&(lt|gt|quot|apos|amp|#\d{1,7}|#x[0-9A-Fa-f]{1,6});/g, (whole, e: string) => {
+    if (e === 'lt') return '<';
+    if (e === 'gt') return '>';
+    if (e === 'quot') return '"';
+    if (e === 'apos') return "'";
+    if (e === 'amp') return '&';
+    const code = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : whole;
+  });
 }
 
 /** A simple property's value, written as an attribute, as an element or as
  *  an rdf:resource, in that order. */
 function propOf(x: XmpScan, uri: string, name: string): string | undefined {
-  const p = x.ns.get(uri);
-  if (!p) return undefined;
-  const q = `${p}:${name}`;
-  const v = x.attrs.get(q) ?? x.elems.get(q) ?? x.res.get(q);
+  const k = `${uri} ${name}`;
+  const v = x.attrs.get(k) ?? x.elems.get(k) ?? x.res.get(k);
   return v === undefined ? undefined : unesc(v.trim());
 }
 
@@ -617,10 +720,16 @@ export async function readMark(
     const chunks = pngChunks(bytes);
     if (!chunks || !chunks.some((c) => c.type === 'IHDR')) return { kind: 'unreadable' };
     const xmps: string[] = [];
+    let left = MAX_XMP_FILE;
     for (const c of chunks) {
       if (!isXmpChunk(c) || c.data.length > MAX_PACKET + 1024) continue;
+      left -= XMP_MIN_COST;
+      if (left < 0) return { kind: 'none' };
       const x = await pngChunkXmp(c, inflate);
-      if (x) xmps.push(x);
+      if (!x) continue;
+      left -= Math.max(0, x.length - XMP_MIN_COST);
+      if (left < 0) return { kind: 'none' };
+      xmps.push(x);
     }
     return verdict(xmps);
   }
@@ -629,10 +738,44 @@ export async function readMark(
     if (!g) return { kind: 'unreadable' };
     // A GIF's packet is capped as a PNG's is (AUDIT S4AIM-M1): the
     // extension holds its 14-byte name, the packet and the 258-byte trailer.
-    const xmps = g.blocks.filter((blk) => isXmpAppExt(bytes, blk) && blk.end - blk.start <= MAX_PACKET + 300).map((blk) => gifExtXmp(bytes, blk)).filter((x): x is string => !!x);
+    const xmps: string[] = [];
+    let left = MAX_XMP_FILE;
+    for (const blk of g.blocks) {
+      if (!isXmpAppExt(bytes, blk) || blk.end - blk.start > MAX_PACKET + 300) continue;
+      left -= Math.max(XMP_MIN_COST, blk.end - blk.start);
+      if (left < 0) return { kind: 'none' };
+      const x = gifExtXmp(bytes, blk);
+      if (x) xmps.push(x);
+    }
     return verdict(xmps);
   }
   return claims ? { kind: 'unreadable' } : { kind: 'not-png-gif' };
+}
+
+/** Files larger than this are not read: no sprite is near it. */
+export const MAX_READ_BYTES = 64 * 1024 * 1024;
+
+/** What a dropped or chosen file says about itself, for the reader page: a
+ *  file over MAX_READ_BYTES, or one that cannot be read any more, is
+ *  "cannot be read", never thrown. */
+export async function readFileMark(
+  file: { size: number; type?: string; name?: string; arrayBuffer(): Promise<ArrayBuffer>; slice?(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> } },
+  inflate: Inflate | null = browserInflate,
+): Promise<MarkReading> {
+  if (!(file.size <= MAX_READ_BYTES)) {
+    // Too big to read: still say "PNG and GIF only" for a file that is
+    // neither, by its first bytes where they can be had, else its name and
+    // type (AUDIT S4AIM-L6).
+    let head: Uint8Array | null = null;
+    try { head = file.slice ? new Uint8Array(await file.slice(0, 8).arrayBuffer()) : null; } catch { head = null; }
+    const claims = head ? isPng(head) || isGif(head) : /^image\/(png|gif|apng)$/i.test(file.type ?? '') || /\.(png|gif|apng)$/i.test(file.name ?? '');
+    return claims ? { kind: 'unreadable' } : { kind: 'not-png-gif' };
+  }
+  try {
+    return await readMark(new Uint8Array(await file.arrayBuffer()), { type: file.type, name: file.name }, inflate);
+  } catch {
+    return { kind: 'unreadable' };
+  }
 }
 
 /** What a file opened in our own tools keeps (spec section 1: our tools
@@ -643,7 +786,10 @@ export function sourceOfReading(r: MarkReading): AiSource | null {
   if (r.kind !== 'ours') return null;
   const s: AiSource = {};
   if (typeof r.fields.editedByPerson === 'boolean') s.editedByPerson = r.fields.editedByPerson;
-  const t = r.fields.createDate ? Date.parse(r.fields.createDate) : NaN;
+  // Only a moment: a date with a time and a zone. A date alone, or a time
+  // with no zone, is not carried as an invented one (AUDIT S4AIM-L7).
+  const cd = r.fields.createDate;
+  const t = cd && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(cd) ? Date.parse(cd) : NaN;
   if (Number.isFinite(t)) s.createdAt = t;
   if (r.fields.aiAction) s.action = r.fields.aiAction;
   return s;

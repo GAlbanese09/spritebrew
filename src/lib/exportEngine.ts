@@ -18,7 +18,7 @@ import { asepriteDocumentFrom, encodeAseprite, zlibCompress, type AseAnimationIn
 import { encodeIndexedPng, indexedScan, paletteGplFile, paletteHexFile, paletteStripPng, snapForIndexed, type IndexedScan } from '@/lib/indexedPng';
 import { RPG_COLS, RPG_ROWS, rpgCutNote, rpgRows } from '@/lib/rpgDirections';
 import { exportDurations } from '@/lib/groupEditing';
-import { markFiles } from '@/lib/aiMarkFile';
+import { framesSource, markFiles } from '@/lib/aiMarkFile';
 import type { AiSource } from '@/lib/aiMark';
 import { NORMAL_FAILED } from '@/lib/normalMapWords';
 import {
@@ -59,6 +59,10 @@ export interface ExportOptions {
    *  states its mark, even none, and the type check refuses one that forgets
    *  (HQ room 2026-12-29-375, AUDIT S4AIM-H1). */
   aiMark: AiSource | null;
+  /** The frames a person saved from the editor: a picture holding any of
+   *  them says edited (HQ room 2026-12-29-370, REV-AIM-L3); [] for none.
+   *  Required with aiMark, for the same reason. */
+  aiEdited: readonly string[];
   /** A normal map beside each color PNG (specs/normal-maps.md). Absent: none.
    *  RPG Maker has no 2D lighting and never gets one. */
   normalMap?: NormalMapChoice;
@@ -133,7 +137,14 @@ async function pngOf(canvas: HTMLCanvasElement, opts: ExportOptions): Promise<Bl
   return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' });
 }
 
-type ExportFile = { name: string; data: Blob | string };
+/** A file of the download. `frameIds`: the frames its picture holds, for
+ *  the AI mark; absent for a sheet of every frame exported. */
+type ExportFile = { name: string; data: Blob | string; frameIds?: readonly string[] };
+
+/** Every frame the export draws from, for a sheet's AI mark. */
+function framesOf(animations: readonly SpriteAnimation[]): string[] {
+  return animations.flatMap((a) => a.frames.map((f) => f.id));
+}
 
 /** "Include the palette": <name>_palette.hex, .gpl and .png (the strip), none
  *  of them taking a name already in the download. */
@@ -158,14 +169,13 @@ async function paletteFiles(opts: ExportOptions, taken: readonly ExportFile[]): 
 
 /** Downloads the files, with the palette files when asked: one file alone,
  *  else a zip (raw frames always zip). Every PNG and GIF of the art carries
- *  the AI mark when the art does; the palette files are the person's own
- *  colors and data files hold no picture, so neither is marked. `plain`
- *  names files of the person's own colors among `files` (Godot's palette
- *  swap texture), left as they are too, in their place. */
+ *  the AI mark when the art does, edited when a person saved a frame it
+ *  holds; the palette files are the person's own colors and data files hold
+ *  no picture, so neither is marked. `plain` names files of the person's
+ *  own colors among `files` (Godot's palette swap texture), left as they
+ *  are too, in their place. */
 async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set()): Promise<void> {
-  const marked = await markFiles(files.filter((f) => !plain.has(f.name)), opts.aiMark);
-  let k = 0;
-  const art = files.map((f) => (plain.has(f.name) ? f : marked[k++]));
+  const art = await markFiles(files, (f) => (plain.has(f.name) ? null : framesSource(opts.aiMark, opts.aiEdited, f.frameIds ?? framesOf(opts.animations))));
   const all = [...art, ...(await paletteFiles(opts, files))];
   if (all.length === 1 && !alwaysZip) downloadFile(all[0].data, all[0].name);
   else await downloadAsZip(all, zipName);
@@ -543,12 +553,12 @@ export async function exportGameMaker(opts: ExportOptions): Promise<{ warnings: 
     const strip = assembleStripSheet(canvases);
     const blob = await pngOf(strip, opts);
     const name = `${names[animIdx].file}_strip${canvases.length}.png`;
-    files.push({ name, data: blob });
+    files.push({ name, data: blob, frameIds: anim.frames.map((f) => f.id) });
     if (choice && slope !== null && normals && canvases.length > 0) {
       const s = slope;
       const made = await normalOrNone(warnings, async () => {
         const normal = normalCanvas(strip, stripCells(canvases.length, canvases[0].width, canvases[0].height), s, choice);
-        return { name: normalStripName(names[animIdx].file, canvases.length), data: await canvasToBlob(normal) };
+        return { name: normalStripName(names[animIdx].file, canvases.length), data: await canvasToBlob(normal), frameIds: anim.frames.map((f) => f.id) };
       });
       if (made) normals.push(made);
       else normals = null;
@@ -623,7 +633,7 @@ export async function exportRPGMaker(opts: RPGMakerOptions): Promise<{ warnings:
 
   const filename = `$${sheetFileBase(sheetName)}.png`;
   const blob = await pngOf(canvas, opts);
-  await deliver([{ name: filename, data: blob }], 'spritebrew_export_rpgmaker.zip', opts);
+  await deliver([{ name: filename, data: blob, frameIds: rows.flatMap((r) => (r ? r.frameIds : [])) }], 'spritebrew_export_rpgmaker.zip', opts);
 
   return { warnings };
 }
@@ -815,19 +825,22 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
     if (anim.frames.length === 0) continue;
     const canvases = loaded.get(animIdx) ?? (await load(anim));
     loaded.delete(animIdx);
+    // loadFrameCanvases skips a frame with no image, so the canvases follow
+    // the frames that have one.
+    const drawn = anim.frames.filter((f) => frameDataUrls.has(f.id));
     const animName = names[animIdx].file;
     const frameFiles: string[] = [];
 
     for (let i = 0; i < canvases.length; i++) {
       const filename = `${animName}_${String(i).padStart(2, '0')}.png`;
       const blob = await pngOf(canvases[i], opts);
-      files.push({ name: filename, data: blob });
+      files.push({ name: filename, data: blob, frameIds: [drawn[i].id] });
       frameFiles.push(filename);
       if (choice && slope !== null && normals) {
         const c = canvases[i], s = slope;
         const made = await normalOrNone(warnings, async () => {
           const normal = normalCanvas(c, [{ x: 0, y: 0, w: c.width, h: c.height }], s, choice);
-          return { name: normalFrameName(animName, i), data: await canvasToBlob(normal) };
+          return { name: normalFrameName(animName, i), data: await canvasToBlob(normal), frameIds: [drawn[i].id] };
         });
         if (made) normals.push(made);
         else normals = null;

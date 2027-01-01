@@ -100,5 +100,12 @@ check('5i the header names the page "Help" (REV-HP nit: it ran only when the mod
 check('5j a bad address such as /help#% cannot take the page down: no decodeURIComponent, and only a link name is looked up (REV-HP-L1)', !ans.includes('decodeURIComponent') && ans.includes('if (!/^[a-z0-9-]+$/.test(id)) return;'));
 check('5k a second "Copy link" is said again: the line is cleared, then set (REV-HP nit)', /const say = \(text: string\) => \{\s*setSaid\(''\);/.test(ans));
 
+// The Safari sentence (DESIGN design/tickets/kept-in-this-browser.md, HQ
+// 2026-12-30-073; George's reading page section 1; HQ 2027-01-01-046): in
+// "Where is my work kept?", just before its last sentence.
+const kept = answers.find((a) => a.id === 'where-is-my-work');
+check('5s "Where is my work kept?" says Safari also removes it after 7 days without a visit, just before "Download what you want to keep."', !!kept && H.answerText(kept).endsWith("clearing this site's data removes it. In Safari, on a Mac, iPhone or iPad, it is also removed after 7 days of using Safari without opening SpriteBrew. Download what you want to keep."), kept && H.answerText(kept).slice(-260));
+check('5t the filter finds it by "Safari" and by "7 days"', H.filterHelp(content, 'safari').has('where-is-my-work') && H.filterHelp(content, '7 days').has('where-is-my-work'));
+
 console.log(`\n${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -97,7 +97,9 @@ const dayOf = (d) => {
 const firstDay = [...read('src/lib/changelog.ts').matchAll(/date: '([^']*)'/g)].map((m) => dayOf(m[1])).find(Boolean);
 let siteMap = [];
 try { siteMap = (await bundle('src/app/sitemap.ts', 'sitemap')).default(); } catch (e) { console.log(String(e)); }
-check('6c: the newest dated release in the changelog is found (DEC 31, 2026, release 0.8.0, the day ship 5 goes live)', firstDay === '2026-12-31');
+// 0.9.0's day is the day ship 7 goes live, which BUILD's push line writes
+// (HQ 2027-01-01-018), so the pin is that it is found and after 0.8.0's.
+check('6c: the newest dated release in the changelog is found (release 0.9.0, the day ship 7 goes live, after 0.8.0\'s JAN 1, 2027)', typeof firstDay === 'string' && firstDay > '2027-01-01' && firstDay === dayOf(/version: '0\.9\.0',\s*date: '([^']*)'/.exec(read('src/lib/changelog.ts'))?.[1] ?? ''), firstDay);
 check('6d: every sitemap entry has that day as its lastModified', siteMap.length === PUBLIC.length && siteMap.every((e) => e.lastModified === firstDay));
 check('6e: the sitemap\'s addresses are the public pages on the bare domain', JSON.stringify(siteMap.map((e) => e.url)) === JSON.stringify(PUBLIC.map((p) => (p === '/' ? 'https://spritebrew.com' : 'https://spritebrew.com' + p))));
 let lib = {};

@@ -33,7 +33,9 @@ export const AI_MARK_WORDS = {
   fileId: 'File id',
   copy: 'Copy',
   copied: 'Copied',
-  none: 'This file carries no AI mark this page can read. That does not mean it was made without AI: marks are often lost when a file is re-saved, sliced or packed by a game engine.',
+  // Its last sentence: files from before the mark began have none (DESIGN
+  // design/ship7-george-reads.md section 3.1; HQ 2027-01-01-010, -018).
+  none: 'This file carries no AI mark this page can read. That does not mean it was made without AI: marks are often lost when a file is re-saved, sliced or packed by a game engine. SpriteBrew began marking files on December 30, 2026, so files downloaded from it before then have none.',
   notPngGif: 'This page reads PNG and GIF files only.',
   unreadable: 'This file could not be read as a PNG or GIF.',
   /** Two or more files dropped at once (HQ room 2026-12-29-391); the first is read. */

@@ -151,7 +151,9 @@ const pLeak = M.xmpPacket(M.markFields(leaky, AT));
 check('2f a person\'s details on the source never reach the packet', ['Gareth', 'knight', 'user_2qXyZ', 'job_8f3e', 'George', 'example.com', 'my-hero', 'iPhone', 'Norwalk'].every((w) => !pLeak.includes(w)) && pLeak === p1);
 const ids = new Set(Array.from({ length: 50 }, () => F.fieldsNow(SRC).instanceId));
 check('2g every file gets a new random id', ids.size === 50 && [...ids].every((id) => /^xmp\.iid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)));
-const now1 = F.fieldsNow({ ...SRC, createdAt: Date.UTC(2027, 0, 5, 12, 0, 0) });
+// Well after the newest release's day, which BUILD's push line may set to
+// any day of two weeks (HQ 2027-01-01-018).
+const now1 = F.fieldsNow({ ...SRC, createdAt: Date.UTC(2027, 11, 31, 12, 0, 0) });
 check('2h a picture made after this release\'s day: SpriteBrew and this version', /^SpriteBrew \d+\.\d+(\.\d+)?$/.test(now1.creatorTool), now1.creatorTool);
 
 // HQ 2026-12-29-364 item 3: the version the picture was made with, by its

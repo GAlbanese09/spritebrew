@@ -48,7 +48,9 @@ check('1a title, intro and drop zone', A.title === "Check a file's AI mark" &&
 check('1b our mark\'s line and rows', A.ours === 'This file says it was made with AI.' && A.madeWith === 'Made with' && A.pictureMade === 'Picture made' && A.fileSaved === 'File saved' &&
   A.whatAiDid === 'What the AI did' && A.created === 'made the picture' && A.altered === 'changed a picture it was given' && A.editedAfter === 'Edited by a person after' && A.yes === 'Yes' && A.no === 'No' && A.fileId === 'File id' && A.copy === 'Copy');
 check('1c another tool\'s line, with and without its name', W.otherToolLine('Painter AI 3') === 'This file says it was made with AI by Painter AI 3.' && W.otherToolLine(undefined) === 'This file says it was made with AI by another tool.' && W.otherToolLine('  ') === 'This file says it was made with AI by another tool.');
-check('1d no mark, not a PNG or GIF, cannot be read', A.none === 'This file carries no AI mark this page can read. That does not mean it was made without AI: marks are often lost when a file is re-saved, sliced or packed by a game engine.' &&
+// The no-mark answer ends with when the mark began (DESIGN
+// design/ship7-george-reads.md section 3.1; HQ 2027-01-01-010, -018).
+check('1d no mark, not a PNG or GIF, cannot be read', A.none === 'This file carries no AI mark this page can read. That does not mean it was made without AI: marks are often lost when a file is re-saved, sliced or packed by a game engine. SpriteBrew began marking files on December 30, 2026, so files downloaded from it before then have none.' &&
   A.notPngGif === 'This page reads PNG and GIF files only.' && A.unreadable === 'This file could not be read as a PNG or GIF.');
 check('1e the foot', A.foot === 'The mark is a few lines of text inside the file, in the IPTC format photo tools read. It holds no name, account or prompt. It is not a signature, so it can be removed or copied: it shows what a file says about itself, not proof of where it came from.');
 // HQ room 2026-12-29-391 (S4AIM-L6's last part): two or more files dropped at once.

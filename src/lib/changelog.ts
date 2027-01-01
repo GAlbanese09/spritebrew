@@ -70,12 +70,62 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    // Ships 6 and 7 together (DESIGN design/ship7-george-reads.md section 3,
+    // 4ed75b93; HQ 2027-01-01-005, -010, -018). The date is the day ship 7 goes live,
+    // a real day, since the AI mark reads the version from it: BUILD's push
+    // line writes the day HQ sets, in this line only.
+    version: '0.9.0',
+    date: 'JAN 2, 2027',
+    title: 'LPC, LOOK CHECKS AND ONE CLEAN',
+    entries: [
+      {
+        emoji: '\u{1F501}',
+        title: 'LPC sheets to Godot 4',
+        description:
+          'A new free page, LPC sprite sheet to Godot 4, turns a Universal LPC character sheet into Godot 4 files in your browser: no sign-up, and your sheet is not uploaded. You get SpriteFrames with every action and direction named, such as walk_down, and a scene that plays it. Add the sheet\'s credits file and it goes in the zip. SpriteBrew is not part of the LPC project, and LPC art comes under its own licenses, which you must follow.',
+        links: [{ label: 'LPC sprite sheet to Godot 4', href: '/lpc-to-godot' }],
+      },
+      {
+        emoji: '\u{1F50D}',
+        title: 'Look checks on new animations',
+        description:
+          'When Animate makes an animation, its card now also looks for one frame that stands apart: a frame missing a color the others have, such as a glove, a frame with a color they lack, one that bobs or slides in a loop meant to stay in place, or one that matches neither neighbor. It names the frame and says "may". Each line has its own Not a problem.',
+      },
+      {
+        emoji: '\u{1F9F9}',
+        title: 'One Clean',
+        description:
+          'Clean leftover background now removes old background, pink or white, and marks with a dashed outline what may be part of your art; "Clean the marked pixels too" takes those as well. Capes and outlines drawn in magenta or violet are kept. It replaces the White edge tool, and the card\'s Clean gives the same answer, with See it in the editor to show what it left.',
+      },
+      {
+        emoji: '\u{1F440}',
+        title: 'A line when a sprite opens',
+        description:
+          'When an AI-made sprite opens in the editor with bits of old background left, a line says which frames, with Clean, Show where and Not a problem. It comes back each time the sprite opens until you answer it.',
+        links: [{ label: 'editor', href: '/editor' }],
+      },
+      {
+        emoji: '\u{1F58C}\u{FE0F}',
+        title: 'Image colors from every frame',
+        description:
+          'Image colors, the palette the editor takes from your picture, now reads every frame, so a color that lives in one frame still gets its place.',
+      },
+      {
+        emoji: '\u{1F5BC}\u{FE0F}',
+        title: 'The whole picture in view',
+        description:
+          'The editor\'s view now ends above the frame strip, so the bottom of your sprite no longer hides under it, zoomed in or not.',
+        links: [{ label: 'editor', href: '/editor' }],
+      },
+    ],
+  },
+  {
     // Ships 3, 4 and 5 together (DESIGN design/updates-0.8.0.md draft 2,
     // 662b477b; HQ 2026-12-29-384, -388, -391). The date is the day ship 5
-    // goes live, a real day, since the AI mark reads the version from it
-    // (HQ -391): if ship 5 goes on another day, this line changes.
+    // went live, a real day, since the AI mark reads the version from it
+    // (HQ -391; set to that day by HQ 2027-01-01-005).
     version: '0.8.0',
-    date: 'DEC 31, 2026',
+    date: 'JAN 1, 2027',
     title: 'VARIANTS, PACKS AND LIGHTING',
     entries: [
       {

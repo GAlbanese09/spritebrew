@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/GAlbanese09/spritebrew/blob/main/SECURITY.md
+    about: Please email support@spritebrew.com instead of opening an issue.
+  - name: Help using SpriteBrew
+    url: https://spritebrew.com/help
+    about: Answers to the questions people ask most.
+  - name: Feedback form
+    url: https://tally.so/r/Y5oGp6
+    about: Ideas and comments, without a GitHub account.

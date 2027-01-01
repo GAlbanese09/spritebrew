@@ -8,7 +8,7 @@ These three sheets were made with SpriteBrew from a short text prompt. They are 
 
 - **`knight-4direction-walk.png`:** the knight's blue cape shows only in the back view (the first row). In the other 12 frames it is near black. Run the script with `--blue` to see it: the first four frames have 235 to 294 strongly blue pixels and the other twelve have none.
 - **`knight-sword-swing.png`:** in frames 8, 9 and 10 (counting from 0) the swing reaches the edge of its cell, so the blade tip and sparks are cut off. The script prints this as "frames with a visible pixel on the cell edge: 3 of 16".
-- **`wizard-side-walk.png`:** the script finds no problem. That does not mean there is none.
+- **`wizard-side-walk.png`:** frames 13 to 16 (counting from 1) nearly repeat frames 1 to 4, so played whole the walk stutters. Frames 2 to 12 make a clean loop. The script does not look for this; it was seen by playing the sheet slowly, frame by frame.
 - None of these shows how a sheet plays in an engine. They only show that the frames are separate cells.
 
 ## What the script measured

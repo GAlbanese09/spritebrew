@@ -1,0 +1,29 @@
+name: Bug
+description: Something in SpriteBrew does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for the report. A security problem goes to support@spritebrew.com, not here (see SECURITY.md). Please leave out your email, payment details and anything private."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Which page
+      placeholder: "For example: the Pixel Editor, Upload & Slice, Export"
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: "For example: Chrome on Windows, Safari on iPhone"
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Pictures
+      description: A screenshot helps. Only share pictures you made or have the right to share.

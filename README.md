@@ -1,40 +1,88 @@
-# 🧪 SpriteBrew
+<h1 align="center">
+  <a href="https://spritebrew.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/title-dark.png">
+      <img src="docs/readme/title-light.png" alt="SpriteBrew" width="528">
+    </picture>
+  </a>
+</h1>
 
-**Pixel art sprite sheets for game developers.** Make a character from a description, animate it, slice the sheet, fix it in the pixel editor, preview it and export it for your engine.
+<p align="center"><b>Pixel art sprite sheets for game developers.</b></p>
 
-🌐 **[spritebrew.com](https://spritebrew.com)** is the only official SpriteBrew site.
+<p align="center">
+  Make a character from a description, animate it, slice the sheet,
+  fix it in the pixel editor, preview it and export it for your engine.
+</p>
 
----
+<p align="center">
+  <a href="https://spritebrew.com"><img src="docs/readme/badges/try-it-free.svg" alt="Try it free at spritebrew.com" height="40"></a>
+</p>
 
-## What it does
+<p align="center">
+  <a href="https://spritebrew.com">Site</a> ·
+  <a href="https://spritebrew.com/updates">What's new</a> ·
+  <a href="https://spritebrew.com/help">Help</a> ·
+  <a href="https://tally.so/r/Y5oGp6">Feedback</a>
+</p>
 
-SpriteBrew is a web app for indie game developers. It puts AI generation and the everyday sprite sheet tools in one place.
+<p align="center">
+  <img src="docs/readme/hero.gif" alt="A wizard in a blue robe and pointed hat walks with his staff, while green hills, grass and clouds pass behind him: an animation made with SpriteBrew" width="540">
+  <br>
+  <sub>The wizard was made with SpriteBrew. The scenes behind him are drawn for this page.</sub>
+</p>
 
-**Free tools, no account needed:**
-- Upload & Slice
-- Preview
-- Export
-- the Pixel Editor
-- the pixel-perfect Resizer
+<p align="center">
+  <a href="LICENSE"><img src="docs/readme/badges/license.svg" alt="License: AGPL-3.0"></a>
+  <a href="https://spritebrew.com/updates"><img src="docs/readme/badges/updates.svg" alt="What's new: spritebrew.com/updates"></a>
+</p>
 
-**AI generation, with a free account:**
-- Create Sprite
-- Animate from Text
-- Animate My Character
+**[spritebrew.com](https://spritebrew.com)** is the only official SpriteBrew site.
 
-Generation uses tokens. A new account starts with 15. Token packs start at $4.99, with no subscription.
+## What you can do
 
----
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/readme/generate.png" alt="The wizard standing with his staff, on grass under a blue sky" width="180"><br>
+      <b>Make a character</b><br>
+      <sub>Describe it in plain words and pick a style: characters, items, tiles, UI and animations. Each style shows its price in tokens first.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/readme/animate.gif" alt="The wizard standing on the left, and the same wizard walking on the right" width="180"><br>
+      <b>Animate it</b><br>
+      <sub>Pick an action, such as walk, idle, attack or jump, or describe your own. Bring your own pixel character and it keeps its look.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/readme/slice.png" alt="The wizard's 16 walking frames as a sprite sheet, with a grid showing where it is cut" width="180"><br>
+      <b>Slice any sheet</b><br>
+      <sub>Drop in a sheet and cut it on a grid, or let SpriteBrew find each sprite. Clean leftover background in one click, with one Undo.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/readme/edit.png" alt="The wizard's hat, face and beard, zoomed in on a pixel grid" width="180"><br>
+      <b>Touch it up</b><br>
+      <sub>A pixel editor with drawing tools, layers, palettes, a frame timeline and onion skin, on a computer or a phone.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/readme/preview.gif" alt="The wizard walking in front of a stone wall, on a flagstone floor" width="180"><br>
+      <b>Preview it in motion</b><br>
+      <sub>Play every animation, walk your character around with the arrow keys and try it on a few backgrounds.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/readme/export.png" alt="Three of the wizard's walking frames side by side in one strip" width="240"><br>
+      <b>Export to your engine</b><br>
+      <sub>Seven formats, with a quick setup for Unity, Godot and GameMaker.</sub>
+    </td>
+  </tr>
+</table>
 
-## Features
+The slicer, pixel editor, preview, export and resizer are free and need no account. AI generation needs a free account.
 
-### Generate
-Three ways to make a sprite:
-- **Create Sprite:** a still character, item, tile or icon from a description, in the style you pick.
-- **Animate from Text:** describe a character and pick an animation, and you get a moving sprite sheet, with no picture needed.
-- **Animate My Character:** bring your own pixel character and pick an action, such as walk, idle, attack or jump. The animation keeps your character's look.
+<details>
+<summary><b>Every style</b></summary>
 
-**Styles,** each with its own price in tokens:
+### Generate: every style
 
 | Kind | Styles |
 | --- | --- |
@@ -44,60 +92,36 @@ Three ways to make a sprite:
 | UI | Typography, Skill / Spell Icon |
 | Animations | 4-Angle Walking, Walking & Idle, Small Sprites, VFX Effects, Custom Animation |
 
-Each still style's card opens an example of what it makes. Generation runs on [Retro Diffusion](https://retrodiffusion.ai)'s pixel art models.
+Each still style's card opens an example of what it makes.
 
-### Upload & Slice
-- Drop a sprite sheet and slice it into frames, by a grid or by detecting each sprite.
-- Group frames into animations.
-- Clean leftover background in one click, with a preview of what will change and one Undo.
+</details>
 
-### Preview
-Play your animations, walk a character around with the arrow keys, and check each one against a few backgrounds.
+## The editor
 
-### Export
-Seven formats:
-- TexturePacker JSON
-- Aseprite (`.aseprite` + JSON)
-- GameMaker Strip
-- RPG Maker MV/MZ
-- Godot SpriteFrames
-- Individual Frames (PNG)
-- Animated GIF
+<p align="center">
+  <img src="docs/readme/editor.png" alt="SpriteBrew's Pixel Editor page with a frame of the wizard's walk open: the site menu on the left, tools beside the canvas, the frame timeline below, Send to Animator and Download at the top, and sections on the right for drawing, layers, fixing and checking, colors, recolor and the image" width="860">
+</p>
 
-The Export page has a quick setup for Unity, Godot and GameMaker.
+## How it works
 
-### Pixel Editor
-- **Drawing:** Pencil (with a pixel-perfect option), Eraser, Erase area, Eyedropper, Fill, Line and Rectangle, and Mirror drawing.
-- **Selection:** Select by rectangle, free shape or color. Move, flip and turn what you select.
-- **Color:** Replace color, and palettes you can save, import and export as HEX.
-- **Animation:** a frame timeline, with play, loop, reorder, onion skin and per-frame timing.
-- **Clean-up:** tools for leftover background and white outlines.
-- **History:** Undo and Redo.
-- **Keyboard:** shortcuts, with a list you can open with ?.
+1. **Describe or upload.** Type what you want, or bring your own pixel character.
+2. **Animate and fix.** Pick an action, then touch up any pixel in the editor.
+3. **Export and ship.** Download a sheet set up for your engine.
 
-### Gallery
-Every sprite you generate, with filters for Created and Animated. Download it, send it to the slicer, or delete it.
+**Works with** Godot, Unity, GameMaker, RPG Maker and Aseprite, or plain PNG frames and an animated GIF.
 
-### Resizer
-Shrink or grow pixel art without blurring it, at [spritebrew.com/resize](https://spritebrew.com/resize).
+## Pricing
 
-### Tokens
-| | Tokens |
-| --- | --- |
-| New account | 15 |
-| Each day you visit, signed in | 3, and 6 on every 7th day in a row |
-| Joining the newsletter | 5 |
-| Retro Arcade, No Style (Fast) | 5 a sprite |
-| Plus styles | 16 |
-| Pro styles | 40 |
-| Animations | 25; Subtle Motion, custom actions and Custom Animation 50 |
+A new account starts with 15 tokens, and every day you visit signed in adds more. Token packs start at $4.99, with no subscription. See [current packs and prices](https://spritebrew.com/buy-tokens).
 
-- A generation that fails gives its tokens back.
-- Accounts that have never bought tokens can make up to 10 Plus, Pro or animation jobs and 30 Fast jobs in all.
+## About the AI
 
----
+SpriteBrew's AI generation runs through Retro Diffusion's API, and we have not verified what the models behind it were trained on.
 
-## Tech stack
+<details>
+<summary><b>For developers</b></summary>
+
+### Tech stack
 
 | Layer | Technology |
 | --- | --- |
@@ -106,7 +130,7 @@ Shrink or grow pixel art without blurring it, at [spritebrew.com/resize](https:/
 | State | Zustand |
 | Animation preview | PixiJS 8 |
 | Sign-in | Clerk |
-| Generation | Retro Diffusion API, through a private queue consumer |
+| Generation | A model API, through a private queue consumer |
 | Queue | Cloudflare Queues |
 | Data | Cloudflare KV, D1 and R2 |
 | Payments | Stripe |
@@ -116,14 +140,13 @@ Shrink or grow pixel art without blurring it, at [spritebrew.com/resize](https:/
 | License | AGPL-3.0 |
 
 ### How a generation runs
+
 1. The site puts each generation on a queue.
-2. A separate private service sends it to Retro Diffusion.
+2. A separate private service sends it to the model API.
 3. The page checks for the result every few seconds.
 4. Tokens and their refunds are recorded on the server.
 
----
-
-## Getting started (development)
+### Getting started
 
 ```bash
 git clone https://github.com/GAlbanese09/spritebrew.git
@@ -162,7 +185,7 @@ Then open [http://localhost:3000](http://localhost:3000).
 - The queue, payments and storage need a Cloudflare preview deployment to run end to end.
 - Generations run in a separate private service that is not part of this repository.
 
----
+</details>
 
 ## The story
 
@@ -170,13 +193,8 @@ SpriteBrew started because a friend was making a pixel art game and needed sprit
 
 It is built by [George Albanese](https://github.com/GAlbanese09), an endpoint automation engineer by day and solo indie developer by night, with Claude as a working partner.
 
-What has changed lately is on the [What's New](https://spritebrew.com/updates) page.
+## Thanks
 
----
-
-## Acknowledgments
-
-- **[Retro Diffusion](https://retrodiffusion.ai):** the pixel art models behind generation.
 - **[Clerk](https://clerk.com):** sign-in.
 - **[Stripe](https://stripe.com):** payments.
 - **[Cloudflare](https://cloudflare.com):** hosting, queues and storage.
@@ -185,7 +203,11 @@ What has changed lately is on the [What's New](https://spritebrew.com/updates) p
 - **Claude (Anthropic):** a working partner throughout.
 - **[@mohammadsalim](https://github.com/mohammadsalim):** the friend this was made for.
 
----
+## Contributing
+
+- **Before you start:** open an issue to discuss what you would like to work on. A Contributor License Agreement (CLA) is needed before a pull request is merged. See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Bug reports and ideas:** welcome through [GitHub Issues](https://github.com/GAlbanese09/spritebrew/issues) or [the feedback form](https://tally.so/r/Y5oGp6).
+- **A security problem:** please do not open an issue. See [SECURITY.md](SECURITY.md).
 
 ## License
 
@@ -193,13 +215,4 @@ What has changed lately is on the [What's New](https://spritebrew.com/updates) p
 
 Name and logo. The SpriteBrew name and logo are not covered by the AGPL-3.0 license. A copy or changed version of this code must use its own name and logo, and must not suggest it is SpriteBrew or comes from us (AGPL-3.0 section 7(e)).
 
----
-
-## Contributing
-
-- **Before you start:** open an issue to discuss what you would like to work on. A Contributor License Agreement (CLA) is needed before a pull request is merged.
-- **Bug reports and ideas:** welcome through [GitHub Issues](https://github.com/GAlbanese09/spritebrew/issues) or [the feedback form](https://tally.so/r/Y5oGp6).
-
----
-
-[spritebrew.com](https://spritebrew.com)
+<p align="center"><sub><a href="https://spritebrew.com">spritebrew.com</a> · <a href="https://spritebrew.com/updates">What's new</a> · <a href="https://spritebrew.com/privacy">Privacy</a> · <a href="https://spritebrew.com/terms">Terms</a></sub></p>

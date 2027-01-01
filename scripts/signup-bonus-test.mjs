@@ -25,8 +25,9 @@ check('2a the opening grant reads the constant, never a number of its own', /bon
 check('2b the landing line reads the constant', read('src/app/page.tsx').includes('`${SIGNUP_BONUS_TOKENS} tokens to start`'));
 
 const readme = read('README.md');
-check('3a the README says a new account starts with 15', readme.includes('A new account starts with 15.') && !readme.includes('A new account starts with 5.'));
-check('3b the README\'s tokens table says 15 for a new account', /^\| New account \| 15 \|$/m.test(readme) && !/^\| New account \| 5 \|$/m.test(readme));
+check('3a the README says a new account starts with 15', readme.includes('A new account starts with 15 tokens') && !readme.includes('A new account starts with 5 tokens'));
+// The front page of Dec 30, 2026 (HQ 2026-12-30-131) has no tokens table; it must name no other starting number.
+check('3b the README names no other number for a new account', !/starts with (?!15 tokens)\d+ tokens/.test(readme) && !/^\| New account \| (?!15 \|)\d+ \|$/m.test(readme));
 
 const s0 = read('scripts/s0-test.mjs');
 check('4a s0-test BA-1 compares the guess with the constant, not a literal 5 (ENG -012)',

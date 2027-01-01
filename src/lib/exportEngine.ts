@@ -9,7 +9,10 @@ import {
 } from '@/lib/downloadUtils';
 import { loadImage } from '@/lib/spriteUtils';
 import { exportNames, fileBase, sheetFileBase, snakeLabels } from '@/lib/exportNames';
-import { godotStarterScene } from '@/lib/godotScene';
+import { godotStarterScene, type StarterSceneInput } from '@/lib/godotScene';
+import { PALETTE_SWAP_SHADER, SWAP_WORDS, paletteSwap, rowNames, sheetColorCount, swapFileNames, type Pixels } from '@/lib/paletteSwap';
+import type { RecolorVariant } from '@/lib/recolorVariants';
+import type { SavedPalette } from '@/lib/palettes';
 import { godotFloat, godotString, tagRanges, wholePx } from '@/lib/exportPresets';
 import { asepriteDocumentFrom, encodeAseprite, zlibCompress, type AseAnimationInput } from '@/lib/asepriteWriter';
 import { encodeIndexedPng, indexedScan, paletteGplFile, paletteHexFile, paletteStripPng, snapForIndexed, type IndexedScan } from '@/lib/indexedPng';
@@ -33,6 +36,9 @@ export interface ExportOptions {
   snakeCaseNames?: boolean;
   /** The project palette's options (slice P2). Absent: full color, as before. */
   palette?: ExportPalette;
+  /** Godot only, with the starter scene: the variants as a palette swap
+   *  (recolor variants slice 2), with the palette they belong to. */
+  paletteSwap?: { palette: SavedPalette; variants: readonly RecolorVariant[] };
   /** Where the art came from, for the AI mark on each picture written
    *  (specs/ai-mark.md); null: no mark. Required, so every export call
    *  states its mark, even none, and the type check refuses one that forgets
@@ -135,9 +141,13 @@ async function paletteFiles(opts: ExportOptions, taken: readonly ExportFile[]): 
 /** Downloads the files, with the palette files when asked: one file alone,
  *  else a zip (raw frames always zip). Every PNG and GIF of the art carries
  *  the AI mark when the art does; the palette files are the person's own
- *  colors and data files hold no picture, so neither is marked. */
-async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions, alwaysZip = false): Promise<void> {
-  const art = await markFiles(files, opts.aiMark);
+ *  colors and data files hold no picture, so neither is marked. `plain`
+ *  names files of the person's own colors among `files` (Godot's palette
+ *  swap texture), left as they are too, in their place. */
+async function deliver(files: ExportFile[], zipName: string, opts: ExportOptions, alwaysZip = false, plain: ReadonlySet<string> = new Set()): Promise<void> {
+  const marked = await markFiles(files.filter((f) => !plain.has(f.name)), opts.aiMark);
+  let k = 0;
+  const art = files.map((f) => (plain.has(f.name) ? f : marked[k++]));
   const all = [...art, ...(await paletteFiles(opts, files))];
   if (all.length === 1 && !alwaysZip) downloadFile(all[0].data, all[0].name);
   else await downloadAsZip(all, zipName);
@@ -527,7 +537,19 @@ function godotDuration(ms: number | undefined, fps: number): string {
   return Number.isFinite(rel) && rel > 0 ? godotFloat(rel) : '1.0';
 }
 
-export async function exportGodot(opts: ExportOptions): Promise<void> {
+/** A canvas holding `px` exactly (it is opaque, so nothing is premultiplied). */
+function canvasOfPixels(px: Pixels): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = px.width;
+  c.height = px.height;
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px.data), px.width, px.height), 0, 0);
+  return c;
+}
+
+/** Godot 4: the sheet, its SpriteFrames and the starter scene; with the
+ *  variants as a palette swap, the swap's three files too. Its warnings are
+ *  for the page to show. */
+export async function exportGodot(opts: ExportOptions): Promise<{ warnings: string[] }> {
   const { animations, frameDataUrls, padding, powerOfTwo, includeMetadata, sheetName, snakeCaseNames } = opts;
   const fw = wholePx(opts.resizeWidth ?? opts.frameWidth);
   const fh = wholePx(opts.resizeHeight ?? opts.frameHeight);
@@ -546,7 +568,7 @@ export async function exportGodot(opts: ExportOptions): Promise<void> {
     allCanvases.push(...canvases);
   }
 
-  if (allCanvases.length === 0) return;
+  if (allCanvases.length === 0) return { warnings: [] };
 
   const columns = optimalColumns(allCanvases.length);
   const sheet = assembleGridSheet(allCanvases, columns, padding, powerOfTwo);
@@ -556,6 +578,31 @@ export async function exportGodot(opts: ExportOptions): Promise<void> {
   const pngFilename = `${fileStem}.png`;
   const tresFilename = `${fileStem}.tres`;
   const sceneFilename = `${fileStem}.tscn`;
+
+  // The variants as a palette swap, only with the starter scene that uses
+  // it: the index sheet from this sheet as drawn, so its layout is the same.
+  const warnings: string[] = [];
+  const swapFiles: ExportFile[] = [];
+  let swapScene: StarterSceneInput['swap'];
+  // The palettes texture is the variants' colors, the person's own: no AI
+  // mark, as the palette files. The index sheet is the art in another form.
+  let swapPalettes: string | null = null;
+  if (includeMetadata && opts.paletteSwap && opts.paletteSwap.variants.length > 0) {
+    const sheetPx = sheet.getContext('2d')!.getImageData(0, 0, sheet.width, sheet.height).data;
+    const swap = paletteSwap({ width: sheet.width, height: sheet.height, data: sheetPx }, opts.paletteSwap.palette, opts.paletteSwap.variants);
+    if (swap) {
+      const names = swapFileNames(fileStem);
+      swapFiles.push(
+        { name: names.indexed, data: await canvasToBlob(canvasOfPixels(swap.indexed)) },
+        { name: names.palettes, data: await canvasToBlob(canvasOfPixels(swap.palettes)) },
+        { name: names.shader, data: PALETTE_SWAP_SHADER },
+      );
+      swapScene = { shaderFile: names.shader, indexedFile: names.indexed, palettesFile: names.palettes, bands: swap.bands, rowNames: rowNames(opts.paletteSwap.variants) };
+      swapPalettes = names.palettes;
+    } else {
+      warnings.push(SWAP_WORDS.tooMany(sheetColorCount({ width: sheet.width, height: sheet.height, data: sheetPx })));
+    }
+  }
 
   // Build .tres
   const animEntries = animMeta.map((am) => {
@@ -615,10 +662,12 @@ animations = [${animEntries.join(', ')}]
     files.push(
       { name: tresFilename, data: tres },
       // The starter scene: nearest filtering and a bottom pivot (G2, G3).
-      { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: fileStem, animation: animMeta[0]?.name ?? null, animations: animMeta.map((am) => am.name), frameWidth: fw, frameHeight: fh }) },
+      { name: sceneFilename, data: godotStarterScene({ tresFile: tresFilename, nodeName: fileStem, animation: animMeta[0]?.name ?? null, animations: animMeta.map((am) => am.name), frameWidth: fw, frameHeight: fh, swap: swapScene }) },
+      ...swapFiles,
     );
   }
-  await deliver(files, 'spritebrew_export_godot.zip', opts);
+  await deliver(files, 'spritebrew_export_godot.zip', opts, false, new Set(swapPalettes ? [swapPalettes] : []));
+  return { warnings };
 }
 
 // ─── Raw Individual Frames ───

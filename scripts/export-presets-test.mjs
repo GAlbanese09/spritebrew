@@ -114,7 +114,8 @@ check('a format card click and the three settings clear the preset',
 check('the format cards say which one is chosen (aria-pressed, type button)', /type="button"\s+aria-pressed=\{active\}/.test(exportConfig));
 check('the shown note is presetNote with the download\'s file base, so the starter scene is named as the zip names it',
   // sheetFileBase: the exporters' own base, "spritesheet" for a name with no Latin letters (AUDIT sweep 647c9324, M2).
-  /\? presetNote\(activePreset\.note, sheetFileBase\(spriteSheet\?\.name\)\)/.test(exportConfig));
+  // With the variants' palette swap chosen, DESIGN's line follows it (recolor variants slice 2).
+  /\? `\$\{presetNote\(activePreset\.note, sheetFileBase\(spriteSheet\?\.name\)\)\}/.test(exportConfig));
 check('the note is one live region that is always rendered', (exportConfig.match(/aria-live="polite"/g) ?? []).length === 1 && !/activePreset \? \(/.test(exportConfig));
 // 10 for the five exporters, 2 for the indexed export's scan, which reads
 // the frames at the size they are drawn (project palette P2).

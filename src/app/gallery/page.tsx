@@ -62,6 +62,8 @@ import {
   type GalleryListPage,
 } from '@/lib/galleryPaging';
 import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
+import { PACK_MAX, PACK_WORDS, defaultSpriteName, uniqueNames } from '@/lib/assetPack';
+import AssetPackPanel, { type PackItem } from '@/components/gallery/AssetPackPanel';
 
 type FilterMode = GalleryFilter;
 
@@ -162,6 +164,37 @@ export default function GalleryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterMode>('all');
+  // The asset pack (DESIGN design/tickets/asset-pack.md, step 1: choose on
+  // the Gallery). The choice is by job, so it survives a change of filter.
+  const [choosing, setChoosing] = useState(false);
+  const [chosenIds, setChosenIds] = useState<string[]>([]);
+  // Only sprites still in the Gallery count, so a delete or a list read
+  // again never leaves a chosen id behind (REV 2026-12-29-240's nit).
+  const chosen = useMemo(() => { const live = new Set(entries.map((e) => e.jobId)); return chosenIds.filter((id) => live.has(id)); }, [chosenIds, entries]);
+  const togglePick = useCallback((jobId: string) => {
+    const live = new Set(entries.map((e) => e.jobId));
+    setChosenIds((all) => {
+      const c = all.filter((x) => live.has(x));
+      return c.includes(jobId) ? c.filter((x) => x !== jobId) : c.length >= PACK_MAX ? c : [...c, jobId];
+    });
+  }, [entries]);
+  const stopChoosing = useCallback(() => { setChoosing(false); setChosenIds([]); }, []);
+  // The pack page (step 2), with each chosen sheet as the Gallery downloads
+  // it (cleaned for an animation); the line after the download.
+  const [packItems, setPackItems] = useState<PackItem[] | null>(null);
+  const [packMissing, setPackMissing] = useState<string[]>([]);
+  // As the pack page closes, the focus goes back to the button that opened
+  // it, or, after a download, to "Make an asset pack" (AUDIT S4AP-L2), once
+  // the page has drawn it again.
+  const pendingFocus = useRef<string | null>(null);
+  const refocus = (selector: string) => { pendingFocus.current = selector; };
+  useEffect(() => {
+    const sel = pendingFocus.current;
+    if (!sel) return;
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el) { el.focus(); pendingFocus.current = null; }
+  });
+  const [packLine, setPackLine] = useState('');
   // Paging (HQ room 2026-11-11-013; DESIGN 2026-11-14-074). The list API
   // answers 50 at a time: cursor is where the next page starts, null once
   // the last page is in. A pass reads one page or more (galleryPaging.ts).
@@ -1589,7 +1622,15 @@ export default function GalleryPage() {
             <SurveyLink />
             {/* In the top bar; here only if the bar has no slot. */}
             {showNewButton && (headerSlot ? createPortal(showNewButton, headerSlot) : showNewButton)}
+            {/* The line after an asset pack's download; always there, so it is announced once. */}
+            <p role="status" className={packLine ? 'text-sm text-text-secondary mt-1' : undefined} data-pack-done="">{packLine}</p>
           </div>
+          {/* "Make an asset pack": not shown with nothing to pack. */}
+          {entries.length > 0 && !choosing && (
+            <Button variant="secondary" onClick={() => { setChoosing(true); refocus('[data-pack-pick]'); }} data-make-pack="" className="flex-shrink-0 whitespace-nowrap pointer-coarse:min-h-11">
+              {PACK_WORDS.galleryButton}
+            </Button>
+          )}
           <Button
             variant="ghost"
             // Never the disabled attribute: with nothing to clear the button
@@ -1672,6 +1713,7 @@ export default function GalleryPage() {
             }}
             onDelete={() => handleDelete(entry.jobId)}
             state={cardState[entry.jobId]}
+            choose={choosing ? { picked: chosen.includes(entry.jobId), disabled: !chosen.includes(entry.jobId) && chosen.length >= PACK_MAX, onToggle: () => togglePick(entry.jobId) } : undefined}
           />
         ))}
         {/* A page on its way: four cards' worth of shape at the grid's end. */}
@@ -1730,6 +1772,50 @@ export default function GalleryPage() {
           </p>
         )}
       </div>
+      {/* Choosing for an asset pack: the bar at the foot (DESIGN's ticket,
+          step 1). "Make pack" opens the pack page (step 2). */}
+      {packItems !== null && (
+        <AssetPackPanel
+          items={packItems}
+          missing={packMissing}
+          onClose={() => { setPackItems(null); refocus('[data-pack-make]'); }}
+          onDone={(line) => { setPackItems(null); stopChoosing(); setPackLine(line); refocus('[data-make-pack]'); }}
+        />
+      )}
+      {choosing && (
+        <div role="group" aria-label={PACK_WORDS.title} data-pack-bar="" className="sticky bottom-0 z-30 mt-4 flex flex-wrap items-center gap-3 border-t border-border-default bg-bg-secondary/95 backdrop-blur-sm px-4 py-3">
+          <p aria-live="polite" className="text-sm font-mono text-text-primary">
+            {chosen.length >= PACK_MAX ? PACK_WORDS.atCap(chosen.length) : PACK_WORDS.chosen(chosen.length)}
+          </p>
+          <div className="ml-auto flex gap-2">
+            <Button
+              variant="primary"
+              disabled={chosen.length === 0}
+              className="pointer-coarse:min-h-11"
+              data-pack-make=""
+              onClick={() => {
+                // One list of file names for every chosen sprite, so the
+                // pack page names an unread one as it would have been named
+                // and never as one still listed (DESIGN 2026-12-29-259, item
+                // 2; AUDIT S4AP-L1).
+                const names = uniqueNames(chosen.map((id) => { const e = entries.find((x) => x.jobId === id); return e ? defaultSpriteName(e.prompt, e.action) : 'sprite'; }));
+                void Promise.all(chosen.map(async (id, k): Promise<PackItem | null> => {
+                  const entry = entries.find((e) => e.jobId === id);
+                  if (!entry) return null;
+                  const url = entry.mode === 'animate' ? await cleanedUrl(id) : imageUrls[id];
+                  return url ? { entry, url, known: knownFrames.get(id), name: names[k] } : null;
+                })).then((list) => {
+                  setPackMissing(list.map((x, k) => (x ? null : names[k])).filter((x): x is string => x !== null));
+                  setPackItems(list.filter((x): x is PackItem => x !== null));
+                });
+              }}
+            >
+              {PACK_WORDS.makePack}
+            </Button>
+            <Button variant="ghost" onClick={() => { stopChoosing(); refocus('[data-make-pack]'); }} className="pointer-coarse:min-h-11">{PACK_WORDS.cancel}</Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1792,9 +1878,12 @@ interface GalleryCardProps {
   onDelete: () => void;
   /** Its own Delete is waiting for the server, or was refused. */
   state?: 'busy' | 'failed';
+  /** Choosing for an asset pack: the card's checkbox; its own buttons step
+   *  back meanwhile. */
+  choose?: { picked: boolean; disabled: boolean; onToggle: () => void };
 }
 
-function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onEdit, onDelete, state }: GalleryCardProps) {
+function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onEdit, onDelete, state, choose }: GalleryCardProps) {
   // "Opening in the editor…" once Edit is pressed (DESIGN 2026-12-29-103).
   const [opening, setOpening] = useState(false);
   // Created or Animated by what the card holds (external audit SB-24).
@@ -1869,7 +1958,21 @@ function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onEdi
             44px tap area on mobile; md:min-h-0 md:min-w-0 restores the compact
             desktop visual. flex-centered so the icon stays centered when the
             mobile floor makes the button taller. */}
+        {choose && (
+          <label className="absolute top-2 right-2 z-20 flex items-center justify-center min-h-11 min-w-11 rounded bg-bg-primary/80 cursor-pointer has-[:disabled]:cursor-not-allowed">
+            <input
+              type="checkbox"
+              checked={choose.picked}
+              disabled={choose.disabled}
+              onChange={choose.onToggle}
+              aria-label={PACK_WORDS.checkbox(entry.prompt.trim().split(/\s+/).slice(0, 4).join(' '))}
+              data-pack-pick={entry.jobId}
+              className="w-5 h-5 accent-[var(--accent-amber)] cursor-pointer disabled:cursor-not-allowed"
+            />
+          </label>
+        )}
         <button
+          hidden={!!choose}
           onClick={busy ? undefined : onDelete}
           aria-disabled={busy || undefined}
           className="absolute top-2 right-2 z-10 p-1.5 bg-bg-primary/80 hover:bg-bg-primary rounded flex items-center justify-center min-h-11 min-w-11 md:min-h-0 md:min-w-0 md:pointer-coarse:min-h-11 md:pointer-coarse:min-w-11 opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
@@ -1936,6 +2039,8 @@ function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onEdi
 
         {/* Three buttons wrap rather than squeeze, so no icon or word is cut
             in a narrow card (four columns at 1280, one at 390). */}
+        {/* While choosing for a pack, the card's own buttons step back. */}
+        <div inert={!!choose} className={`mt-auto flex flex-col ${choose ? 'opacity-40' : ''}`}>
         <div className="flex flex-wrap gap-2 mt-auto">
           <Button
             onClick={busy ? undefined : () => onSendToSlicer(readNow)}
@@ -1971,6 +2076,7 @@ function GalleryCard({ entry, imageUrl, known, onDownload, onSendToSlicer, onEdi
           >
             <Download size={14} className="mr-2 shrink-0" aria-hidden="true" /> Download
           </Button>
+        </div>
         </div>
         <p role="status" className="sr-only">{opening ? 'Opening in the editor…' : ''}</p>
       </div>

@@ -179,7 +179,7 @@ await attempt('e9 a project palette named in Japanese exports project_palette.he
 await attempt('p1 the export page: the GIF zip and the preset note use the same helper as the exporters', () => {
   const cfg = fs.readFileSync(path.join(ROOT, 'src/components/sprites/ExportConfig.tsx'), 'utf8');
   return {
-    ok: /`\$\{sheetFileBase\(opts\.sheetName\)\}_gifs\.zip`/.test(cfg) && /presetNote\(activePreset\.note, sheetFileBase\(spriteSheet\?\.name\)\)/.test(cfg)
+    ok: /`\$\{sheetFileBase\(opts\.sheetName\)\}_gifs\.zip`/.test(cfg) && /\? presetNote\(noteWithNormalMap\(activePreset\.id, .*\), sheetFileBase\(spriteSheet\?\.name\)\)/.test(cfg)
       && /const base = fileBase\(anim\.name, 'animation'\);/.test(cfg) && !/sanitizeFilename\(/.test(cfg),
   };
 });

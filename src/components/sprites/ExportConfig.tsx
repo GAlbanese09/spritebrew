@@ -53,6 +53,19 @@ import { useContainerWidth } from '@/lib/useCanvasFitScale';
 import { ONE_SPEED_FORMATS, oneSpeedText } from '@/lib/editorFrames';
 import { exportDurations, groupHasOwnTiming } from '@/lib/groupEditing';
 import { RPG_COLS, RPG_ROWS, isRpgCutNote, rpgChoices, rpgCutNote, rpgHasRow, rpgMapInUse, rpgRows } from '@/lib/rpgDirections';
+import NormalMapPreview from '@/components/sprites/NormalMapPreview';
+import {
+  DEFAULT_STRENGTH_PERCENT,
+  LIGHTING_HEADING,
+  NORMAL_MAP_HINT,
+  NORMAL_MAP_LABEL,
+  STRENGTH_LABEL,
+  STRENGTH_SOFT,
+  STRENGTH_STRONG,
+  noNormalLine,
+  normalMapOffered,
+  noteWithNormalMap,
+} from '@/lib/normalMapWords';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import WhatToDo, { HELP_LINKS } from '@/components/help/WhatToDo';
@@ -167,6 +180,10 @@ export default function ExportConfig() {
   const [rpgFrameH, setRpgFrameH] = useState(48);
   const [directionMap, setDirectionMap] = useState<(string | null)[]>([null, null, null, null]);
   const [includeManifest, setIncludeManifest] = useState(true);
+  // Normal maps (specs/normal-maps.md; DESIGN room 2026-12-29-014): off by
+  // default, and kept across format picks.
+  const [normalOn, setNormalOn] = useState(false);
+  const [normalStrength, setNormalStrength] = useState(DEFAULT_STRENGTH_PERCENT);
   const [gifScale, setGifScale] = useState<GifScale>(GIF_SCALE_DEFAULT);
   const [gifError, setGifError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -188,6 +205,7 @@ export default function ExportConfig() {
   const [variants, setVariants] = useState<RecolorVariant[]>([]);
   const [swapOn, setSwapOn] = useState(false);
   const swapHintId = useId();
+  const strengthId = useId();
 
   useEffect(() => {
     const read = () => {
@@ -213,6 +231,9 @@ export default function ExportConfig() {
   // can be fractional; audit r1, finding 2).
   const fw = wholePx(spriteSheet?.frameWidth ?? 32);
   const fh = wholePx(spriteSheet?.frameHeight ?? 32);
+  // The frame size the lit preview shows: as exported.
+  const previewW = resizeEnabled && resizeW > 0 ? resizeW : fw;
+  const previewH = resizeEnabled && resizeH > 0 ? resizeH : fh;
 
   // Initialize resize to current frame size
   useEffect(() => {
@@ -435,6 +456,7 @@ export default function ExportConfig() {
         sheetName: spriteSheet?.name ?? 'spritesheet',
         snakeCaseNames: selectedEngine === 'godot-tres' && snakeNames,
         paletteSwap: swapChosen && projectPalette ? { palette: projectPalette, variants } : undefined,
+        normalMap: normalMapOffered(selectedEngine) && normalOn ? { strength: normalStrength / 100 } : undefined,
         aiMark: sheetAi,
       };
 
@@ -451,15 +473,22 @@ export default function ExportConfig() {
       baseOpts.palette = plan.palette;
 
       switch (selectedEngine) {
-        case 'texturepacker':
-          await exportTexturePacker(baseOpts);
+        // A normal map that could not be made says so (REV 2026-12-29-233).
+        case 'texturepacker': {
+          const result = await exportTexturePacker(baseOpts);
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
-        case 'aseprite':
-          await exportAseprite(baseOpts);
+        }
+        case 'aseprite': {
+          const result = await exportAseprite(baseOpts);
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
-        case 'gamemaker':
-          await exportGameMaker(baseOpts);
+        }
+        case 'gamemaker': {
+          const result = await exportGameMaker(baseOpts);
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
+        }
         case 'rpgmaker': {
           const rpgOpts: RPGMakerOptions = {
             ...baseOpts,
@@ -477,9 +506,11 @@ export default function ExportConfig() {
           if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
         }
-        case 'raw-frames':
-          await exportRawFrames({ ...baseOpts, includeManifest });
+        case 'raw-frames': {
+          const result = await exportRawFrames({ ...baseOpts, includeManifest });
+          if (result.warnings.length > 0) setWarnings(result.warnings);
           break;
+        }
         case 'animated-gif':
           // Padding, power of two and metadata do not apply; resize does,
           // before the scale.
@@ -517,7 +548,7 @@ export default function ExportConfig() {
     activeAnimations, frameDataUrls, fw, fh, padding, powerOfTwo,
     resizeEnabled, resizeW, resizeH, includeMetadata, snakeNames, selectedEngine,
     spriteSheet, rpgFrameW, rpgFrameH, rpgMap, includeManifest, gifScale, rpgBlank,
-    projectPalette, indexedChosen, filesChosen, swapChosen, variants, sheetAi,
+    projectPalette, indexedChosen, filesChosen, swapChosen, variants, normalOn, normalStrength, sheetAi,
   ]);
   const handleExport = useCallback(() => runExport('check'), [runExport]);
 
@@ -576,7 +607,7 @@ export default function ExportConfig() {
           aria-live="polite"
         >
           {activePreset
-            ? `${presetNote(activePreset.note, sheetFileBase(spriteSheet?.name))}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`
+            ? presetNote(noteWithNormalMap(activePreset.id, `${activePreset.note}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`, normalOn && normalMapOffered(activePreset.target)), sheetFileBase(spriteSheet?.name))
             : 'Pick your engine to choose the format and settings for it, or pick a format below.'}
         </p>
       </div>
@@ -916,6 +947,67 @@ export default function ExportConfig() {
             />
             Include manifest.json
           </label>
+        )}
+      </div>
+
+      {/* 2D lighting: a normal map beside each PNG, below the format settings
+          (DESIGN room 2026-12-29-014 parts 3 to 5). */}
+      <div>
+        <label className="block text-xs font-mono text-text-secondary uppercase tracking-wider mb-3">
+          {LIGHTING_HEADING}
+        </label>
+        {noNormalLine(selectedEngine) ? (
+          <p className="text-xs font-mono text-text-muted">{noNormalLine(selectedEngine)}</p>
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <label className="flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer pointer-coarse:min-h-11">
+                <input
+                  type="checkbox"
+                  checked={normalOn}
+                  onChange={(e) => setNormalOn(e.target.checked)}
+                  className="accent-[var(--accent-amber)] cursor-pointer"
+                />
+                {NORMAL_MAP_LABEL}
+              </label>
+              <p className="mt-1 text-[11px] font-mono leading-relaxed text-text-muted max-w-2xl">{NORMAL_MAP_HINT}</p>
+            </div>
+            {normalOn && (
+              <div className="space-y-3">
+                <div className="max-w-sm">
+                  <label htmlFor={strengthId} className="block text-[10px] font-mono text-text-muted mb-1">{STRENGTH_LABEL}</label>
+                  <input
+                    id={strengthId}
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={normalStrength}
+                    onChange={(e) => setNormalStrength(wholeNumberIn(e.target.value, 0, 100))}
+                    aria-valuetext={normalStrength <= 33 ? STRENGTH_SOFT : normalStrength >= 67 ? STRENGTH_STRONG : `${normalStrength}%`}
+                    className="w-full accent-[var(--accent-amber)] pointer-coarse:min-h-11"
+                  />
+                  <div className="flex justify-between text-[10px] font-mono text-text-muted">
+                    <span>{STRENGTH_SOFT}</span>
+                    <span>{STRENGTH_STRONG}</span>
+                  </div>
+                </div>
+                {activeAnimations.length > 0 && (
+                  // Keyed on its size: a new frame size starts it afresh, so
+                  // the old pictures never meet the new size (AUDIT
+                  // 2026-12-29-337, S4NM-H1).
+                  <NormalMapPreview
+                    key={`${previewW}x${previewH}`}
+                    animation={activeAnimations[0]}
+                    frameDataUrls={frameDataUrls}
+                    width={previewW}
+                    height={previewH}
+                    strength={normalStrength / 100}
+                  />
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
 

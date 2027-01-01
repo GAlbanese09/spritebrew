@@ -165,7 +165,8 @@ export function tagRanges(writtenCounts: readonly number[]): TagRange[] {
 /** The Godot export's names option (export check G1; DESIGN 2026-12-21-035). */
 export const GODOT_SNAKE_LABEL = 'Name animations in snake_case (walk, attack_ne)';
 
-/** A preset's note as shown, with NAME the download's file base (the starter scene's name). */
+/** A preset's note as shown, with NAME the download's file base: the starter
+ *  scene's name, and the normal sheet's (NAME_normal.png). */
 export function presetNote(note: string, fileBase: string): string {
-  return note.replace(/\bNAME\.tscn\b/g, `${fileBase}.tscn`);
+  return note.replace(/\bNAME(?=\.tscn\b|_normal\.png\b)/g, fileBase);
 }

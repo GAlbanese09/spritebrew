@@ -255,7 +255,7 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 import { useSpriteStore } from '@/stores/spriteStore';
-import { extractPaletteFromImageData } from '@/lib/imagePalette';
+import { paletteFromFrames } from '@/lib/imagePalette';
 import EditorPalettes, { useEditorPalettes } from './EditorPalettes';
 import EditorFrameStrip from './EditorFrameStrip';
 import EditorLayersPanel from './EditorLayersPanel';
@@ -1165,8 +1165,9 @@ export default function PixelEditorBody({
           return { id: frameSources[i].id, durationMs: frameSources[i].durationMs, pixels: new Uint8ClampedArray(ctx.getImageData(0, 0, frameWidth, frameHeight).data) };
         });
         const active = Math.max(0, frameSources.findIndex((f) => f.id === activeFrameId));
-        const at = list[active];
-        setPalette(extractPaletteFromImageData(new ImageData(new Uint8ClampedArray(at.pixels), frameWidth, frameHeight), 16));
+        // Image colors from every frame, each color by its best frame
+        // (HQ 2026-12-29-404 item 1; DESIGN -405, HQ -407).
+        setPalette(paletteFromFrames(list.map((f) => f.pixels), 16));
         if (!useEditorStore.getState().loadFrames(list, frameWidth, frameHeight, { active, source })) {
           setLoadError(sessionRefusal(frameWidth, frameHeight, list.length));
         }
@@ -1196,7 +1197,7 @@ export default function PixelEditorBody({
       ctx.drawImage(img, 0, 0, frameWidth, frameHeight);
       const imageData = ctx.getImageData(0, 0, frameWidth, frameHeight);
 
-      setPalette(extractPaletteFromImageData(imageData, 16));
+      setPalette(paletteFromFrames([imageData.data], 16));
       loadFrame('current', new Uint8ClampedArray(imageData.data), frameWidth, frameHeight, source);
 
       if (frameDataUrl.startsWith('blob:')) {

@@ -145,10 +145,12 @@ await attempt('1d: the tags, the file\'s palette and what a save drops ride on t
   const { envelope } = O.openedProject(opened.sprite, 'k', fixedIds(), 1000);
   return { ok: same(envelope.tags, fileTags) && same(envelope.asepriteFile.palette, FILE_PAL) && same(envelope.color.palette, ['#ff0000', '#00ff00', '#5a5a5a', '#0000ff', '#123456', '#0a141e']) && same(envelope.asepriteFile.fromFile.notes, []), detail: [envelope.tags, envelope.asepriteFile, envelope.color.palette] };
 });
-await attempt('1e: a file with no palette starts the panel with the first 16 colors of frame 1; names lose .aseprite or .ase only', () => {
+// HQ 2026-12-29-404 item 1 (DESIGN -405, HQ -407): Image colors from every frame as shown, each color by
+// its best frame: the body's red covers 12 px, the shadow's grey 8, the hat's green 3 (the guide is reference).
+await attempt('1e: a file with no palette starts the panel with Image colors from every frame, each color by its best frame; names lose .aseprite or .ase only', () => {
   seq = 0;
   const { envelope } = O.openedProject({ ...opened.sprite, palette: undefined, paletteEntries: undefined }, 'a.b.ase', fixedIds(), 1000);
-  return { ok: same(envelope.color.palette, ['#00ff00', '#ff0000', '#5a5a5a']) && envelope.asepriteFile.palette === undefined && envelope.name === 'a.b' && O.projectNameFor('.aseprite') === 'Aseprite file', detail: envelope.color.palette };
+  return { ok: same(envelope.color.palette, ['#ff0000', '#5a5a5a', '#00ff00']) && envelope.asepriteFile.palette === undefined && envelope.name === 'a.b' && O.projectNameFor('.aseprite') === 'Aseprite file', detail: envelope.color.palette };
 });
 
 // ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@
 
 import type { OpenedSprite } from './asepriteLayers';
 import { compositeCels, cutName, newLayerId } from './editorLayers';
+import { paletteFromFrames } from './imagePalette';
 import { newFrameId } from './editorFrames';
 import {
   ACTIVE_FRAME_MEMORY_KEY,
@@ -33,18 +34,6 @@ export interface OpenedProject {
   /** Every cel, frame by frame, layer by layer, then each equipment
    *  layer's drawing: loadProject's `allFrames`. */
   frames: Uint8ClampedArray[];
-}
-
-const hex = (r: number, g: number, b: number) => `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
-
-/** The first `max` opaque colors of a picture, in reading order. */
-function firstColors(px: Uint8ClampedArray, max: number): string[] {
-  const seen = new Set<string>();
-  for (let i = 0; i < px.length && seen.size < max; i += 4) {
-    if (px[i + 3] === 0) continue;
-    seen.add(hex(px[i], px[i + 1], px[i + 2]));
-  }
-  return [...seen];
 }
 
 /** The name for the project: the file's, without ".aseprite" or ".ase". */
@@ -96,8 +85,10 @@ export function openedProject(
     const m = { ...(l.asNormal ? { asNormal: true } : {}), ...(l.inGroup ? { inGroup: true } : {}), ...(l.reordered ? { reordered: true } : {}), ...(l.background ? { background: true } : {}) };
     if (Object.keys(m).length > 0) marks[layerIds[k]] = m;
   });
-  const shown = compositeCels(opened.frames[0].cels, opened.layers.map((l, k) => ({ id: layerIds[k], name: l.name, visible: l.visible, locked: l.locked, role: l.role })), W, H);
-  const palette = opened.palette && opened.palette.length > 0 ? opened.palette.slice(0, 256) : firstColors(shown, 16);
+  // With no palette of its own, Image colors from every frame as shown,
+  // each color by its best frame (HQ 2026-12-29-404 item 1; DESIGN -405).
+  const shownLayers = opened.layers.map((l, k) => ({ id: layerIds[k], name: l.name, visible: l.visible, locked: l.locked, role: l.role }));
+  const palette = opened.palette && opened.palette.length > 0 ? opened.palette.slice(0, 256) : paletteFromFrames(opened.frames.map((f) => compositeCels(f.cels, shownLayers, W, H)), 16, 1);
 
   const envelope: SpriteProjectV2 = {
     schema: SPRITE_PROJECT_SCHEMA,

@@ -245,8 +245,8 @@ check('the sidebar lists Resize after Edit; the header\'s title table has /resiz
 check('the sidebar scrolls when it is taller than the window (AUDIT resize-page-r1, M4; r2, R2-L4)',
   /fixed top-0 left-0 z-50 flex h-full w-\[var\(--sidebar-width\)\] flex-col\s+overflow-y-auto overscroll-contain/.test(sidebar));
 const landing = read('src/app/page.tsx');
-check('the landing line links "resizer" to /resize (DESIGN -249)',
-  /Free tools \(slicer, editor, exporter,\{' '\}\s*<Link href="\/resize"[^>]*>resizer<\/Link>\s*\) work without AI and without an account\./.test(landing));
+check('the landing line links "resizer" to /resize (DESIGN -249), then the LPC page (DESIGN\'s LPC ticket)',
+  /Free tools \(slicer, editor, exporter,\{' '\}\s*<Link href="\/resize"[^>]*>resizer<\/Link>,\{' '\}\s*<Link href="\/lpc-to-godot"[^>]*>LPC to Godot<\/Link>\s*\) work without AI and without an account\./.test(landing));
 // SB-05 (external product audit r2): a GIF gives its first frame, so the
 // page says so before a file is chosen (the hint, above) and, for a GIF with
 // more than one frame, once it is loaded. A PNG gets no such line.

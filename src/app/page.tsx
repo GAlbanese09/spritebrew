@@ -343,7 +343,8 @@ export default function LandingPage() {
             <p>Your creations are yours. Full commercial rights, no strings.</p>
             <p>
               Free tools (slicer, editor, exporter,{' '}
-              <Link href="/resize" className="text-[#d4871c] underline underline-offset-2 hover:text-[#e8991f]">resizer</Link>
+              <Link href="/resize" className="text-[#d4871c] underline underline-offset-2 hover:text-[#e8991f]">resizer</Link>,{' '}
+              <Link href="/lpc-to-godot" className="text-[#d4871c] underline underline-offset-2 hover:text-[#e8991f]">LPC to Godot</Link>
               ) work without AI and without an account.
             </p>
           </div>

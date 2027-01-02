@@ -73,6 +73,7 @@ import { framesSource, markFiles } from '@/lib/aiMarkFile';
 import type { AiSource } from '@/lib/aiMark';
 import { AI_MARK_PATH, EXPORT_MARK_LINE, EXPORT_MARK_LINK } from '@/lib/aiMarkWords';
 import { TEXT_LINK } from '@/lib/textLink';
+import { LPC_WORDS } from '@/lib/lpcWords';
 
 // The engine targets plus Animated GIF, which lives only on this page.
 const TARGETS = [
@@ -616,6 +617,14 @@ export default function ExportConfig() {
             ? presetNote(noteWithNormalMap(activePreset.id, `${activePreset.note}${swapChosen && activePreset.target === 'godot-tres' ? ` ${SWAP_WORDS.note}` : ''}`, normalOn && normalMapOffered(activePreset.target)), sheetFileBase(spriteSheet?.name))
             : 'Pick your engine to choose the format and settings for it, or pick a format below.'}
         </p>
+        {/* Godot's note links the LPC page (DESIGN's LPC ticket, 2458bf54;
+            HQ 2026-12-29-410). Outside the live region above, so it is not read
+            out again with each pick. */}
+        {activePreset?.target === 'godot-tres' && (
+          <p data-lpc-export-link="" className="mt-1 text-[11px] font-mono leading-relaxed max-w-2xl">
+            <a href="/lpc-to-godot" className={`${TEXT_LINK} pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11`}>{LPC_WORDS.exportLink}</a>
+          </p>
+        )}
       </div>
 
       {/* Engine selector */}

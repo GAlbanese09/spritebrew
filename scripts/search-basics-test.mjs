@@ -80,9 +80,10 @@ check('5d: NOINDEX is index false, follow true', /NOINDEX[^=]*=\s*\{\s*index: fa
 
 const paths = (seo.match(/SITEMAP_PATHS = \[([^\]]*)\]/) || [])[1];
 // /help since Dec 29 (DESIGN design/tickets/help-page.md section 2, approved HQ 2026-12-29-150);
-// /ai-mark, the AI mark's reader (specs/ai-mark.md section 3: "in the sitemap").
-const PUBLIC = ['/', '/upload', '/generate', '/resize', '/updates', '/terms', '/privacy', '/refund-policy', '/editor', '/export', '/help', '/ai-mark'];
-check('6a: the sitemap lists the twelve public pages (with /editor, /export, /help and /ai-mark), no others', paths && JSON.stringify(paths.split(',').map((s) => s.trim().replace(/'/g, ''))) === JSON.stringify(PUBLIC));
+// /ai-mark, the AI mark's reader (specs/ai-mark.md section 3: "in the sitemap");
+// /lpc-to-godot, the LPC sheet to Godot page (HQ room 2026-12-29-407, scope call 5).
+const PUBLIC = ['/', '/upload', '/generate', '/resize', '/updates', '/terms', '/privacy', '/refund-policy', '/editor', '/export', '/help', '/ai-mark', '/lpc-to-godot'];
+check('6a: the sitemap lists the thirteen public pages (with /editor, /export, /help, /ai-mark and /lpc-to-godot), no others', paths && JSON.stringify(paths.split(',').map((s) => s.trim().replace(/'/g, ''))) === JSON.stringify(PUBLIC));
 
 // 6c to 6f: every sitemap entry carries the newest dated release's day, worked
 // out here on its own from the changelog's text ("DEC 13, 2026" is 2026-12-13;

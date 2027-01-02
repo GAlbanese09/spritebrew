@@ -5,12 +5,6 @@
     "frames_sha256": "9f4f7c5548d3a9b00720c52ce016432fefeabf85a5d7c47e3430466fdb7c793a",
     "file_sha256": "0de07bbdcb330cee1e770bee5b95ae2a1594c0d954d52e5094e05d039d2823b9"
   },
-  "cleanoutline": {
-    "frames": 30,
-    "bytes": 17412,
-    "frames_sha256": "73c96c7024d6564fa884ec05232b028588888d9c842fc748fdeaffe44151c885",
-    "file_sha256": "2083f0bddfdc04854bfeec979a16b539ab46d3045f6d101290ee8bcbc41a1e02"
-  },
   "erasearea": {
     "frames": 30,
     "bytes": 14062,
@@ -106,11 +100,5 @@
     "bytes": 16532,
     "frames_sha256": "21858884d652f1d9be684c5bbdcd5a65761e966df6bf322e58446b16304d99f6",
     "file_sha256": "4a3f994e67915387acaaf5b01b55e89b0f41ad4979db8f94656dff831b085a73"
-  },
-  "showoutline": {
-    "frames": 30,
-    "bytes": 18426,
-    "frames_sha256": "0d5e1430ef8846911223a833d0662ee0a7c6001cb58074238c0ad7bce053e8f4",
-    "file_sha256": "088b31a8c2fa69e33600025d15f53e3fe7a74341c335207f9caaae73186286a7"
   }
 }

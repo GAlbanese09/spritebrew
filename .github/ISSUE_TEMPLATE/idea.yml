@@ -1,6 +1,5 @@
 name: Idea
 description: Something you would like SpriteBrew to do.
-labels: [idea]
 body:
   - type: textarea
     id: idea

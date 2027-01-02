@@ -12,13 +12,14 @@ import type { ToolId } from './editorToolbar';
 import { DEMO_VERSIONS } from './editorDemoVersions';
 import { MAGIC_FIX_HINT } from './magicFix';
 import { PIXEL_PERFECT_HELP } from './pixelPerfect';
+import { CLEAN_ALL_CARD } from './sheetCleanWords';
 
 /** Every button that has words: the 9 tools, the rail's toggles, Undo and
  *  Redo, and the 6 IMAGE actions. */
 export type CardId =
   | ToolId
-  | 'mirror' | 'showleftover' | 'showoutline' | 'onion' | 'undo' | 'redo'
-  | 'revert' | 'flip' | 'replace' | 'remap' | 'cleanleftover' | 'cleanoutline'
+  | 'mirror' | 'showleftover' | 'onion' | 'undo' | 'redo'
+  | 'revert' | 'flip' | 'replace' | 'remap' | 'cleanleftover'
   | 'showoffpalette' | 'showmarks';
 
 export interface CardWords {
@@ -54,9 +55,9 @@ export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
   magicfix: { line: sentence(MAGIC_FIX_HINT) },
   mirror: { line: 'Mirrors what you draw, erase or fill onto the other side.' },
   showleftover: { line: 'Marks leftover background pixels so you can see them.', greyed: HAS_PIXELS },
-  showoutline: { line: 'Marks any white edge left around the art when a background was removed.', greyed: HAS_PIXELS },
   // "Show marks" on the rail (DESIGN design/editor-panel.md, pick 7); a draft line until DESIGN words it.
-  showmarks: { line: 'Marks one thing on the canvas at a time: the white edge, leftover background, or colors outside the project palette.', greyed: HAS_PIXELS },
+  // White edge is one with leftover background (DESIGN's ticket leftover-on-open, draft 6, section 7).
+  showmarks: { line: 'Marks one thing on the canvas at a time: leftover background, or colors outside your project palette. For leftover background, solid marks are what Clean takes and dashed ones are left for you to check.', greyed: HAS_PIXELS },
   onion: { line: 'Shows the frames before and after this one, faintly, to line up a motion.' },
   undo: { line: 'Takes back your last change.' },
   redo: { line: 'Puts back a change you took back.' },
@@ -64,8 +65,8 @@ export const CARD_WORDS: Readonly<Record<CardId, CardWords>> = {
   flip: { line: 'Flips the image left to right, or the frame shown when frames are open.', greyed: HAS_PIXELS },
   replace: { line: 'Swaps one color for another, in the frames or selection you choose.', greyed: HAS_PIXELS },
   remap: { line: "Matches the image's colors to a palette you choose.", greyed: HAS_PIXELS },
-  cleanleftover: { line: 'Removes stray background pixels left around the sprite.', greyed: HAS_PIXELS },
-  cleanoutline: { line: 'Removes the white edge left around the art when a background was removed.', greyed: 'No white edge found, so there is nothing to clean.' },
+  // One Clean for pink, the key colors and white (DESIGN's ticket leftover-on-open, draft 6, section 7).
+  cleanleftover: { line: CLEAN_ALL_CARD, greyed: HAS_PIXELS },
   // Project palette, slice P4 (DESIGN's spec, section 3).
   showoffpalette: { line: 'Marks pixels whose colors are not in your project palette.' },
 };
@@ -116,8 +117,8 @@ export const DEMO_FPS = 12;
 /** Every row of the table but Undo and Redo has a demo. */
 export const DEMO_IDS: readonly CardId[] = [
   'pencil', 'eraser', 'eyedropper', 'fill', 'select', 'line', 'rect', 'erasearea', 'magicfix',
-  'mirror', 'showleftover', 'showoutline', 'onion',
-  'revert', 'flip', 'replace', 'remap', 'cleanleftover', 'cleanoutline',
+  'mirror', 'showleftover', 'onion',
+  'revert', 'flip', 'replace', 'remap', 'cleanleftover',
 ];
 
 /** A demo's address. Its ?v= is the first 8 hex digits of the file's sha256

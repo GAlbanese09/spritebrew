@@ -3,7 +3,6 @@
 // (HQ 2026-12-20-082), so a remade strip reaches browsers at once.
 export const DEMO_VERSIONS: Readonly<Record<string, string>> = {
   cleanleftover: '0de07bbd',
-  cleanoutline: '2083f0bd',
   erasearea: 'b8c23ebf',
   eraser: '403a7e88',
   eyedropper: '1049b21a',
@@ -20,5 +19,4 @@ export const DEMO_VERSIONS: Readonly<Record<string, string>> = {
   revert: 'bfd0f289',
   select: 'a30cbd1d',
   showleftover: '4a3f994e',
-  showoutline: '088b31a8',
 };

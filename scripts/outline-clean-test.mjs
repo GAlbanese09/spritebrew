@@ -32,7 +32,7 @@ const {
   OUTLINE_MIN, OUTLINE_SPREAD, OUTLINE_MATCH, OUTLINE_EDGE_SHARE, OUTLINE_MAX_THICKNESS, OUTLINE_CLEAR,
   OUTLINE_SLACK, OUTLINE_HUG, OUTLINE_MAX_SHARE, tapAgainLine, patchShape,
   ERASE_AREA_MAX, ERASE_AREA_DEFAULT, isNearWhite, scanOutline, cleanOutline, floodRegion, eraseRegion,
-  outlineFoundLine, outlineCleanedLine, OUTLINE_RESTORED, editorOutlineCleaned, erasedLine, NO_OUTLINE_TITLE,
+  outlineFoundLine, outlineCleanedLine, OUTLINE_RESTORED, erasedLine,
 } = await import(pathToFileURL(OUT).href);
 const { residueOverlay, RESIDUE_CLEAR, OVERLAY_CLEAR } = await import(pathToFileURL(OUT_R).href);
 
@@ -564,9 +564,9 @@ check('N2: the constants as set', OUTLINE_MATCH === 8 && OUTLINE_EDGE_SHARE === 
 check('G1: the card\'s words', outlineFoundLine(2834) === 'A white outline is left around the sprite: 2,834 pixels.'
   && outlineFoundLine(1) === 'A white outline is left around the sprite: 1 pixel.'
   && outlineCleanedLine(1428) === 'Outline cleaned: 1,428 pixels.' && OUTLINE_RESTORED === 'Outline restored.');
-// "White edge" in the editor (DESIGN pick 2, HQ 2026-12-29-083).
-check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Removed 12 pixels of white edge.' && editorOutlineCleaned(1) === 'Removed 1 pixel of white edge.' && editorOutlineCleaned(1402) === 'Removed 1,402 pixels of white edge.'
-  && erasedLine(40) === 'Erased 40 pixels.' && erasedLine(1) === 'Erased 1 pixel.' && NO_OUTLINE_TITLE === 'No white edge found.'
+// The editor's white edge words went with its buttons (DESIGN's ticket leftover-on-open, draft 6, section 7).
+check('G2: the editor\'s words: Erase area\'s, and none of the white edge\'s left in the module', erasedLine(40) === 'Erased 40 pixels.' && erasedLine(1) === 'Erased 1 pixel.'
+  && !/white edge/i.test(fs.readFileSync(path.join(ROOT, 'src/lib/outlineClean.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
   && tapAgainLine(1402) === 'Tap again to erase 1,402 pixels.' && tapAgainLine(1) === 'Tap again to erase 1 pixel.');
 {
   const card = fs.readFileSync(path.join(ROOT, 'src/components/sprites/GenerationResult.tsx'), 'utf8');
@@ -585,39 +585,20 @@ check('G2: the editor\'s words', editorOutlineCleaned(12) === 'Removed 12 pixels
     has(card, '{outlineCleanedUrl ? outlineCleanedLine(outlineFound.n) : outlineFoundLine(outlineFound.n)}')
     && has(card, 'setOutlineSaid(outlineCleanedLine(outlineFound.n));') && has(card, 'setOutlineSaid(OUTLINE_RESTORED);'));
   const ed = fs.readFileSync(path.join(ROOT, 'src/components/sprites/PixelEditorBody.tsx'), 'utf8');
-  // "White edge" in the editor (DESIGN pick 2, HQ 2026-12-29-083).
-  // "Show white edge" is "White edge" in the rail's "Show marks" since the editor panel (DESIGN design/editor-panel.md, pick 7).
-  check('W4: the editor\'s buttons and tool are named', has(ed, "if (next === 'whiteedge' && !showOutlineRef.current) toggleShowOutline();") && has(ed, 'aria-label={CLEAN_WHITE_EDGE}')
-    && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }") && has(ed, 'title={cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE}'));
-  check('W5: the editor\'s status lines come from the module', has(ed, 'editorOutlineCleaned(n)') && has(ed, 'erasedLine(n)'));
+  // The editor's white edge buttons, mark and words went when white became
+  // part of the one Clean (DESIGN's ticket leftover-on-open, draft 6,
+  // section 7; HQ 2026-12-30-086): W4, W5 and W9 to W13 pinned them.
+  check('W4: the editor has no white edge button, mark, scan or words; Erase area is still named',
+    !/CLEAN_WHITE_EDGE|SHOW_WHITE_EDGE|NO_OUTLINE_TITLE|editorOutlineCleaned|'whiteedge'|showOutline|outlineCanvasRef|refreshOutline|scheduleOutline|handleCleanOutline|cleanOutlineOn|data-outline-overlay/.test(ed)
+    && !/['"`>]\s*(Clean|Show) white edge/.test(ed)
+    && has(ed, 'erasearea: BrushCleaning,') && has(fs.readFileSync(path.join(ROOT, 'src/lib/editorToolbar.ts'), 'utf8'), "{ id: 'erasearea', label: 'Erase area', key: null, phone: 'more' }"));
+  check('W5: the editor\'s Erase area lines come from the module', has(ed, 'erasedLine(n)') && has(ed, 'tapAgainLine(run)'));
   check('W6: on a touch screen, a first tap with Erase area marks the run and says how many; a tap inside the mark erases it',
     has(ed, "pendingEraseRef.current = { ...coords, touch: e.pointerType !== 'mouse' };") && has(ed, "if (step === 'erase' && mark) {") /* the press's rule is touchErasePress since AUDIT EFL-L1 */
     // With Every frame on and a plan showing, the line has no number (DESIGN 2026-12-27-100, REV-EF4-L1); This frame keeps tapAgainLine.
     && has(ed, 'setBrushToast(run > 0 ? (everyOn ? EVERY_FRAME_WORDS.tapAgain : tapAgainLine(run)) : null);') && has(ed, "if (tool !== 'erasearea') areaHoverRef.current = null;"));
   check('W8: the Tolerance slider is 44 px tall wherever the pointer is coarse (a tablet too)', has(ed, 'className="w-28 pointer-coarse:min-h-11 accent-[var(--accent-amber)] cursor-pointer"'));
   check('W7: the card\'s Show where, pressed, has amber text as well as its border', has(card, 'aria-pressed:border-accent-amber aria-pressed:text-accent-amber aria-pressed:hover:text-accent-amber'));
-  // REV-L1 (REV's outline clean review, build/outline-clean-rev.md): the
-  // editor scanned the whole picture in the frame of every Undo, Redo and
-  // shape move, Show outline off too (168 ms at 1,024 by 1,024).
-  const subAt = ed.indexOf('const unsub = useEditorStore.subscribe(');
-  const sub = subAt < 0 ? '' : ed.slice(subAt, ed.indexOf('\n    );\n', subAt));
-  check('W9: the pixel listener never scans the outline in its own frame; it schedules a scan',
-    sub.length > 0 && /\n\s*scheduleOutline\(\);\n/.test(sub) && !/\brefreshOutline\(\)/.test(sub));
-  check('W10: the scan waits for the edits to pause, and with Show outline off for idle time too (within a second)',
-    has(ed, 'outlineTimerRef.current = setTimeout(() => {')
-    && has(ed, "if (showOutlineRef.current || typeof window.requestIdleCallback !== 'function') {")
-    && has(ed, 'outlineIdleRef.current = window.requestIdleCallback(() => {') && has(ed, '}, { timeout: 1000 });'));
-  check('W11: Clean outline runs a scan still waiting first, so it goes by the picture as it is; closing the editor drops a waiting scan',
-    has(ed, 'if (pending ? refreshOutline() === 0 : !outlineAvailable) return;')
-    && (ed.match(/window\.cancelIdleCallback\?\.\(outlineIdleRef\.current\);/g) ?? []).length === 2);
-  // AUDIT ED-17 r1 L2: the lag showed as stale marks and a dimmed button.
-  check('W12: a whole new picture clears the old marks at once; the scan draws the new ones',
-    /if \(rect === null\) \{\s*const oc = outlineCanvasRef\.current;\s*oc\?\.getContext\('2d'\)\?\.clearRect\(0, 0, oc\.width, oc\.height\);\s*\}\s*scheduleOutline\(\);/.test(sub));
-  check('W13: while a scan waits, both Clean outline buttons stay on (and a press runs it first)',
-    has(ed, 'const cleanOutlineOn = outlineAvailable || outlinePending;')
-    && (ed.match(/aria-disabled=\{!cleanOutlineOn \|\| undefined\}/g) ?? []).length === 2
-    && has(ed, "onClick={() => { if (cleanOutlineOn) fromMore(handleCleanOutline)(); }}")
-    && /cancelOutlineScan\(\);\s*setOutlinePending\(true\);/.test(ed) && /cancelOutlineScan\(\);\s*setOutlinePending\(false\);/.test(ed));
 }
 
 console.log(failed === 0 ? '\nall pass' : `\n${failed} failed`);

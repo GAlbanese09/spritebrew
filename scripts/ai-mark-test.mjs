@@ -439,6 +439,15 @@ check('10a S4AIM-L7 a date alone, or a time with no zone, carries no picture dat
   !('createdAt' in srcOf('2026-12-29')) && !('createdAt' in srcOf('2026-12')) && !('createdAt' in srcOf('2026-12-29T14:02:07')) &&
   srcOf('2026-12-29T14:02:07Z').createdAt === Date.UTC(2026, 11, 29, 14, 2, 7) && srcOf('2026-12-29T09:02:07-05:00').createdAt === Date.UTC(2026, 11, 29, 14, 2, 7) && srcOf('2026-12-29T14:02Z').createdAt === Date.UTC(2026, 11, 29, 14, 2));
 
+// AUDIT S5-L1 (ship 5 round 1): a date that is not a real day, or a time past the clock, is no picture date.
+// It is kept only when its year, month, day, hour and minute read back the same, in the zone it was written in.
+check('10j S5-L1 an impossible date or time carries no picture date; a real one does, in any zone, leap days included',
+  !('createdAt' in srcOf('2026-02-30T12:00:00Z')) && !('createdAt' in srcOf('2026-02-29T12:00:00Z')) && !('createdAt' in srcOf('2026-04-31T08:00:00+02:00')) &&
+  !('createdAt' in srcOf('2026-12-29T24:00:00Z')) && !('createdAt' in srcOf('2026-13-01T00:00:00Z')) && !('createdAt' in srcOf('2026-00-10T00:00:00Z')) &&
+  srcOf('2024-02-29T12:00:00Z').createdAt === Date.UTC(2024, 1, 29, 12) && srcOf('2026-12-29T23:30:00-05:00').createdAt === Date.UTC(2026, 11, 30, 4, 30) &&
+  srcOf('2026-12-31T23:59:59+14:00').createdAt === Date.UTC(2026, 11, 31, 9, 59, 59) && srcOf('2026-01-01T00:00:00+0530').createdAt === Date.UTC(2025, 11, 31, 18, 30),
+  ['2026-02-30T12:00:00Z', '2026-12-29T24:00:00Z', '2024-02-29T12:00:00Z', '2026-12-29T23:30:00-05:00', '2026-01-01T00:00:00+0530'].map((d) => srcOf(d).createdAt ?? null));
+
 // L9: an APNG keeps acTL and fcTL next to the first IDAT.
 const apng = png(2, 2, () => [9, 9, 9, 255], [chunk('acTL', Buffer.from([0, 0, 0, 1, 0, 0, 0, 0])), chunk('fcTL', Buffer.alloc(26))]);
 const apngTypes = chunksOf(M.markPng(apng, f1)).map((c) => c.type).join(',');

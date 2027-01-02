@@ -782,15 +782,29 @@ export async function readFileMark(
  *  never strip our own mark): its picture date, its action and what it said
  *  of a person, which turns true only by the per-file rule (spec draft 3,
  *  DESIGN 2026-12-29-365). Null for any file without our mark. */
+/** A written moment, with a time and a zone, as ms since 1970; null for
+ *  anything else. It counts only when its year, month, day, hour and minute
+ *  read back the same in the zone it was written in, so Feb 30 or 24:00 is
+ *  not taken as the next day (AUDIT S5-L1). */
+function momentOf(text: string | undefined): number | null {
+  const m = text ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|([+-])(\d{2}):?(\d{2}))$/.exec(text) : null;
+  if (!m) return null;
+  const t = Date.parse(text!);
+  if (!Number.isFinite(t)) return null;
+  const offset = m[6] === 'Z' ? 0 : (m[7] === '-' ? -1 : 1) * (Number(m[8]) * 60 + Number(m[9]));
+  const there = new Date(t + offset * 60_000);
+  const same = there.getUTCFullYear() === Number(m[1]) && there.getUTCMonth() + 1 === Number(m[2]) && there.getUTCDate() === Number(m[3]) && there.getUTCHours() === Number(m[4]) && there.getUTCMinutes() === Number(m[5]);
+  return same ? t : null;
+}
+
 export function sourceOfReading(r: MarkReading): AiSource | null {
   if (r.kind !== 'ours') return null;
   const s: AiSource = {};
   if (typeof r.fields.editedByPerson === 'boolean') s.editedByPerson = r.fields.editedByPerson;
   // Only a moment: a date with a time and a zone. A date alone, or a time
   // with no zone, is not carried as an invented one (AUDIT S4AIM-L7).
-  const cd = r.fields.createDate;
-  const t = cd && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(cd) ? Date.parse(cd) : NaN;
-  if (Number.isFinite(t)) s.createdAt = t;
+  const t = momentOf(r.fields.createDate);
+  if (t !== null) s.createdAt = t;
   if (r.fields.aiAction) s.action = r.fields.aiAction;
   return s;
 }

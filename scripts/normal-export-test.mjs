@@ -120,9 +120,14 @@ const failSwitch = {
   name: 'fail-switch',
   setup(b) {
     b.onLoad({ filter: /src[\\/]lib[\\/]normalExport\.ts$/ }, (a) => {
-      const src = fs.readFileSync(a.path, 'utf8'), at = 'export function normalCanvas(';
-      if (!src.includes(at)) throw new Error('normalCanvas is gone');
-      return { contents: src.replace(at, 'export function normalCanvas(...a: Parameters<typeof normalCanvasReal>): HTMLCanvasElement { const g = globalThis as { __failNormal?: boolean; __normalsLeft?: number }; if (g.__failNormal) throw new Error("the canvas limit"); if (g.__normalsLeft !== undefined && g.__normalsLeft-- <= 0) throw new Error("the canvas limit"); return normalCanvasReal(...a); }\nfunction normalCanvasReal('), loader: 'ts' };
+      // normalCanvas made a cell per task is async (AUDIT S4NM-L3); the switch wraps it either way.
+      const src = fs.readFileSync(a.path, 'utf8'), asyncAt = 'export async function normalCanvas(', syncAt = 'export function normalCanvas(';
+      const isAsync = src.includes(asyncAt);
+      if (!isAsync && !src.includes(syncAt)) throw new Error('normalCanvas is gone');
+      const guard = 'const g = globalThis as { __failNormal?: boolean; __normalsLeft?: number }; if (g.__failNormal) throw new Error("the canvas limit"); if (g.__normalsLeft !== undefined && g.__normalsLeft-- <= 0) throw new Error("the canvas limit");';
+      return { contents: isAsync
+        ? src.replace(asyncAt, `export async function normalCanvas(...a: Parameters<typeof normalCanvasReal>): Promise<HTMLCanvasElement> { ${guard} return normalCanvasReal(...a); }\nasync function normalCanvasReal(`)
+        : src.replace(syncAt, `export function normalCanvas(...a: Parameters<typeof normalCanvasReal>): HTMLCanvasElement { ${guard} return normalCanvasReal(...a); }\nfunction normalCanvasReal(`), loader: 'ts' };
     });
   },
 };
@@ -468,6 +473,72 @@ const LIT_LINES = ['uniform sampler2D normal_sheet : filter_nearest;', '\tNORMAL
   }
   console.warn = warn;
   check('10 the words', W.NORMAL_FAILED === 'Could not make the normal map, so this download has the color files only.');
+}
+
+// ── 11. AUDIT S4NM-L3: normal maps a cell per task, so the page answers while they are made ──
+// The longest stretch the export holds the page, read as the longest gap
+// between the ticks of a chain of zero-delay timers running beside it. Round
+// 1 measured 155 ms for 64 frames of 128 px made in one go.
+{
+  const longestHold = async (work) => {
+    let last = performance.now(), longest = 0, on = true;
+    const tick = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; if (on) setTimeout(tick, 0); };
+    setTimeout(tick, 0);
+    const t0 = performance.now();
+    const out = await work();
+    on = false;
+    longest = Math.max(longest, performance.now() - last);
+    return { out, longest, total: performance.now() - t0 };
+  };
+  const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const frames = Array.from({ length: 64 }, (_, k) => {
+    const c = canvas(128, 128), ctx = c.getContext('2d'), img = ctx.getImageData(0, 0, 128, 128);
+    for (let y = 8 + (k % 7); y < 120; y++) for (let x = 12; x < 116 - (k % 5); x++) { const o = (y * 128 + x) * 4; img.data[o] = 90 + k; img.data[o + 1] = 60; img.data[o + 2] = 40; img.data[o + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+    return c;
+  });
+  const columns = 8, sheet = canvas(128 * columns, 128 * 8), sctx = sheet.getContext('2d');
+  frames.forEach((f, i) => sctx.drawImage(f, (i % columns) * 128, Math.floor(i / columns) * 128));
+  const cells = X.gridCells(64, columns, 128, 128, 0);
+  const slope = await longestHold(async () => X.exportSlope(frames));
+  const normal = await longestHold(async () => X.normalCanvas(sheet, cells, slope.out, { strength: 0.5 }));
+  const want = N.normalMap({ width: sheet.width, height: sheet.height, data: sheet.getContext('2d').getImageData(0, 0, sheet.width, sheet.height).data }, cells, { slopePx: slope.out, strength: 0.5 });
+  const got = normal.out?.getContext ? normal.out.getContext('2d').getImageData(0, 0, sheet.width, sheet.height).data : null;
+  check('11a S4NM-L3 64 frames of 128 px: the export\'s slope and its normal sheet each hold the page under 25 ms at a time', slope.longest < 25 && normal.longest < 25, { slope: [Math.round(slope.longest), Math.round(slope.total)], normal: [Math.round(normal.longest), Math.round(normal.total)] });
+  check('11b and the normal sheet made a cell at a time is the library\'s, pixel for pixel, at the same slope', !!got && same([...got], [...want.data]) && slope.out === N.slopeFromDepth(Math.max(...frames.map((f) => N.cellDepth({ width: 128, height: 128, data: f.data }, { x: 0, y: 0, w: 128, h: 128 })))));
+  // REV-S6L-M1: a turn by message, never by a timer, only when about 8 ms have gone, with one clock for
+  // every call, so many small frames finish near the time made in one go, and frames made one by one
+  // still give the page its turns.
+  const src = fs.readFileSync(path.join(ROOT, 'src/lib/normalExport.ts'), 'utf8');
+  check('11d REV-S6L-M1 the page is given its turn by a message, never by a timer, about every 8 ms', !/setTimeout|setInterval/.test(src) && /new MessageChannel\(\)/.test(src) && X.SLICE_MS === 8);
+  const small = Array.from({ length: 400 }, (_, k) => {
+    const c = canvas(32, 32), ctx = c.getContext('2d'), img = ctx.getImageData(0, 0, 32, 32);
+    for (let y = 3 + (k % 5); y < 30; y++) for (let x = 4; x < 28 - (k % 3); x++) { const o = (y * 32 + x) * 4; img.data[o] = 60 + (k % 150); img.data[o + 1] = 90; img.data[o + 2] = 40; img.data[o + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+    return c;
+  });
+  const sCols = 20, sSheet = canvas(32 * sCols, 32 * 20), ssctx = sSheet.getContext('2d');
+  small.forEach((f, i) => ssctx.drawImage(f, (i % sCols) * 32, Math.floor(i / sCols) * 32));
+  const sCells = X.gridCells(400, sCols, 32, 32, 0);
+  const sPx = { width: sSheet.width, height: sSheet.height, data: sSheet.getContext('2d').getImageData(0, 0, sSheet.width, sSheet.height).data };
+  const oneGo = () => { const t0 = performance.now(); let d = 0; for (const f of small) d = Math.max(d, N.cellDepth({ width: 32, height: 32, data: f.data }, { x: 0, y: 0, w: 32, h: 32 })); N.normalMap(sPx, sCells, { slopePx: N.slopeFromDepth(d), strength: 0.5 }); return performance.now() - t0; };
+  const sliced = async () => { const t0 = performance.now(); const sl = await X.exportSlope(small); await X.normalCanvas(sSheet, sCells, sl, { strength: 0.5 }); return performance.now() - t0; };
+  let base = Infinity, ours = Infinity;
+  for (let k = 0; k < 3; k++) { base = Math.min(base, oneGo()); ours = Math.min(ours, await sliced()); }
+  check('11e REV-S6L-M1 400 frames of 32 px: the slope and the sheet in slices finish near the time made in one go (within a quarter, and 25 ms)', ours <= base * 1.25 + 25, { base: Math.round(base), ours: Math.round(ours) });
+  // And it gives a turn only when one is due: counted by the channels it opens.
+  const RealChannel = globalThis.MessageChannel;
+  let turns = 0;
+  globalThis.MessageChannel = class extends RealChannel { constructor() { super(); turns++; } };
+  const tc0 = performance.now();
+  try { const sl = await X.exportSlope(small); await X.normalCanvas(sSheet, sCells, sl, { strength: 0.5 }); } finally { globalThis.MessageChannel = RealChannel; }
+  const tcMs = performance.now() - tc0;
+  check('11g and only when about 8 ms have gone: the turns are about the time taken over 8 ms, not one per frame and cell', turns >= 1 && turns <= tcMs / 8 + 3, { turns, ms: Math.round(tcMs) });
+  const rawHold = await longestHold(async () => { for (const f of frames) await X.normalCanvas(f, [{ x: 0, y: 0, w: 128, h: 128 }], slope.out, { strength: 0.5 }); });
+  check('11f 64 frames of 128 px made one by one, as raw frames and GameMaker make them, still give the page a turn: one clock across calls', rawHold.longest < 25, [Math.round(rawHold.longest), Math.round(rawHold.total)]);
+  const one = canvas(1, 1);
+  const tiny = await X.normalCanvas(one, [], slope.out, { strength: 0.5 });
+  check('11c a sheet with no cells is flat and opaque, as before', [...tiny.getContext('2d').getImageData(0, 0, 1, 1).data].join() === '128,128,255,255');
 }
 
 console.log(`\n${failed} failed`);

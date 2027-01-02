@@ -211,7 +211,7 @@ async function normalSheetFile(
   const choice = opts.normalMap;
   if (!choice) return [];
   const made = await normalOrNone(warnings, async () => {
-    const normal = normalCanvas(sheet, gridCells(frames.length, columns, fw, fh, opts.padding), exportSlope(frames), choice);
+    const normal = await normalCanvas(sheet, gridCells(frames.length, columns, fw, fh, opts.padding), await exportSlope(frames), choice);
     return [{ name: normalSheetName(fileStem), data: await canvasToBlob(normal) }];
   });
   return made ?? [];
@@ -557,7 +557,7 @@ export async function exportGameMaker(opts: ExportOptions): Promise<{ warnings: 
     if (choice && slope !== null && normals && canvases.length > 0) {
       const s = slope;
       const made = await normalOrNone(warnings, async () => {
-        const normal = normalCanvas(strip, stripCells(canvases.length, canvases[0].width, canvases[0].height), s, choice);
+        const normal = await normalCanvas(strip, stripCells(canvases.length, canvases[0].width, canvases[0].height), s, choice);
         return { name: normalStripName(names[animIdx].file, canvases.length), data: await canvasToBlob(normal), frameIds: anim.frames.map((f) => f.id) };
       });
       if (made) normals.push(made);
@@ -839,7 +839,7 @@ export async function exportRawFrames(opts: ExportOptions & { includeManifest: b
       if (choice && slope !== null && normals) {
         const c = canvases[i], s = slope;
         const made = await normalOrNone(warnings, async () => {
-          const normal = normalCanvas(c, [{ x: 0, y: 0, w: c.width, h: c.height }], s, choice);
+          const normal = await normalCanvas(c, [{ x: 0, y: 0, w: c.width, h: c.height }], s, choice);
           return { name: normalFrameName(animName, i), data: await canvasToBlob(normal), frameIds: [drawn[i].id] };
         });
         if (made) normals.push(made);

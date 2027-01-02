@@ -7,7 +7,7 @@
  * frame and every file. It is always plain RGBA: a normal map cannot be
  * palette-indexed.
  */
-import { cellDepth, normalMap, slopeFromDepth, type CellRect } from '@/lib/normalMap';
+import { cellDepth, normalCell, normalMap, slopeFromDepth, type CellRect } from '@/lib/normalMap';
 
 /** What the Export page asks for: absent means no normal map. */
 export interface NormalMapChoice {
@@ -56,12 +56,44 @@ function pixelsOf(canvas: HTMLCanvasElement): { width: number; height: number; d
   return { width: canvas.width, height: canvas.height, data: img.data };
 }
 
-/** The slope for an export: from the deepest of its frames. */
-export function exportSlope(frames: readonly HTMLCanvasElement[]): number {
+/** About how long the normal maps are worked on before the page gets a
+ *  turn (AUDIT S4NM-L3, REV-S6L-M1). */
+export const SLICE_MS = 8;
+
+/** Gives the page a turn by a message on a fresh channel, which runs as its
+ *  own task, after what is already waiting: never a timer, so there is no
+ *  4 ms floor per turn and none of the timer throttling a hidden tab gets
+ *  (REV-S6L-M1). Not scheduler.yield: its turn comes back before the page's
+ *  own timers run. */
+function giveWay(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
+/** One clock for every call, so frames made one by one share it too. */
+let sliceStart = 0;
+
+/** After a piece of work: when about SLICE_MS have gone since the page's
+ *  last turn, gives it one. */
+async function turnIfDue(): Promise<void> {
+  if (performance.now() - sliceStart < SLICE_MS) return;
+  await giveWay();
+  sliceStart = performance.now();
+}
+
+/** The slope for an export: from the deepest of its frames, in slices. */
+export async function exportSlope(frames: readonly HTMLCanvasElement[]): Promise<number> {
   let depth = 0;
   for (const f of frames) {
     if (f.width < 1 || f.height < 1) continue;
     depth = Math.max(depth, cellDepth(pixelsOf(f), { x: 0, y: 0, w: f.width, h: f.height }));
+    await turnIfDue();
   }
   return slopeFromDepth(depth);
 }
@@ -76,9 +108,17 @@ export function stripCells(count: number, fw: number, fh: number): CellRect[] {
   return Array.from({ length: count }, (_, i) => ({ x: i * fw, y: 0, w: fw, h: fh }));
 }
 
-/** The normal map of a written canvas, as a canvas of the same size. */
-export function normalCanvas(source: HTMLCanvasElement, cells: readonly CellRect[], slopePx: number, choice: NormalMapChoice): HTMLCanvasElement {
-  const map = normalMap(pixelsOf(source), cells, { strength: choice.strength, slopePx });
+/** The normal map of a written canvas, as a canvas of the same size: flat,
+ *  then cell by cell in slices, so the page answers while it is made (AUDIT
+ *  S4NM-L3, REV-S6L-M1). The pixels are the library's normalMap at this
+ *  slope. */
+export async function normalCanvas(source: HTMLCanvasElement, cells: readonly CellRect[], slopePx: number, choice: NormalMapChoice): Promise<HTMLCanvasElement> {
+  const src = pixelsOf(source);
+  const map = normalMap(src, [], { strength: choice.strength, slopePx });
+  for (const cell of cells) {
+    normalCell(src, cell, map.data, { strength: choice.strength, slopePx });
+    await turnIfDue();
+  }
   const out = document.createElement('canvas');
   out.width = source.width;
   out.height = source.height;

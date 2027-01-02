@@ -73,7 +73,7 @@ Press Download in the editor and choose "Sheet (PNG)" for every frame in one pic
 
 ### How do I check and clean up my sheet? {#check-sheet}
 
-In Edit, press "Check this sheet" under Fix and check. It flags things such as a different character, frames that barely move and leftover background, and offers a fix where it has one; it does not look for white patches or stray marks. "Clean leftover background" in the same group removes old background. To erase the same patch on every frame, pick Erase area and choose "Every frame": it matches the same color at the same spot, so on a moving sprite it may touch only a few frames, and Undo puts every frame back. On Upload & Slice, if Align frames says "Could not read these frames. Try slicing again.", slice the sheet again, then press Align frames.
+In Edit, press "Check this sheet" under Fix and check. It flags things such as a different character, frames that barely move and leftover background, and offers a fix where it has one; it does not look for white patches or stray marks. "Clean leftover background" in the same group removes old background, pink or white, and marks with a dashed outline what may be part of your art; "Clean the marked pixels too" takes those as well. To erase the same patch on every frame, pick Erase area and choose "Every frame": it matches the same color at the same spot, so on a moving sprite it may touch only a few frames, and Undo puts every frame back. On Upload & Slice, if Align frames says "Could not read these frames. Try slicing again.", slice the sheet again, then press Align frames.
 
 ### How do I open a Gallery sprite in the editor? {#open-from-gallery}
 

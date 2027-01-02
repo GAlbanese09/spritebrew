@@ -192,7 +192,17 @@ export const ART_PIXEL_MIN_LINES = 6;
  * the sheet's own grid reads the same. Transparent pixels are one color.
  */
 export function artPixelRead(px: Uint8ClampedArray | Uint8Array, W: number, H: number): number | null {
+  const it = artPixelReadSteps(px, W, H);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
+/** artPixelRead as steps: it stops after every 8192 pixels read, so a caller
+ *  can give the page a turn between them (AUDIT S7-M1). */
+export function* artPixelReadSteps(px: Uint8ClampedArray | Uint8Array, W: number, H: number): Generator<void, number | null, void> {
   if (W < 2 || H < 2) return null;
+  const rowsPer = Math.max(1, Math.floor(8192 / W));
   const colorAt = (p: number): number => {
     const i = p * 4;
     return px[i + 3] === 0 ? -1 : ((px[i] << 24) | (px[i + 1] << 16) | (px[i + 2] << 8) | px[i + 3]) >>> 0;
@@ -204,6 +214,7 @@ export function artPixelRead(px: Uint8ClampedArray | Uint8Array, W: number, H: n
   const lines = [new Uint8Array(W), new Uint8Array(H)];
   const lineCount = [0, 0];
   for (let y = 0; y < H; y++) {
+    if (y > 0 && y % rowsPer === 0) yield;
     for (let x = 0; x < W; x++) {
       const c = colorAt(y * W + x);
       if (x > 0 && c !== colorAt(y * W + x - 1)) {

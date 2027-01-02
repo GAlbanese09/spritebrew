@@ -25,6 +25,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Copy, Pause, Play, Plus, Repeat, Repeat1, SlidersHorizontal, Timer, Trash2 } from 'lucide-react';
 import { useEditorStore } from './editorStore';
+import { frameMarkedWords } from '@/lib/sheetCleanWords';
 import {
   ADD_FRAME_LABEL,
   APPLY_TO_ALL_LABEL,
@@ -257,6 +258,11 @@ interface StripProps {
   /** ED-16: while Remap colors is open, the remapped frames by id; a frame
    *  listed here shows remapped. */
   previews?: ReadonlyMap<string, Uint8ClampedArray> | null;
+  /** Frames the last Clean left marked pixels in, by id, with how many: a
+   *  4 px amber dot in the corner, so marks in other frames are found
+   *  without paging, and the count in the tile's name (DESIGN's ticket
+   *  leftover-on-open, sections 8 and 8.4.1). */
+  marked?: ReadonlyMap<string, number> | null;
 }
 
 interface Drag {
@@ -269,7 +275,7 @@ interface Drag {
   timer: number;
 }
 
-export default function EditorFrameStrip({ playing, onPlayingChange, mode, onModeChange, onSheetChange, previews }: StripProps) {
+export default function EditorFrameStrip({ playing, onPlayingChange, mode, onModeChange, onSheetChange, previews, marked }: StripProps) {
   const frames = useEditorStore((s) => s.frames);
   const active = useEditorStore((s) => s.activeFrame);
   const selected = useEditorStore((s) => s.selectedFrameIds);
@@ -559,7 +565,7 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
                 role="option"
                 aria-selected={isSel}
                 aria-current={isActive || undefined}
-                aria-label={`${frameLabel(i + 1)}, ${durationText(f.durationMs)}`}
+                aria-label={`${frameLabel(i + 1)}, ${durationText(f.durationMs)}${marked?.has(f.id) ? `, ${frameMarkedWords(marked.get(f.id) ?? 0)}` : ''}`}
                 data-frame-index={i}
                 onPointerDown={(e) => startDrag(i, e)}
                 onClick={(e) => {
@@ -570,6 +576,7 @@ export default function EditorFrameStrip({ playing, onPlayingChange, mode, onMod
                 style={{ touchAction: 'pan-x' }}
               >
                 {dropAt === i && <span aria-hidden="true" className="absolute -left-1 top-1 bottom-1 w-0.5 rounded bg-accent-amber" />}
+                {marked?.has(f.id) && <span aria-hidden="true" data-marked-dot="" className="absolute top-0.5 right-0.5 w-1 h-1 rounded-full bg-accent-amber" />}
                 <div className="flex items-center justify-center" style={{ width: THUMB, height: THUMB }}>
                   <FrameThumb pixels={framePicture(f, layers, activeLayer, width, height, previews?.get(f.id))} width={width} height={height} />
                 </div>

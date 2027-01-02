@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, WandSparkles, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso, ListChecks, Layers2, CircleHelp } from 'lucide-react';
+import { Pencil, Eraser, Pipette, Undo2, Redo2, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2, SquareDashed, History, Save, X, ArrowLeft, Film, AlertCircle, Download, ScanEye, Sparkles, Layers, Minus, Plus, ChevronDown, Check, PaintBucket, Slash, Square, SquareSplitHorizontal, Ellipsis, BrushCleaning, ChevronsDown, Replace, Palette, Lasso, ListChecks, Layers2, CircleHelp } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Button from '@/components/ui/Button';
 import EditorSheet from './EditorSheet';
@@ -44,9 +44,16 @@ import {
 import type { SpriteProject, SpriteProjectSource } from '@/lib/spriteProject';
 import type { EditorRefusalPlace } from '@/lib/editorConstants';
 import { residueOverlay } from '@/lib/residueCleanup';
-import { cleanToast, leftoverOverlay, CLEAN_LEFTOVER_LABEL, LEFT_TOAST_MS, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
+import { CLEAN_BUSY_MS, CLEAN_LEFTOVER_BUSY, CLEAN_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL } from '@/lib/editorLeftover';
+import { cleanLine, markedCountLine, showingMarkedName, CHANGED_WHILE_LINE, CLEAN_MARKED_TOO, NOTHING_MARKED, SHOWING_LEFTOVER } from '@/lib/sheetCleanWords';
+import { cleanOverlay, marksDrawing, marksStillHeld, MARK_AMBER, MARK_DASH, MARK_EDGE } from '@/lib/cleanMarks';
+import { NOT_A_PROBLEM, UNDO_CLEAN } from '@/lib/resultCheckCard';
+import { answerOpening, openingAnswered, openingLineWords, openingWanted, SHOW_WHERE } from '@/lib/openingLine';
+import { cleanSheetInSlices, recordedClean, type RecordedClean } from '@/lib/sheetClean';
+import { turnIfDue } from '@/lib/normalExport';
+import type { LastClean } from './editorStore';
 import { FIX_LABEL, LOOP_MIN, MAGIC_FIX_LABEL, MAGIC_FIX_PHONE_HINT, NOTHING_TO_FIX, NO_SPECKS, artTickLine, fixAnnouncement, fixBarLine, fixedLine, holeTickLine, loopMask, magicOverlay, noSpecksAnnouncement, type LoopPoint, type MagicPlan } from '@/lib/magicFix';
-import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, NO_OUTLINE_TITLE, CLEAN_WHITE_EDGE, SHOW_WHITE_EDGE, editorOutlineCleaned, erasedLine, floodRegion, scanOutline, tapAgainLine } from '@/lib/outlineClean';
+import { ERASE_AREA_DEFAULT, ERASE_AREA_MAX, erasedLine, floodRegion, tapAgainLine } from '@/lib/outlineClean';
 import { touchErasePress, type EveryFramePlan } from '@/lib/eraseEveryFrame';
 import { EVERY_FRAME_WORDS } from '@/lib/eraseEveryFrameWords';
 import EveryFrameStrip from '@/components/sprites/EveryFrameStrip';
@@ -208,6 +215,15 @@ const SHEET_BUTTON = `flex flex-col items-center justify-center gap-1 min-h-14 p
 // A header action held while Remap colors is open: dimmed, still focusable.
 const HELD = 'opacity-40 cursor-not-allowed';
 const PANEL_BUTTON = `flex items-center gap-2 px-2 py-1.5 min-h-8 pointer-coarse:min-h-11 rounded text-xs font-mono text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed text-left ${FOCUS_RING}`;
+// The line after Clean (DESIGN's ticket leftover-on-open, section 3): a line
+// with nothing left to press goes after 10 seconds.
+const CLEAN_LINE_MS = 10_000;
+// Its buttons: 44 px on a touch screen; the main one in the card's amber.
+const LINE_TAP = 'min-h-11 md:min-h-8 pointer-coarse:min-h-11';
+const LINE_BUTTON = `${LINE_TAP} inline-flex items-center justify-center px-3 rounded-md text-xs font-mono text-text-primary border border-border-default hover:bg-bg-hover cursor-pointer ${FOCUS_RING}`;
+const LINE_MAIN = `${LINE_TAP} inline-flex items-center justify-center px-3 rounded-md text-xs font-mono font-semibold bg-accent-amber text-bg-primary border border-accent-amber hover:opacity-90 cursor-pointer ${FOCUS_RING}`;
+// The opening line's last button, "Not a problem": a quiet text button.
+const LINE_TEXT = `${LINE_TAP} inline-flex items-center justify-center px-2 rounded-md text-xs font-mono text-text-secondary underline underline-offset-2 hover:text-text-primary cursor-pointer ${FOCUS_RING}`;
 
 /** Scope key for editor hotkeys — keeps brush-size / undo / redo bindings
  *  isolated to the editor subtree so they don't fire when a text input
@@ -395,6 +411,10 @@ interface PixelEditorBodyProps {
    * lines that apply, shown under the header until closed.
    */
   openedNotice?: { title: string; lines: string[] };
+  /** The result card's "See it in the editor" (DESIGN's ticket
+   *  leftover-on-open, section 8.1; HQ 2026-12-30-093): the pixels its Clean
+   *  left, by frame, shown as the editor's marks once the frames are in. */
+  openMarks?: { frame: number; idx: Int32Array }[];
   /** The sheet check: the group these frames are, from Upload & Slice. Its
    *  type counts when set and not the default Idle (HQ 2026-12-26-064). */
   checkGroup?: EditorGroup | null;
@@ -429,6 +449,7 @@ export default function PixelEditorBody({
   onSaveCopy,
   leaving,
   openedNotice,
+  openMarks,
   checkGroup = null,
 }: PixelEditorBodyProps) {
   // ED-11: opened on an animation's frames (mount-stable, as the image is).
@@ -541,7 +562,41 @@ export default function PixelEditorBody({
   const redo = useEditorStore((s) => s.redo);
   const flipHorizontal = useEditorStore((s) => s.flipHorizontal);
   const cleanResidue = useEditorStore((s) => s.cleanResidue);
-  const cleanOutline = useEditorStore((s) => s.cleanOutline);
+  const cleanResidueInSlices = useEditorStore((s) => s.cleanResidueInSlices);
+  // A clean that takes longer than a blink says so on its button, and a
+  // second press waits for it (HQ 2026-12-30-069).
+  const [cleanBusy, setCleanBusy] = useState(false);
+  const cleaningRef = useRef(false);
+  const cleanMarked = useEditorStore((s) => s.cleanMarked);
+  // The last Clean while it stands (DESIGN's ticket leftover-on-open,
+  // sections 3, 8 and 8.3): 1 with its own step showing, 2 with the second
+  // press's; 0 once an edit put it away.
+  const lastClean = useEditorStore((s) => s.lastClean);
+  const cleanStage = useEditorStore((s) => { const l = s.liveClean(); return l ? (l.second ? 2 : 1) : 0; });
+  // A line with no step behind it: nothing found, or the picture changed
+  // while Clean read it (section 8.2). It goes at the next press or edit.
+  const [cleanNote, setCleanNote] = useState<string | null>(null);
+  // The line put away after 10 s, for one Clean and one stage; and the
+  // marks put away with Show marks turned off, for one Clean.
+  const [cleanLineHidden, setCleanLineHidden] = useState<{ clean: LastClean; stage: number } | null>(null);
+  const [marksHiddenFor, setMarksHiddenFor] = useState<LastClean | null>(null);
+  // Show marks' dashed marks in the frame showing, from its preview.
+  const [previewMarks, setPreviewMarks] = useState<{ pixels: Uint8ClampedArray; idx: Int32Array; any: boolean } | null>(null);
+  const cleanLineRef = useRef<HTMLDivElement>(null);
+  const cleanFocusRef = useRef<'undo' | 'marked' | null>(null);
+  // The line when a sprite opens (DESIGN's ticket leftover-on-open, sections
+  // 1 to 4): what Clean would take as it opened, recorded by pixel, and the
+  // frames it would take in; answered once, for the draft.
+  const [opening, setOpening] = useState<{ rec: RecordedClean; ids: string[]; frames: number[] } | null>(null);
+  const [openingDone, setOpeningDone] = useState(false);
+  const openingRanRef = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   const eraseArea = useEditorStore((s) => s.eraseArea);
   const hasPixels = useEditorStore((s) => s.pixels != null);
   const revertToOriginal = useEditorStore((s) => s.revertToOriginal);
@@ -737,20 +792,6 @@ export default function PixelEditorBody({
   // "Preview snap" opens Remap colors matched to this palette.
   const [remapMatch, setRemapMatch] = useState<string | undefined>(undefined);
 
-  // The white outline (DESIGN's outline ticket, 3): "Show outline" marks
-  // what "Clean outline" would take, on its own layer, rescanned after
-  // strokes as "Show residue" is. Whether there is an outline at all is
-  // kept current either way, since "Clean outline" is off without one.
-  const [showOutline, setShowOutline] = useState(false);
-  const showOutlineRef = useRef(false);
-  const outlineCanvasRef = useRef<HTMLCanvasElement>(null);
-  const outlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const outlineIdleRef = useRef<number | null>(null);
-  const [outlineAvailable, setOutlineAvailable] = useState(false);
-  // A scan is waiting (REV-L1): "Clean outline" stays on meanwhile, and a
-  // press runs the scan first (AUDIT ED-17 r1 L2).
-  const [outlinePending, setOutlinePending] = useState(false);
-  const cleanOutlineOn = outlineAvailable || outlinePending;
 
   // "Erase area": its tolerance, the cell under the mouse (its run is marked
   // before a click) or the cell a first tap marked on a touch screen, and a
@@ -759,7 +800,6 @@ export default function PixelEditorBody({
   const [eraseTolerance, setEraseTolerance] = useState(ERASE_AREA_DEFAULT);
   const eraseToleranceRef = useRef(ERASE_AREA_DEFAULT);
   const toleranceId = useId();
-  const noOutlineId = useId();
   const areaCanvasRef = useRef<HTMLCanvasElement>(null);
   const areaHoverRef = useRef<{ x: number; y: number } | null>(null);
   const areaRafRef = useRef<number | null>(null);
@@ -1020,6 +1060,59 @@ export default function PixelEditorBody({
   const editorHeight = useEditorStore((s) => s.height);
   const onionShown = onionAvailable && onionOn;
 
+  // The line after Clean (DESIGN's ticket leftover-on-open, sections 3, 8,
+  // 8.2 and 8.3), from the store's last Clean: its own step showing, then
+  // the second press's; Undo, by its button or the toolbar's, walks back.
+  const cleanShown = cleanStage > 0 && lastClean && !(cleanLineHidden && cleanLineHidden.clean === lastClean && cleanLineHidden.stage === cleanStage) ? lastClean : null;
+  // A note (the last press found nothing, or the picture changed while it
+  // read) comes first while it shows; then the last Clean's line, which a
+  // press that found nothing leaves standing (AUDIT S7-L2).
+  const cleanRow = cleanNote ? { text: cleanNote, after: '', marked: null, undo: false } : cleanShown
+    ? cleanLine({ ...cleanShown.done, took: cleanShown.took }, cleanStage === 2 ? cleanShown.more : null)
+    : null;
+  // While marks stand, a screen reader hears how many (section 8.4.1).
+  const cleanCount = !cleanNote && cleanShown && cleanStage === 1 && cleanShown.done.marked > 0 ? markedCountLine(cleanShown.done.marked, cleanShown.done.markedFrames.length) : null;
+  // A line with nothing marked to press goes after 10 s; one with marks
+  // stays while they do.
+  const lineWaits = cleanNote ? true : cleanShown ? cleanStage === 2 || cleanShown.done.marked === 0 : false;
+  useEffect(() => {
+    if (!lineWaits) return;
+    const clean = cleanShown, stage = cleanStage, note = cleanNote;
+    const t = setTimeout(() => {
+      if (note) setCleanNote(null);
+      else if (clean) setCleanLineHidden({ clean, stage });
+    }, CLEAN_LINE_MS);
+    return () => clearTimeout(t);
+  }, [lineWaits, cleanShown, cleanStage, cleanNote]);
+  // A note goes at the next edit.
+  useEffect(() => useEditorStore.subscribe((st) => st.revision, () => setCleanNote(null)), []);
+  // After a press on the line, the focus goes to the button that is there now.
+  useEffect(() => {
+    const want = cleanFocusRef.current;
+    if (!want) return;
+    cleanFocusRef.current = null;
+    cleanLineRef.current?.querySelector<HTMLButtonElement>(want === 'undo' ? '[data-clean-undo]' : '[data-clean-marked]')?.focus();
+  }, [cleanStage]);
+  // The marks in the frame showing (section 8): the last Clean's, at once
+  // and without Show marks, while its own step shows; else Show marks'
+  // preview. Only pixels still holding the color they had are marked.
+  const shownFrameId = storeFrames[storeActive]?.id ?? '';
+  const cleanMarksNow = useMemo(() => {
+    if (cleanStage !== 1 || !lastClean || marksHiddenFor === lastClean) return null;
+    const m = lastClean.byFrame.get(shownFrameId);
+    const px = useEditorStore.getState().pixels;
+    return m && px ? marksStillHeld(px, m.idx, m.rgba) : null;
+  }, [cleanStage, lastClean, marksHiddenFor, shownFrameId]);
+  const previewNow = showResidue && previewMarks && previewMarks.pixels === useEditorStore.getState().pixels ? previewMarks : null;
+  const dashedIdx = cleanMarksNow ?? previewNow?.idx ?? null;
+  const dashed = useMemo(() => (dashedIdx && dashedIdx.length > 0 && editorWidth > 0 && editorHeight > 0 ? marksDrawing(dashedIdx, editorWidth, editorHeight, zoom) : null), [dashedIdx, editorWidth, editorHeight, zoom]);
+  // The frame strip's amber dots: frames the last Clean marked, with how
+  // many pixels, for each tile's name (section 8.4.1).
+  const markedFrameIds = useMemo(() => (cleanStage === 1 && lastClean && marksHiddenFor !== lastClean ? new Map([...lastClean.byFrame].map(([id, m]) => [id, m.idx.length])) : null), [cleanStage, lastClean, marksHiddenFor]);
+  // The badge's count for a screen reader: the last Clean's, else Show
+  // marks' preview of the frame showing (section 8.4.1).
+  const marksCount = cleanMarksNow && cleanMarksNow.length > 0 && lastClean ? [lastClean.done.marked, lastClean.done.markedFrames.length] : previewNow && previewNow.idx.length > 0 ? [previewNow.idx.length, 1] : null;
+
   // Fit (W2): the zoom at which the whole image fits the canvas area, kept
   // current as the area or the image size changes. It drives the "Fit"
   // button and the smallest zoom pinch, wheel and buttons may reach.
@@ -1253,9 +1346,9 @@ export default function PixelEditorBody({
       rc.style.width = `${width * zoom}px`;
       rc.style.height = `${height * zoom}px`;
     }
-    // The outline marks, the "Erase area" preview, the selection's tint,
+    // The "Erase area" preview, the selection's tint,
     // Replace color's marks and Magic fix's sit there too.
-    for (const layer of [outlineCanvasRef.current, areaCanvasRef.current, selTintRef.current, replaceCanvasRef.current, magicCanvasRef.current, offPaletteCanvasRef.current]) {
+    for (const layer of [areaCanvasRef.current, selTintRef.current, replaceCanvasRef.current, magicCanvasRef.current, offPaletteCanvasRef.current]) {
       if (!layer) continue;
       layer.style.width = `${width * zoom}px`;
       layer.style.height = `${height * zoom}px`;
@@ -1346,23 +1439,41 @@ export default function PixelEditorBody({
   }, [zoom]);
 
   // "Show leftover background": scan the pixels as they are now and mark
-  // what a clean would change (the store's scanLeftover, as Clean reads
-  // it). Reads the store at call time, so a scan that runs after more edits
-  // marks the newest pixels, never an older copy.
+  // what a clean would change (the store's scan, as Clean reads it), in
+  // slices so a big sheet's first scan never holds the page (HQ
+  // 2026-12-30-069). Reads the store at call time, and a newer scan, a
+  // change to the pixels or Show turned off stops an older one, so the
+  // marks are always the newest pixels', never an older copy's.
+  const overlayRunRef = useRef(0);
   const drawResidueOverlay = useCallback(() => {
-    const rc = residueCanvasRef.current;
-    if (!rc) return;
-    const scan = useEditorStore.getState().scanLeftover();
-    if (!scan) {
-      rc.getContext('2d')?.clearRect(0, 0, rc.width, rc.height);
-      return;
-    }
-    const { width, height } = scan;
-    if (rc.width !== width || rc.height !== height) {
-      rc.width = width;
-      rc.height = height;
-    }
-    rc.getContext('2d')!.putImageData(new ImageData(leftoverOverlay(scan), width, height), 0, 0);
+    if (!residueCanvasRef.current) return;
+    const run = ++overlayRunRef.current;
+    // What Clean would take, solid, and what it would mark, dashed: pink,
+    // the key colors and white (DESIGN's ticket leftover-on-open, sections 7
+    // and 8). In slices; a newer scan or Show turned off stops an older one.
+    const at = useEditorStore.getState().pixels;
+    void useEditorStore.getState().scanCleanInSlices(() => run !== overlayRunRef.current || !showResidueRef.current).then((v) => {
+      const rc = residueCanvasRef.current;
+      if (!rc || run !== overlayRunRef.current) return;
+      if (!v) {
+        // No picture: no marks. A picture changed meanwhile is scanned again.
+        if (!useEditorStore.getState().pixels) {
+          rc.getContext('2d')?.clearRect(0, 0, rc.width, rc.height);
+          setPreviewMarks(null);
+        }
+        return;
+      }
+      const { width, height } = v;
+      if (rc.width !== width || rc.height !== height) {
+        rc.width = width;
+        rc.height = height;
+      }
+      const solid = cleanOverlay(width, height, v.scan, v.white);
+      let any = v.marked.length > 0;
+      for (let i = 3; !any && i < solid.length; i += 4) if (solid[i] !== 0) any = true;
+      rc.getContext('2d')!.putImageData(new ImageData(solid, width, height), 0, 0);
+      setPreviewMarks(at ? { pixels: at, idx: v.marked, any } : null);
+    });
   }, []);
 
   // After any pixel change while the layer is on, scan once the edits pause.
@@ -1393,8 +1504,53 @@ export default function PixelEditorBody({
       residueTimerRef.current = null;
     }
     if (next) drawResidueOverlay();
+    else {
+      // Show marks turned off puts the last Clean's marks away too (section 8).
+      setPreviewMarks(null);
+      setMarksHiddenFor(useEditorStore.getState().lastClean);
+    }
     setShowResidue(next);
   }, [drawResidueOverlay]);
+  // Opened from the result card's "See it in the editor": what its Clean
+  // left becomes the editor's marks, with their line, once the frames are in
+  // (HQ 2026-12-30-093). They go at the next edit, as the others do.
+  const marksOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!openMarks || marksOpenedRef.current || !hasPixels) return;
+    marksOpenedRef.current = true;
+    useEditorStore.getState().takeMarks(openMarks);
+  }, [openMarks, hasPixels]);
+
+  // The opening line (sections 1 and 2): for the AI's own pictures, not on
+  // Attack or Destroy, the first time the draft opens until it is answered.
+  // The one Clean's scan, on every frame as it opened, in slices; nothing
+  // shows while it runs, and nothing is said when it would take nothing
+  // (marks alone never bring the line).
+  useEffect(() => {
+    if (openingRanRef.current || !hasPixels || openMarks) return;
+    openingRanRef.current = true;
+    const st = useEditorStore.getState();
+    if (!openingWanted(source?.kind, st.tags.map((t) => t.name)) || openingAnswered(draftKey, safeStorage())) return;
+    const live = st.getFrames();
+    const pics = live.length > 0 ? live.map((f) => f.pixels) : st.pixels ? [st.pixels] : [];
+    const ids = live.length > 0 ? live.map((f) => f.id) : [''];
+    if (pics.length === 0) return;
+    void cleanSheetInSlices(pics, st.width, st.height, turnIfDue, () => !aliveRef.current).then((r) => {
+      if (!r || !aliveRef.current) return;
+      const frames = r.frames.flatMap((f, i) => (f.taken > 0 ? [i + 1] : []));
+      if (frames.length > 0) setOpening({ rec: recordedClean(pics, r), ids, frames });
+    });
+  }, [hasPixels, openMarks, source, draftKey]);
+  const openingShown = opening !== null && !openingDone;
+  const openingShownRef = useRef(false);
+  useEffect(() => {
+    openingShownRef.current = openingShown;
+  }, [openingShown]);
+  // Answered, for good: cleaned, or "Not a problem" (section 1).
+  const answerOpeningLine = useCallback(() => {
+    setOpeningDone(true);
+    answerOpening(draftKey, safeStorage());
+  }, [draftKey]);
 
   // The off-palette flag counts the picture as Save writes it: the frame
   // drawn on, its visible layers laid down, reference layers never (BUILD-2
@@ -1540,69 +1696,6 @@ export default function PixelEditorBody({
     refreshOffPalette();
   }, [refreshOffPalette]);
 
-  // A scan waiting to run is dropped.
-  const cancelOutlineScan = useCallback(() => {
-    if (outlineTimerRef.current !== null) {
-      clearTimeout(outlineTimerRef.current);
-      outlineTimerRef.current = null;
-    }
-    if (outlineIdleRef.current !== null) {
-      window.cancelIdleCallback?.(outlineIdleRef.current);
-      outlineIdleRef.current = null;
-    }
-  }, []);
-
-  // The white outline: scan the pixels as they are now, keep whether there
-  // is one, and mark it when "Show outline" is on. Reads the store at call
-  // time, as the residue scan does. Returns how many pixels it marks.
-  const refreshOutline = useCallback((): number => {
-    cancelOutlineScan();
-    setOutlinePending(false);
-    const oc = outlineCanvasRef.current;
-    const { pixels, width, height } = useEditorStore.getState();
-    if (!pixels || width === 0 || height === 0) {
-      setOutlineAvailable(false);
-      oc?.getContext('2d')?.clearRect(0, 0, oc.width, oc.height);
-      return 0;
-    }
-    const { kinds, count } = scanOutline(pixels, width, height);
-    setOutlineAvailable(count > 0);
-    if (!oc || !showOutlineRef.current) return count;
-    if (oc.width !== width || oc.height !== height) {
-      oc.width = width;
-      oc.height = height;
-    }
-    oc.getContext('2d')!.putImageData(new ImageData(residueOverlay(kinds, width, height), width, height), 0, 0);
-    return count;
-  }, [cancelOutlineScan]);
-
-  // After the pixels change, scan once the edits pause: never in the frame
-  // of a stroke, an Undo or Redo, or a shape's move, which a whole-picture
-  // scan would hold up (REV-L1, the outline clean review: 168 ms at 1,024
-  // by 1,024). With "Show outline" off the scan only keeps "Clean outline"
-  // on or off, so it waits for idle time as well.
-  const scheduleOutline = useCallback(() => {
-    cancelOutlineScan();
-    setOutlinePending(true);
-    outlineTimerRef.current = setTimeout(() => {
-      outlineTimerRef.current = null;
-      if (showOutlineRef.current || typeof window.requestIdleCallback !== 'function') {
-        refreshOutline();
-        return;
-      }
-      outlineIdleRef.current = window.requestIdleCallback(() => {
-        outlineIdleRef.current = null;
-        refreshOutline();
-      }, { timeout: 1000 });
-    }, RESIDUE_RESCAN_MS);
-  }, [cancelOutlineScan, refreshOutline]);
-
-  const toggleShowOutline = useCallback(() => {
-    const next = !showOutlineRef.current;
-    showOutlineRef.current = next;
-    if (next) refreshOutline();
-    setShowOutline(next);
-  }, [refreshOutline]);
 
 
   // "Erase area": mark the run a click on the hovered cell would erase.
@@ -1737,20 +1830,11 @@ export default function PixelEditorBody({
         }
         if (rect === null) redrawResidueOverlayNow();
         else scheduleResidueOverlay();
-        // A whole new picture (Undo, Redo, a flip): the old marks go at once
-        // and the new ones come with the scan, so wrong marks never show
-        // (AUDIT ED-17 r1 L2).
-        if (rect === null) {
-          const oc = outlineCanvasRef.current;
-          oc?.getContext('2d')?.clearRect(0, 0, oc.width, oc.height);
-        }
-        scheduleOutline();
         if (areaHoverRef.current) scheduleAreaPreview();
       }
     );
-    refreshOutline();
     return unsub;
-  }, [renderCanvasesFull, patchDirtyRect, drawGridOverlay, scheduleResidueOverlay, redrawResidueOverlayNow, refreshOutline, scheduleOutline, scheduleAreaPreview]);
+  }, [renderCanvasesFull, patchDirtyRect, drawGridOverlay, scheduleResidueOverlay, redrawResidueOverlayNow, scheduleAreaPreview]);
 
   // Re-render on zoom change (image canvas's CSS size + overlay's full
   // geometry). Wave 2a: this MUST be a layout effect so the canvas CSS size
@@ -2399,21 +2483,19 @@ export default function PixelEditorBody({
   // Choosing another turns the one showing off first; choosing the one
   // showing hides it. With nothing outside the project palette, there is
   // nothing to mark, and the status line says so.
-  const shownMark: MarkKind | null = showOutline ? 'whiteedge' : showResidue ? 'leftover' : showOffPalette ? 'offpalette' : null;
+  const shownMark: MarkKind | null = showResidue ? 'leftover' : showOffPalette ? 'offpalette' : null;
   const pickMark = useCallback((kind: MarkKind) => {
-    const now: MarkKind | null = showOutlineRef.current ? 'whiteedge' : showResidueRef.current ? 'leftover' : showOffPaletteRef.current ? 'offpalette' : null;
+    const now: MarkKind | null = showResidueRef.current ? 'leftover' : showOffPaletteRef.current ? 'offpalette' : null;
     if (kind === 'offpalette' && now !== 'offpalette' && !offPalRef.current) {
       say(ALL_IN_PALETTE_LINE, 3000);
       return;
     }
     const next = chooseMark(now, kind);
-    if (showOutlineRef.current && next !== 'whiteedge') toggleShowOutline();
     if (showResidueRef.current && next !== 'leftover') toggleShowResidue();
     if (showOffPaletteRef.current && next !== 'offpalette') toggleShowOffPalette();
-    if (next === 'whiteedge' && !showOutlineRef.current) toggleShowOutline();
     if (next === 'leftover' && !showResidueRef.current) toggleShowResidue();
     if (next === 'offpalette' && !showOffPaletteRef.current) toggleShowOffPalette();
-  }, [say, toggleShowOutline, toggleShowResidue, toggleShowOffPalette]);
+  }, [say, toggleShowResidue, toggleShowOffPalette]);
   // Revert to original: one step; with layers it is refused while a layer
   // is locked, and says why (Layers L1).
   const handleRevert = useCallback(() => {
@@ -3874,33 +3956,88 @@ export default function PixelEditorBody({
   );
 
   // "Clean leftover background": one undo step, then say how many pixels
-  // changed and in how many key colors, any green, blue or cyan it left as
-  // art, or that none was found. The
+  // changed (cleared or recolored) and in how many key colors, any green,
+  // blue or cyan it left as art, any pink it left marked, or that none was
+  // found. The
   // overlay, when on, rescans through the pixel subscription.
   const handleCleanResidue = useCallback(() => {
     // Layers L1: on a hidden or locked layer the store refuses, and the
     // layer's line is said; no result line (AUDIT layers-l1 r1 LOW-1).
     const now = useEditorStore.getState();
     if (blockedReason(now.layers[now.activeLayer])) { cleanResidue(); return; }
-    const { cleared, despilled, colors, left } = cleanResidue();
-    const n = cleared + despilled;
-    if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-    setBrushToast(cleanToast(n, colors, left));
-    brushToastTimerRef.current = setTimeout(() => setBrushToast(null), left.length > 0 ? LEFT_TOAST_MS : 2000);
-  }, [cleanResidue]);
+    if (cleaningRef.current) return;
+    cleaningRef.current = true;
+    // A new press puts the last line away, the opening line's too, answered.
+    setCleanNote(null);
+    if (openingShownRef.current) answerOpeningLine();
+    // Read in slices (HQ 2026-12-30-069). After a blink the button says it
+    // is working, and so does the status line, which a phone keeps once
+    // its More sheet closes.
+    let saidBusy = false;
+    const slow = setTimeout(() => {
+      setCleanBusy(true);
+      if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
+      setBrushToast(CLEAN_LEFTOVER_BUSY);
+      saidBusy = true;
+    }, CLEAN_BUSY_MS);
+    // Every frame in one go: pink, the key colors and white (DESIGN's
+    // ticket leftover-on-open, sections 3, 7 and 8). What it did is said in
+    // the line above the canvas, which follows the store's lastClean.
+    void cleanResidueInSlices().then((r) => {
+      clearTimeout(slow);
+      cleaningRef.current = false;
+      setCleanBusy(false);
+      if (saidBusy) setBrushToast(null);
+      setCleanLineHidden(null);
+      setMarksHiddenFor(null);
+      // The picture changed while it read: nothing was cleaned (section 8.2).
+      if (!r) {
+        setCleanNote(CHANGED_WHILE_LINE);
+        return;
+      }
+      // Nothing taken and nothing marked: a line with no buttons.
+      if (r.frames === 0 && r.marked === 0) setCleanNote(cleanLine({ ...r, took: false }).text);
+    });
+  }, [cleanResidue, cleanResidueInSlices, answerOpeningLine]);
 
-  // "Clean outline": one undo step, then say how many pixels went. Off
-  // (aria-disabled, so it keeps focus and its title) when none is found.
-  const handleCleanOutline = useCallback(() => {
-    // A scan still waiting runs now, so the press goes by the picture as it is.
-    const pending = outlineTimerRef.current !== null || outlineIdleRef.current !== null;
-    if (pending ? refreshOutline() === 0 : !outlineAvailable) return;
-    const n = cleanOutline();
-    if (n === 0) return;
-    if (brushToastTimerRef.current) clearTimeout(brushToastTimerRef.current);
-    setBrushToast(editorOutlineCleaned(n));
-    brushToastTimerRef.current = setTimeout(() => setBrushToast(null), 2000);
-  }, [cleanOutline, outlineAvailable, refreshOutline]);
+  // The opening line's three buttons (section 2). Clean takes only what the
+  // scan found as the sprite opened, on pixels that still hold what they held
+  // then (section 4); on an equipment layer, the drawing's own Clean.
+  const handleOpeningClean = useCallback(() => {
+    const o = opening;
+    if (!o) return;
+    const now = useEditorStore.getState();
+    if (blockedReason(now.layers[now.activeLayer])) { cleanResidue(); return; }
+    const eq = now.layers[now.activeLayer]?.role === 'equipment';
+    if (eq) { handleCleanResidue(); return; }
+    answerOpeningLine();
+    setCleanNote(null);
+    setCleanLineHidden(null);
+    setMarksHiddenFor(null);
+    const r = now.cleanAsOpened(o.rec, o.ids);
+    if (r && r.frames === 0 && r.marked === 0) setCleanNote(cleanLine({ ...r, took: false }).text);
+  }, [opening, cleanResidue, handleCleanResidue, answerOpeningLine]);
+  // "Show where": the leftover marks on, and Fix and check open where it is;
+  // the line stays.
+  const handleOpeningShow = useCallback(() => {
+    if (!showResidueRef.current) toggleShowResidue();
+    if (!sectionOpen('fix', sections, layerCount)) flipSection('fix');
+  }, [toggleShowResidue, sections, layerCount, flipSection]);
+
+  // "Clean the marked pixels too" (section 8): every marked pixel in every
+  // frame, as a step of its own; focus goes to "Undo cleaning".
+  const handleCleanMarked = useCallback(() => {
+    const m = cleanMarked();
+    if (m.pixels > 0) cleanFocusRef.current = 'undo';
+  }, [cleanMarked]);
+  // "Undo cleaning": the toolbar's Undo, one step (section 8.3: the second
+  // press first, then the Clean).
+  const handleUndoCleaning = useCallback(() => {
+    const st = useEditorStore.getState().liveClean();
+    if (!st) return;
+    undo();
+    if (st.second) cleanFocusRef.current = st.clean.done.marked > 0 ? 'marked' : 'undo';
+  }, [undo]);
 
   // Fix #3: scope every editor hotkey to the 'editor' scope so they don't
   // fire while a text input (e.g., the future project-name prompt or a
@@ -4386,15 +4523,7 @@ export default function PixelEditorBody({
         clearTimeout(residueTimerRef.current);
         residueTimerRef.current = null;
       }
-      // Nor does an outline rescan or an "Erase area" preview.
-      if (outlineTimerRef.current !== null) {
-        clearTimeout(outlineTimerRef.current);
-        outlineTimerRef.current = null;
-      }
-      if (outlineIdleRef.current !== null) {
-        window.cancelIdleCallback?.(outlineIdleRef.current);
-        outlineIdleRef.current = null;
-      }
+      // Nor does an "Erase area" preview.
       if (areaRafRef.current !== null) {
         cancelAnimationFrame(areaRafRef.current);
         areaRafRef.current = null;
@@ -4573,7 +4702,6 @@ export default function PixelEditorBody({
     switch (id) {
       case 'mirror': return info('mirror', toolTitle(MIRROR_LABEL, MIRROR_KEY), MIRROR_LABEL, MIRROR_KEY, false, 'right');
       case 'showleftover': return info('showleftover', SHOW_LEFTOVER_LABEL, SHOW_LEFTOVER_LABEL, null, !hasPixels, 'right');
-      case 'showoutline': return info('showoutline', SHOW_WHITE_EDGE, SHOW_WHITE_EDGE, null, !hasPixels, 'right');
       case 'showmarks': return info('showmarks', SHOW_MARKS_LABEL, SHOW_MARKS_LABEL, null, !hasPixels, 'right');
       case 'onion': return info('onion', 'Onion skin (O)', 'Onion skin', 'O', false, 'right');
       case 'undo': return info('undo', undoTitle(apple), 'Undo', undoTitle(apple).slice(6, -1), !canUndo, 'right');
@@ -4583,7 +4711,6 @@ export default function PixelEditorBody({
       case 'replace': return info('replace', REPLACE_COLOR_LABEL, REPLACE_COLOR_LABEL, null, !hasPixels, 'left');
       case 'remap': return info('remap', REMAP_COLORS_LABEL, REMAP_COLORS_LABEL, null, !hasPixels, 'left');
       case 'cleanleftover': return info('cleanleftover', CLEAN_LEFTOVER_LABEL, CLEAN_LEFTOVER_LABEL, null, !hasPixels, 'left');
-      case 'cleanoutline': return info('cleanoutline', cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE, CLEAN_WHITE_EDGE, null, !cleanOutlineOn, 'left');
       case 'showoffpalette': return info('showoffpalette', SHOW_OFF_PALETTE_LABEL, SHOW_OFF_PALETTE_LABEL, null, false, 'left');
       default: return null;
     }
@@ -4817,6 +4944,54 @@ export default function PixelEditorBody({
           </button>
         </div>
       )}
+      {/* The line after Clean (DESIGN's ticket leftover-on-open, sections 3,
+          8, 8.2 and 8.3): under the header, in the card's quiet style, a
+          thin amber rule; it pushes the canvas down. At 390 the words wrap
+          and the buttons drop below, 44 px tall, each across the row. */}
+      {cleanRow && !loadError && (
+        <div ref={cleanLineRef} data-clean-line="" className="flex flex-col items-stretch md:flex-row md:items-center flex-wrap gap-2 md:gap-3 mx-3 md:mx-4 mt-2.5 mb-1 px-3 py-2 border-l-2 border-accent-amber bg-bg-surface text-xs font-mono">
+          <div role="status" aria-live="polite" className="flex-1 min-w-0 md:min-w-[260px] leading-relaxed">
+            <p className="text-text-primary">{cleanRow.text}</p>
+            {cleanRow.after && <p className="text-[11px] text-text-muted">{cleanRow.after}</p>}
+            {cleanCount && <span className="sr-only"> {cleanCount}</span>}
+          </div>
+          {(cleanRow.marked || cleanRow.undo) && (
+            <div className="flex flex-col md:flex-row md:flex-wrap gap-2">
+              {cleanRow.marked && (
+                <button type="button" data-clean-marked="" onClick={handleCleanMarked} className={cleanRow.marked === 'main' ? LINE_MAIN : LINE_BUTTON}>
+                  {CLEAN_MARKED_TOO}
+                </button>
+              )}
+              {cleanRow.undo && (
+                <button type="button" data-clean-undo="" onClick={handleUndoCleaning} className={LINE_BUTTON}>
+                  {UNDO_CLEAN}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {/* The line when a sprite opens (sections 1 and 2), in the same place
+          and look; Clean is the main button. At 390 it spans the row and the
+          other two share the next, each 44 px. */}
+      {!cleanRow && openingShown && !loadError && (
+        <div data-opening-line="" className="flex flex-col items-stretch md:flex-row md:items-center flex-wrap gap-2 md:gap-3 mx-3 md:mx-4 mt-2.5 mb-1 px-3 py-2 border-l-2 border-accent-amber bg-bg-surface text-xs font-mono">
+          <div role="status" aria-live="polite" className="flex-1 min-w-0 md:min-w-[260px] leading-relaxed">
+            <p className="text-text-primary">{openingLineWords(opening.frames)}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
+            <button type="button" data-opening-clean="" onClick={handleOpeningClean} className={`${LINE_MAIN} col-span-2`}>
+              {CLEAN_LEFTOVER_LABEL}
+            </button>
+            <button type="button" data-opening-show="" onClick={handleOpeningShow} className={LINE_BUTTON}>
+              {SHOW_WHERE}
+            </button>
+            <button type="button" data-opening-dismiss="" onClick={answerOpeningLine} className={LINE_TEXT}>
+              {NOT_A_PROBLEM}
+            </button>
+          </div>
+        </div>
+      )}
       </div>
 
       {/* The tools (DESIGN's tools batch, A5). By mouse or touch from 768 px:
@@ -4873,8 +5048,8 @@ export default function PixelEditorBody({
                   </button>
                 </span>
                 {/* "Show marks" (DESIGN design/editor-panel.md, pick 7): one
-                    button for white edge, leftover background and colors
-                    outside the project palette, one set at a time. */}
+                    button for leftover background (white included) and
+                    colors outside the project palette, one set at a time. */}
                 <span {...cards.anchorProps('showmarks', true)} className={RAIL_ANCHOR}>
                   <EditorMarksMenu
                     where="rail"
@@ -5429,6 +5604,7 @@ export default function PixelEditorBody({
             onModeChange={setPlayMode}
             onSheetChange={setFramesUiOpen}
             previews={remapPreview}
+            marked={markedFrameIds}
           />
         )}
 
@@ -5519,14 +5695,7 @@ export default function PixelEditorBody({
               className="absolute top-0 left-0 pointer-events-none"
               style={{ imageRendering: layerRendering, display: showOffPalette ? 'block' : 'none' }}
             />
-            {/* "Show outline" marks and the "Erase area" preview, the same way. */}
-            <canvas
-              ref={outlineCanvasRef}
-              aria-hidden="true"
-              data-outline-overlay=""
-              className="absolute top-0 left-0 pointer-events-none"
-              style={{ imageRendering: layerRendering, display: showOutline ? 'block' : 'none' }}
-            />
+            {/* The "Erase area" preview, the same way. */}
             <canvas
               ref={areaCanvasRef}
               aria-hidden="true"
@@ -5580,6 +5749,27 @@ export default function PixelEditorBody({
                 {mirrorHorizontal && (
                   <line x1={0} y1={(editorHeight * zoom) / 2} x2={editorWidth * zoom} y2={(editorHeight * zoom) / 2} stroke="#2dd4bf" strokeWidth={1} />
                 )}
+              </svg>
+            )}
+            {/* What Clean left and marked (DESIGN's ticket leftover-on-open,
+                section 8): a dashed amber outline round each run, 2 px on and
+                2 off, over a 1 px dark edge, in screen px; a run too small on
+                the screen gets a 6 px box. Visual only: the line above the
+                canvas says it in words. */}
+            {dashed && (
+              <svg
+                aria-hidden="true"
+                data-clean-marks=""
+                className="absolute top-0 left-0 pointer-events-none"
+                width={editorWidth * zoom}
+                height={editorHeight * zoom}
+                style={{ overflow: 'visible' }}
+                shapeRendering="crispEdges"
+              >
+                {dashed.path && <path d={dashed.path} fill="none" stroke={MARK_EDGE} strokeWidth={3} />}
+                {dashed.boxes.map((b, i) => <rect key={`e${i}`} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke={MARK_EDGE} strokeWidth={3} />)}
+                {dashed.path && <path d={dashed.path} fill="none" stroke={MARK_AMBER} strokeWidth={1} strokeDasharray={MARK_DASH} />}
+                {dashed.boxes.map((b, i) => <rect key={`a${i}`} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke={MARK_AMBER} strokeWidth={1} strokeDasharray={MARK_DASH} />)}
               </svg>
             )}
             {/* The selection's dashed edge (and a shape being drawn), above
@@ -5668,11 +5858,13 @@ export default function PixelEditorBody({
             />
           </div>
 
-          {/* "Showing: white edge": the set of marks on the canvas, named
+          {/* "Showing: leftover background": the set of marks on the canvas, named
               (DESIGN design/editor-panel.md, pick 7). */}
           {shownMark && (
             <p data-marks-line="" className="absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)] px-2 py-1 rounded bg-bg-primary/90 backdrop-blur-sm border border-border-subtle text-[11px] font-mono text-text-secondary pointer-events-none">
-              {showingLine(shownMark)}
+              {/* With nothing marked, the badge says what the canvas shows
+                  and promises nothing (section 7). */}
+              {shownMark === 'leftover' && marksCount ? <><span aria-hidden="true">{SHOWING_LEFTOVER}</span><span className="sr-only">{showingMarkedName(marksCount[0], marksCount[1])}</span></> : shownMark === 'leftover' && previewNow && !previewNow.any && !(cleanMarksNow && cleanMarksNow.length > 0) ? NOTHING_MARKED : showingLine(shownMark)}
             </p>
           )}
           {/* The crop warning, while part of a lifted piece is past the edge:
@@ -5842,25 +6034,11 @@ export default function PixelEditorBody({
             on a touch device); one switch opens the lines in all three. */}
         {panelSection('fix', (<>
           <span {...cards.anchorProps('cleanleftover', true)} className={IMAGE_ANCHOR}>
-            <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-describedby={cards.describedBy('cleanleftover')} className={PANEL_BUTTON}>
-              <Sparkles size={14} /> {CLEAN_LEFTOVER_LABEL}
+            <button type="button" onClick={handleCleanResidue} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-busy={cleanBusy || undefined} aria-describedby={cards.describedBy('cleanleftover')} className={PANEL_BUTTON}>
+              <Sparkles size={14} /> {cleanBusy ? CLEAN_LEFTOVER_BUSY : CLEAN_LEFTOVER_LABEL}
             </button>
           </span>
           {imageLine('cleanleftover', !hasPixels)}
-          <span {...cards.anchorProps('cleanoutline', true)} className={IMAGE_ANCHOR}>
-            <button
-              type="button"
-              onClick={handleCleanOutline}
-              aria-label={CLEAN_WHITE_EDGE}
-              aria-disabled={!cleanOutlineOn || undefined}
-              aria-describedby={cards.describedBy('cleanoutline', cleanOutlineOn ? undefined : noOutlineId)}
-              className={`${PANEL_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed hover:bg-transparent'}`}
-            >
-              <WandSparkles size={14} /> {CLEAN_WHITE_EDGE}
-            </button>
-          </span>
-          {imageLine('cleanoutline', !cleanOutlineOn)}
-          <span id={noOutlineId} hidden>{NO_OUTLINE_TITLE}</span>
           {/* The sheet check (DESIGN 2026-12-26-034). */}
           <button
             type="button"
@@ -6192,19 +6370,8 @@ export default function PixelEditorBody({
       <div role="group" aria-label={sectionTitle('fix')} className="flex flex-col gap-1 pt-2 border-t border-border-subtle">
         <div className={SHEET_HEADING}>{sectionTitle('fix')}</div>
         <div className="grid grid-cols-4 gap-1">
-          <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} className={SHEET_BUTTON}>
-            <Sparkles size={18} /><span>{CLEAN_LEFTOVER_LABEL}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => { if (cleanOutlineOn) fromMore(handleCleanOutline)(); }}
-            aria-label={CLEAN_WHITE_EDGE}
-            aria-disabled={!cleanOutlineOn || undefined}
-            aria-describedby={cleanOutlineOn ? undefined : noOutlineId}
-            title={cleanOutlineOn ? CLEAN_WHITE_EDGE : NO_OUTLINE_TITLE}
-            className={`${SHEET_BUTTON} ${cleanOutlineOn ? '' : 'opacity-30 cursor-not-allowed'}`}
-          >
-            <WandSparkles size={18} /><span>{CLEAN_WHITE_EDGE}</span>
+          <button type="button" onClick={fromMore(handleCleanResidue)} disabled={!hasPixels} aria-label={CLEAN_LEFTOVER_LABEL} aria-busy={cleanBusy || undefined} className={SHEET_BUTTON}>
+            <Sparkles size={18} /><span>{cleanBusy ? CLEAN_LEFTOVER_BUSY : CLEAN_LEFTOVER_LABEL}</span>
           </button>
           <button type="button" onClick={fromMore(() => sheetCheck.open(() => moreTriggerRef.current))} disabled={!hasPixels} className={SHEET_BUTTON} data-sheet-check-sheet-button="">
             <ListChecks size={18} /><span>{SHEET_CHECK_WORDS.button}</span>

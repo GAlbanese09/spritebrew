@@ -5,9 +5,12 @@
 // The helpers above runResultCheck are pure; runResultCheck needs a DOM.
 // No network: the pictures are the card's own data or object URLs.
 
-import { checkLooksInSlices, checkResult, checkResultInSlices, cleanLeftover, type LeftoverCleaned, type LookFlags, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
+import { checkLooksInSlices, checkResultInSlices, cleanLeftoverInSlices, type LeftoverCleaned, type LookFlags, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
 import { turnIfDue } from '@/lib/normalExport';
+import { sheetArtPixel } from '@/lib/keyResidue';
+import { leftoverArtPixelReadSteps } from '@/lib/artPixelAside';
 import type { LookGates } from '@/lib/resultCheckCard';
+import { isGecko } from '@/lib/browserEngine';
 
 export interface CheckGeometry {
   frameW: number;
@@ -124,6 +127,53 @@ function pixelsOf(el: HTMLImageElement): RgbaImage | null {
   return { width: W, height: H, data: ctx.getImageData(0, 0, W, H).data };
 }
 
+/** Pixels pixelsInSlices reads between two turns of the page, at most: a
+ *  band of rows of a 1024 px sheet a quarter of it high. */
+const BAND_PIXELS = 262144;
+
+/** pixelsOf in bands of rows, the page given a turn before each (HQ
+ *  2026-12-30-069): the same pixels. The picture is decoded once, as an
+ *  ImageBitmap, before it is drawn, so the first band does not decode it
+ *  all. Not premultiplied: Chromium's default bitmap changes see-through
+ *  pixels of a picture with a color profile inside, and 'none' gives the
+ *  picture's own bytes in Chromium and WebKit (HQ 2026-12-30-077). In Gecko,
+ *  where that was not checked, and where the browser makes none, the picture
+ *  itself is drawn. Null when it cannot be read, or once `stopped` says so. */
+async function pixelsInSlices(el: HTMLImageElement, stopped: () => boolean): Promise<RgbaImage | null> {
+  const W = el.naturalWidth;
+  const H = el.naturalHeight;
+  if (W < 1 || H < 1) return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = typeof createImageBitmap === 'function' && !isGecko() ? await createImageBitmap(el, { premultiplyAlpha: 'none' }) : null;
+  } catch {
+    bitmap = null;
+  }
+  await turnIfDue();
+  if (stopped()) {
+    bitmap?.close();
+    return null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    bitmap?.close();
+    return null;
+  }
+  ctx.drawImage(bitmap ?? el, 0, 0);
+  bitmap?.close();
+  const data = new Uint8ClampedArray(W * H * 4);
+  const band = Math.max(1, Math.floor(BAND_PIXELS / W));
+  for (let y = 0; y < H; y += band) {
+    await turnIfDue();
+    if (stopped()) return null;
+    data.set(ctx.getImageData(0, y, W, Math.min(band, H - y)).data, y * W * 4);
+  }
+  return { width: W, height: H, data };
+}
+
 /** Reads a picture's pixels, or null when it does not decode. */
 export type PixelsLoader = (url: string) => Promise<RgbaImage | null>;
 
@@ -218,8 +268,10 @@ export async function runResultCheck(opts: {
  * (resultCheck's cleanLeftover), against the start kept with the result, and
  * returns the cleaned sheet as a PNG data URL with what changed and the frames
  * named that the check still marks on the cleaned picture (AUDIT 2026-12-27-028
- * L2). Null when a picture does not decode, the sheet cannot hold the
- * geometry, or nothing changed: then the card keeps its picture.
+ * L2). With nothing changed, no URL, and what it left. Null when a picture
+ * does not decode, the sheet cannot hold the geometry, or `stopped` says so:
+ * then the card keeps its picture. The work runs in slices, the page given a turn when one is due,
+ * as the check does (HQ 2026-12-30-069; CHK-L1).
  */
 export async function runLeftoverClean(opts: {
   sheetUrl: string;
@@ -228,29 +280,69 @@ export async function runLeftoverClean(opts: {
   geometry: CheckGeometry;
   frames: readonly number[];
   checkLeftover: boolean;
-}): Promise<({ url: string; left: number[] } & LeftoverCleaned) | null> {
+  stopped?: () => boolean;
+}): Promise<({ url: string | null; left: number[] } & LeftoverCleaned) | null> {
+  const stopped = opts.stopped ?? (() => false);
   try {
     if (!opts.startUrl) return null;
+    // Each read of a picture is a piece of its own, the sheet's in bands of
+    // rows (HQ 2026-12-30-069).
     const el = await decode(opts.sheetUrl);
-    const sheet = pixelsOf(el);
+    const sheet = await pixelsInSlices(el, stopped);
     if (!sheet) return null;
+    await turnIfDue();
+    if (stopped()) return null;
     const frames = cutFrames(sheet.data, sheet.width, sheet.height, opts.geometry);
     if (frames.length === 0) return null;
+    await turnIfDue();
+    if (stopped()) return null;
     const decoded = pixelsOf(await decode(opts.startUrl));
     if (!decoded) return null;
+    await turnIfDue();
+    if (stopped()) return null;
     const start = keyedStart(decoded);
     const delivered = await deliveredFramesOf(opts.deliveredUrl, opts.sheetUrl, sheet, opts.geometry);
-    const input = { frames, start, background: sheetBackground(sheet.data, sheet.width, sheet.height), checkLeftover: opts.checkLeftover, delivered };
-    const done = cleanLeftover(input, opts.frames);
-    if (done.cleared + done.despilled === 0) return null;
-    const left = checkResult(input).leftover.filter((f) => opts.frames.includes(f));
+    await turnIfDue();
+    if (stopped()) return null;
+    const background = sheetBackground(sheet.data, sheet.width, sheet.height);
+    // The art pixel across the frames, the leftover set aside, so the clean
+    // counts sizes as the editor's Clean does (leftoverSettle).
+    const reads: (number | null)[] = [];
+    for (const f of frames) {
+      await turnIfDue();
+      if (stopped()) return null;
+      const it = leftoverArtPixelReadSteps(f.data, f.width, f.height);
+      let r = it.next();
+      while (!r.done) {
+        await turnIfDue();
+        if (stopped()) return null;
+        r = it.next();
+      }
+      reads.push(r.value);
+    }
+    const artPixel = sheetArtPixel(reads);
+    const input = { frames, start, background, checkLeftover: opts.checkLeftover, delivered, artPixel };
+    const done = await cleanLeftoverInSlices(input, opts.frames, turnIfDue, stopped);
+    if (!done) return null;
+    // Nothing changed: no picture, but what it left, for the card's line
+    // (DESIGN's ticket leftover-on-open, section 8.1).
+    if (done.cleared + done.despilled + done.filled === 0) return { url: null, left: [], ...done };
+    const after = await checkResultInSlices(input, turnIfDue, stopped);
+    if (!after) return null;
+    const left = after.leftover.filter((f) => opts.frames.includes(f));
+    await turnIfDue();
+    if (stopped()) return null;
     pasteFrames(sheet.data, sheet.width, sheet.height, opts.geometry, frames, opts.frames);
+    await turnIfDue();
+    if (stopped()) return null;
     const canvas = document.createElement('canvas');
     canvas.width = sheet.width;
     canvas.height = sheet.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.putImageData(new ImageData(new Uint8ClampedArray(sheet.data), sheet.width, sheet.height), 0, 0);
+    await turnIfDue();
+    if (stopped()) return null;
     return { url: canvas.toDataURL('image/png'), left, ...done };
   } catch {
     return null;

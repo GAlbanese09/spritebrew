@@ -81,7 +81,7 @@ export default function HelpAnswers({ content }: { content: HelpContent }) {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder='e.g. "tokens" or "white edge"'
+          placeholder='e.g. "tokens" or "pink"'
           className="w-full rounded bg-bg-elevated border border-border-default px-3 py-2 min-h-11 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-amber"
         />
         <p role="status" className="text-xs font-mono text-text-secondary min-h-4">{line ?? ''}</p>

@@ -66,7 +66,7 @@ type EditorPending =
   | { kind: 'aseprite'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames: Uint8ClampedArray[]; notice: { title: string; lines: string[] } }
   // "Edit" on a Gallery card (DESIGN 2026-12-29-103 part 2): its frames on
   // one layer with one tag, loaded as a layered draft is, with no notice.
-  | { kind: 'gallery'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames: Uint8ClampedArray[] };
+  | { kind: 'gallery'; draftKey: string; envelope: SpriteProject; bytes: Uint8ClampedArray; frames: Uint8ClampedArray[]; marks?: { frame: number; idx: Int32Array }[] };
 
 const NO_DRAFTS: RecoveryManifestV1[] = [];
 
@@ -216,7 +216,7 @@ export default function EditorPage() {
           void _unused;
           const envelope = { ...rest, source: { kind: 'gallery' as const, ...(handed.jobId ? { galleryImageId: handed.jobId } : {}), ...(handed.aiMark ? { aiMark: handed.aiMark } : {}) } } as SpriteProject;
           intentRef.current++;
-          show({ kind: 'gallery', draftKey: newDraftKey('page'), envelope, bytes: opened.bytes, frames: opened.frames });
+          show({ kind: 'gallery', draftKey: newDraftKey('page'), envelope, bytes: opened.bytes, frames: opened.frames, ...(handed.marks && handed.marks.length > 0 ? { marks: handed.marks } : {}) });
         } else {
           setHandoffError(GALLERY_UNREADABLE);
         }
@@ -461,7 +461,7 @@ export default function EditorPage() {
             {...(pending.kind === 'aseprite'
               ? { openedNotice: pending.notice }
               : pending.kind === 'gallery'
-              ? {}
+              ? (pending.marks ? { openMarks: pending.marks } : {})
               : {
                   onDiscardDraft: async () => {
                     await handleDiscardDraft(pending.draftKey);

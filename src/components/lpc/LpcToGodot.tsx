@@ -120,22 +120,44 @@ export default function LpcToGodot() {
   const activeTurn = useRef(0);
   const creditsFor = useRef(0);
   const creditsName = useRef<string | null>(null);
+  // The line asking for this sheet's own credits file, while it shows (LPC-L6).
+  const askedFor = useRef<string | null>(null);
   const keepCredits = useCallback((c: { name: string; data: Uint8Array } | null, forTurn: number) => {
     creditsFor.current = forTurn;
     creditsName.current = c?.name ?? null;
     setCredits(c);
     setCreditsNote(null);
+    // Once a credits file is in, the line asking for one goes (LPC-L6).
+    if (c && askedFor.current) {
+      const asked = askedFor.current;
+      askedFor.current = null;
+      setLines((ls) => ls.filter((l) => l !== asked));
+    }
   }, []);
+  const creditsNoteView = useRef<HTMLParagraphElement>(null);
+  const noteFocus = useRef(false);
   const removeCredits = () => {
     const gone = creditsName.current;
     ++creditsTurn.current;
     keepCredits(null, 0);
-    if (gone) setCreditsNote(W.creditsRemoved(gone));
+    if (gone) {
+      setCreditsNote(W.creditsRemoved(gone));
+      noteFocus.current = true;
+    }
   };
 
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
   }, []);
+
+  // Remove takes its own button away; the focus goes to the line that says
+  // what happened, where the person was working, not to the top (LPC-L7).
+  useEffect(() => {
+    if (creditsNote && noteFocus.current) {
+      noteFocus.current = false;
+      creditsNoteView.current?.focus();
+    }
+  }, [creditsNote]);
 
   const takeFiles = useCallback(async (files: File[]) => {
     const pngs = files.filter(isPng);
@@ -179,7 +201,10 @@ export default function LpcToGodot() {
       const canvas = isPngBytes(bytes) ? await decode(bytes) : null;
       await takeCredits();
       if (mine !== sheetTurn.current) return;
-      const notes = [...(pngs.length > 1 ? [W.oneSheet] : []), ...(cleared ? [W.creditsCleared(cleared)] : [])];
+      // A credits file given while this sheet was read answers the ask (LPC-L6).
+      const ask = cleared && creditsName.current === null ? W.creditsCleared(cleared) : null;
+      askedFor.current = ask;
+      const notes = [...(pngs.length > 1 ? [W.oneSheet] : []), ...(ask ? [ask] : [])];
       if (!isPngBytes(bytes)) {
         dropSheet();
         setLines([...notes, W.notPng]);
@@ -334,7 +359,7 @@ export default function LpcToGodot() {
             <button type="button" data-lpc-credits-remove="" aria-label={W.creditsRemoveLabel(credits.name)} onClick={removeCredits} className="underline underline-offset-2 text-text-secondary hover:text-text-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-amber pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11 pointer-coarse:px-2">{W.creditsRemove}</button>
           </p>
         )}
-        {!reading && creditsNote && <p className="text-text-muted">{creditsNote}</p>}
+        {!reading && creditsNote && <p ref={creditsNoteView} tabIndex={-1} data-lpc-credits-note="" className="w-fit max-w-full -mx-1 px-1 text-text-muted rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-amber">{creditsNote}</p>}
       </div>
 
       {sheet && (

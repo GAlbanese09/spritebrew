@@ -12,8 +12,12 @@ import type { SpriteAsepriteFileV2 } from '@/lib/spriteProject';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { hexToRgb } from '@/lib/colorUtils';
-import { applyLeftover, cachedArtPixelRead, cachedKeyScan, holdsLeftoverColour, scanLeftover, type LeftoverScan } from '@/lib/editorLeftover';
-import { artPixelRead, sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
+import { applyLeftover, applyLeftoverSteps, cachedArtPixelRead, cachedKeyScan, holdsGreenBlueCyan, holdsLeftoverColour, scanLeftover, scanLeftoverInSlices, type LeftoverScan } from '@/lib/editorLeftover';
+import { turnIfDue } from '@/lib/normalExport';
+import { stepsInSlices } from '@/lib/leftoverSettle';
+import { applyRecorded, cleanMarkedPixels, cleanSheetInSlices, rgbaAt, type RecordedClean, type SheetClean } from '@/lib/sheetClean';
+import { sheetArtPixel, KEY_NAMES, type KeyName } from '@/lib/keyResidue';
+import { leftoverArtPixelRead } from '@/lib/artPixelAside';
 import { applyMagicFix, planMagicFix, type MagicPlan } from '@/lib/magicFix';
 import { applyReplace, replaceMask, type ReplaceOptions } from '@/lib/replaceColor';
 import { applyMapping, colorsIn, type ColorCount, type RemapOptions, type RemapScope } from '@/lib/paletteRemap';
@@ -571,7 +575,55 @@ export interface PixelEditorState {
    * scan) as one undoable history entry and return what changed and how
    * many key colors it took. No entry when nothing did.
    */
-  cleanResidue: () => { cleared: number; despilled: number; colors: number; left: KeyName[] };
+  cleanResidue: () => { cleared: number; despilled: number; filled: number; asked: number; colors: number; left: KeyName[] };
+  /**
+   * scanLeftover in slices, giving the page a turn when one is due, so a
+   * big sheet's first scan never holds it (HQ 2026-12-30-069). Null when
+   * `stopped` says so, or the picture changed meanwhile.
+   */
+  scanLeftoverInSlices: (stopped: () => boolean) => Promise<LeftoverScan | null>;
+  /**
+   * cleanResidue with its scan in slices: the same entry and the same
+   * result; null, with nothing changed, when the picture changed while it
+   * read.
+   */
+  cleanResidueInSlices: () => Promise<SheetCleanDone | null>;
+  /**
+   * The second press, "Clean the marked pixels too" (DESIGN's ticket
+   * leftover-on-open, section 8): every pixel the last Clean marked, in
+   * every frame, that still holds the color it had then, made see-through,
+   * as one history entry of its own. How many, and in how many frames.
+   */
+  cleanMarked: () => { pixels: number; frames: number };
+  /** The last Clean while the picture is as it left it (section 8.3): its
+   *  own step showing, or the second press's step right after it. Any
+   *  other edit puts it away; Undo and Redo onto those steps bring it back.
+   *  Null otherwise. */
+  liveClean: () => LiveClean | null;
+  /** What the last Clean did and marked (see liveClean). */
+  lastClean: LastClean | null;
+  /**
+   * Marks handed to the editor (the result card's "See it in the editor",
+   * HQ 2026-12-30-093): pixels by frame index, kept as a Clean that took
+   * nothing and marked them, so its line and "Clean the marked pixels too"
+   * follow. Only pixels that are there (not see-through) are marked. No
+   * history entry. How many were marked.
+   */
+  takeMarks: (marks: readonly { frame: number; idx: Int32Array }[]) => number;
+  /**
+   * The opening line's Clean (DESIGN's ticket leftover-on-open, section 4):
+   * what the scan found as the sprite opened (`rec`, frames by `ids`), made
+   * only on pixels that still hold the color they had then, as one step, its
+   * marks kept as the last Clean's. Null when the layer refuses.
+   */
+  cleanAsOpened: (rec: RecordedClean, ids: readonly string[]) => SheetCleanDone | null;
+  /**
+   * What Clean would take and mark in the frame showing, without changing
+   * anything, for Show marks (section 7: one mark for pink, the key colors
+   * and white). In slices; null when `stopped` says so or the picture
+   * changed meanwhile.
+   */
+  scanCleanInSlices: (stopped: () => boolean) => Promise<CleanPreview | null>;
   /**
    * Magic fix (src/lib/magicFix.ts): what a fix inside the loop's mask would
    * do to the frame showing, without changing anything; gaps filled only
@@ -803,6 +855,8 @@ export interface HistoryDoc {
   layers: EditorLayer[];
   activeLayer: number;
   changedLayer: string | null;
+  /** The last Clean's tag on its step, or the second press's (lastClean). */
+  cleanStep?: object;
   /** Layers L4: the tags after the entry. */
   tags?: SpriteTag[];
 }
@@ -1102,7 +1156,7 @@ function pushPixels(get: StoreGet, set: StoreSet, committed: Uint8ClampedArray, 
 function leftoverArtPixel(st: PixelEditorState): number {
   const { pixels, width, height, frames, activeFrame } = st;
   if (!pixels) return 1;
-  const all: (number | null)[] = [artPixelRead(pixels, width, height)];
+  const all: (number | null)[] = [leftoverArtPixelRead(pixels, width, height)];
   frames.forEach((f, i) => {
     if (i !== activeFrame && f.pixels.length === width * height * 4) all.push(cachedArtPixelRead(f.pixels, width, height));
   });
@@ -1118,8 +1172,275 @@ function leftoverScan(st: PixelEditorState): LeftoverScan | null {
   // Most pictures hold no key color: nothing more to read.
   if (!holdsLeftoverColour(pixels)) return scanLeftover(pixels, width, height, 1);
   const size = leftoverArtPixel(st);
-  const others = frames.flatMap((f, i) => (i !== activeFrame && f.pixels.length === width * height * 4 ? [cachedKeyScan(f.pixels, width, height, size)] : []));
+  const rest = frames.filter((f, i) => i !== activeFrame && f.pixels.length === width * height * 4);
+  const others = rest.map((f) => cachedKeyScan(f.pixels, width, height, size));
   return scanLeftover(pixels, width, height, size, others);
+}
+
+/** leftoverScan in slices: the art pixel, the other frames' key scans (each
+ *  read once, a frame a piece) and the scan itself, the
+ *  page given a turn when one is due. Null with no pixels, or once
+ *  `stopped` says so. */
+async function leftoverScanInSlices(st: PixelEditorState, stopped: () => boolean): Promise<LeftoverScan | null> {
+  const { pixels, width, height, frames, activeFrame } = st;
+  if (!pixels || width <= 0 || height <= 0) return null;
+  if (!holdsLeftoverColour(pixels)) return scanLeftover(pixels, width, height, 1);
+  const rest = frames.filter((f, i) => i !== activeFrame && f.pixels.length === width * height * 4);
+  // The other frames' key scans matter only when this frame holds green,
+  // blue or cyan.
+  const keys = holdsGreenBlueCyan(pixels);
+  await turnIfDue();
+  if (stopped()) return null;
+  const all: (number | null)[] = [leftoverArtPixelRead(pixels, width, height)];
+  for (const f of rest) {
+    await turnIfDue();
+    if (stopped()) return null;
+    all.push(cachedArtPixelRead(f.pixels, width, height));
+  }
+  const size = sheetArtPixel(all);
+  const others = [];
+  for (const f of rest) {
+    await turnIfDue();
+    if (stopped()) return null;
+    if (keys) others.push(cachedKeyScan(f.pixels, width, height, size));
+  }
+  return scanLeftoverInSlices(pixels, width, height, size, others, turnIfDue, stopped);
+}
+
+/** Clean leftover background's change, from a scan of the frame showing
+ *  (or, on an equipment layer, of its whole drawing): one history entry,
+ *  none when nothing changes, and what it did. */
+type CleanDone = { cleared: number; despilled: number; filled: number; asked: number; colors: number; left: KeyName[] };
+
+/** The one Clean on every frame (DESIGN's ticket leftover-on-open, sections
+ *  3, 7 and 8): the old counts, and what the words need. Frames count from 1. */
+export type SheetCleanDone = CleanDone & {
+  /** Pixels the clean changed, over every frame. */
+  pixels: number;
+  /** Frames it changed. */
+  frames: number;
+  /** Frames where it took white. */
+  whiteFrames: number[];
+  /** Pixels it left and marked, over every frame. */
+  marked: number;
+  /** Frames with marks. */
+  markedFrames: number[];
+  /** Whether every mark is white. */
+  whiteOnly: boolean;
+};
+
+/** One frame's marks: the pixels, and the color each had when marked, so a
+ *  pixel drawn over since is never taken nor shown. */
+export interface FrameMarks { idx: Int32Array; rgba: Uint32Array; white: number }
+
+/** The last Clean: what it did, what it marked by frame id ('' for a
+ *  picture without frames), and its history steps, found by tag. */
+export interface LastClean {
+  done: SheetCleanDone;
+  byFrame: Map<string, FrameMarks>;
+  /** The step showing after the Clean (its own, or the one before when it
+   *  took nothing), and the second press's step once pressed. */
+  first: object;
+  second: object | null;
+  /** Whether the Clean made a step of its own (so "Undo cleaning" undoes it). */
+  took: boolean;
+  /** The second press's counts. */
+  more: { pixels: number; frames: number } | null;
+}
+
+/** liveClean: the last Clean, and whether the second press is showing. */
+export interface LiveClean { clean: LastClean; second: boolean }
+
+/** scanCleanInSlices: the frame showing, what Clean takes there (a leftover
+ *  scan's kinds, and white as 1) and what it marks. */
+export interface CleanPreview {
+  width: number;
+  height: number;
+  scan: LeftoverScan | null;
+  white: Uint8Array;
+  marked: Int32Array;
+}
+
+function applyCleanScan(get: StoreGet, set: StoreSet, scan: LeftoverScan | null, onEquipment: boolean): CleanDone {
+  if (!scan || scan.clear + scan.despill + scan.fill === 0) return { cleared: 0, despilled: 0, filled: 0, asked: scan?.ask ?? 0, colors: 0, left: scan?.left ?? [] };
+  const done: CleanDone = { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, asked: scan.ask, colors: scan.colors.length, left: scan.left };
+  const base = cleanBase(get, onEquipment);
+  if (!base) return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [] };
+  const cleaned = new Uint8ClampedArray(base.pixels);
+  applyLeftover(cleaned, scan);
+  commitCleaned(get, set, cleaned, base.onDrawing);
+  return done;
+}
+
+/** applyCleanScan in slices (HQ 2026-12-30-069): the change made in steps,
+ *  then a turn of the page, then one history entry; null, changing nothing,
+ *  once `changed` says the picture changed meanwhile. */
+async function applyCleanScanInSlices(get: StoreGet, set: StoreSet, scan: LeftoverScan, onEquipment: boolean, changed: () => boolean): Promise<CleanDone | null> {
+  const base = scan.clear + scan.despill + scan.fill === 0 ? null : cleanBase(get, onEquipment);
+  if (!base) return applyCleanScan(get, set, scan, onEquipment);
+  const cleaned = new Uint8ClampedArray(base.pixels);
+  if (!(await stepsInSlices(applyLeftoverSteps(cleaned, scan), turnIfDue, changed))) return null;
+  await turnIfDue();
+  if (changed() || refusal(get, set)) return null;
+  commitCleaned(get, set, cleaned, base.onDrawing);
+  return { cleared: scan.clear, despilled: scan.despill, filled: scan.fill, asked: scan.ask, colors: scan.colors.length, left: scan.left };
+}
+
+/** The pixels a Clean changes: on an equipment layer, its whole drawing. */
+function cleanBase(get: StoreGet, onEquipment: boolean): { pixels: Uint8ClampedArray; onDrawing: boolean } | null {
+  const e = onEquipment ? eqActive(get()) : null;
+  if (e) return { pixels: e.eq.drawing, onDrawing: true };
+  const { pixels } = get();
+  return pixels ? { pixels, onDrawing: false } : null;
+}
+
+function emptySheetDone(): SheetCleanDone {
+  return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [], pixels: 0, frames: 0, whiteFrames: [], marked: 0, markedFrames: [], whiteOnly: false };
+}
+
+/** Tags the step showing, so the last Clean can find it again wherever the
+ *  history has moved it (an entry dropped off the front moves every index).
+ *  With frames, the tag sits on the step's document; without, the step's
+ *  own buffer is the tag (pushPixels pushes a fresh copy). */
+function tagStep(get: StoreGet, set: StoreSet): object {
+  const st = get();
+  const i = st.historyIndex;
+  const docs = st.historyDocs;
+  if (docs.length === st.historyStack.length && docs[i]) {
+    const tag = {};
+    const next = docs.slice();
+    next[i] = { ...docs[i], cleanStep: tag };
+    set({ historyDocs: next });
+    return tag;
+  }
+  return st.historyStack[i] ?? {};
+}
+function stepIs(st: PixelEditorState, i: number, tag: object | null): boolean {
+  if (!tag || i < 0) return false;
+  const d = st.historyDocs.length === st.historyStack.length ? st.historyDocs[i] : undefined;
+  return d?.cleanStep === tag || st.historyStack[i] === tag;
+}
+/** The last Clean while it stands: its step showing, or the second press's
+ *  step right after it (so its Undo brings the marks back, section 8.3). */
+function cleanLive(st: PixelEditorState): LiveClean | null {
+  const c = st.lastClean;
+  if (!c) return null;
+  const i = st.historyIndex;
+  if (stepIs(st, i, c.first)) return { clean: c, second: false };
+  if (c.second && stepIs(st, i, c.second) && stepIs(st, i - 1, c.first)) return { clean: c, second: true };
+  return null;
+}
+
+/** The one Clean's change on every frame as one history entry, its marks
+ *  kept, and what the words need. `live` null for a single picture. */
+function commitSheetClean(get: StoreGet, set: StoreSet, r: SheetClean, live: EditorFrame[] | null): SheetCleanDone {
+  const st = get();
+  const byFrame = new Map<string, FrameMarks>();
+  let pixels = 0, frames = 0, marked = 0, whiteMarked = 0, cleared = 0, despilled = 0, filled = 0;
+  const whiteFrames: number[] = [], markedFrames: number[] = [];
+  r.frames.forEach((f, i) => {
+    pixels += f.taken;
+    cleared += f.cleared;
+    despilled += f.despilled;
+    filled += f.filled;
+    if (f.out) frames++;
+    if (f.white > 0) whiteFrames.push(i + 1);
+    if (f.marked.length > 0) {
+      markedFrames.push(i + 1);
+      marked += f.marked.length;
+      whiteMarked += f.whiteMarked;
+      const after = f.out ?? (live ? live[i].pixels : (st.pixels as Uint8ClampedArray));
+      byFrame.set(live ? live[i].id : '', { idx: f.marked, rgba: Uint32Array.from(f.marked, (p) => rgbaAt(after, p)), white: f.whiteMarked });
+    }
+  });
+  const done: SheetCleanDone = { cleared, despilled, filled, asked: marked, colors: r.colors.length, left: r.left, pixels, frames, whiteFrames, marked, markedFrames, whiteOnly: marked > 0 && whiteMarked === marked };
+  return commitCleanStep(get, set, st, r.frames.map((f) => f.out), live, done, byFrame);
+}
+
+/** A Clean's new frames (null: unchanged) as one step on every frame, its
+ *  marks kept as the last Clean. */
+function commitCleanStep(get: StoreGet, set: StoreSet, st: PixelEditorState, outs: (Uint8ClampedArray | null)[], live: EditorFrame[] | null, done: SheetCleanDone, byFrame: Map<string, FrameMarks>): SheetCleanDone {
+  const frames = outs.filter(Boolean).length, marked = done.marked;
+  if (frames > 0) {
+    if (!live) {
+      const out = outs[0] as Uint8ClampedArray;
+      pushPixels(get, set, new Uint8ClampedArray(out), { pixels: out, lastDirtyRect: null, hasAttemptedEdit: !pixelsMatchOriginal(out, get().originalPixels) });
+    } else {
+      const next = live.map((f, i) => {
+        const out = outs[i];
+        return out ? withActiveCel(f, st.activeLayer, out) : st.frames[i];
+      });
+      const a = st.activeFrame;
+      const activeChanged = next[a] !== st.frames[a];
+      // One step for every frame; Undo shows the frame that was showing.
+      pushStep(get, set, next, a, next[a].id, {
+        ...(activeChanged ? { pixels: new Uint8ClampedArray(next[a].pixels) } : {}),
+        lastDirtyRect: null,
+        hasAttemptedEdit: true,
+      });
+    }
+  }
+  // A Clean that took nothing and marked nothing has nothing to come back
+  // to, and leaves the last one as it was: its line and Undo cleaning stay
+  // (AUDIT S7-L2).
+  const took = frames > 0 && get().historyIndex >= 0 && get().historyStack !== st.historyStack;
+  if (took || marked > 0) set({ lastClean: { done, byFrame, first: tagStep(get, set), second: null, took, more: null } });
+  return done;
+}
+
+/** The opening line's Clean (DESIGN's ticket leftover-on-open, section 4):
+ *  what the scan found as the sprite opened, made only on pixels that still
+ *  hold what they held then, by frame id; its marks likewise. */
+function commitAsOpened(get: StoreGet, set: StoreSet, rec: RecordedClean, ids: readonly string[]): SheetCleanDone {
+  const st = get();
+  const live = st.getFrames();
+  const one = live.length === 0;
+  const pics = one ? (st.pixels ? [{ id: ids[0] ?? '', px: st.pixels }] : []) : live.map((f) => ({ id: f.id, px: f.pixels }));
+  const at = new Map(ids.map((id, i) => [id, i]));
+  const byFrame = new Map<string, FrameMarks>();
+  const whiteFrames: number[] = [], markedFrames: number[] = [];
+  let pixels = 0, marked = 0, allWhite = true;
+  const outs = pics.map((f, i) => {
+    const k = at.get(f.id);
+    const r = k === undefined ? null : rec.frames[k];
+    if (!r) return null;
+    const { out, n } = applyRecorded(f.px, r);
+    if (n > 0) {
+      pixels += n;
+      if (r.white > 0) whiteFrames.push(i + 1);
+    }
+    const now = out ?? f.px;
+    const keep: number[] = [];
+    for (let j = 0; j < r.marked.length; j++) {
+      const p = r.marked[j];
+      if (now[p * 4 + 3] !== 0 && rgbaAt(now, p) === r.markedRgba[j]) keep.push(p);
+    }
+    if (keep.length > 0) {
+      const idx = Int32Array.from(keep);
+      byFrame.set(one ? '' : f.id, { idx, rgba: Uint32Array.from(idx, (p) => rgbaAt(now, p)), white: r.whiteMarked });
+      markedFrames.push(i + 1);
+      marked += keep.length;
+      if (r.whiteMarked !== r.marked.length) allWhite = false;
+    }
+    return out;
+  });
+  const frames = outs.filter(Boolean).length;
+  const done: SheetCleanDone = { ...emptySheetDone(), cleared: pixels, asked: marked, colors: rec.colors, left: rec.left, pixels, frames, whiteFrames, marked, markedFrames, whiteOnly: marked > 0 && allWhite };
+  return commitCleanStep(get, set, st, outs, one ? null : live, done, byFrame);
+}
+
+/** A Clean's change as one history entry. */
+function commitCleaned(get: StoreGet, set: StoreSet, cleaned: Uint8ClampedArray, onDrawing: boolean): void {
+  if (onDrawing) {
+    commitDrawing(get, set, cleaned);
+    return;
+  }
+  // Same shape as flipHorizontal: drop any redo branch, push, cap.
+  pushPixels(get, set, new Uint8ClampedArray(cleaned), {
+    pixels: cleaned,
+    lastDirtyRect: null, // wholesale replacement, full repaint
+    hasAttemptedEdit: !pixelsMatchOriginal(cleaned, get().originalPixels),
+  });
 }
 
 /** historyDocs as long as historyStack: an entry made without a document
@@ -1299,6 +1620,7 @@ export const useEditorStore = create<PixelEditorState>()(
     height: 0,
     historyStack: [],
     historyIndex: -1,
+    lastClean: null,
     frames: [],
     activeFrame: 0,
     selectedFrameIds: [],
@@ -2551,31 +2873,152 @@ export const useEditorStore = create<PixelEditorState>()(
 
     scanLeftover: () => leftoverScan(get()),
 
+    scanLeftoverInSlices: async (stopped) => {
+      const st = get();
+      const at = st.pixels;
+      return leftoverScanInSlices(st, () => stopped() || get().pixels !== at);
+    },
+
+    cleanResidueInSlices: async () => {
+      get().settleSelection();
+      if (refusal(get, set)) return { ...emptySheetDone() };
+      const st = get();
+      const e = eqActive(st);
+      if (e) {
+        // Layers L3 (H1): on an equipment layer, the whole drawing, as before.
+        const target = e.eq.drawing;
+        const changed = () => {
+          const en = eqActive(get());
+          return !en || en.eq.drawing !== target;
+        };
+        const scan = await leftoverScanInSlices({ ...st, pixels: e.eq.drawing }, changed);
+        // The change is a piece of its own.
+        if (scan) await turnIfDue();
+        if (!scan || changed() || refusal(get, set)) return null;
+        const before = get().historyStack;
+        const done = await applyCleanScanInSlices(get, set, scan, true, changed);
+        if (!done) return null;
+        const n = done.cleared + done.despilled + done.filled;
+        const sheet: SheetCleanDone = { ...emptySheetDone(), ...done, asked: 0, pixels: n, frames: n > 0 ? 1 : 0 };
+        // The drawing's Clean marks nothing; it can still be undone from its line.
+        const took = n > 0 && get().historyStack !== before;
+        if (took) set({ lastClean: { done: sheet, byFrame: new Map(), first: tagStep(get, set), second: null, took, more: null } });
+        return sheet;
+      }
+      // Every frame in one go (DESIGN's ticket leftover-on-open, sections 3,
+      // 7 and 8): pink, the key colors, a white ring and white patches.
+      const live = st.getFrames();
+      const one = live.length === 0;
+      const pics = one ? (st.pixels ? [st.pixels] : []) : live.map((f) => f.pixels);
+      if (pics.length === 0) return { ...emptySheetDone() };
+      const at = st.historyIndex, atEntry = st.historyStack[at], atPixels = st.pixels;
+      const changed = () => {
+        const now = get();
+        return now.historyIndex !== at || now.historyStack[at] !== atEntry || now.pixels !== atPixels;
+      };
+      const r = await cleanSheetInSlices(pics, st.width, st.height, turnIfDue, changed);
+      // The change is a piece of its own.
+      if (r) await turnIfDue();
+      if (!r || changed() || refusal(get, set)) return null;
+      return commitSheetClean(get, set, r, one ? null : live);
+    },
+
     cleanResidue: () => {
       get().settleSelection();
-      if (refusal(get, set)) return { cleared: 0, despilled: 0, colors: 0, left: [] };
+      if (refusal(get, set)) return { cleared: 0, despilled: 0, filled: 0, asked: 0, colors: 0, left: [] };
       // Layers L3 (H1): on an equipment layer, the whole drawing.
       const e = eqActive(get());
-      if (e) {
-        const scanD = leftoverScan({ ...get(), pixels: e.eq.drawing });
-        if (!scanD || scanD.clear + scanD.despill === 0) return { cleared: 0, despilled: 0, colors: 0, left: scanD?.left ?? [] };
-        const cleanedD = new Uint8ClampedArray(e.eq.drawing);
-        applyLeftover(cleanedD, scanD);
-        commitDrawing(get, set, cleanedD);
-        return { cleared: scanD.clear, despilled: scanD.despill, colors: scanD.colors.length, left: scanD.left };
+      const scan = e ? leftoverScan({ ...get(), pixels: e.eq.drawing }) : leftoverScan(get());
+      return applyCleanScan(get, set, scan, !!e);
+    },
+
+    cleanMarked: () => {
+      get().settleSelection();
+      if (refusal(get, set)) return { pixels: 0, frames: 0 };
+      const st = get();
+      const live = cleanLive(st);
+      // Only from the Clean's own step: once pressed, the marks are taken.
+      if (!live || live.second || live.clean.byFrame.size === 0) return { pixels: 0, frames: 0 };
+      const c = live.clean;
+      const frs = st.getFrames();
+      let pixels = 0, frames = 0;
+      if (frs.length === 0) {
+        const m = c.byFrame.get('');
+        const r = m && st.pixels ? cleanMarkedPixels(st.pixels, m.idx, m.rgba) : null;
+        if (!r || !r.out) return { pixels: 0, frames: 0 };
+        pushPixels(get, set, new Uint8ClampedArray(r.out), { pixels: r.out, lastDirtyRect: null, hasAttemptedEdit: true });
+        pixels = r.n;
+        frames = 1;
+      } else {
+        const next = frs.map((f, i) => {
+          const m = c.byFrame.get(f.id);
+          const r = m ? cleanMarkedPixels(f.pixels, m.idx, m.rgba) : null;
+          if (!r || !r.out) return st.frames[i];
+          pixels += r.n;
+          frames++;
+          return withActiveCel(f, st.activeLayer, r.out);
+        });
+        if (pixels === 0) return { pixels: 0, frames: 0 };
+        const a = st.activeFrame;
+        const activeChanged = next[a] !== st.frames[a];
+        // Its own step: one Undo brings back only this press (section 8.3).
+        pushStep(get, set, next, a, next[a].id, {
+          ...(activeChanged ? { pixels: new Uint8ClampedArray(next[a].pixels) } : {}),
+          lastDirtyRect: null,
+          hasAttemptedEdit: true,
+        });
       }
-      const { pixels, originalPixels } = get();
-      const scan = leftoverScan(get());
-      if (!pixels || !scan || scan.clear + scan.despill === 0) return { cleared: 0, despilled: 0, colors: 0, left: scan?.left ?? [] };
-      const cleaned = new Uint8ClampedArray(pixels);
-      applyLeftover(cleaned, scan);
-      // Same shape as flipHorizontal: drop any redo branch, push, cap.
-      pushPixels(get, set, new Uint8ClampedArray(cleaned), {
-        pixels: cleaned,
-        lastDirtyRect: null, // wholesale replacement, full repaint
-        hasAttemptedEdit: !pixelsMatchOriginal(cleaned, originalPixels),
-      });
-      return { cleared: scan.clear, despilled: scan.despill, colors: scan.colors.length, left: scan.left };
+      if (get().historyStack === st.historyStack) return { pixels: 0, frames: 0 };
+      const more = { pixels, frames };
+      set({ lastClean: { ...c, second: tagStep(get, set), more } });
+      return more;
+    },
+
+    liveClean: () => cleanLive(get()),
+
+    cleanAsOpened: (rec, ids) => {
+      get().settleSelection();
+      if (refusal(get, set) || eqActive(get())) return null;
+      return commitAsOpened(get, set, rec, ids);
+    },
+
+    takeMarks: (marks) => {
+      const st = get();
+      const live = st.getFrames();
+      const pics = live.length > 0 ? live.map((f) => ({ id: f.id, px: f.pixels })) : st.pixels ? [{ id: '', px: st.pixels }] : [];
+      const N = st.width * st.height;
+      const byFrame = new Map<string, FrameMarks>();
+      const markedFrames: number[] = [];
+      let marked = 0;
+      for (const m of marks) {
+        const f = pics[m.frame];
+        if (!f || byFrame.has(f.id)) continue;
+        const idx = Int32Array.from(m.idx).filter((p) => p >= 0 && p < N && f.px[p * 4 + 3] !== 0);
+        if (idx.length === 0) continue;
+        byFrame.set(f.id, { idx, rgba: Uint32Array.from(idx, (p) => rgbaAt(f.px, p)), white: 0 });
+        markedFrames.push(m.frame + 1);
+        marked += idx.length;
+      }
+      if (marked === 0 || st.historyIndex < 0) return 0;
+      markedFrames.sort((a, b) => a - b);
+      const done: SheetCleanDone = { ...emptySheetDone(), asked: marked, marked, markedFrames };
+      set({ lastClean: { done, byFrame, first: tagStep(get, set), second: null, took: false, more: null } });
+      return marked;
+    },
+
+    scanCleanInSlices: async (stopped) => {
+      const st = get();
+      const live = st.getFrames();
+      const one = live.length === 0;
+      const pics = one ? (st.pixels ? [st.pixels] : []) : live.map((f) => f.pixels);
+      if (pics.length === 0) return null;
+      const at = one ? 0 : st.activeFrame;
+      const atPixels = st.pixels, atFrames = st.frames;
+      const changed = () => stopped() || get().pixels !== atPixels || get().frames !== atFrames;
+      const r = await cleanSheetInSlices(pics, st.width, st.height, turnIfDue, changed, { only: at });
+      if (!r || changed()) return null;
+      const f = r.frames[at];
+      return { width: st.width, height: st.height, scan: f.scan ?? null, white: f.whiteTaken ?? new Uint8Array(st.width * st.height), marked: f.marked };
     },
 
     magicPlan: (mask, opts = {}) => {
@@ -2959,6 +3402,7 @@ export const useEditorStore = create<PixelEditorState>()(
         height: 0,
         historyStack: [],
         historyIndex: -1,
+        lastClean: null,
         frames: [],
         activeFrame: 0,
         selectedFrameIds: [],

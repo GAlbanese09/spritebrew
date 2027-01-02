@@ -268,6 +268,12 @@ attempt('d6: a sheet that never reached over the canvas saves nothing', () => {
   const r = R.sheetInset(R.SHEET_VIEW_START, 0, V0);
   return { ok: r.step === 'none' && r.state.saved === null, detail: r };
 });
+attempt('d6b: XF-R1 (AUDIT ship-6-repairs-r1): the sheet counts only where it reaches past the view\'s bottom; with the frame strip ending the view higher, it asks for nothing, saves nothing and leaves nothing to put back later', () => {
+  if (!fn('sheetReach') || !fn('sheetInset')) return { ok: false, detail: 'no sheetReach' };
+  const under = R.sheetInset(R.SHEET_VIEW_START, R.sheetReach(229, 231), { zoom: 11.19, pan: { x: 0, y: -8 } });
+  return { ok: R.sheetReach(230, 0) === 230 && R.sheetReach(230, 229) === 230 && R.sheetReach(229, 231) === 0 && R.sheetReach(231, 231) === 0 && R.sheetReach(0, 0) === 0
+    && under.step === 'none' && under.state.saved === null && R.sheetClosed(under.state).restore === null, detail: under };
+});
 attempt('d7: the scope switch\'s keys: Right and Down to the next, Left and Up to the one before, round the ends; Home the first, End the last; any other key is not its', () => {
   if (!fn('scopeKeyTarget')) return false;
   const t = (k, at, n = 3) => R.scopeKeyTarget(k, at, n);
@@ -331,9 +337,10 @@ attempt('c12: on a phone, while picking, the sheet holds only its title, From an
     && (panel.match(/\{!compact && /g) || []).length >= 4,
 }));
 attempt('c13: the canvas view ends above the sheet and refits to it, unless the person moved it; the view comes back when it closes', () => ({
-  ok: /\.\.\.\(replaceInset > 0 \? \{ bottom: replaceInset \} : \{\}\)/.test(body)
+  // XF-L1: the view ends above the sheet or the frame strip, whichever reaches further.
+  ok: /const viewBottom = Math\.max\(replaceInset, stripInset\);/.test(body) && /\.\.\.\(viewBottom > 0 \? \{ bottom: viewBottom \} : \{\}\)/.test(body)
     && /const forceFit = refitAboveSheetRef\.current;/.test(body)
-    && /if \(forceFit\) \{\s*openedUnfittedRef\.current = false;\s*commitRef\.current\(Math\.min\(f, MAX_ZOOM\), \{ x: 0, y: fitPanY\(\) \}\);/.test(body)
+    && /if \(forceFit\) \{\s*openedUnfittedRef\.current = false;\s*put\(Math\.min\(f, MAX_ZOOM\), \{ x: 0, y: fitPanY\(pad\) \}\);/.test(body)
     && /const restore = restoreViewRef\.current;/.test(body),
 }));
 

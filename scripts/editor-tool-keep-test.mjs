@@ -184,7 +184,8 @@ attempt('2c (DESIGN -046): the canvas view keeps its size while Magic fix\'s bar
 });
 
 attempt('2d: the bar no longer makes the view refit (no keep-whole nudge, no magic inset ref)', () => ({
-  ok: !/magicInsetRef/.test(body) && (body.match(/keepWholeRef\.current = true/g) || []).length === 1,
+  // Two nudges, neither from Magic fix: the Select and Every frame bars, and the frame strip growing (XF-L1).
+  ok: !/magicInsetRef/.test(body) && (body.match(/keepWholeRef\.current = true/g) || []).length === 2 && body.includes('else if (v > old) keepWholeRef.current = true;'),
   detail: { insetRef: /magicInsetRef/.test(body), nudges: (body.match(/keepWholeRef\.current = true/g) || []).length },
 }));
 

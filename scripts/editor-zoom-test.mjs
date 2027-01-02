@@ -25,6 +25,7 @@ const {
   fitZoom, fitPanY, minZoomFor, openingZoom, formatZoomPercent, nextZoomStep, zoomShortcut,
   isBrushKey, zoomAllowed, zoomMenuMaxHeight, ZOOM_NUMBER_KEYS, zoomNumberKey,
 } = await import(pathToFileURL(OUT).href);
+const Z = await import(pathToFileURL(OUT).href);
 
 let failed = 0;
 function check(name, ok, detail) {
@@ -141,6 +142,23 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
   check('brush: [ and ] with Option, or with AltGr (Ctrl and Alt), still change the brush', isBrushKey(e('[', { altKey: true })) && isBrushKey(e(']', { altKey: true, ctrlKey: true })));
   check('brush: Cmd+[ and a plain Ctrl+[ do not', !isBrushKey(e('[', { metaKey: true })) && !isBrushKey(e('[', { ctrlKey: true })));
   check('brush: no number key is a brush key, and no brush key a zoom key', ['1', '2', '3', '4', '5', '6'].every((n) => !isBrushKey(e(n))) && ['[', ']', '-', '='].every((key) => k(key) === null));
+}
+
+// 9. XF-L1 (AUDIT features-r1; HQ 2026-12-29-404): the frame strip ends the
+// view, so the whole picture stays above it; and a view that loses room at the
+// top keeps a picture that was whole, whole.
+{
+  const fz = (...a) => (typeof Z.fitZoom === 'function' ? Z.fitZoom(...a) : NaN);
+  check('xf1: with the frame strip ending the view, the bottom keeps the top\'s 16 px, not the zoom control\'s 60', near(fz(718, 565, 64, 64, FIT_PAD_TOP), (565 - 2 * FIT_PAD_TOP) / 64) && near(fz(718, 565, 64, 64), (565 - FIT_PAD_TOP - FIT_PAD_BOTTOM) / 64));
+  check('xf2: a fitted picture is centred in that room: no offset with even padding, 22 px up with the zoom control', Z.fitPanY(FIT_PAD_TOP) === 0 && Z.fitPanY() === -22 && Z.fitPanY(FIT_PAD_BOTTOM) === -22);
+  const step = (...a) => (typeof Z.roomTakenStep === 'function' ? Z.roomTakenStep(...a) : 'missing');
+  check('xf3: AUDIT\'s case, 32 px at 1600% shown whole, still whole at 1600% in the smaller room: centred again, same zoom', step(16, 18.4, 16.4, 32) === 'centre');
+  check('xf4: shown whole and no longer fitting: fitted to the smaller room', step(10, 10.9, 9.1, 32) === 'fit');
+  check('xf5: not shown whole (zoomed in past the fit): left as the person had it', step(12, 10.9, 9.1, 32) === 'none' && step(40, 33, 30, 32) === 'none');
+  check('xf6: at the largest zoom with both fits above it: centred, never zoomed past the largest', step(32, 40, 36, 32) === 'centre');
+  check('xf7: an unknown fit changes nothing', step(16, 0, 10, 32) === 'none' && step(16, 10, 0, 32) === 'none');
+  const same = typeof Z.sameZoomView === 'function' ? Z.sameZoomView : () => null;
+  check('xf8: the same view: zoom within a millionth, pan within half a pixel', same({ zoom: 9, pan: { x: 0, y: -22 } }, { zoom: 9 + 1e-7, pan: { x: 0.4, y: -22.4 } }) === true && same({ zoom: 9, pan: { x: 0, y: 0 } }, { zoom: 9.05, pan: { x: 0, y: 0 } }) === false && same({ zoom: 9, pan: { x: 0, y: 0 } }, { zoom: 9, pan: { x: 0, y: 1 } }) === false);
 }
 
 console.log(failed ? `${failed} failed` : 'all pass');

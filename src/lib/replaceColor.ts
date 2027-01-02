@@ -141,6 +141,15 @@ export function sheetInset(
   return { state: { ...s, inset, saved }, step: moved ? 'keep' : 'fit' };
 }
 
+/** How far the sheet reaches past the view's bottom: its reach over the
+ *  canvas area when that is higher than where the view already ends (the
+ *  frame strip's inset), else 0, so a sheet no higher than the strip asks
+ *  for no fit and saves no view to put back later (AUDIT ship-6-repairs-r1,
+ *  XF-R1). */
+export function sheetReach(sheet: number, viewEnds: number): number {
+  return sheet > viewEnds ? sheet : 0;
+}
+
 /** After a fit: the view it gave. */
 export function sheetFitted(s: SheetViewState, view: SheetView): SheetViewState {
   return { ...s, fitted: { zoom: view.zoom, pan: { ...view.pan } } };

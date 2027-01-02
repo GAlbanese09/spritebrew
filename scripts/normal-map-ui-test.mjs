@@ -65,8 +65,9 @@ check('1c every format but RPG Maker and the GIF offers it; those two say why',
   const both = P.presetNote(W.noteWithNormalMap('godot', `${godot} ${SW.SWAP_WORDS.note}`, true), 'hero');
   const order = ['so it stands on the floor where you place it.', 'Default Texture Filter to Nearest.', 'change palette_row on its material', 'With a normal map, hero.tscn is already set up for light'].map((t) => both.indexOf(t));
   check('1h with both extras, as the page puts them together: starter scene, crisp pixels, palette_row, lighting', order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), order);
-  check('1e Unity\'s note ends with what the .aseprite file cannot carry and how to light it', W.noteWithNormalMap('unity', unity, true) === `${unity} ${W.UNITY_NORMAL_NOTE}`
-    && W.UNITY_NORMAL_NOTE === "The .aseprite file cannot carry a normal map. For lighting, use the PNG sliced by cell size: set NAME_normal.png's Texture Type to Normal Map (sRGB off), then add it in the Sprite Editor's Secondary Textures as _NormalMap. Lights need URP's 2D Renderer.");
+  // With each 2D light's Use Normal Map step (DESIGN 2027-01-01-027; HQ -029).
+  check('1e Unity\'s note ends with what the .aseprite file cannot carry and how to light it, the light\'s Use Normal Map step included', W.noteWithNormalMap('unity', unity, true) === `${unity} ${W.UNITY_NORMAL_NOTE}`
+    && W.UNITY_NORMAL_NOTE === "The .aseprite file cannot carry a normal map. For lighting, use the PNG sliced by cell size: set NAME_normal.png's Texture Type to Normal Map (sRGB off), then add it in the Sprite Editor's Secondary Textures as _NormalMap. Then on each 2D light, set Use Normal Map to Fast or Accurate. Lights need URP's 2D Renderer.");
   check('1f off, or GameMaker, the note is as before', W.noteWithNormalMap('godot', godot, false) === godot && W.noteWithNormalMap('unity', unity, false) === unity && W.noteWithNormalMap('gamemaker', gm, true) === gm);
   const shown = P.presetNote(W.noteWithNormalMap('unity', unity, true), 'hero');
   check('1g the note names the real files: hero_normal.png, hero.tscn', shown.includes("set hero_normal.png's Texture Type") && P.presetNote(W.noteWithNormalMap('godot', godot, true), 'hero').includes('With a normal map, hero.tscn is already set up'), shown.slice(-260));

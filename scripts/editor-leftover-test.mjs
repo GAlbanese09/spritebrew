@@ -187,7 +187,7 @@ attempt('a2: green, blue and cyan left in 12 places along the outside edge are f
   const names = ['green', 'blue', 'cyan'];
   return { ok: out.every((o, i) => o.clear === SPECK_ART && o.colors.join() === names[i] && o.r.cleared === SPECK_ART && o.r.despilled === 0 && o.r.colors === 1 && o.left === 0 && o.same), detail: out };
 });
-attempt('a3: magenta as today: at one image pixel per art pixel the scan marks exactly what residueCleanup marks (cleared, despilled, thick runs kept)', () => {
+attempt('a3: magenta: residueCleanup finds the runs (thick runs kept), and leftoverSettle says what each becomes (HQ 2026-12-30-046): the ring at the outside cleared, the one-pixel pocket inside the skin given the skin\'s color, the dark seam inside the light skin marked as unsure, the thick patch left', () => {
   if (!fn(L, 'scanLeftover')) return false;
   // An outside ring, an enclosed bright pocket, an enclosed dark seam, and a
   // thick violet patch (5 px across: art).
@@ -203,8 +203,12 @@ attempt('a3: magenta as today: at one image pixel per art pixel the scan marks e
   });
   const want = R.scanResidue(px, 24, 24);
   const got = L.scanLeftover(px, 24, 24, 1);
-  const kindsMatch = got.kinds.every((k, p) => k === (want.kinds[p] === R.RESIDUE_KEEP ? 0 : want.kinds[p]));
-  return { ok: kindsMatch && got.clear === want.clear && got.despill === want.despill && want.keep === 25 && want.despill === 6 && got.colors.join() === 'magenta', detail: { got: [got.clear, got.despill], want: [want.clear, want.despill, want.keep] } };
+  // The ring and the pocket were cleared, the seam despilled, before.
+  const at = (x, y) => got.kinds[y * 24 + x];
+  const ring = [[3, 3], [14, 3], [3, 14], [14, 14], [8, 3], [3, 9]].every(([x, y]) => at(x, y) === R.RESIDUE_CLEAR);
+  const seam = [6, 7, 8, 9, 10, 11].every((y) => at(10, y) === 5);
+  const thick = [[16, 2], [18, 4], [20, 6]].every(([x, y]) => at(x, y) === 0);
+  return { ok: ring && at(7, 7) === 4 && seam && thick && got.clear === want.clear - 1 && got.fill === 1 && got.ask === 6 && got.despill === 0 && want.keep === 25 && want.despill === 6 && got.colors.join() === 'magenta', detail: { got: [got.clear, got.despill, got.fill, got.ask], want: [want.clear, want.despill, want.keep], ring, seam, thick, pocket: at(7, 7) } };
 });
 attempt('a4: the reach is counted in art pixels: George\'s speck shapes at 1, 2 and 4 image pixels per art pixel, every speck touching the art is cleaned and the two detached are left', () => {
   if (!fn(L, 'scanLeftover')) return false;
@@ -265,21 +269,25 @@ attempt('a10: a fully opaque image (its background never removed) has no green, 
   const scan = L.scanLeftover(px, 20, 20, 1);
   return { ok: scan.clear + scan.despill === 0, detail: [scan.clear, scan.despill] };
 });
-attempt('a11: Show\'s marks are exactly what Clean changes: cyan where a pixel is cleared, yellow where it is despilled, and red #E8341C on a cyan key color, where cyan would not show and yellow means filled (AUDIT r1 L1, DESIGN -057)', () => {
+attempt('a11: Show\'s marks are exactly what Clean changes: cyan where a pixel is cleared, yellow where it is despilled, and red #E8341C on a cyan key color, where cyan would not show and yellow means filled (AUDIT r1 L1, DESIGN -057); and a dotted outline, white and black in turn, on what it leaves as unsure, which Clean does not change (HQ 2026-12-30-046)', () => {
   if (!fn(L, 'leftoverOverlay')) return false;
   const px = figure({ specks: GREEN, more: CYAN, strip: true, seam: true });
   const before = new Uint8ClampedArray(px);
   const scan = L.scanLeftover(px, 48, 48, 1);
   const ov = L.leftoverOverlay(scan);
   L.cleanLeftover(px, 48, 48, 1);
-  let ok = ov.length === 48 * 48 * 4 && scan.despill === 4 && scan.clear === SPECK_ART + MORE.length + 5;
+  // The dark seam inside the light body (x 24, y 30 to 33) is now marked as
+  // unsure (a 1 px line, like a drawn trim), 4 pixels, all on its edge.
+  let ok = ov.length === 48 * 48 * 4 && scan.despill === 0 && scan.ask === 4 && scan.clear === SPECK_ART + MORE.length + 5;
   const bad = [];
   for (let p = 0; p < 48 * 48; p++) {
     const i = p * 4;
     const changed = before[i] !== px[i] || before[i + 1] !== px[i + 1] || before[i + 2] !== px[i + 2] || before[i + 3] !== px[i + 3];
     const marked = ov[i + 3] === 255;
     const cyanKey = before[i] === 0 && before[i + 1] === 255 && before[i + 2] === 255;
-    const want = !changed ? null : cyanKey ? [232, 52, 28] : px[i + 3] === 0 ? R.OVERLAY_CLEAR : R.OVERLAY_DESPILL;
+    const x = p % 48, y = Math.floor(p / 48);
+    const asked = scan.kinds[p] === 5;
+    const want = asked ? (changed ? 'changed' : (x + y) % 2 === 0 ? L.OVERLAY_ASK_LIGHT : L.OVERLAY_ASK_DARK) : !changed ? null : cyanKey ? [232, 52, 28] : px[i + 3] === 0 ? R.OVERLAY_CLEAR : R.OVERLAY_DESPILL;
     const got = marked ? [ov[i], ov[i + 1], ov[i + 2]] : null;
     if (String(want) !== String(got)) { ok = false; if (bad.length < 4) bad.push({ p, want, got }); }
   }
@@ -331,6 +339,110 @@ attempt('a17: magenta as today, by its whole run: a violet cape thicker than the
   const px = image(24, 20, (x, y) => (y < 2 || y > 17 ? null : x >= 2 && x <= 9 ? SKIN : x >= 10 && x <= 15 ? [120, 30, 120] : x === 16 && y % 3 !== 0 ? GOBLIN : null));
   const scan = L.scanLeftover(px, 24, 20, 1);
   return { ok: scan.clear + scan.despill === 0, detail: [scan.clear, scan.despill] };
+});
+/** AUDIT S7-R2-M1: a body 6 art px wide (x 13 to 18) with a flat cape of
+ *  (192,48,159) on its left (x 8 to 12) and no outline of its own, a dark
+ *  outline round the body, in a 30 x 28 art pixel frame at `s` image pixels
+ *  per art pixel. `halo`: the thickness, in art pixels, of a ring of `key`
+ *  round all of it (it touches the cape), 'band' for 5, 0 for none.
+ *  `pocket`: a 1 art pixel hole of the key inside the cape. `step`: the
+ *  cape's top row one shorter, with a pixel of the key in the step's inner
+ *  corner, which touches the halo only at a corner. */
+const CAPE = [192, 48, 159];
+function capeFig({ halo = 1, pocket = false, key = MAGENTA, step = false } = {}, s = 1) {
+  const A = 30, H = 28;
+  const body = (x, y) => x >= 13 && x <= 18 && y >= 8 && y <= 19;
+  const cape = (x, y) => x >= (step && y === 10 ? 9 : 8) && x <= 12 && y >= 10 && y <= 17;
+  const inF = (x, y) => body(x, y) || cape(x, y);
+  const t = halo === 'band' ? 5 : halo;
+  const near = (x, y) => { for (let dy = -t; dy <= t; dy++) for (let dx = -t; dx <= t; dx++) if (inF(x + dx, y + dy)) return true; return false; };
+  return image(A * s, H * s, (px, py) => {
+    const x = Math.floor(px / s), y = Math.floor(py / s);
+    if ((pocket && x === 10 && y === 13) || (step && x === 9 && y === 11)) return key;
+    if (cape(x, y)) return CAPE;
+    if (body(x, y)) return x === 13 || x === 18 || y === 8 || y === 19 ? DARK : (x + y) % 3 === 0 ? SHIRT : SKIN;
+    if (t && near(x, y)) return key;
+    return null;
+  });
+}
+attempt('a28: AUDIT S7-R2-M1, a flat cape with no outline of its own touching a key halo, at 1x and 2x: residueCleanup keeps the joined run whole, but the scan takes the key that reaches the outside, every pixel of the halo, and leaves the cape, every pixel marked; nothing else changes (HQ 2026-12-30-156)', () => {
+  if (!fn(L, 'scanLeftover')) return false;
+  const rows = [];
+  for (const s of [1, 2]) {
+    const px = capeFig({ halo: 1 }, s), W = 30 * s, H = 28 * s;
+    const whole = R.scanResidue(px, W, H, [], { reach: 3 * s });
+    const scan = L.scanLeftover(px, W, H, s);
+    let halo = 0, haloCleared = 0, cape = 0, capeAsked = 0, other = 0;
+    for (let p = 0; p < W * H; p++) {
+      const c = [px[p * 4], px[p * 4 + 1], px[p * 4 + 2]];
+      if (px[p * 4 + 3] === 0) continue;
+      if (c.join() === MAGENTA.join()) { halo++; if (scan.kinds[p] === 1) haloCleared++; }
+      else if (c.join() === CAPE.join()) { cape++; if (scan.kinds[p] === 5) capeAsked++; }
+      else if (scan.kinds[p] !== 0) other++;
+    }
+    const before = px.slice();
+    L.cleanLeftover(px, W, H, s);
+    let capeSame = true, haloGone = true;
+    for (let p = 0; p < W * H; p++) {
+      const c = [before[p * 4], before[p * 4 + 1], before[p * 4 + 2]].join();
+      if (c === CAPE.join() && [0, 1, 2, 3].some((k) => px[p * 4 + k] !== before[p * 4 + k])) capeSame = false;
+      if (before[p * 4 + 3] && c === MAGENTA.join() && px[p * 4 + 3] !== 0) haloGone = false;
+    }
+    rows.push({ s, keptWhole: whole.clear === 0 && whole.keep === halo + cape, halo, haloCleared, cape, capeAsked, other, capeSame, haloGone, colors: scan.colors.join() });
+  }
+  return { ok: rows.every((r) => r.keptWhole && r.halo > 0 && r.haloCleared === r.halo && r.capeAsked === r.cape && r.other === 0 && r.capeSame && r.haloGone && r.colors === 'magenta'), detail: rows };
+});
+attempt('a29: the key at the outside is taken only where it hugs the art, as residueCleanup judges a run: a band of the key 5 art pixels thick joined to the cape is kept whole and unmarked, as before; a hole of the key inside the cape, which the outside reaches only through the cape, is left and marked beside the cape (HQ 2026-12-30-156)', () => {
+  if (!fn(L, 'scanLeftover')) return false;
+  const band = capeFig({ halo: 'band' }, 1);
+  const b = L.scanLeftover(band, 30, 28, 1);
+  const holed = capeFig({ halo: 1, pocket: true }, 1);
+  const h = L.scanLeftover(holed, 30, 28, 1);
+  const hole = 13 * 30 + 10;
+  let haloCleared = 0, halo = 0;
+  for (let p = 0; p < 30 * 28; p++) if (p !== hole && holed[p * 4 + 3] && holed[p * 4] === 255 && holed[p * 4 + 1] === 0 && holed[p * 4 + 2] === 255) { halo++; if (h.kinds[p] === 1) haloCleared++; }
+  return { ok: b.clear + b.despill + b.fill + b.ask === 0 && h.kinds[hole] === 5 && haloCleared === halo && halo > 0, detail: { band: [b.clear, b.despill, b.fill, b.ask], hole: h.kinds[hole], halo, haloCleared } };
+});
+attempt('a30: the key at the outside is the key within SETTLE.pureTol of it, as everywhere else: a halo of (240,12,236) touching the cape is taken and the cape marked; a ring exactly the reach thick (3 art pixels) is taken, one of 4 kept whole (HQ 2026-12-30-156)', () => {
+  if (!fn(L, 'scanLeftover')) return false;
+  const KEYISH = [240, 12, 236];
+  const rows = [];
+  for (const [name, o, taken] of [['near key, 1 thick', { halo: 1, key: KEYISH }, true], ['key, 3 thick', { halo: 3 }, true], ['key, 4 thick', { halo: 4 }, false]]) {
+    const px = capeFig(o, 1);
+    const scan = L.scanLeftover(px, 30, 28, 1);
+    const k = o.key ?? MAGENTA;
+    let ring = 0, ringCleared = 0, cape = 0, capeAsked = 0;
+    for (let p = 0; p < 30 * 28; p++) {
+      if (!px[p * 4 + 3]) continue;
+      const c = [px[p * 4], px[p * 4 + 1], px[p * 4 + 2]].join();
+      if (c === k.join()) { ring++; if (scan.kinds[p] === 1) ringCleared++; }
+      else if (c === CAPE.join()) { cape++; if (scan.kinds[p] === 5) capeAsked++; }
+    }
+    const ok = taken ? ringCleared === ring && capeAsked === cape : scan.clear + scan.despill + scan.fill + scan.ask === 0;
+    rows.push({ name, ok, ring, ringCleared, cape, capeAsked, all: [scan.clear, scan.ask] });
+  }
+  return { ok: rows.every((r) => r.ok), detail: rows };
+});
+attempt('a31: a corner joins only through a side neighbour, as in residueCleanup and leftoverSettle: a pixel of the key in the inner corner of a step in the cape, which touches the halo only at a corner, is marked, not taken; a thick patch that touches the cape only at a corner is its own run, left unmarked, while the halo beside the cape is taken (HQ 2026-12-30-156)', () => {
+  if (!fn(L, 'scanLeftover')) return false;
+  const stepped = capeFig({ halo: 1, step: true }, 1);
+  const st = L.scanLeftover(stepped, 30, 28, 1);
+  const inner = 11 * 30 + 9, outerCorner = 10 * 30 + 8;
+  // A key strip on the cape's left only (x 7, y 10 to 16), and a 5 x 5 patch of the cape's color (x 2 to 6, y 18 to
+  // 22) whose corner meets the cape's corner (8, 17) at (7, 18), with (7, 17) and (8, 18) see-through.
+  const strip = image(30, 28, (x, y) => {
+    if (x >= 13 && x <= 18 && y >= 8 && y <= 19) return x === 13 || x === 18 || y === 8 || y === 19 ? DARK : (x + y) % 3 === 0 ? SHIRT : SKIN;
+    if (x >= 8 && x <= 12 && y >= 10 && y <= 17) return CAPE;
+    if (x === 7 && y >= 10 && y <= 16) return MAGENTA;
+    if (x >= 3 && x <= 7 && y >= 18 && y <= 22) return CAPE;
+    return null;
+  });
+  const sp = L.scanLeftover(strip, 30, 28, 1);
+  let stripCleared = 0, patchKinds = 0, capeAsked = 0;
+  for (let y = 10; y <= 16; y++) if (sp.kinds[y * 30 + 7] === 1) stripCleared++;
+  for (let y = 18; y <= 22; y++) for (let x = 3; x <= 7; x++) patchKinds += sp.kinds[y * 30 + x];
+  for (let y = 10; y <= 17; y++) for (let x = 8; x <= 12; x++) if (sp.kinds[y * 30 + x] === 5) capeAsked++;
+  return { ok: st.kinds[inner] === 5 && st.kinds[outerCorner] === 1 && stripCleared === 7 && patchKinds === 0 && capeAsked === 40, detail: { inner: st.kinds[inner], outerCorner: st.kinds[outerCorner], stripCleared, patchKinds, capeAsked } };
 });
 attempt('a18: at 4 image pixels per art pixel, magenta two art pixels thick (8 px) is cleaned', () => {
   if (!fn(L, 'cleanLeftover')) return false;
@@ -569,28 +681,36 @@ attempt('c2: the rail\'s and the More sheet\'s "Show marks" hold "Leftover backg
     && /if \(next === 'leftover' && !showResidueRef\.current\) toggleShowResidue\(\);/.test(body)
     && /\{ id: 'leftover', label: 'Leftover background' \}/.test(panel);
 });
-attempt('c3: the panel\'s and the More sheet\'s Clean take the Clean label as their name and their text', () => {
+attempt('c3: the panel\'s and the More sheet\'s Clean take the Clean label as their name and their text, and "Cleaning…" as their text while a clean takes longer than a blink (HQ 2026-12-30-069)', () => {
   const panel = body.match(/onClick=\{handleCleanResidue\}[\s\S]{0,500}?<\/button>/);
   const sheet = body.match(/fromMore\(handleCleanResidue\)[\s\S]{0,500}?<\/button>/);
-  return panel && sheet && /aria-label=\{CLEAN_LEFTOVER_LABEL\}/.test(panel[0]) && /<Sparkles size=\{14\} \/> \{CLEAN_LEFTOVER_LABEL\}/.test(panel[0])
-    && /aria-label=\{CLEAN_LEFTOVER_LABEL\}/.test(sheet[0]) && /<span>\{CLEAN_LEFTOVER_LABEL\}<\/span>/.test(sheet[0]);
+  // HQ 2026-12-30-069: while a clean takes longer than a blink, the text says so; the name stays.
+  return panel && sheet && /aria-label=\{CLEAN_LEFTOVER_LABEL\}/.test(panel[0]) && /<Sparkles size=\{14\} \/> \{cleanBusy \? CLEAN_LEFTOVER_BUSY : CLEAN_LEFTOVER_LABEL\}/.test(panel[0])
+    && /aria-label=\{CLEAN_LEFTOVER_LABEL\}/.test(sheet[0]) && /<span>\{cleanBusy \? CLEAN_LEFTOVER_BUSY : CLEAN_LEFTOVER_LABEL\}<\/span>/.test(sheet[0])
+    && /aria-busy=\{cleanBusy \|\| undefined\}/.test(panel[0]) && /aria-busy=\{cleanBusy \|\| undefined\}/.test(sheet[0]);
 });
-attempt('c4: after a clean the toast says the count and the colors, what it left as art, or that nothing was found; it stays 6 s when it names a color left (DESIGN -061)', () => {
+// Since the one Clean on every frame (DESIGN's ticket leftover-on-open, draft 6, sections 3, 8 and 8.2; HQ 2026-12-30-086) what Clean did is said in the line above the canvas, not a toast; the busy line stays a toast.
+attempt('c4: after a clean the line says what it did (from the store\'s last Clean), that nothing was found, or that the picture changed while it read; while it works, "Cleaning…" after a blink (HQ 2026-12-30-069)', () => {
   const h = body.match(/const handleCleanResidue = useCallback\(\(\) => \{[\s\S]*?\}, \[/);
-  return !!h && /const \{ cleared, despilled, colors, left \} = cleanResidue\(\)/.test(h[0]) && /setBrushToast\(cleanToast\(n, colors, left\)\)/.test(h[0])
-    && /setTimeout\(\(\) => setBrushToast\(null\), left\.length > 0 \? LEFT_TOAST_MS : 2000\)/.test(h[0]);
+  return !!h && /void cleanResidueInSlices\(\)\.then\(\(r\) => \{/.test(h[0]) && /if \(!r\) \{\s*setCleanNote\(CHANGED_WHILE_LINE\);\s*return;\s*\}/.test(h[0]) && /if \(r\.frames === 0 && r\.marked === 0\) setCleanNote\(cleanLine\(\{ \.\.\.r, took: false \}\)\.text\);/.test(h[0])
+    && /if \(cleaningRef\.current\) return;/.test(h[0]) && /setTimeout\(\(\) => \{\s*setCleanBusy\(true\);[\s\S]*?setBrushToast\(CLEAN_LEFTOVER_BUSY\);/.test(h[0]) && /CLEAN_BUSY_MS\)/.test(h[0]) && /if \(saidBusy\) setBrushToast\(null\);/.test(h[0])
+    && !/cleanToast\(/.test(h[0]);
 });
-attempt('c5: Show\'s layer is drawn from the store\'s scanLeftover and leftoverOverlay, so it marks what Clean changes', () => {
+// Since draft 6, section 7: Show reads what the one Clean takes (white too) and marks, solid and dashed.
+attempt('c5: Show\'s layer is drawn from the store\'s scanCleanInSlices and cleanOverlay, so it marks what Clean changes, white included; what Clean would mark goes to the dashed marks', () => {
   const d = body.match(/const drawResidueOverlay = useCallback\(\(\) => \{[\s\S]*?\}, \[/);
-  return d && /useEditorStore\.getState\(\)\.scanLeftover\(\)/.test(d[0]) && /leftoverOverlay\(scan\)/.test(d[0]) && !/scanResidue\(/.test(d[0]);
+  // HQ 2026-12-30-069: in slices; a newer scan or Show turned off stops an older one.
+  return d && /useEditorStore\.getState\(\)\.scanCleanInSlices\(\(\) => run !== overlayRunRef\.current \|\| !showResidueRef\.current\)/.test(d[0]) && /if \(!rc \|\| run !== overlayRunRef\.current\) return;/.test(d[0]) && /const solid = cleanOverlay\(width, height, v\.scan, v\.white\);/.test(d[0])
+    && /setPreviewMarks\(at \? \{ pixels: at, idx: v\.marked, any \} : null\);/.test(d[0]) && !/scanResidue\(/.test(d[0]);
 });
-attempt('c6: the store\'s Clean and scanLeftover read one scan: the art pixel and the other frames\' key scans, and never a protected palette', () => {
+attempt('c6: the store\'s Clean and scanLeftover read one scan: the art pixel and the other frames\' key scans (HQ 2026-12-30-046; no pocket signs since HQ -1xx), and never a protected palette', () => {
   const store = src('src/components/sprites/editorStore.ts');
   const clean = store.match(/\n {4}cleanResidue: \(\) => \{\n[\s\S]*?\n {4}\},/);
   const scan = store.match(/\n {4}scanLeftover: \(\) => [^\n]*/);
   const helper = store.match(/\nfunction leftoverScan\(st: PixelEditorState\)[\s\S]*?\n\}/);
-  return { ok: !!clean && !!scan && !!helper && /leftoverScan\(get\(\)\)/.test(clean[0]) && /leftoverScan\(get\(\)\)/.test(scan[0]) && /applyLeftover\(cleaned, scan\)/.test(clean[0])
-    && /leftoverArtPixel\(st\)/.test(helper[0]) && /cachedKeyScan\(f\.pixels, width, height, size\)/.test(helper[0]) && /scanLeftover\(pixels, width, height, size, others\)/.test(helper[0])
+  const apply = store.match(/\nfunction applyCleanScan\([\s\S]*?\n\}/);
+  return { ok: !!clean && !!scan && !!helper && !!apply && /leftoverScan\(get\(\)\)/.test(clean[0]) && /leftoverScan\(get\(\)\)/.test(scan[0]) && /applyCleanScan\(get, set, scan, !!e\)/.test(clean[0]) && /applyLeftover\(cleaned, scan\)/.test(apply[0])
+    && /leftoverArtPixel\(st\)/.test(helper[0]) && /cachedKeyScan\(f\.pixels, width, height, size\)/.test(helper[0]) && !/PocketSigns/.test(helper[0]) && /scanLeftover\(pixels, width, height, size, others\)/.test(helper[0])
     && !/protect/.test(clean[0] + scan[0] + helper[0]), detail: { clean: !!clean, scan: !!scan, helper: !!helper } };
 });
 attempt('c7: the toast takes the width of its words, up to the canvas less 8 px a side, so "Cleaned 56 pixels (3 colors)" is one line on a phone', () => {

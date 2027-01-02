@@ -479,7 +479,13 @@ const LIT_LINES = ['uniform sampler2D normal_sheet : filter_nearest;', '\tNORMAL
 // The longest stretch the export holds the page, read as the longest gap
 // between the ticks of a chain of zero-delay timers running beside it. Round
 // 1 measured 155 ms for 64 frames of 128 px made in one go.
+// REV-S6L-L1: in this node stand-in one 128 px cell alone takes 20 to 40 ms
+// on a busy machine (11a failed 3 runs in 8 at 25 ms), so 11a and 11f hold
+// to HQ's bar, 50 ms, and the best of three runs counts. Made in one go, the
+// slope and the sheet hold the page 100 ms or more on every run, so the bar
+// still catches it.
 {
+  const HOLD_BAR_MS = 50;
   const longestHold = async (work) => {
     let last = performance.now(), longest = 0, on = true;
     const tick = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; if (on) setTimeout(tick, 0); };
@@ -500,11 +506,17 @@ const LIT_LINES = ['uniform sampler2D normal_sheet : filter_nearest;', '\tNORMAL
   const columns = 8, sheet = canvas(128 * columns, 128 * 8), sctx = sheet.getContext('2d');
   frames.forEach((f, i) => sctx.drawImage(f, (i % columns) * 128, Math.floor(i / columns) * 128));
   const cells = X.gridCells(64, columns, 128, 128, 0);
-  const slope = await longestHold(async () => X.exportSlope(frames));
-  const normal = await longestHold(async () => X.normalCanvas(sheet, cells, slope.out, { strength: 0.5 }));
+  let slope, normal;
+  const holds = [];
+  for (let run = 0; run < 3; run++) {
+    slope = await longestHold(async () => X.exportSlope(frames));
+    normal = await longestHold(async () => X.normalCanvas(sheet, cells, slope.out, { strength: 0.5 }));
+    holds.push({ slope: [Math.round(slope.longest), Math.round(slope.total)], normal: [Math.round(normal.longest), Math.round(normal.total)] });
+    if (slope.longest < HOLD_BAR_MS && normal.longest < HOLD_BAR_MS) break;
+  }
   const want = N.normalMap({ width: sheet.width, height: sheet.height, data: sheet.getContext('2d').getImageData(0, 0, sheet.width, sheet.height).data }, cells, { slopePx: slope.out, strength: 0.5 });
   const got = normal.out?.getContext ? normal.out.getContext('2d').getImageData(0, 0, sheet.width, sheet.height).data : null;
-  check('11a S4NM-L3 64 frames of 128 px: the export\'s slope and its normal sheet each hold the page under 25 ms at a time', slope.longest < 25 && normal.longest < 25, { slope: [Math.round(slope.longest), Math.round(slope.total)], normal: [Math.round(normal.longest), Math.round(normal.total)] });
+  check('11a S4NM-L3 64 frames of 128 px: the export\'s slope and its normal sheet each hold the page under 50 ms at a time (HQ\'s bar, the best of three runs; REV-S6L-L1)', slope.longest < HOLD_BAR_MS && normal.longest < HOLD_BAR_MS, holds);
   check('11b and the normal sheet made a cell at a time is the library\'s, pixel for pixel, at the same slope', !!got && same([...got], [...want.data]) && slope.out === N.slopeFromDepth(Math.max(...frames.map((f) => N.cellDepth({ width: 128, height: 128, data: f.data }, { x: 0, y: 0, w: 128, h: 128 })))));
   // REV-S6L-M1: a turn by message, never by a timer, only when about 8 ms have gone, with one clock for
   // every call, so many small frames finish near the time made in one go, and frames made one by one
@@ -534,8 +546,14 @@ const LIT_LINES = ['uniform sampler2D normal_sheet : filter_nearest;', '\tNORMAL
   try { const sl = await X.exportSlope(small); await X.normalCanvas(sSheet, sCells, sl, { strength: 0.5 }); } finally { globalThis.MessageChannel = RealChannel; }
   const tcMs = performance.now() - tc0;
   check('11g and only when about 8 ms have gone: the turns are about the time taken over 8 ms, not one per frame and cell', turns >= 1 && turns <= tcMs / 8 + 3, { turns, ms: Math.round(tcMs) });
-  const rawHold = await longestHold(async () => { for (const f of frames) await X.normalCanvas(f, [{ x: 0, y: 0, w: 128, h: 128 }], slope.out, { strength: 0.5 }); });
-  check('11f 64 frames of 128 px made one by one, as raw frames and GameMaker make them, still give the page a turn: one clock across calls', rawHold.longest < 25, [Math.round(rawHold.longest), Math.round(rawHold.total)]);
+  let rawHold;
+  const rawHolds = [];
+  for (let run = 0; run < 3; run++) {
+    rawHold = await longestHold(async () => { for (const f of frames) await X.normalCanvas(f, [{ x: 0, y: 0, w: 128, h: 128 }], slope.out, { strength: 0.5 }); });
+    rawHolds.push([Math.round(rawHold.longest), Math.round(rawHold.total)]);
+    if (rawHold.longest < HOLD_BAR_MS) break;
+  }
+  check('11f 64 frames of 128 px made one by one, as raw frames and GameMaker make them, still give the page a turn: one clock across calls (under 50 ms, the best of three runs)', rawHold.longest < HOLD_BAR_MS, rawHolds);
   const one = canvas(1, 1);
   const tiny = await X.normalCanvas(one, [], slope.out, { strength: 0.5 });
   check('11c a sheet with no cells is flat and opaque, as before', [...tiny.getContext('2d').getImageData(0, 0, 1, 1).data].join() === '128,128,255,255');

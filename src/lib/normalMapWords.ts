@@ -41,9 +41,12 @@ export function noNormalLine(engine: string): string | null {
 
 /** Godot's preset note, at its end (DESIGN part 1; the order, DESIGN room 2026-12-29-276). */
 export const GODOT_NORMAL_NOTE = 'With a normal map, NAME.tscn is already set up for light: add a PointLight2D to see it.';
-/** Unity's preset note, at its end (DESIGN part 2). */
+/** Unity's preset note, at its end (DESIGN part 2). Each 2D light's Use
+ *  Normal Map step follows Unity's guide, "Add a normal map or a mask map to
+ *  a sprite in URP" (DESIGN 2027-01-01-027; HQ -029): without it the light
+ *  ignores the map. */
 export const UNITY_NORMAL_NOTE =
-  "The .aseprite file cannot carry a normal map. For lighting, use the PNG sliced by cell size: set NAME_normal.png's Texture Type to Normal Map (sRGB off), then add it in the Sprite Editor's Secondary Textures as _NormalMap. Lights need URP's 2D Renderer.";
+  "The .aseprite file cannot carry a normal map. For lighting, use the PNG sliced by cell size: set NAME_normal.png's Texture Type to Normal Map (sRGB off), then add it in the Sprite Editor's Secondary Textures as _NormalMap. Then on each 2D light, set Use Normal Map to Fast or Accurate. Lights need URP's 2D Renderer.";
 
 /**
  * A preset's note with the normal map's sentence when one is on, at the

@@ -94,13 +94,23 @@ check('2r REV-LPC-L1: a credits file goes with the sheet shown or being read whe
   /let creditsGoWith = activeTurn\.current;/.test(tool) &&
   /if \(myCredits === creditsTurn\.current && \(creditsGoWith === 0 \|\| creditsGoWith === activeTurn\.current\)\) keepCredits\(c, creditsGoWith\);/.test(tool) &&
   /const mine = \+\+sheetTurn\.current;\s*activeTurn\.current = mine;\s*let cleared: string \| null = null;\s*if \(creditFile\) creditsGoWith = mine;\s*else if \(creditsName\.current !== null && creditsFor\.current !== 0\) \{\s*cleared = creditsName\.current;\s*\+\+creditsTurn\.current;\s*keepCredits\(null, 0\);\s*\} else if \(creditsName\.current !== null\) creditsFor\.current = mine;/.test(tool) &&
-  /const notes = \[\.\.\.\(pngs\.length > 1 \? \[W\.oneSheet\] : \[\]\), \.\.\.\(cleared \? \[W\.creditsCleared\(cleared\)\] : \[\]\)\];/.test(tool) &&
+  /const notes = \[\.\.\.\(pngs\.length > 1 \? \[W\.oneSheet\] : \[\]\), \.\.\.\(ask \? \[ask\] : \[\]\)\];/.test(tool) &&
   (tool.match(/dropSheet\(\);/g) ?? []).length === 3 && /const dropSheet = \(\) => \{\s*setSheet\(null\);\s*activeTurn\.current = 0;\s*if \(creditsFor\.current === mine\) creditsFor\.current = 0;\s*\};/.test(tool));
 check('2s REV-LPC-L1: the credits line has a Remove button that takes the file out, says so, and is 44 px tall on touch',
   W?.creditsRemove === 'Remove' && W?.creditsRemoveLabel?.('CREDITS.txt') === 'Remove CREDITS.txt' && W?.creditsRemoved?.('CREDITS.txt') === 'CREDITS.txt is out of the zip.' &&
   /<button type="button" data-lpc-credits-remove="" aria-label=\{W\.creditsRemoveLabel\(credits\.name\)\} onClick=\{removeCredits\} className="[^"]*pointer-coarse:min-h-11[^"]*">\{W\.creditsRemove\}<\/button>/.test(tool) &&
-  /const removeCredits = \(\) => \{\s*const gone = creditsName\.current;\s*\+\+creditsTurn\.current;\s*keepCredits\(null, 0\);\s*if \(gone\) setCreditsNote\(W\.creditsRemoved\(gone\)\);\s*\};/.test(tool) &&
-  /\{!reading && creditsNote && <p className="text-text-muted">\{creditsNote\}<\/p>\}/.test(tool));
+  /const removeCredits = \(\) => \{\s*const gone = creditsName\.current;\s*\+\+creditsTurn\.current;\s*keepCredits\(null, 0\);\s*if \(gone\) \{\s*setCreditsNote\(W\.creditsRemoved\(gone\)\);/.test(tool) &&
+  /\{!reading && creditsNote && <p ref=\{creditsNoteView\} tabIndex=\{-1\} data-lpc-credits-note="" className="[^"]*text-text-muted[^"]*">\{creditsNote\}<\/p>\}/.test(tool));
+check('2t LPC-L6: once a credits file is in, the line asking for it goes; a sheet given alone asks only while no credits file is kept',
+  /const askedFor = useRef<string \| null>\(null\);/.test(tool) &&
+  /if \(c && askedFor\.current\) \{\s*const asked = askedFor\.current;\s*askedFor\.current = null;\s*setLines\(\(ls\) => ls\.filter\(\(l\) => l !== asked\)\);\s*\}/.test(tool) &&
+  /const ask = cleared && creditsName\.current === null \? W\.creditsCleared\(cleared\) : null;\s*askedFor\.current = ask;/.test(tool) &&
+  /const notes = \[\.\.\.\(pngs\.length > 1 \? \[W\.oneSheet\] : \[\]\), \.\.\.\(ask \? \[ask\] : \[\]\)\];/.test(tool));
+check('2u LPC-L7: Remove takes its button away, and the focus goes to the line that says so, where the person was working',
+  /const creditsNoteView = useRef<HTMLParagraphElement>\(null\);/.test(tool) &&
+  /if \(gone\) \{\s*setCreditsNote\(W\.creditsRemoved\(gone\)\);\s*noteFocus\.current = true;\s*\}/.test(tool) &&
+  /if \(creditsNote && noteFocus\.current\) \{\s*noteFocus\.current = false;\s*creditsNoteView\.current\?\.focus\(\);\s*\}/.test(tool) &&
+  /<p ref=\{creditsNoteView\} tabIndex=\{-1\} data-lpc-credits-note="" className="[^"]*focus-visible:ring-2[^"]*">\{creditsNote\}<\/p>/.test(tool));
 check('3a no em dash on the page or in the tool', !page.includes(DASH) && !tool.includes(DASH));
 
 console.log(`\n${failed} failed`);

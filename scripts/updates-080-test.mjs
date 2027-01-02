@@ -4,7 +4,8 @@
 // together, in DESIGN's words (design/updates-0.8.0.md draft 2, 662b477b;
 // HQ 2026-12-29-384, -388, -391), and the Help answer's corrected clause on
 // a file that already carries our mark. The date is a real day, since the
-// AI mark reads the version from it. Run from the repo root:
+// AI mark reads the version from it: JAN 1, 2027, the day ship 5 went live
+// (HQ 2027-01-01-005); 0.9.0 comes above it. Run from the repo root:
 // `node scripts/updates-080-test.mjs`.
 
 import { build } from 'esbuild';
@@ -106,9 +107,10 @@ const WANT = [
 ];
 const HELP_ANSWER = "Yes. Every PNG and GIF with AI-made pixels carries a short hidden mark saying it was made with AI in SpriteBrew, when, and a random file id. It never holds your name, your account or your words. Sprites you start blank or bring in from a file get no mark, unless the file already carries ours: then it keeps it. Game engines and some editors drop the mark when they re-pack a file. You can check any file on Check a file's AI mark.";
 
-const top = log.RELEASES[0];
-check('v1 0.8.0 is the newest release, "VARIANTS, PACKS AND LIGHTING", and CURRENT_VERSION follows it', top.version === '0.8.0' && top.title === 'VARIANTS, PACKS AND LIGHTING' && log.CURRENT_VERSION === '0.8.0', [top.version, top.title, log.CURRENT_VERSION]);
-check('v2 its date is a real day, DEC 31, 2026, the way the AI mark reads a release day (HQ -391)', top.date === 'DEC 31, 2026' && /^[A-Z]{3} \d{1,2}, \d{4}$/.test(top.date));
+const at = log.RELEASES.findIndex((r) => r.version === '0.8.0');
+const top = log.RELEASES[at] ?? log.RELEASES[0];
+check('v1 0.8.0, "VARIANTS, PACKS AND LIGHTING", comes right after 0.9.0 (HQ 2027-01-01-005)', top.version === '0.8.0' && top.title === 'VARIANTS, PACKS AND LIGHTING' && at === 1 && log.RELEASES[0].version === '0.9.0', [at, top.version, top.title]);
+check('v2 its date is a real day, JAN 1, 2027, the day ship 5 went live (HQ -391, 2027-01-01-005), the way the AI mark reads a release day', top.date === 'JAN 1, 2027' && /^[A-Z]{3} \d{1,2}, \d{4}$/.test(top.date), top.date);
 check('v3 its eight entries, in HQ\'s order, word for word from DESIGN\'s draft 2',
   top.entries.length === 8 && WANT.every((w, i) => top.entries[i].emoji === w.emoji && top.entries[i].title === w.title && top.entries[i].description === w.description),
   top.entries.map((e, i) => (e.description === WANT[i]?.description ? 'ok' : e.title)));
@@ -118,7 +120,7 @@ check('v4 each link is the word DESIGN named, once, to its page; entries without
     const linked = segs.filter((s) => s.href).map((s) => [s.text, s.href]);
     return key(linked) === key(w.links) && segs.map((s) => s.text).join('') === w.description && key((top.entries[i].links ?? []).map((l) => [l.label, l.href])) === key(w.links);
   }));
-check('v5 0.7.1 comes right after it, unchanged in place', log.RELEASES[1]?.version === '0.7.1' && log.RELEASES[1]?.date === 'DEC 29, 2026' && log.RELEASES[1]?.title === 'PRIVACY AND GALLERY');
+check('v5 0.7.1 comes right after it, unchanged in place', log.RELEASES[at + 1]?.version === '0.7.1' && log.RELEASES[at + 1]?.date === 'DEC 29, 2026' && log.RELEASES[at + 1]?.title === 'PRIVACY AND GALLERY');
 const said = top.entries.map((e) => `${e.title} ${e.description}`).join(' ');
 check('v6 no em dash, no supplier\'s name, and no claim about any law', !said.includes('\u2014') && !/Retro Diffusion|retrodiffusion/i.test(said) && !/complian|certif|guarantee|verified|law\b|legal/i.test(said));
 const group = H.parseHelp(H.HELP_MARKDOWN).groups.find((g) => g.title === 'Fixing and editing');

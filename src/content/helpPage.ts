@@ -41,7 +41,7 @@ Animations usually take about 2 minutes, sometimes up to 4; if it runs past that
 
 ### Where is my work kept? {#where-is-my-work}
 
-Everything you generate is saved to your account, in the Gallery. If the Gallery says "Could not load your gallery. Please try again.", your sprites are still saved: check your connection and reload the page. What you do in the editor (drafts, layers, palettes) is kept in this browser only: another browser or device won't have it, and clearing this site's data removes it. Download what you want to keep.
+Everything you generate is saved to your account, in the Gallery. If the Gallery says "Could not load your gallery. Please try again.", your sprites are still saved: check your connection and reload the page. What you do in the editor (drafts, layers, palettes) is kept in this browser only: another browser or device won't have it, and clearing this site's data removes it. In Safari, on a Mac, iPhone or iPad, it is also removed after 7 days of using Safari without opening SpriteBrew. Download what you want to keep.
 
 ## Animating
 
@@ -73,7 +73,7 @@ Press Download in the editor and choose "Sheet (PNG)" for every frame in one pic
 
 ### How do I check and clean up my sheet? {#check-sheet}
 
-In Edit, press "Check this sheet" under Fix and check. It flags things such as a different character, frames that barely move and leftover background, and offers a fix where it has one; it does not look for white patches or stray marks. "Clean leftover background" in the same group removes old background. To erase the same patch on every frame, pick Erase area and choose "Every frame": it matches the same color at the same spot, so on a moving sprite it may touch only a few frames, and Undo puts every frame back. On Upload & Slice, if Align frames says "Could not read these frames. Try slicing again.", slice the sheet again, then press Align frames.
+In Edit, press "Check this sheet" under Fix and check. It flags things such as a different character, frames that barely move and leftover background, and offers a fix where it has one; it does not look for white patches or stray marks. "Clean leftover background" in the same group removes old background, pink or white, and marks with a dashed outline what may be part of your art; "Clean the marked pixels too" takes those as well. To erase the same patch on every frame, pick Erase area and choose "Every frame": it matches the same color at the same spot, so on a moving sprite it may touch only a few frames, and Undo puts every frame back. On Upload & Slice, if Align frames says "Could not read these frames. Try slicing again.", slice the sheet again, then press Align frames.
 
 ### How do I open a Gallery sprite in the editor? {#open-from-gallery}
 

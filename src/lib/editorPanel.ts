@@ -92,8 +92,9 @@ export function toggleSection(state: SectionState, id: PanelSectionId, layerCoun
 
 /** The words the sections add (DESIGN design/editor-panel.md). */
 export const PANEL_WORDS = {
-  /** Under "Fix and check", after its three buttons. */
-  fixLine: 'For a patch these miss, use Erase area or Magic fix.',
+  /** Under "Fix and check", after its buttons: one Clean now, so "it"
+   *  (DESIGN's ticket leftover-on-open, draft 6, section 7). */
+  fixLine: 'For a patch it misses, use Erase area or Magic fix.',
   /** The phone's More sheet headings. */
   moreTools: 'Tools',
   /** The phone's bottom bar, with more than one layer (pick 3). */
@@ -120,12 +121,13 @@ export const HELP_MENU = {
 
 // ── Show marks (pick 7).
 
-export type MarkKind = 'whiteedge' | 'leftover' | 'offpalette';
+// White edge is one with Leftover background now (DESIGN's ticket
+// leftover-on-open, draft 6, section 7).
+export type MarkKind = 'leftover' | 'offpalette';
 
 export const SHOW_MARKS_LABEL = 'Show marks';
 
 export const MARKS: { id: MarkKind; label: string }[] = [
-  { id: 'whiteedge', label: 'White edge' },
   { id: 'leftover', label: 'Leftover background' },
   { id: 'offpalette', label: 'Colors outside the project palette' },
 ];
@@ -139,7 +141,7 @@ export function markLabel(kind: MarkKind): string {
   return MARKS.find((m) => m.id === kind)?.label ?? kind;
 }
 
-/** The line under the canvas: "Showing: white edge". */
+/** The line under the canvas: "Showing: leftover background". */
 export function showingLine(kind: MarkKind): string {
   const label = markLabel(kind);
   return `Showing: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;

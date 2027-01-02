@@ -2,12 +2,15 @@
 // draft 2, sections 2 and 3; HQ 2026-12-23-018, -041; since HQ 2026-12-27-018
 // one check only, leftover background; the words DESIGN's, 2026-12-27-024): the library's flags
 // on sheet frames turned into places in the strip as it stands, the words,
-// the marks on the tiles, and Take out with its way back. Pure: no React, no
-// DOM, no store. The card holds the state (what was answered, what was taken
+// the marks on the tiles, and Take out with its way back; since HQ
+// 2026-12-29-407 the three look checks too (a color gone or new, drift, an
+// odd frame: DESIGN 2026-12-29-405's lines, each with "Not a problem" and no
+// fix button). Pure: no React, no DOM, no store. The card holds the state (what was answered, what was taken
 // out) and calls checkView on every render, so the numbers follow every
 // Remove, move and Duplicate.
 
 import type { LoopSequence } from '@/lib/loopSequence';
+import type { DriftCause, LookFlags } from '@/lib/resultCheck';
 
 /** The Attack style: a slash arc sits on the outside like leftover background. */
 export const ATTACK_STYLE = 'rd_advanced_animation__attack';
@@ -23,6 +26,52 @@ export function leftoverCheckOn(style: string | null | undefined): boolean {
 /** The card's one check (HQ 2026-12-27-018): the library's "the character
  *  changed" is not shown. */
 export type FlagReason = 'leftover';
+
+/** The look checks (HQ 2026-12-29-404 item 2, -407; DESIGN 2026-12-29-405),
+ *  in DESIGN's order: their lines show in it. */
+export type LookReason = 'vanish' | 'appear' | 'drift' | 'odd';
+export const LOOK_ORDER: readonly LookReason[] = ['vanish', 'appear', 'drift', 'odd'];
+/** What a look line says: its check, or for drift the cause found. */
+export type LookMark = 'vanish' | 'appear' | DriftCause | 'odd';
+/** Why a tile is marked. */
+export type MarkReason = FlagReason | LookMark;
+
+/** Loops that stay in place: the drift lines are on for these only (HQ -407),
+ *  and their frames wrap around. */
+const IN_PLACE_STYLES = new Set([
+  'rd_advanced_animation__walking',
+  'rd_advanced_animation__idle',
+  'rd_advanced_animation__subtle_motion',
+]);
+
+/** Which look checks run, by the result's action (BUILD-2's tuning on 288
+ *  good animations, Dec 29): drift and sideways on loops in place only (HQ
+ *  -407); the extra color off on Attack and Destroy, whose slashes, flashes
+ *  and sparks are colors the other frames lack on purpose (HQ -407; our own
+ *  sword swing names its slash); the vanishing color off on Destroy, whose
+ *  colors go as it breaks (5 of 25 good ones named); the odd frame off on
+ *  Attack, whose swings are far apart (6 of 102 named). */
+export interface LookGates {
+  vanish: boolean;
+  appear: boolean;
+  drift: boolean;
+  sideways: boolean;
+  odd: boolean;
+  /** The frames loop: the last one's neighbor is the first. */
+  loops: boolean;
+}
+
+export function lookChecksFor(style: string | null | undefined): LookGates {
+  const inPlace = !!style && IN_PLACE_STYLES.has(style);
+  return {
+    vanish: style !== DESTROY_STYLE,
+    appear: style !== ATTACK_STYLE && style !== DESTROY_STYLE,
+    drift: inPlace,
+    sideways: inPlace,
+    odd: style !== ATTACK_STYLE,
+    loops: inPlace,
+  };
+}
 
 /** The library's flags, as sheet frames (0-based). */
 export interface CheckFlags {
@@ -80,6 +129,24 @@ export interface CheckView {
 }
 
 export const LEFTOVER_TILE = 'may show leftover background';
+/** DESIGN 2026-12-29-405's lines, after the frames named. */
+const LOOK_TAIL: Record<LookMark, string> = {
+  vanish: 'may be missing a color the other frames have, such as a glove or a trim.',
+  appear: "may have a color the other frames don't.",
+  feet: 'may stand higher or lower than the others, so the character can bob in place.',
+  size: 'may be taller or shorter than the others.',
+  sideways: 'may sit off to one side of the others, so the character can slide in place.',
+  odd: 'may not match the frames on either side of it.',
+};
+/** The tiles' short forms (DESIGN -405). */
+const LOOK_TILE: Record<LookMark, string> = {
+  vanish: 'may be missing a color',
+  appear: 'may have an extra color',
+  feet: 'may stand higher or lower',
+  size: 'may be a different size',
+  sideways: 'may sit to one side',
+  odd: 'may not match its neighbors',
+};
 export const NOT_A_PROBLEM = 'Not a problem';
 export const PUT_BACK = 'Put them back';
 export const TAKE_OUT_FALLBACK = 'Take out these frames';
@@ -188,10 +255,54 @@ function tookOutText(words: string): string {
 }
 
 /** A tile's label: "Frame 3", or with its reason after its place. */
-export function tileLabel(pos: number, reason: FlagReason | null): string {
+export function tileLabel(pos: number, reason: MarkReason | null): string {
   const place = `Frame ${pos + 1}`;
   if (reason === null) return place;
-  return `${place}, ${LEFTOVER_TILE}`;
+  return `${place}, ${reason === 'leftover' ? LEFTOVER_TILE : LOOK_TILE[reason]}`;
+}
+
+/** A look line, for its places (from 1). A frame copied by hand is named at
+ *  each place, and the odd line then says "them". */
+export function lookLineFor(mark: LookMark, nums: readonly number[]): string {
+  const tail = mark === 'odd' && new Set(nums).size > 1 ? LOOK_TAIL.odd.replace('of it.', 'of them.') : LOOK_TAIL[mark];
+  return `${capital(frameListWords(nums))} ${tail}`;
+}
+
+/** A look line on the card. */
+export interface LookLine {
+  reason: LookReason;
+  mark: LookMark;
+  text: string;
+  /** The color, for the square after the line ('#RRGGBB'); null for drift
+   *  and the odd frame. */
+  color: string | null;
+  /** The sheet frame the check named. */
+  frame: number;
+}
+
+/** "Not a problem" on a look line: by check, the sheet frame it named then.
+ *  The line comes back when the check names another frame (after an edit). */
+export type LookDismissed = Partial<Record<LookReason, number>>;
+
+/**
+ * The look lines and their marks, for the loop as it stands: each check's
+ * frame named at its places (none when it is out of the loop), in DESIGN's
+ * order, unless answered for that frame. One mark a tile, the first line's.
+ */
+export function lookView(looks: LookFlags, seq: LoopSequence, dismissed: LookDismissed): { lines: LookLine[]; marks: (LookMark | null)[] } {
+  const lines: LookLine[] = [];
+  const markOf = new Map<number, LookMark>();
+  for (const reason of LOOK_ORDER) {
+    const found = looks[reason];
+    if (!found || dismissed[reason] === found.frame) continue;
+    const at = placesOf(seq.order, [found.frame]);
+    if (at.length === 0) continue;
+    const mark: LookMark = reason === 'drift' && looks.drift ? looks.drift.cause : (reason as Exclude<LookReason, 'drift'>);
+    const color = reason === 'vanish' || reason === 'appear' ? (looks[reason]?.color ?? null) : null;
+    lines.push({ reason, mark, text: lookLineFor(mark, at.map((p) => p + 1)), color, frame: found.frame });
+    if (!markOf.has(found.frame)) markOf.set(found.frame, mark);
+  }
+  return { lines, marks: seq.order.map((f) => markOf.get(f) ?? null) };
 }
 
 /** The places (0-based) in `order` that hold any of `frames`. */

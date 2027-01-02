@@ -5,7 +5,9 @@
 // The helpers above runResultCheck are pure; runResultCheck needs a DOM.
 // No network: the pictures are the card's own data or object URLs.
 
-import { checkResult, cleanLeftover, type LeftoverCleaned, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
+import { checkLooksInSlices, checkResult, checkResultInSlices, cleanLeftover, type LeftoverCleaned, type LookFlags, type ResultCheckResult, type RgbaImage } from '@/lib/resultCheck';
+import { turnIfDue } from '@/lib/normalExport';
+import type { LookGates } from '@/lib/resultCheckCard';
 
 export interface CheckGeometry {
   frameW: number;
@@ -155,8 +157,13 @@ export async function deliveredFramesOf(
 
 /**
  * Runs the check on a sheet as delivered, against the start when there is
- * one. Null when a picture does not decode or the sheet cannot hold the
- * geometry: then the card says nothing.
+ * one, and the look checks the card's gates allow on the same frames. Null
+ * when a picture does not decode or the sheet cannot hold the geometry: then
+ * the card says nothing. CHK-L1 (AUDIT ship-6-checks-r1; HQ 2026-12-30-019):
+ * after the picture is read the page gets a turn; the leftover check runs in
+ * slices and its findings go to onLeftover at once; then the look checks run
+ * in slices, all with the Lows' turnIfDue; once `stopped` says the result
+ * went, the run ends with null.
  */
 export async function runResultCheck(opts: {
   sheetUrl: string;
@@ -165,7 +172,14 @@ export async function runResultCheck(opts: {
   startUrl: string | null;
   geometry: CheckGeometry;
   checkLeftover: boolean;
-}): Promise<ResultCheckResult | null> {
+  /** Which look checks run (lookChecksFor, by the result's action). */
+  looks: LookGates;
+  /** The leftover check's findings, as soon as they are known. */
+  onLeftover?: (r: ResultCheckResult) => void;
+  /** True once the result was replaced or left: the run stops. */
+  stopped?: () => boolean;
+}): Promise<(ResultCheckResult & { looks: LookFlags }) | null> {
+  const stopped = opts.stopped ?? (() => false);
   try {
     const sheet = pixelsOf(await decode(opts.sheetUrl));
     if (!sheet) return null;
@@ -179,13 +193,21 @@ export async function runResultCheck(opts: {
       start = decoded ? keyedStart(decoded) : null;
     }
     const delivered = await deliveredFramesOf(opts.deliveredUrl, opts.sheetUrl, sheet, opts.geometry);
-    return checkResult({
+    const background = sheetBackground(sheet.data, sheet.width, sheet.height);
+    await turnIfDue();
+    if (stopped()) return null;
+    const result = await checkResultInSlices({
       frames,
       start,
-      background: sheetBackground(sheet.data, sheet.width, sheet.height),
+      background,
       checkLeftover: opts.checkLeftover,
       delivered,
-    });
+    }, turnIfDue, stopped);
+    if (!result) return null;
+    opts.onLeftover?.(result);
+    const looks = await checkLooksInSlices({ frames, background, ...opts.looks }, turnIfDue, stopped);
+    if (!looks) return null;
+    return { ...result, looks };
   } catch {
     return null;
   }

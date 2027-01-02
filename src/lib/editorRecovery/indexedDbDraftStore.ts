@@ -63,6 +63,7 @@ import {
 import { gunzipToBytes, gzipBytes, sha256Hex, summarizeProject } from './pack';
 import { draftsToPrune } from './drafts';
 import { celIds } from '@/lib/spriteProject';
+import { isGecko } from '@/lib/browserEngine';
 
 const DB_NAME = 'spritebrew-editor-recovery';
 const DB_VERSION = 1;
@@ -558,15 +559,32 @@ export class IndexedDbDraftStore implements EditorDraftStore {
 /**
  * Ask the browser to mark this origin's storage as persistent (so the OS /
  * browser cache eviction won't drop it under storage pressure). Resolves
- * `true` if granted, `false` if denied or unsupported. Safe to call any
- * number of times — the browser only prompts (if at all) on the first call.
+ * `true` if granted, `false` if denied or unsupported. Only where the browser
+ * answers by itself (HQ 2026-12-30-077): Chromium and WebKit decide with no
+ * question; Gecko asks the person, so there it is asked only once they have
+ * said yes ("granted"), and never puts a question over someone's drawing.
  */
 export async function requestPersistentStorage(): Promise<boolean> {
   if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false;
   try {
+    if (isGecko()) {
+      if (await navigator.storage.persisted?.()) return true;
+      if ((await persistentStorageState()) !== 'granted') return false;
+    }
     return await navigator.storage.persist();
   } catch {
     return false;
+  }
+}
+
+/** The Permissions API's answer for persistent storage, or null where it has
+ *  no such permission. */
+async function persistentStorageState(): Promise<PermissionState | null> {
+  try {
+    const status = await navigator.permissions?.query({ name: 'persistent-storage' as PermissionName });
+    return status ? status.state : null;
+  } catch {
+    return null;
   }
 }
 
